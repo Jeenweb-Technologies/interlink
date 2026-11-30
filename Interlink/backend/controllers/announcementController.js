@@ -190,8 +190,8 @@ const create = async (req, res) => {
             requires_acknowledgement: String(requires_acknowledgement) === "true" || requires_acknowledgement === true,
             acknowledgement_prompt: acknowledgement_prompt || "I acknowledge that I have read and understood this announcement",
             allow_comments: allow_comments === undefined ? true : (String(allow_comments) === "true" || allow_comments === true),
-            publish_at: publish_at ? new Date(publish_at) : new Date(),
-            expires_at: expires_at ? new Date(expires_at) : null,
+            publish_at: publish_at || new Date(),
+            expires_at: expires_at || null,
             attachments
         });
 
@@ -286,6 +286,13 @@ const update = async (req, res) => {
         }
         if (updateData.allow_comments !== undefined) {
             updateData.allow_comments = String(updateData.allow_comments) === "true" || updateData.allow_comments === true;
+        }
+
+        if (updateData.publish_at !== undefined) {
+            updateData.publish_at = updateData.publish_at || null;
+        }
+        if (updateData.expires_at !== undefined) {
+            updateData.expires_at = updateData.expires_at || null;
         }
 
         const updated = await updateAnnouncement(id, updateData);

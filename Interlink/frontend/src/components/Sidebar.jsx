@@ -8,6 +8,7 @@ import { getProjects } from "../api/projectApi";
 import { getTasks } from "../api/taskApi";
 import { getAnnouncementStats } from "../api/announcementApi";
 import Footer from "./Footer";
+import GlobalAnnouncementBanner from "./announcements/GlobalAnnouncementBanner";
 
 // ─── Self-Contained Interlink Logo (Light Mode & Dark Mode Support) ────────────
 export function InterlinkLogo({
@@ -1639,6 +1640,9 @@ export function DashboardLayout() {
 
     return (
         <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-50 font-sans text-slate-800">
+            {/* Global Sticky Top Announcement Banner */}
+            <GlobalAnnouncementBanner />
+
             {/* 1. Header sits across the very top (full width) */}
             <TopBar onMenuClick={() => setSidebarOpen(prev => !prev)} />
 

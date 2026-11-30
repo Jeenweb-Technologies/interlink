@@ -15,6 +15,7 @@ import CreateAnnouncementModal from "./CreateAnnouncementModal";
 import AcknowledgementReportModal from "./AcknowledgementReportModal";
 import AnnouncementCommentsDrawer from "./AnnouncementCommentsDrawer";
 import ViewAnnouncementModal from "./ViewAnnouncementModal";
+import { getCategoryTheme } from "../../utils/announcementColors";
 
 export default function AnnouncementsPage() {
     const currentUser = useMemo(() => {
@@ -536,11 +537,12 @@ export default function AnnouncementsPage() {
                             const isExpanded = expandedCards.has(a.id);
                             const canManage = isAdmin || a.created_by === currentUser.id;
                             const isAcknowledging = acknowledgingIds.has(a.id);
+                            const cat = getCategoryTheme(a.category);
 
                             return (
                                 <article
                                     key={a.id}
-                                    className={`p-5 sm:p-6 rounded-2xl bg-white border transition-all duration-200 shadow-xs hover:shadow-md ${
+                                    className={`relative overflow-hidden p-5 sm:p-6 rounded-2xl bg-white border transition-all duration-200 shadow-xs hover:shadow-md ${cat.card.hoverBorder} ${
                                         a.is_pinned
                                             ? "border-blue-200/90 ring-1 ring-blue-500/20"
                                             : a.priority === "urgent"
@@ -548,6 +550,9 @@ export default function AnnouncementsPage() {
                                                 : "border-slate-200/80"
                                     }`}
                                 >
+                                    {/* Top Category Accent Strip */}
+                                    <div className={`absolute top-0 left-0 right-0 h-1 ${cat.card.accentBar}`} />
+
                                     {/* Top Card Row */}
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
                                         <div className="flex items-center gap-2 flex-wrap">
@@ -557,9 +562,9 @@ export default function AnnouncementsPage() {
                                                 </span>
                                             )}
                                             {priorityBadge(a.priority)}
-                                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">
-                                                <i className={categoryIcon(a.category)}></i>
-                                                <span className="capitalize">{a.category || "General"}</span>
+                                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${cat.card.badge}`}>
+                                                <i className={`${cat.icon} text-[10px]`}></i>
+                                                <span>{cat.label}</span>
                                             </span>
 
                                             {/* Audience Tag */}

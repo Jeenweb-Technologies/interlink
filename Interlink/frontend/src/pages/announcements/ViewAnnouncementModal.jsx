@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { recordAnnouncementView } from "../../api/announcementApi";
+import { getCategoryTheme } from "../../utils/announcementColors";
 
 export default function ViewAnnouncementModal({
     announcement,
@@ -91,15 +92,20 @@ export default function ViewAnnouncementModal({
         }
     };
 
+    const cat = getCategoryTheme(announcement.category);
+
     return (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+                {/* Top Category Accent Line */}
+                <div className={`h-1.5 w-full shrink-0 ${cat.card.accentBar}`} />
+
                 {/* Header */}
                 <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
                     <div className="flex items-center gap-2.5 flex-wrap">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-700 shadow-2xs">
-                            <i className={`${categoryIcon(announcement.category)} text-xs`}></i>
-                            <span className="capitalize">{announcement.category || "General"}</span>
+                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${cat.card.badge} shadow-2xs`}>
+                            <i className={`${cat.icon} text-xs`}></i>
+                            <span>{cat.label}</span>
                         </span>
                         {priorityBadge(announcement.priority)}
                         {announcement.is_pinned && (

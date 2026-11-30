@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { usePermission } from "../../context/PermissionContext";
 import { getAnnouncements, acknowledgeAnnouncement } from "../../api/announcementApi";
 import ViewAnnouncementModal from "../announcements/ViewAnnouncementModal";
+import { getCategoryTheme } from "../../utils/announcementColors";
 
 export default function UserHome() {
     const navigate = useNavigate();
@@ -206,89 +207,96 @@ export default function UserHome() {
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                        {recentAnnouncements.map((a) => (
-                            <div
-                                key={a.id}
-                                onClick={() => setSelectedAnnouncement(a)}
-                                className="group relative flex flex-col justify-between p-5 rounded-2xl border border-slate-200 bg-white hover:border-[#0056cf]/40 hover:shadow-lg hover:shadow-blue-500/5 transition-all duration-200 cursor-pointer hover:-translate-y-0.5 overflow-hidden"
-                            >
-                                <div className="space-y-2.5">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-1.5">
-                                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700">
-                                                <i className={`${categoryIcon(a.category)} text-[9px]`}></i>
-                                                <span className="capitalize">{a.category || "General"}</span>
+                        {recentAnnouncements.map((a) => {
+                            const cat = getCategoryTheme(a.category);
+                            return (
+                                <div
+                                    key={a.id}
+                                    onClick={() => setSelectedAnnouncement(a)}
+                                    className={`group relative flex flex-col justify-between p-5 rounded-2xl border border-slate-200 bg-white ${cat.card.hoverBorder} transition-all duration-300 cursor-pointer hover:-translate-y-1 overflow-hidden shadow-xs`}
+                                >
+                                    {/* Top Category Color Accent Strip */}
+                                    <div className={`absolute top-0 left-0 right-0 h-1.5 ${cat.card.accentBar}`} />
+
+                                    <div className="space-y-3 pt-0.5">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                {/* Distinct Category Badge */}
+                                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${cat.card.badge}`}>
+                                                    <i className={`${cat.icon} text-[10px]`}></i>
+                                                    <span>{cat.label}</span>
+                                                </span>
+                                                {priorityBadge(a.priority)}
+                                                {a.is_pinned && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                                        <i className="fa-solid fa-thumbtack text-[9px]"></i>
+                                                        Pinned
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <span className="text-[11px] text-slate-400 shrink-0">
+                                                {new Date(a.publish_at).toLocaleDateString([], {
+                                                    month: "short",
+                                                    day: "numeric"
+                                                })}
                                             </span>
-                                            {priorityBadge(a.priority)}
-                                            {a.is_pinned && (
-                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                                                    <i className="fa-solid fa-thumbtack text-[9px]"></i>
-                                                    Pinned
+                                        </div>
+
+                                        <h3 className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-slate-950 transition-colors line-clamp-2 leading-snug">
+                                            {a.title}
+                                        </h3>
+
+                                        <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                                            {a.summary || a.content}
+                                        </p>
+                                    </div>
+
+                                    <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                                        <div className="flex items-center gap-1.5">
+                                            <div className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[9px] ${cat.card.iconBox}`}>
+                                                {(a.creator_name || "U").charAt(0).toUpperCase()}
+                                            </div>
+                                            <span className="truncate max-w-[100px] text-slate-600 font-medium">{a.creator_name}</span>
+                                        </div>
+
+                                        <div>
+                                            {a.requires_acknowledgement ? (
+                                                Number(a.created_by) === Number(user.id) ? (
+                                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full">
+                                                        <i className="fa-solid fa-feather text-[9px] text-[#0056cf]"></i>
+                                                        Author
+                                                    </span>
+                                                ) : a.acknowledged_by_me ? (
+                                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                                                        <i className="fa-solid fa-check text-[9px]"></i>
+                                                        Confirmed
+                                                    </span>
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            handleAcknowledge(a.id);
+                                                        }}
+                                                        disabled={isAcknowledging}
+                                                        className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 px-2.5 py-0.5 rounded-full transition-colors cursor-pointer shadow-xs"
+                                                    >
+                                                        <i className="fa-solid fa-signature text-[10px]"></i>
+                                                        Confirm Now
+                                                    </button>
+                                                )
+                                            ) : (
+                                                <span className={`text-[11px] font-semibold group-hover:translate-x-0.5 transition-transform flex items-center gap-1 ${cat.card.linkText}`}>
+                                                    Read Notice
+                                                    <i className="fa-solid fa-arrow-right text-[9px]"></i>
                                                 </span>
                                             )}
                                         </div>
-
-                                        <span className="text-[11px] text-slate-400">
-                                            {new Date(a.publish_at).toLocaleDateString([], {
-                                                month: "short",
-                                                day: "numeric"
-                                            })}
-                                        </span>
-                                    </div>
-
-                                    <h3 className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-[#0056cf] transition-colors line-clamp-2 leading-snug">
-                                        {a.title}
-                                    </h3>
-
-                                    <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
-                                        {a.summary || a.content}
-                                    </p>
-                                </div>
-
-                                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                                    <div className="flex items-center gap-1.5">
-                                        <div className="w-5 h-5 rounded-full bg-blue-100 text-[#0056cf] flex items-center justify-center font-bold text-[9px]">
-                                            {(a.creator_name || "U").charAt(0).toUpperCase()}
-                                        </div>
-                                        <span className="truncate max-w-[100px] text-slate-600 font-medium">{a.creator_name}</span>
-                                    </div>
-
-                                    <div>
-                                        {a.requires_acknowledgement ? (
-                                            Number(a.created_by) === Number(user.id) ? (
-                                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full">
-                                                    <i className="fa-solid fa-feather text-[9px] text-[#0056cf]"></i>
-                                                    Author
-                                                </span>
-                                            ) : a.acknowledged_by_me ? (
-                                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                                                    <i className="fa-solid fa-check text-[9px]"></i>
-                                                    Confirmed
-                                                </span>
-                                            ) : (
-                                                <button
-                                                    type="button"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        handleAcknowledge(a.id);
-                                                    }}
-                                                    disabled={isAcknowledging}
-                                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 px-2.5 py-0.5 rounded-full transition-colors cursor-pointer"
-                                                >
-                                                    <i className="fa-solid fa-signature text-[10px]"></i>
-                                                    Confirm Now
-                                                </button>
-                                            )
-                                        ) : (
-                                            <span className="text-[11px] text-[#0056cf] font-semibold group-hover:translate-x-0.5 transition-transform flex items-center gap-1">
-                                                Read Notice
-                                                <i className="fa-solid fa-arrow-right text-[9px]"></i>
-                                            </span>
-                                        )}
                                     </div>
                                 </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 )}
             </div>

@@ -3,6 +3,15 @@ import toast from "react-hot-toast";
 import { createAnnouncement, updateAnnouncement } from "../../api/announcementApi";
 import AudienceSelector from "./AudienceSelector";
 
+// Convert a date value to YYYY-MM-DDTHH:mm in local time for datetime-local inputs
+const toDateTimeLocalValue = (dateVal) => {
+    if (!dateVal) return "";
+    const d = new Date(dateVal);
+    if (isNaN(d.getTime())) return "";
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
 export default function CreateAnnouncementModal({
     isOpen,
     onClose,
@@ -68,13 +77,13 @@ export default function CreateAnnouncementModal({
                 const pubDate = new Date(announcementToEdit.publish_at);
                 if (pubDate > new Date()) {
                     setIsScheduled(true);
-                    setPublishAt(pubDate.toISOString().slice(0, 16));
+                    setPublishAt(toDateTimeLocalValue(pubDate));
                 }
             }
 
             if (announcementToEdit.expires_at) {
                 setHasExpiry(true);
-                setExpiresAt(new Date(announcementToEdit.expires_at).toISOString().slice(0, 16));
+                setExpiresAt(toDateTimeLocalValue(announcementToEdit.expires_at));
             } else {
                 setHasExpiry(false);
                 setExpiresAt("");
@@ -155,13 +164,19 @@ export default function CreateAnnouncementModal({
             formData.append("allow_comments", allowComments);
 
             if (isScheduled && publishAt) {
-                formData.append("publish_at", new Date(publishAt).toISOString());
+                const cleanPublishAt = publishAt.includes("T")
+                    ? publishAt.replace("T", " ") + (publishAt.length === 16 ? ":00" : "")
+                    : new Date(publishAt).toISOString().slice(0, 19).replace("T", " ");
+                formData.append("publish_at", cleanPublishAt);
             } else if (!isEdit) {
-                formData.append("publish_at", new Date().toISOString());
+                formData.append("publish_at", new Date().toISOString().slice(0, 19).replace("T", " "));
             }
 
             if (hasExpiry && expiresAt) {
-                formData.append("expires_at", new Date(expiresAt).toISOString());
+                const cleanExpiresAt = expiresAt.includes("T")
+                    ? expiresAt.replace("T", " ") + (expiresAt.length === 16 ? ":00" : "")
+                    : new Date(expiresAt).toISOString().slice(0, 19).replace("T", " ");
+                formData.append("expires_at", cleanExpiresAt);
             } else {
                 formData.append("expires_at", "");
             }

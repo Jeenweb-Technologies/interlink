@@ -401,6 +401,24 @@ const getAnnouncementById = async (id, userId = null) => {
     };
 };
 
+// Helper to format any date/datetime/string into valid MySQL DATETIME format (YYYY-MM-DD HH:MM:SS) or null
+const formatToMySQLDateTime = (val) => {
+    if (!val || val === "null" || val === "undefined" || val === "") return null;
+    if (typeof val === "string") {
+        const trimmed = val.trim();
+        if (!trimmed || trimmed === "null" || trimmed === "undefined" || trimmed === "") return null;
+        if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(trimmed)) return trimmed;
+        const match = trimmed.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}(?::\d{2})?)/);
+        if (match) {
+            const timePart = match[2].length === 5 ? `${match[2]}:00` : match[2];
+            return `${match[1]} ${timePart}`;
+        }
+    }
+    const d = val instanceof Date ? val : new Date(val);
+    if (isNaN(d.getTime())) return null;
+    return d.toISOString().slice(0, 19).replace("T", " ");
+};
+
 // ─── CREATE ANNOUNCEMENT ─────────────────────────────────────────────────────
 const createAnnouncement = async (data) => {
     const {
@@ -424,7 +442,9 @@ const createAnnouncement = async (data) => {
         attachments = []
     } = data;
 
-    const pinnedAt = is_pinned ? new Date() : null;
+    const pinnedAt = is_pinned ? formatToMySQLDateTime(new Date()) : null;
+    const formattedPublishAt = formatToMySQLDateTime(publish_at) || formatToMySQLDateTime(new Date());
+    const formattedExpiresAt = formatToMySQLDateTime(expires_at);
     const targetJson = JSON.stringify(Array.isArray(target_ids) ? target_ids : []);
     const attachJson = JSON.stringify(Array.isArray(attachments) ? attachments : []);
 
@@ -454,8 +474,8 @@ const createAnnouncement = async (data) => {
         requires_acknowledgement ? 1 : 0,
         acknowledgement_prompt,
         allow_comments ? 1 : 0,
-        publish_at,
-        expires_at,
+        formattedPublishAt,
+        formattedExpiresAt,
         attachJson
     ]);
 
@@ -483,6 +503,9 @@ const updateAnnouncement = async (id, data) => {
             updates.push(`${field} = ?`);
             let val = data[field];
             if (typeof val === "boolean") val = val ? 1 : 0;
+            if (field === "publish_at" || field === "expires_at") {
+                val = formatToMySQLDateTime(val);
+            }
             params.push(val);
         }
     });
@@ -502,7 +525,7 @@ const updateAnnouncement = async (id, data) => {
         const isPinned = Boolean(data.is_pinned);
         params.push(isPinned ? 1 : 0);
         updates.push("pinned_at = ?");
-        params.push(isPinned ? new Date() : null);
+        params.push(isPinned ? formatToMySQLDateTime(new Date()) : null);
     }
 
     if (updates.length === 0) return getAnnouncementById(id);
@@ -528,7 +551,7 @@ const togglePinAnnouncement = async (id, isPinned) => {
         SET is_pinned = ?, pinned_at = ?
         WHERE id = ?
     `;
-    await db.execute(query, [pinned ? 1 : 0, pinned ? new Date() : null, id]);
+    await db.execute(query, [pinned ? 1 : 0, pinned ? formatToMySQLDateTime(new Date()) : null, id]);
     return getAnnouncementById(id);
 };
 
@@ -542,7 +565,7 @@ const toggleArchiveAnnouncement = async (id, isArchived, archivedBy = null) => {
     `;
     await db.execute(query, [
         archived ? 1 : 0,
-        archived ? new Date() : null,
+        archived ? formatToMySQLDateTime(new Date()) : null,
         archived ? archivedBy : null,
         id
     ]);
