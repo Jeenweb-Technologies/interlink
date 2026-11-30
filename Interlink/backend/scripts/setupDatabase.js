@@ -18,6 +18,7 @@ const { initAttendanceTables } = require("../models/attendanceModel.js");
 const { initTimesheetTables } = require("../models/timesheetModel.js");
 const { initCalendarTables } = require("../models/calendarModel.js");
 const { initReminderTables } = require("../models/reminderModel.js");
+const { initAnnouncementTables } = require("../models/announcementModel.js");
 
 async function setupDatabase() {
     console.log("==========================================================");
@@ -98,6 +99,10 @@ async function setupDatabase() {
 
         process.stdout.write("  -> Creating Reminders tables... ");
         await initReminderTables();
+        console.log("DONE");
+
+        process.stdout.write("  -> Creating Announcements tables... ");
+        await initAnnouncementTables();
         console.log("DONE");
 
         console.log("\n[4/5] Re-enabling foreign key checks...");
