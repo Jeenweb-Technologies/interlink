@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { io } from "socket.io-client";
 import {
@@ -9,12 +10,12 @@ import {
     deletePoll,
     submitPollResponse
 } from "../../api/pollApi";
-import FormBuilderModal from "./FormBuilderModal";
 import TakePollModal from "./TakePollModal";
 import PollResultsModal from "./PollResultsModal";
 import PollExportRetentionModal from "./PollExportRetentionModal";
 
 export default function PollsSurveysPage() {
+    const navigate = useNavigate();
     const currentUser = useMemo(() => {
         try {
             return JSON.parse(localStorage.getItem("user") || "{}");
@@ -41,8 +42,6 @@ export default function PollsSurveysPage() {
     const [searchQuery, setSearchQuery] = useState("");
 
     // Modals
-    const [isBuilderOpen, setIsBuilderOpen] = useState(false);
-    const [pollToEdit, setPollToEdit] = useState(null);
     const [activeRespondentPollId, setActiveRespondentPollId] = useState(null);
     const [activeResultsPollId, setActiveResultsPollId] = useState(null);
     const [exportRetentionPoll, setExportRetentionPoll] = useState(null);
@@ -204,10 +203,7 @@ export default function PollsSurveysPage() {
                         <div className="flex items-center gap-2.5">
                             <button
                                 type="button"
-                                onClick={() => {
-                                    setPollToEdit(null);
-                                    setIsBuilderOpen(true);
-                                }}
+                                onClick={() => navigate("/polls/create")}
                                 className="px-4 py-2.5 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-teal-500/20 transition-all cursor-pointer flex items-center gap-2 shrink-0"
                             >
                                 <i className="fa-solid fa-plus text-xs"></i>
@@ -346,10 +342,7 @@ export default function PollsSurveysPage() {
                         </p>
                         <button
                             type="button"
-                            onClick={() => {
-                                setPollToEdit(null);
-                                setIsBuilderOpen(true);
-                            }}
+                            onClick={() => navigate("/polls/create")}
                             className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer inline-flex items-center gap-1.5"
                         >
                             <i className="fa-solid fa-plus text-[10px]"></i>
@@ -549,10 +542,7 @@ export default function PollsSurveysPage() {
 
                                                     <button
                                                         type="button"
-                                                        onClick={() => {
-                                                            setPollToEdit(poll);
-                                                            setIsBuilderOpen(true);
-                                                        }}
+                                                        onClick={() => navigate(`/polls/edit/${poll.id}`)}
                                                         className="w-7 h-7 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
                                                         title="Edit Poll"
                                                     >
@@ -586,21 +576,6 @@ export default function PollsSurveysPage() {
                     </div>
                 )}
             </main>
-
-            {/* Form Builder Modal */}
-            {isBuilderOpen && (
-                <FormBuilderModal
-                    isOpen={isBuilderOpen}
-                    onClose={() => {
-                        setIsBuilderOpen(false);
-                        setPollToEdit(null);
-                    }}
-                    onSaved={() => {
-                        fetchFeed();
-                    }}
-                    pollToEdit={pollToEdit}
-                />
-            )}
 
             {/* Respondent View Modal */}
             {activeRespondentPollId && (

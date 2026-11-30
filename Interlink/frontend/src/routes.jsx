@@ -32,6 +32,7 @@ import CalendarPage from "./pages/calendar/CalendarPage";
 import ReminderCenterPage from "./pages/reminders/ReminderCenterPage";
 import AnnouncementsPage from "./pages/announcements/AnnouncementsPage";
 import PollsSurveysPage from "./pages/polls/PollsSurveysPage";
+import CreatePollPage from "./pages/polls/CreatePollPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
 
@@ -161,6 +162,16 @@ export default function AppRoutes() {
                     <Route
                         path="/polls"
                         element={<PollsSurveysPage />}
+                    />
+
+                    <Route
+                        path="/polls/create"
+                        element={<CreatePollPage />}
+                    />
+
+                    <Route
+                        path="/polls/edit/:id"
+                        element={<CreatePollPage />}
                     />
 
                     <Route

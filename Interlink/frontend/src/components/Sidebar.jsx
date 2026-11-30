@@ -203,7 +203,7 @@ export function TopBar({ onMenuClick = () => {} }) {
         { id: "qa-event", title: "Schedule Event", subtitle: "Open calendar event editor", path: "/calendar", icon: "fa-solid fa-calendar-plus text-indigo-500" },
         { id: "qa-rem", title: "Set Reminder", subtitle: "Open reminder center", path: "/reminders", icon: "fa-solid fa-bell text-rose-500" },
         { id: "qa-announcement", title: "Broadcast Announcement", subtitle: "Post company news or bulletin", path: "/announcements", icon: "fa-solid fa-bullhorn text-amber-500" },
-        { id: "qa-poll", title: "Create Poll or Survey", subtitle: "Collect employee votes or feedback", path: "/polls", icon: "fa-solid fa-square-poll-vertical text-teal-400" }
+        { id: "qa-poll", title: "Create Poll or Survey", subtitle: "Collect employee votes or feedback", path: "/polls/create", icon: "fa-solid fa-square-poll-vertical text-teal-400" }
     ];
 
     const filteredPages = searchQuery.trim()
@@ -234,6 +234,7 @@ export function TopBar({ onMenuClick = () => {} }) {
         if (path.startsWith("/tasks")) return { title: "Task Management", category: "Productivity" };
         if (path.startsWith("/notes")) return { title: "Notes & Scratchpad", category: "Productivity" };
         if (path.startsWith("/announcements")) return { title: "Announcements & News", category: "Communications" };
+        if (path.startsWith("/polls/create") || path.startsWith("/polls/edit")) return { title: "Form Builder", category: "Workplace Feedback" };
         if (path.startsWith("/polls")) return { title: "Polls & Surveys", category: "Workplace Feedback" };
         if (path === "/admin/dashboard") return { title: "User Master", category: "Masters" };
         if (path === "/admin/companies") return { title: "Company Master", category: "Masters" };
