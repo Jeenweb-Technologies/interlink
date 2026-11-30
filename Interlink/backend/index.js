@@ -28,6 +28,7 @@ const timesheetRoutes = require("./routes/timesheetRoutes.js");
 const calendarRoutes = require("./routes/calendarRoutes.js");
 const reminderRoutes = require("./routes/reminderRoutes.js");
 const announcementRoutes = require("./routes/announcementRoutes.js");
+const pollRoutes = require("./routes/pollRoutes.js");
 
 // Model Initializations
 const { initCompanyModel } = require("./models/companyModel.js");
@@ -46,6 +47,7 @@ const { initTimesheetTables } = require("./models/timesheetModel.js");
 const { initCalendarTables } = require("./models/calendarModel.js");
 const { initReminderTables } = require("./models/reminderModel.js");
 const { initAnnouncementTables } = require("./models/announcementModel.js");
+const { initPollTables } = require("./models/pollModel.js");
 const { startReminderDaemon } = require("./services/reminderDaemon.js");
 
 
@@ -124,6 +126,7 @@ app.use(["/api/timesheets", "/timesheets"], timesheetRoutes);
 app.use(["/api/calendar", "/calendar"], calendarRoutes);
 app.use(["/api/reminders", "/reminders"], reminderRoutes);
 app.use(["/api/announcements", "/announcements"], announcementRoutes);
+app.use(["/api/polls", "/polls"], pollRoutes);
 
 
 // Global 404 handler (must remain after all routes and Socket.IO handler)
@@ -182,6 +185,7 @@ const startServer = () => {
                         await initCalendarTables();
                         await initReminderTables();
                         await initAnnouncementTables();
+                        await initPollTables();
 
                         await db.execute("SET FOREIGN_KEY_CHECKS = 1");
                         console.log("All database tables are initialized and ready.");

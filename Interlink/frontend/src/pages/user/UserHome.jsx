@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { usePermission } from "../../context/PermissionContext";
 import { getAnnouncements, acknowledgeAnnouncement } from "../../api/announcementApi";
+import { getPollStats } from "../../api/pollApi";
 import ViewAnnouncementModal from "../announcements/ViewAnnouncementModal";
 import { getCategoryTheme } from "../../utils/announcementColors";
 
@@ -15,6 +16,7 @@ export default function UserHome() {
 
     const [recentAnnouncements, setRecentAnnouncements] = useState([]);
     const [unacknowledgedCount, setUnacknowledgedCount] = useState(0);
+    const [pendingPollsCount, setPendingPollsCount] = useState(0);
     const [selectedAnnouncement, setSelectedAnnouncement] = useState(null);
     const [isAcknowledging, setIsAcknowledging] = useState(false);
 
@@ -26,6 +28,14 @@ export default function UserHome() {
                     setRecentAnnouncements(list.slice(0, 4));
                     const unack = list.filter(a => a.requires_acknowledgement && !a.acknowledged_by_me && Number(a.created_by) !== Number(user.id)).length;
                     setUnacknowledgedCount(unack);
+                }
+            })
+            .catch(() => {});
+
+        getPollStats()
+            .then(res => {
+                if (res.data?.success && res.data.stats) {
+                    setPendingPollsCount(res.data.stats.pending_my_response || 0);
                 }
             })
             .catch(() => {});
@@ -170,6 +180,33 @@ export default function UserHome() {
                         className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors shrink-0 cursor-pointer flex items-center gap-2"
                     >
                         <span>Review &amp; Confirm</span>
+                        <i className="fa-solid fa-arrow-right text-[10px]"></i>
+                    </button>
+                </div>
+            )}
+
+            {/* Pending Polls & Surveys Alert */}
+            {pendingPollsCount > 0 && (
+                <div className="mb-8 p-4 rounded-2xl bg-teal-50 border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs animate-in fade-in">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 text-base shadow-sm">
+                            <i className="fa-solid fa-square-poll-vertical"></i>
+                        </div>
+                        <div>
+                            <div className="text-xs font-bold text-teal-900">
+                                {pendingPollsCount} Active Poll{pendingPollsCount > 1 ? "s" : ""} &amp; Survey{pendingPollsCount > 1 ? "s" : ""} Awaiting Your Voice
+                            </div>
+                            <div className="text-xs text-teal-700">
+                                Share your thoughts on team proposals, workplace culture, or participate in rapid pulse votes.
+                            </div>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => navigate("/polls")}
+                        className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors shrink-0 cursor-pointer flex items-center gap-2"
+                    >
+                        <span>Take Survey</span>
                         <i className="fa-solid fa-arrow-right text-[10px]"></i>
                     </button>
                 </div>
@@ -352,6 +389,34 @@ export default function UserHome() {
                             <span>Read Bulletins</span>
                             <span className="text-amber-600 font-bold group-hover:translate-x-1.5 transition-transform flex items-center gap-1">
                                 Open Feed
+                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-3.5 h-3.5">
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
+                                </svg>
+                            </span>
+                        </div>
+                    </div>
+
+                    {/* Polls & Surveys Card */}
+                    <div 
+                        onClick={() => navigate("/polls")}
+                        className="group relative flex flex-col justify-between p-6 rounded-2xl border border-slate-200 bg-white hover:border-teal-200 hover:shadow-lg hover:shadow-teal-500/5 transition-all duration-300 cursor-pointer hover:-translate-y-1 overflow-hidden"
+                    >
+                        <div className="absolute top-0 left-0 w-full h-1 bg-transparent group-hover:bg-gradient-to-r group-hover:from-teal-500 group-hover:to-emerald-500 transition-all duration-300" />
+                        <div>
+                            <div className="w-12 h-12 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                                <i className="fa-solid fa-square-poll-vertical text-teal-600 text-lg"></i>
+                            </div>
+                            <h3 className="text-lg font-bold text-slate-800 mb-2 group-hover:text-teal-700 transition-colors">
+                                Polls &amp; Surveys
+                            </h3>
+                            <p className="text-slate-500 text-xs leading-relaxed">
+                                Vote on workplace proposals, submit feedback surveys, and inspect anonymous aggregate results.
+                            </p>
+                        </div>
+                        <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
+                            <span>Participate &amp; Vote</span>
+                            <span className="text-teal-600 font-bold group-hover:translate-x-1.5 transition-transform flex items-center gap-1">
+                                Open Hub
                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-3.5 h-3.5">
                                     <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
                                 </svg>
