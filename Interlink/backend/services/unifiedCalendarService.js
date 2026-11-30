@@ -16,6 +16,21 @@ const toISO = (date) => {
     }
 };
 
+// Format date to local YYYY-MM-DD safely
+const toDateStr = (date) => {
+    if (!date) return null;
+    try {
+        const d = new Date(date);
+        if (isNaN(d.getTime())) return null;
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+    } catch (_) {
+        return null;
+    }
+};
+
 /**
  * Query unified calendar feed across all modules for a date range
  */
@@ -44,7 +59,10 @@ const getUnifiedFeed = async ({
     // 1. Native Calendar Events
     if (includeEvents) {
         let calIdFilter = "";
-        const calParams = [userId, userId, userDepartmentId || -1, organizationId, startStr, endStr, endStr, startStr];
+        const calParams = [
+            userId, userId, userDepartmentId || -1, organizationId,
+            endStr, startStr, endStr, startStr
+        ];
 
         if (selectedCalendarIds && Array.isArray(selectedCalendarIds) && selectedCalendarIds.length > 0) {
             const placeholders = selectedCalendarIds.map(() => '?').join(',');
@@ -75,31 +93,30 @@ const getUnifiedFeed = async ({
             )
             WHERE ce.deleted_at IS NULL
               AND c.organization_id = ?
-              AND ce.start_time <= ? 
-              AND ce.end_time >= ?
+              AND (
+                  ((ce.is_recurring = 0 OR ce.is_recurring IS NULL) AND ce.start_time <= ? AND ce.end_time >= ?)
+                  OR
+                  (ce.is_recurring = 1 AND ce.start_time <= ? AND DATE_ADD(ce.start_time, INTERVAL 365 DAY) >= ?)
+              )
               ${calIdFilter}
-        `, [userId, userId, userDepartmentId || -1, organizationId, endStr, startStr, ...(selectedCalendarIds && Array.isArray(selectedCalendarIds) && selectedCalendarIds.length > 0 ? selectedCalendarIds : [])]);
+        `, calParams);
 
         for (const evt of events) {
             const isFreeBusyOnly = evt.effective_permission === 'free_busy_only' && evt.creator_id !== userId;
 
-            items.push({
-                id: `event_${evt.id}`,
+            const baseItem = {
                 sourceType: 'event',
                 sourceId: evt.id,
                 title: isFreeBusyOnly ? 'Busy' : evt.title,
                 description: isFreeBusyOnly ? null : evt.description,
                 location: isFreeBusyOnly ? null : evt.location,
                 meetingUrl: isFreeBusyOnly ? null : evt.meeting_url,
-                startTime: toISO(evt.start_time),
-                endTime: toISO(evt.end_time),
                 isAllDay: Boolean(evt.is_all_day),
                 color: evt.color_override || evt.calendar_color || '#2878C7',
                 category: evt.category || 'general',
                 isReadOnly: evt.effective_permission === 'free_busy_only' || evt.effective_permission === 'view_details',
                 calendarId: evt.calendar_id,
                 calendarName: evt.calendar_name,
-                isRecurring: Boolean(evt.is_recurring),
                 deepLink: `/calendar?event=${evt.id}`,
                 metadata: {
                     creatorName: isFreeBusyOnly ? null : evt.creator_name,
@@ -108,7 +125,73 @@ const getUnifiedFeed = async ({
                     linkedTaskId: evt.linked_task_id,
                     linkedProjectId: evt.linked_project_id
                 }
-            });
+            };
+
+            if (!evt.is_recurring) {
+                const sIso = toISO(evt.start_time);
+                const eIso = toISO(evt.end_time);
+                items.push({
+                    ...baseItem,
+                    id: `event_${evt.id}`,
+                    startTime: sIso,
+                    endTime: eIso,
+                    startDateStr: toDateStr(evt.start_time) || (sIso ? sIso.slice(0, 10) : startDate),
+                    isRecurring: false,
+                    recurrenceRule: null
+                });
+                continue;
+            }
+
+            // Recurring event expansion
+            let rule = evt.recurrence_rule;
+            if (typeof rule === 'string') {
+                try { rule = JSON.parse(rule); } catch (_) { rule = null; }
+            }
+            const freq = (rule?.freq || 'DAILY').toUpperCase();
+            const origStart = new Date(evt.start_time);
+            const origEnd = new Date(evt.end_time);
+            const durationMs = Math.max(0, origEnd.getTime() - origStart.getTime());
+
+            // Determine maximum occurrences: at least 30 days for daily
+            let maxOccurrences = 30;
+            if (freq === 'DAILY') {
+                maxOccurrences = Math.max(30, rule?.count || 60);
+                if (rule?.until) {
+                    const untilDays = Math.ceil((new Date(rule.until).getTime() - origStart.getTime()) / (24 * 60 * 60 * 1000));
+                    maxOccurrences = Math.max(30, untilDays);
+                }
+            } else if (freq === 'WEEKLY') {
+                maxOccurrences = Math.max(12, rule?.count || 26);
+            } else if (freq === 'MONTHLY') {
+                maxOccurrences = Math.max(6, rule?.count || 12);
+            }
+
+            for (let i = 0; i < maxOccurrences; i++) {
+                const occStart = new Date(origStart);
+                if (freq === 'DAILY') {
+                    occStart.setDate(origStart.getDate() + i);
+                } else if (freq === 'WEEKLY') {
+                    occStart.setDate(origStart.getDate() + (i * 7));
+                } else if (freq === 'MONTHLY') {
+                    occStart.setMonth(origStart.getMonth() + i);
+                }
+
+                const occEnd = new Date(occStart.getTime() + durationMs);
+                const occDateStr = toDateStr(occStart);
+                if (!occDateStr) continue;
+
+                if (occDateStr >= startDate && occDateStr <= endDate) {
+                    items.push({
+                        ...baseItem,
+                        id: `event_${evt.id}_${occDateStr}`,
+                        startTime: toISO(occStart),
+                        endTime: toISO(occEnd),
+                        startDateStr: occDateStr,
+                        isRecurring: true,
+                        recurrenceRule: rule || { freq }
+                    });
+                }
+            }
         }
     }
 
@@ -174,6 +257,7 @@ const getUnifiedFeed = async ({
             SELECT 
                 t.id, t.task_code, t.title, t.description, t.status, t.priority,
                 t.start_date, t.due_date, t.owner_id,
+                t.is_recurring, t.recurrence_rule,
                 p.name as project_name, p.code as project_code,
                 u.name as owner_name
             FROM tasks t
@@ -184,13 +268,25 @@ const getUnifiedFeed = async ({
               AND t.status != 'cancelled'
               AND (t.owner_id = ? OR t.assigned_team_id IS NOT NULL)
               AND (
-                  (t.due_date IS NOT NULL AND t.due_date BETWEEN ? AND ?)
-                  OR (t.start_date IS NOT NULL AND t.start_date BETWEEN ? AND ?)
+                  ((t.is_recurring = 0 OR t.is_recurring IS NULL) AND (
+                      (t.due_date IS NOT NULL AND t.due_date BETWEEN ? AND ?)
+                      OR (t.start_date IS NOT NULL AND t.start_date BETWEEN ? AND ?)
+                  ))
+                  OR
+                  (t.is_recurring = 1 AND (
+                      (t.start_date IS NOT NULL AND t.start_date <= ? AND DATE_ADD(t.start_date, INTERVAL 365 DAY) >= ?)
+                      OR (t.due_date IS NOT NULL AND t.due_date <= ? AND DATE_ADD(t.due_date, INTERVAL 365 DAY) >= ?)
+                  ))
               )
-        `, [organizationId, userId, startStr, endStr, startStr, endStr]);
+        `, [
+            organizationId, userId,
+            startStr, endStr, startStr, endStr,
+            endStr, startStr, endStr, startStr
+        ]);
 
         for (const t of tasks) {
-            const dueDate = t.due_date ? toISO(t.due_date) : toISO(t.start_date);
+            const rawDate = t.due_date || t.start_date;
+            if (!rawDate) continue;
             const isCompleted = t.status === 'done';
 
             // Priority-based accent color
@@ -201,16 +297,13 @@ const getUnifiedFeed = async ({
                 else taskColor = '#3B82F6'; // Blue
             }
 
-            items.push({
-                id: `task_${t.id}`,
+            const baseTaskItem = {
                 sourceType: 'task',
                 sourceId: t.id,
                 title: `[${t.task_code}] ${t.title}`,
                 description: t.description,
                 location: t.project_name ? `Project: ${t.project_name}` : null,
                 meetingUrl: null,
-                startTime: dueDate,
-                endTime: dueDate,
                 isAllDay: true,
                 color: taskColor,
                 category: 'task',
@@ -224,7 +317,68 @@ const getUnifiedFeed = async ({
                     projectName: t.project_name,
                     isCompleted
                 }
-            });
+            };
+
+            if (!t.is_recurring) {
+                const dueDateIso = toISO(rawDate);
+                items.push({
+                    ...baseTaskItem,
+                    id: `task_${t.id}`,
+                    startTime: dueDateIso,
+                    endTime: dueDateIso,
+                    startDateStr: toDateStr(rawDate) || (dueDateIso ? dueDateIso.slice(0, 10) : startDate),
+                    isRecurring: false,
+                    recurrenceRule: null
+                });
+                continue;
+            }
+
+            // Recurring task expansion (at least 30 days for daily)
+            let rule = t.recurrence_rule;
+            if (typeof rule === 'string') {
+                try { rule = JSON.parse(rule); } catch (_) { rule = null; }
+            }
+            const freq = (rule?.freq || 'DAILY').toUpperCase();
+            const origStart = new Date(rawDate);
+            let maxOccurrences = 30;
+            if (freq === 'DAILY') {
+                maxOccurrences = Math.max(30, rule?.count || 60);
+                if (rule?.until) {
+                    const untilDays = Math.ceil((new Date(rule.until).getTime() - origStart.getTime()) / (24 * 60 * 60 * 1000));
+                    maxOccurrences = Math.max(30, untilDays);
+                }
+            } else if (freq === 'WEEKLY') {
+                maxOccurrences = Math.max(12, rule?.count || 26);
+            } else if (freq === 'MONTHLY') {
+                maxOccurrences = Math.max(6, rule?.count || 12);
+            }
+
+            for (let i = 0; i < maxOccurrences; i++) {
+                const occStart = new Date(origStart);
+                if (freq === 'DAILY') {
+                    occStart.setDate(origStart.getDate() + i);
+                } else if (freq === 'WEEKLY') {
+                    occStart.setDate(origStart.getDate() + (i * 7));
+                } else if (freq === 'MONTHLY') {
+                    occStart.setMonth(origStart.getMonth() + i);
+                }
+
+                const occDateStr = toDateStr(occStart);
+                if (!occDateStr) continue;
+
+                if (occDateStr >= startDate && occDateStr <= endDate) {
+                    const occIso = toISO(occStart);
+                    items.push({
+                        ...baseTaskItem,
+                        id: `task_${t.id}_${occDateStr}`,
+                        startTime: occIso,
+                        endTime: occIso,
+                        startDateStr: occDateStr,
+                        isRecurring: true,
+                        recurrenceRule: rule || { freq }
+                    });
+                }
+            }
         }
     }
 
@@ -354,13 +508,18 @@ const checkAvailability = async ({
             'event' as conflict_type,
             ce.title,
             ce.start_time,
-            ce.end_time
+            ce.end_time,
+            ce.is_recurring,
+            ce.recurrence_rule
         FROM users u
         JOIN calendar_event_attendees cea ON u.id = cea.user_id AND cea.rsvp_status != 'declined'
         JOIN calendar_events ce ON cea.event_id = ce.id AND ce.deleted_at IS NULL
         WHERE u.id IN (${placeholders})
-          AND ce.start_time < ? 
-          AND ce.end_time > ?
+          AND (
+              ((ce.is_recurring = 0 OR ce.is_recurring IS NULL) AND ce.start_time < ? AND ce.end_time > ?)
+              OR
+              (ce.is_recurring = 1 AND ce.start_time <= ? AND DATE_ADD(ce.start_time, INTERVAL 365 DAY) >= ?)
+          )
 
         UNION ALL
 
@@ -371,7 +530,9 @@ const checkAvailability = async ({
             'meeting' as conflict_type,
             m.title,
             m.scheduled_start as start_time,
-            COALESCE(m.scheduled_end, DATE_ADD(m.scheduled_start, INTERVAL 1 HOUR)) as end_time
+            COALESCE(m.scheduled_end, DATE_ADD(m.scheduled_start, INTERVAL 1 HOUR)) as end_time,
+            0 as is_recurring,
+            NULL as recurrence_rule
         FROM users u
         LEFT JOIN meeting_participants mp ON u.id = mp.user_id
         JOIN meetings m ON (m.host_id = u.id OR mp.meeting_id = m.id)
@@ -380,12 +541,24 @@ const checkAvailability = async ({
           AND m.scheduled_start < ?
           AND COALESCE(m.scheduled_end, DATE_ADD(m.scheduled_start, INTERVAL 1 HOUR)) > ?
     `, [
-        ...attendeeUserIds, endStr, startStr,
+        ...attendeeUserIds, endStr, startStr, endStr, startStr,
         ...attendeeUserIds, endStr, startStr
     ]);
 
     const conflictingMap = new Map();
     for (const c of conflicts) {
+        if (c.is_recurring) {
+            const evtStart = new Date(c.start_time);
+            const evtEnd = new Date(c.end_time);
+            const diffDays = Math.floor((start.getTime() - evtStart.getTime()) / (24 * 60 * 60 * 1000));
+            if (diffDays < 0 || diffDays > 60) continue;
+            const targetStartMins = start.getHours() * 60 + start.getMinutes();
+            const targetEndMins = end.getHours() * 60 + end.getMinutes();
+            const evtStartMins = evtStart.getHours() * 60 + evtStart.getMinutes();
+            const evtEndMins = evtEnd.getHours() * 60 + evtEnd.getMinutes();
+            if (targetStartMins >= evtEndMins || targetEndMins <= evtStartMins) continue;
+        }
+
         if (!conflictingMap.has(c.user_id)) {
             conflictingMap.set(c.user_id, {
                 userId: c.user_id,

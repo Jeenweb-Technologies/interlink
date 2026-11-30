@@ -72,7 +72,7 @@ export default function CalendarPage() {
             // Day or Agenda
             return {
                 startDate: new Date(currentDate.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-                endDate: new Date(currentDate.getTime() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+                endDate: new Date(currentDate.getTime() + 35 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
             };
         }
     }, [currentDate, currentView]);
@@ -193,7 +193,26 @@ export default function CalendarPage() {
         setIsEventModalOpen(true);
     };
 
-    const monthTitle = currentDate.toLocaleString("default", { month: "long", year: "numeric" });
+    const monthTitle = useMemo(() => {
+        if (currentView === "day") {
+            return currentDate.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+        }
+        return currentDate.toLocaleString("default", { month: "long", year: "numeric" });
+    }, [currentDate, currentView]);
+
+    const activeDateStr = useMemo(() => {
+        const y = currentDate.getFullYear();
+        const m = String(currentDate.getMonth() + 1).padStart(2, '0');
+        const d = String(currentDate.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }, [currentDate]);
+
+    const displayedAgendaItems = useMemo(() => {
+        if (currentView === "day") {
+            return feedItems.filter(item => (item.startDateStr || item.startTime?.slice(0, 10)) === activeDateStr);
+        }
+        return feedItems;
+    }, [currentView, feedItems, activeDateStr]);
 
     // Month Grid Generator
     const monthGridData = useMemo(() => {
@@ -226,7 +245,7 @@ export default function CalendarPage() {
             const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
             const dayItems = feedItems.filter(item => {
                 if (!item.startTime) return false;
-                const itemDateStr = item.startTime.slice(0, 10);
+                const itemDateStr = item.startDateStr || item.startTime.slice(0, 10);
                 return itemDateStr === dateStr;
             });
 
@@ -268,7 +287,7 @@ export default function CalendarPage() {
             const d = new Date(start);
             d.setDate(d.getDate() + i);
             const dateStr = d.toISOString().slice(0, 10);
-            const dayItems = feedItems.filter(item => item.startTime?.slice(0, 10) === dateStr);
+            const dayItems = feedItems.filter(item => (item.startDateStr || item.startTime?.slice(0, 10)) === dateStr);
 
             days.push({
                 date: d,
@@ -392,7 +411,7 @@ export default function CalendarPage() {
                                     autoFocus
                                 />
                                 <div className="flex items-center justify-between">
-                                    <div className="flex gap-1">
+                                    <div className="flex items-center gap-2.5">
                                         {["#2878C7", "#10B981", "#8B5CF6", "#F59E0B"].map((c) => (
                                             <button
                                                 key={c}
@@ -633,14 +652,20 @@ export default function CalendarPage() {
                     {(currentView === "day" || currentView === "agenda") && (
                         <div className="flex-1 bg-white rounded-2xl border border-slate-200 shadow-xs p-6 overflow-y-auto space-y-4">
                             <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider mb-2">
-                                Scheduled Agenda
+                                {currentView === "day"
+                                    ? `Daily Schedule - ${currentDate.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}`
+                                    : "Scheduled Agenda"}
                             </h3>
-                            {feedItems.length === 0 ? (
+                            {displayedAgendaItems.length === 0 ? (
                                 <div className="py-16 text-center space-y-3">
                                     <i className="fa-regular fa-calendar-xmark text-4xl text-slate-300"></i>
-                                    <p className="text-sm font-semibold text-slate-500">No events or deadlines scheduled for this period.</p>
+                                    <p className="text-sm font-semibold text-slate-500">
+                                        {currentView === "day"
+                                            ? "No events or deadlines scheduled for this day."
+                                            : "No events or deadlines scheduled for this period."}
+                                    </p>
                                     <button
-                                        onClick={() => handleOpenCreateEvent()}
+                                        onClick={() => handleOpenCreateEvent(activeDateStr)}
                                         className="px-4 py-2 bg-[#17365D] text-white text-xs font-bold rounded-xl shadow-xs"
                                     >
                                         Schedule an Event
@@ -648,7 +673,7 @@ export default function CalendarPage() {
                                 </div>
                             ) : (
                                 <div className="space-y-3">
-                                    {feedItems.map((item) => (
+                                    {displayedAgendaItems.map((item) => (
                                         <div
                                             key={item.id}
                                             onClick={() => handleOpenEditEvent(item)}
