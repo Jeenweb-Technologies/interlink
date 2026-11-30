@@ -36,7 +36,8 @@ const login = async (req, res) => {
         }
 
         // Find User
-        const user = await findUserByUsername(username);
+        const cleanUsername = String(username || "").trim();
+        const user = await findUserByUsername(cleanUsername);
         if (!user) {
             return res.status(404).json({
                 success: false,
