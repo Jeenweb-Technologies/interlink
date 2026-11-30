@@ -12,7 +12,8 @@ export default function AssigneeMultiSelect({
     companies = [],
     departments = [],
     label = "Assignees",
-    placeholder = "Select assignees..."
+    placeholder = "Select assignees...",
+    disabled = false
 }) {
     const [isOpen, setIsOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
@@ -182,11 +183,15 @@ export default function AssigneeMultiSelect({
 
             {/* Trigger Button & Selected Chips View */}
             <div
-                onClick={() => setIsOpen(!isOpen)}
-                className={`w-full min-h-[42px] px-3 py-1.5 bg-white border rounded-xl text-left cursor-pointer transition-all flex items-center justify-between gap-2 shadow-2xs ${
-                    isOpen
-                        ? "border-[#2878C7] ring-2 ring-blue-500/20 shadow-sm"
-                        : "border-slate-200 hover:border-slate-300"
+                onClick={() => !disabled && setIsOpen(!isOpen)}
+                className={`w-full min-h-[42px] px-3 py-1.5 rounded-xl text-left transition-all flex items-center justify-between gap-2 shadow-2xs ${
+                    disabled
+                        ? "bg-slate-100 border border-slate-200 cursor-not-allowed opacity-70"
+                        : `bg-white cursor-pointer border ${
+                              isOpen
+                                  ? "border-[#2878C7] ring-2 ring-blue-500/20 shadow-sm"
+                                  : "border-slate-200 hover:border-slate-300"
+                          }`
                 }`}
             >
                 {selectedUsers.length === 0 ? (

@@ -123,7 +123,7 @@ export default function ProjectWorkspacePage() {
             const [pRes, tRes, mRes] = await Promise.all([
                 getProjectById(id),
                 getTasks({ project_id: id }),
-                getTaskMetadata()
+                getTaskMetadata({ project_id: id })
             ]);
 
             if (pRes.data?.success) {

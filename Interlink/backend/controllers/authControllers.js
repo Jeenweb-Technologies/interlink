@@ -434,8 +434,10 @@ const getMyPermissions = async (req, res) => {
 
 const getActiveUsersController = async (req, res) => {
     try {
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        const companyId = req.user?.company_id || 1;
         const { getAllUsers } = require("../models/userModel.js");
-        const users = await getAllUsers(false);
+        const users = await getAllUsers(false, tenantId, companyId);
         const mapped = users.map(u => ({
             id: u.id,
             name: u.name,
