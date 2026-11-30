@@ -199,9 +199,6 @@ export default function PollsSurveysPage() {
                             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
                                 Polls &amp; Surveys Hub
                             </h1>
-                            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                                Collect employee feedback, vote on team initiatives, and inspect anonymous or identified results
-                            </p>
                         </div>
 
                         <div className="flex items-center gap-2.5">
