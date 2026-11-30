@@ -30,6 +30,8 @@ import AttendancePage from "./pages/attendance/AttendancePage";
 import TimesheetsPage from "./pages/timesheets/TimesheetsPage";
 import CalendarPage from "./pages/calendar/CalendarPage";
 import ReminderCenterPage from "./pages/reminders/ReminderCenterPage";
+import AnnouncementsPage from "./pages/announcements/AnnouncementsPage";
+import PollsSurveysPage from "./pages/polls/PollsSurveysPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
 
@@ -149,6 +151,16 @@ export default function AppRoutes() {
                     <Route
                         path="/reminders"
                         element={<ReminderCenterPage />}
+                    />
+
+                    <Route
+                        path="/announcements"
+                        element={<AnnouncementsPage />}
+                    />
+
+                    <Route
+                        path="/polls"
+                        element={<PollsSurveysPage />}
                     />
 
                     <Route

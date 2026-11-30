@@ -242,7 +242,7 @@ exports.getTasks = async (req, res) => {
         const [tasks] = await db.execute(query, params);
 
         if (tasks.length === 0) {
-            return res.status(200).json({ success: true, data: [] });
+            return res.status(200).json({ success: true, data: [], tasks: [] });
         }
 
         const taskIds = tasks.map(t => t.id);
@@ -307,7 +307,7 @@ exports.getTasks = async (req, res) => {
             };
         });
 
-        res.status(200).json({ success: true, data: enrichedTasks });
+        res.status(200).json({ success: true, data: enrichedTasks, tasks: enrichedTasks });
     } catch (error) {
         console.error("getTasks error:", error);
         res.status(500).json({ success: false, message: "Error loading tasks", error: error.message });
@@ -523,9 +523,41 @@ exports.createTask = async (req, res) => {
 
         const taskId = result.insertId;
 
-        // Assignees
+        // Assignees (only assign members under the project if project_id is present)
         if (Array.isArray(assignees) && assignees.length > 0) {
-            for (const uid of assignees) {
+            let validAssignees = assignees;
+            if (project_id) {
+                const [validRows] = await db.execute(`
+                    SELECT DISTINCT u.id 
+                    FROM users u
+                    JOIN projects p ON p.id = ? AND p.tenant_id = ? AND p.deleted_at IS NULL
+                    LEFT JOIN project_members pm ON pm.user_id = u.id AND pm.project_id = p.id
+                    WHERE (
+                        pm.project_id = p.id 
+                        OR p.owner_id = u.id 
+                        OR p.sponsor_id = u.id
+                        OR (p.parent_project_id IS NOT NULL AND (
+                            u.id IN (SELECT user_id FROM project_members WHERE project_id = p.parent_project_id)
+                            OR u.id = (SELECT owner_id FROM projects WHERE id = p.parent_project_id)
+                            OR u.id = (SELECT sponsor_id FROM projects WHERE id = p.parent_project_id)
+                        ))
+                    )
+                    AND u.organization_id = p.tenant_id
+                    AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id))
+                    AND u.active = 1
+                `, [project_id, tenantId]);
+                const validSet = new Set(validRows.map(r => Number(r.id)));
+                validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
+            } else {
+                const [validRows] = await db.execute(`
+                    SELECT id FROM users 
+                    WHERE organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+                `, [tenantId, companyId, companyId]);
+                const validSet = new Set(validRows.map(r => Number(r.id)));
+                validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
+            }
+
+            for (const uid of validAssignees) {
                 await db.execute("INSERT IGNORE INTO task_assignees (task_id, user_id) VALUES (?, ?)", [taskId, uid]);
             }
         }
@@ -682,7 +714,40 @@ exports.updateTask = async (req, res) => {
         // Update assignees if provided
         if (Array.isArray(assignees)) {
             await db.execute("DELETE FROM task_assignees WHERE task_id = ?", [id]);
-            for (const uid of assignees) {
+            const effectiveProjId = project_id !== undefined ? project_id : prev.project_id;
+            let validAssignees = assignees;
+            if (effectiveProjId) {
+                const [validRows] = await db.execute(`
+                    SELECT DISTINCT u.id 
+                    FROM users u
+                    JOIN projects p ON p.id = ? AND p.tenant_id = ? AND p.deleted_at IS NULL
+                    LEFT JOIN project_members pm ON pm.user_id = u.id AND pm.project_id = p.id
+                    WHERE (
+                        pm.project_id = p.id 
+                        OR p.owner_id = u.id 
+                        OR p.sponsor_id = u.id
+                        OR (p.parent_project_id IS NOT NULL AND (
+                            u.id IN (SELECT user_id FROM project_members WHERE project_id = p.parent_project_id)
+                            OR u.id = (SELECT owner_id FROM projects WHERE id = p.parent_project_id)
+                            OR u.id = (SELECT sponsor_id FROM projects WHERE id = p.parent_project_id)
+                        ))
+                    )
+                    AND u.organization_id = p.tenant_id
+                    AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id))
+                    AND u.active = 1
+                `, [effectiveProjId, tenantId]);
+                const validSet = new Set(validRows.map(r => Number(r.id)));
+                validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
+            } else {
+                const [validRows] = await db.execute(`
+                    SELECT id FROM users 
+                    WHERE organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+                `, [tenantId, companyId, companyId]);
+                const validSet = new Set(validRows.map(r => Number(r.id)));
+                validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
+            }
+
+            for (const uid of validAssignees) {
                 await db.execute("INSERT IGNORE INTO task_assignees (task_id, user_id) VALUES (?, ?)", [id, uid]);
             }
         }
@@ -1239,11 +1304,12 @@ exports.deleteTimeEntry = async (req, res) => {
 // GET /api/tasks/metadata - Dropdown options for projects, users, labels (scoped to company)
 exports.getTaskMetadata = async (req, res) => {
     try {
-        const tenantId = req.user?.organization_id || 1;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
         const companyId = req.user?.company_id || 1;
         const userId = req.user?.id || 1;
         const userRole = (req.user?.role || "").toLowerCase();
         const isAdmin = userRole === "admin" || userRole === "super admin" || userRole === "super_admin" || userRole === "developer";
+        const { project_id } = req.query;
 
         let projectsQuery = "SELECT id, name, code, status FROM projects WHERE deleted_at IS NULL AND tenant_id = ? AND company_id = ?";
         const projectsParams = [tenantId, companyId];
@@ -1253,26 +1319,85 @@ exports.getTaskMetadata = async (req, res) => {
         }
         projectsQuery += " ORDER BY name ASC";
         const [projects] = await db.execute(projectsQuery, projectsParams);
-        const [users] = await db.execute(`
-            SELECT 
-                u.id, u.name, u.username, u.email, u.role, u.company_id, u.department_id,
-                COALESCE(c.name, 'Default Company') as company_name,
-                COALESCE(dept.department_name, 'General') as department_name
-            FROM users u
-            LEFT JOIN companies c ON u.company_id = c.id
-            LEFT JOIN departments dept ON u.department_id = dept.id
-            WHERE u.active = 1
-            ORDER BY u.name ASC
-        `);
-        const [labels] = await db.execute("SELECT id, name, color FROM task_labels ORDER BY name ASC");
-        const [companies] = await db.execute("SELECT id, name FROM companies ORDER BY name ASC");
-        const [departments] = await db.execute("SELECT id, department_name FROM departments ORDER BY department_name ASC");
+
+        let users;
+        if (project_id) {
+            const [projUsers] = await db.execute(`
+                SELECT DISTINCT 
+                    u.id, u.name, u.username, u.email, u.role, u.company_id, u.department_id,
+                    COALESCE(c.name, 'Default Company') as company_name,
+                    COALESCE(dept.department_name, 'General') as department_name,
+                    COALESCE(pm.role, CASE WHEN p.owner_id = u.id THEN 'project_manager' WHEN p.sponsor_id = u.id THEN 'sponsor' ELSE 'contributor' END) as project_role
+                FROM users u
+                JOIN projects p ON p.id = ? AND p.tenant_id = ? AND p.deleted_at IS NULL
+                LEFT JOIN project_members pm ON pm.user_id = u.id AND pm.project_id = p.id
+                LEFT JOIN companies c ON u.company_id = c.id
+                LEFT JOIN departments dept ON u.department_id = dept.id
+                WHERE (
+                    pm.project_id = p.id 
+                    OR p.owner_id = u.id 
+                    OR p.sponsor_id = u.id
+                    OR (p.parent_project_id IS NOT NULL AND (
+                        u.id IN (SELECT user_id FROM project_members WHERE project_id = p.parent_project_id)
+                        OR u.id = (SELECT owner_id FROM projects WHERE id = p.parent_project_id)
+                        OR u.id = (SELECT sponsor_id FROM projects WHERE id = p.parent_project_id)
+                    ))
+                )
+                AND u.organization_id = p.tenant_id
+                AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id))
+                AND u.active = 1
+                ORDER BY u.name ASC
+            `, [project_id, tenantId]);
+            users = projUsers;
+        } else {
+            const [compUsers] = await db.execute(`
+                SELECT 
+                    u.id, u.name, u.username, u.email, u.role, u.company_id, u.department_id,
+                    COALESCE(c.name, 'Default Company') as company_name,
+                    COALESCE(dept.department_name, 'General') as department_name
+                FROM users u
+                LEFT JOIN companies c ON u.company_id = c.id
+                LEFT JOIN departments dept ON u.department_id = dept.id
+                WHERE u.active = 1
+                  AND u.organization_id = ?
+                  AND (u.company_id = ? OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = ?))
+                ORDER BY u.name ASC
+            `, [tenantId, companyId, companyId]);
+            users = compUsers;
+        }
+
+        // Project members mapping across accessible projects (strictly verified to project's tenant and company)
+        const [projectMembers] = await db.execute(`
+            SELECT pm.project_id, pm.user_id 
+            FROM project_members pm
+            JOIN projects p ON pm.project_id = p.id
+            JOIN users u ON pm.user_id = u.id
+            WHERE p.deleted_at IS NULL AND p.tenant_id = ? AND p.company_id = ?
+              AND u.organization_id = p.tenant_id AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id)) AND u.active = 1
+            UNION
+            SELECT p.id as project_id, p.owner_id as user_id
+            FROM projects p
+            JOIN users u ON p.owner_id = u.id
+            WHERE p.deleted_at IS NULL AND p.tenant_id = ? AND p.company_id = ?
+              AND u.organization_id = p.tenant_id AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id)) AND u.active = 1
+            UNION
+            SELECT p.id as project_id, p.sponsor_id as user_id
+            FROM projects p
+            JOIN users u ON p.sponsor_id = u.id
+            WHERE p.deleted_at IS NULL AND p.tenant_id = ? AND p.company_id = ? AND p.sponsor_id IS NOT NULL
+              AND u.organization_id = p.tenant_id AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id)) AND u.active = 1
+        `, [tenantId, companyId, tenantId, companyId, tenantId, companyId]);
+
+        const [labels] = await db.execute("SELECT id, name, color FROM task_labels WHERE tenant_id = ? ORDER BY name ASC", [tenantId]);
+        const [companies] = await db.execute("SELECT id, name FROM companies WHERE organization_id = ? ORDER BY name ASC", [tenantId]);
+        const [departments] = await db.execute("SELECT id, department_name FROM departments WHERE company_id = ? ORDER BY department_name ASC", [companyId]);
 
         res.status(200).json({
             success: true,
             data: {
                 projects,
                 users,
+                project_members: projectMembers,
                 labels,
                 companies,
                 departments,

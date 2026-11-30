@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
@@ -41,6 +41,30 @@ export default function TasksPage() {
     const [dueFilter, setDueFilter] = useState("");
     const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
     const filterDropdownRef = useRef(null);
+
+    // Filter available assignees dropdown when a specific project is selected
+    const filteredAssigneesForFilter = useMemo(() => {
+        if (!metadata.users) return [];
+        if (!selectedProject) {
+            return metadata.users;
+        }
+        const memberSet = new Set(
+            (metadata.project_members || [])
+                .filter((pm) => Number(pm.project_id) === Number(selectedProject))
+                .map((pm) => Number(pm.user_id))
+        );
+        return metadata.users.filter((u) => memberSet.has(Number(u.id)));
+    }, [selectedProject, metadata.users, metadata.project_members]);
+
+    useEffect(() => {
+        if (selectedProject) {
+            setSelectedAssignee((prev) => {
+                if (!prev) return "";
+                const isValid = filteredAssigneesForFilter.some((u) => Number(u.id) === Number(prev));
+                return isValid ? prev : "";
+            });
+        }
+    }, [selectedProject, filteredAssigneesForFilter]);
 
     // Close filters dropdown on click outside
     useEffect(() => {
@@ -396,7 +420,7 @@ export default function TasksPage() {
                                         className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-hidden focus:border-[#2878C7] cursor-pointer"
                                     >
                                         <option value="">All Assignees</option>
-                                        {metadata.users?.map((u) => (
+                                        {filteredAssigneesForFilter.map((u) => (
                                             <option key={u.id} value={u.id}>
                                                 {u.name} {u.company_name ? `(${u.company_name}${u.department_name ? ` - ${u.department_name}` : ''})` : ''}
                                             </option>

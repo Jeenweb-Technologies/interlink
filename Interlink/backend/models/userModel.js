@@ -176,8 +176,8 @@ const getAllUsers = async (includeInactive = false, organizationId = null, compa
         params.push(organizationId);
     }
     if (companyId) {
-        whereClauses.push('u.company_id = ?');
-        params.push(companyId);
+        whereClauses.push('(u.company_id = ? OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = ?))');
+        params.push(companyId, companyId);
     }
 
     const whereSQL = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';

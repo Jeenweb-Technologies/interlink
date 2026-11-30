@@ -34,14 +34,39 @@ const checkAndAutoEndMeeting = (roomCode) => {
     }, 5000);
 };
 
-const initSocket = (server) => {
+const initSocket = (server, app) => {
+    // Intercept and normalize /api/socket.io to /socket.io so Socket.IO works behind Passenger /api mount
+    if (server) {
+        server.prependListener("request", (req, res) => {
+            if (req.url && req.url.startsWith("/api/socket.io")) {
+                req.url = req.url.replace(/^\/api\/socket\.io/, "/socket.io");
+            }
+        });
+
+        server.prependListener("upgrade", (req, socket, head) => {
+            if (req.url && req.url.startsWith("/api/socket.io")) {
+                req.url = req.url.replace(/^\/api\/socket\.io/, "/socket.io");
+            }
+        });
+    }
+
     io = new Server(server, {
         cors: {
             origin: (origin, callback) => callback(null, true),
             credentials: true,
             methods: ["GET", "POST"]
-        }
+        },
+        transports: ["polling", "websocket"],
+        allowEIO3: true
     });
+
+    // Directly bind /api/socket.io and /socket.io in Express for cPanel / Passenger environments
+    if (app) {
+        app.use(["/api/socket.io", "/socket.io"], (req, res) => {
+            req.url = (req.originalUrl || req.url).replace(/^.*\/socket\.io/, "/socket.io");
+            io.engine.handleRequest(req, res);
+        });
+    }
 
     // Authentication middleware
     io.use((socket, next) => {
@@ -172,25 +197,25 @@ const initSocket = (server) => {
                     ...(participant || {}),
                     socketId: socket.id,
                     id: participant?.id || (socket.user?.id ? `user_${socket.user.id}` : socket.id),
+                    user_id: socket.user?.id || (typeof participant?.id === "string" && participant.id.startsWith("user_") ? Number(participant.id.replace("user_", "")) : undefined),
                     name: participant?.name || socket.user?.name || "Participant"
                 };
 
-                // Find existing peers already in this meeting room (excluding self)
+                // Find existing peers already in this meeting room (excluding self and deduplicating by peer identity)
                 const existingPeers = [];
+                const seenPeerKeys = new Set();
                 const room = io.sockets.adapter.rooms.get(roomKey);
                 if (room) {
                     for (const sId of room) {
                         if (sId !== socket.id) {
                             const peerSocket = io.sockets.sockets.get(sId);
-                            if (peerSocket && peerSocket.meetingParticipant) {
+                            const peerPart = peerSocket?.meetingParticipant || { socketId: sId, name: "Participant" };
+                            const peerKey = peerPart.id || sId;
+                            if (!seenPeerKeys.has(peerKey)) {
+                                seenPeerKeys.add(peerKey);
                                 existingPeers.push({
                                     socketId: sId,
-                                    participant: peerSocket.meetingParticipant
-                                });
-                            } else {
-                                existingPeers.push({
-                                    socketId: sId,
-                                    participant: { socketId: sId, name: "Participant" }
+                                    participant: peerPart
                                 });
                             }
                         }
