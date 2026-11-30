@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { getMeetingDetails, getMeetingToken, joinMeetingLobby } from "../../api/meetingApi";
+import { getMeetingDetails, getMeetingToken, joinMeetingLobby, cancelMeeting } from "../../api/meetingApi";
 import { getMeetingSocket } from "../../utils/meetingSocket";
 
 export default function PreJoinRoom() {
@@ -19,6 +19,7 @@ export default function PreJoinRoom() {
     const [guestEmail, setGuestEmail] = useState(user.email || "");
     const [passcode, setPasscode] = useState("");
     const [requiresPasscode, setRequiresPasscode] = useState(false);
+    const [isMeetingEnded, setIsMeetingEnded] = useState(false);
 
     // Media Hardware State
     const [videoDevices, setVideoDevices] = useState([]);
@@ -30,7 +31,6 @@ export default function PreJoinRoom() {
 
     const [isMicMuted, setIsMicMuted] = useState(false);
     const [isCamOff, setIsCamOff] = useState(false);
-    const [micVolume, setMicVolume] = useState(0);
 
     // Lobby / Waiting Room State
     const [isWaitingInLobby, setIsWaitingInLobby] = useState(false);
@@ -42,7 +42,37 @@ export default function PreJoinRoom() {
     const audioContextRef = useRef(null);
     const analyserRef = useRef(null);
     const animationFrameRef = useRef(null);
+    const volumeBarRef = useRef(null);
     const socketRef = useRef(null);
+    const hasJoinedRef = useRef(false);
+    const meetingRef = useRef(null);
+    const userRef = useRef(user);
+
+    useEffect(() => {
+        meetingRef.current = meeting;
+    }, [meeting]);
+
+    useEffect(() => {
+        userRef.current = user;
+    }, [user]);
+
+    // If host unmounts/navigates away from an instant meeting before joining, cancel it
+    useEffect(() => {
+        return () => {
+            const currentMeeting = meetingRef.current;
+            const currentUser = userRef.current;
+            if (
+                currentMeeting &&
+                currentUser?.id &&
+                currentMeeting.host_id === currentUser.id &&
+                currentMeeting.meeting_type === "instant" &&
+                !hasJoinedRef.current
+            ) {
+                hasJoinedRef.current = true;
+                cancelMeeting(roomCode).catch(() => {});
+            }
+        };
+    }, [roomCode]);
 
     // 1. Fetch meeting info
     useEffect(() => {
@@ -53,8 +83,16 @@ export default function PreJoinRoom() {
             .then((res) => {
                 if (!mounted) return;
                 if (res.data?.success && res.data.meeting) {
-                    setMeeting(res.data.meeting);
-                    if (res.data.meeting.passcode && (!user.id || user.id !== res.data.meeting.host_id)) {
+                    const m = res.data.meeting;
+                    setMeeting(m);
+                    if (m.status === "ended" || m.status === "cancelled") {
+                        setIsMeetingEnded(true);
+                        if (streamRef.current) {
+                            streamRef.current.getTracks().forEach((t) => t.stop());
+                        }
+                        return;
+                    }
+                    if (m.passcode && (!user.id || user.id !== m.host_id)) {
                         setRequiresPasscode(true);
                     }
                 } else {
@@ -75,21 +113,60 @@ export default function PreJoinRoom() {
 
     // 2. Hardware Enumerate & Stream Initialization
     const initMediaDevices = useCallback(async () => {
+        if (isMeetingEnded) return;
         try {
             // Stop any previous stream
             if (streamRef.current) {
                 streamRef.current.getTracks().forEach((t) => t.stop());
             }
 
-            const constraints = {
-                video: selectedVideoId ? { deviceId: { exact: selectedVideoId } } : true,
-                audio: selectedAudioInputId ? { deviceId: { exact: selectedAudioInputId } } : true
+            const audioConstraints = {
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+                ...(selectedAudioInputId ? { deviceId: { exact: selectedAudioInputId } } : {})
             };
 
-            const stream = await navigator.mediaDevices.getUserMedia(constraints);
+            const constraints = {
+                video: selectedVideoId ? { deviceId: { exact: selectedVideoId } } : true,
+                audio: audioConstraints
+            };
+
+            let stream = null;
+            let cameraUnavailable = false;
+
+            try {
+                stream = await navigator.mediaDevices.getUserMedia(constraints);
+            } catch (mediaErr) {
+                console.warn("Full media access failed, trying audio-only fallback:", mediaErr);
+                // Windows hardware lock / device busy: fall back to audio only
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia({
+                        video: false,
+                        audio: audioConstraints
+                    });
+                    cameraUnavailable = true;
+                    setIsCamOff(true);
+                    toast("Camera is in use by another tab or app. Joined with audio only.", { icon: "ℹ️", id: "cam-busy" });
+                } catch (audioErr) {
+                    console.warn("Audio access also failed:", audioErr);
+                }
+            }
+
+            if (!stream) {
+                // If neither worked, try enumerating devices anyway so dropdowns work
+                try {
+                    const devices = await navigator.mediaDevices.enumerateDevices();
+                    setVideoDevices(devices.filter((d) => d.kind === "videoinput"));
+                    setAudioInputDevices(devices.filter((d) => d.kind === "audioinput"));
+                    setAudioOutputDevices(devices.filter((d) => d.kind === "audiooutput"));
+                } catch (e) {}
+                return;
+            }
+
             streamRef.current = stream;
 
-            if (videoRef.current) {
+            if (videoRef.current && !cameraUnavailable) {
                 videoRef.current.srcObject = stream;
             }
 
@@ -115,13 +192,17 @@ export default function PreJoinRoom() {
                 const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
                 const updateMeter = () => {
+                    if (!analyserRef.current) return;
                     analyser.getByteFrequencyData(dataArray);
                     let sum = 0;
                     for (let i = 0; i < dataArray.length; i++) {
                         sum += dataArray[i];
                     }
                     const avg = sum / dataArray.length;
-                    setMicVolume(Math.min(100, Math.round((avg / 128) * 100)));
+                    const vol = Math.min(100, Math.round((avg / 128) * 100));
+                    if (volumeBarRef.current) {
+                        volumeBarRef.current.style.width = `${vol}%`;
+                    }
                     animationFrameRef.current = requestAnimationFrame(updateMeter);
                 };
                 updateMeter();
@@ -150,20 +231,46 @@ export default function PreJoinRoom() {
     // Handle Mic Toggle
     const handleToggleMic = () => {
         if (streamRef.current) {
+            const nextMuted = !isMicMuted;
             streamRef.current.getAudioTracks().forEach((track) => {
-                track.enabled = isMicMuted;
+                track.enabled = !nextMuted;
             });
+            if (nextMuted && volumeBarRef.current) {
+                volumeBarRef.current.style.width = "0%";
+            }
         }
         setIsMicMuted(!isMicMuted);
     };
 
     // Handle Cam Toggle
-    const handleToggleCam = () => {
-        if (streamRef.current) {
-            streamRef.current.getVideoTracks().forEach((track) => {
-                track.enabled = isCamOff;
-            });
+    const handleToggleCam = async () => {
+        if (!streamRef.current) return;
+        const videoTracks = streamRef.current.getVideoTracks();
+
+        if (videoTracks.length === 0) {
+            // Attempt to dynamically acquire video track if it wasn't available at first
+            try {
+                const vStream = await navigator.mediaDevices.getUserMedia({
+                    video: selectedVideoId ? { deviceId: { exact: selectedVideoId } } : true
+                });
+                const vTrack = vStream.getVideoTracks()[0];
+                if (vTrack) {
+                    streamRef.current.addTrack(vTrack);
+                    if (videoRef.current) {
+                        videoRef.current.srcObject = streamRef.current;
+                    }
+                    setIsCamOff(false);
+                    toast.success("Camera connected");
+                }
+            } catch (err) {
+                toast.error("Camera is in use by another tab or application.");
+            }
+            return;
         }
+
+        videoTracks.forEach((track) => {
+            track.enabled = isCamOff;
+        });
         setIsCamOff(!isCamOff);
     };
 
@@ -214,6 +321,7 @@ export default function PreJoinRoom() {
                         sessionStorage.setItem(`meeting_token_${roomCode}`, res.data.token);
                         sessionStorage.setItem(`meeting_server_${roomCode}`, res.data.serverUrl);
                     }
+                    hasJoinedRef.current = true;
                     navigate(`/meetings/room/${roomCode}`, {
                         state: {
                             initialMicMuted: isMicMuted,
@@ -223,6 +331,9 @@ export default function PreJoinRoom() {
                             displayName: payload.guest_name
                         }
                     });
+                } else if (res.data?.status === "ended") {
+                    setIsWaitingInLobby(false);
+                    setIsMeetingEnded(true);
                 } else if (res.data?.status === "rejected") {
                     setIsWaitingInLobby(false);
                     toast.error("The host has declined your request to join.");
@@ -257,6 +368,12 @@ export default function PreJoinRoom() {
 
             const res = await getMeetingToken(roomCode, payload);
 
+            if (res.data?.status === "ended") {
+                setIsWaitingInLobby(false);
+                setIsMeetingEnded(true);
+                return;
+            }
+
             if (res.data?.status === "waiting_room") {
                 const myPartId = res.data.participantId;
                 setWaitingParticipantId(myPartId);
@@ -279,6 +396,12 @@ export default function PreJoinRoom() {
                     }
                 });
 
+                socket.off("meeting_ended");
+                socket.on("meeting_ended", () => {
+                    setIsWaitingInLobby(false);
+                    setIsMeetingEnded(true);
+                });
+
                 socket.off("participant_admitted");
                 socket.on("participant_admitted", async (data) => {
                     if (!data.participantId || data.participantId === myPartId) {
@@ -296,7 +419,9 @@ export default function PreJoinRoom() {
                             // proceed with navigation
                         }
 
+                        hasJoinedRef.current = true;
                         navigate(`/meetings/room/${roomCode}`, {
+                            replace: true,
                             state: {
                                 initialMicMuted: isMicMuted,
                                 initialCamOff: isCamOff,
@@ -320,7 +445,9 @@ export default function PreJoinRoom() {
                 sessionStorage.setItem(`meeting_token_${roomCode}`, res.data.token);
                 sessionStorage.setItem(`meeting_server_${roomCode}`, res.data.serverUrl);
 
+                hasJoinedRef.current = true;
                 navigate(`/meetings/room/${roomCode}`, {
+                    replace: true,
                     state: {
                         initialMicMuted: isMicMuted,
                         initialCamOff: isCamOff,
@@ -333,10 +460,47 @@ export default function PreJoinRoom() {
                 toast.error(res.data?.message || "Failed to join meeting");
             }
         } catch (err) {
-            toast.error(err.response?.data?.message || err.message || "Failed to join meeting");
+            const errorMsg = err.response?.data?.message || err.message || "";
+            if (errorMsg.toLowerCase().includes("ended") || err.response?.data?.status === "ended") {
+                setIsMeetingEnded(true);
+                return;
+            }
+            toast.error(errorMsg || "Failed to join meeting");
         } finally {
             setJoining(false);
         }
+    };
+
+    const handleExit = async () => {
+        if (streamRef.current) {
+            streamRef.current.getTracks().forEach((t) => t.stop());
+            streamRef.current = null;
+        }
+        if (animationFrameRef.current) {
+            cancelAnimationFrame(animationFrameRef.current);
+        }
+        if (audioContextRef.current && audioContextRef.current.state !== "closed") {
+            audioContextRef.current.close().catch(() => {});
+        }
+
+        const currentMeeting = meetingRef.current || meeting;
+        const currentUser = userRef.current || user;
+        if (
+            currentMeeting &&
+            currentUser?.id &&
+            currentMeeting.host_id === currentUser.id &&
+            currentMeeting.meeting_type === "instant" &&
+            !hasJoinedRef.current
+        ) {
+            hasJoinedRef.current = true;
+            try {
+                await cancelMeeting(roomCode);
+            } catch (err) {
+                console.warn("Could not cancel instant meeting on exit:", err);
+            }
+        }
+
+        navigate("/meetings");
     };
 
     if (loadingMeeting) {
@@ -344,6 +508,64 @@ export default function PreJoinRoom() {
             <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center text-white gap-3">
                 <i className="fa-solid fa-circle-notch fa-spin text-4xl text-blue-500"></i>
                 <p className="text-sm font-medium text-slate-300">Checking room status...</p>
+            </div>
+        );
+    }
+
+    if (isMeetingEnded || (meeting && (meeting.status === "ended" || meeting.status === "cancelled"))) {
+        return (
+            <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
+                <div className="max-w-md w-full bg-slate-900 border border-white/10 rounded-3xl p-8 text-center shadow-2xl space-y-6">
+                    <div className="w-20 h-20 mx-auto rounded-3xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center text-3xl shadow-inner">
+                        <i className="fa-solid fa-circle-check"></i>
+                    </div>
+
+                    <div className="space-y-2">
+                        <span className="px-3.5 py-1 rounded-full bg-blue-500/10 text-blue-400 text-[11px] font-bold uppercase tracking-wider border border-blue-500/20">
+                            Meeting Concluded
+                        </span>
+                        <h2 className="text-2xl font-black text-white tracking-tight">
+                            Meeting Has Ended
+                        </h2>
+                        <p className="text-sm text-slate-300 leading-relaxed">
+                            Thank you for participating. {meeting?.title ? `"${meeting.title}"` : "The meeting session"} has concluded.
+                        </p>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-white/5 border border-white/10 text-xs text-slate-300 space-y-2">
+                        <div className="flex items-center justify-between">
+                            <span className="text-slate-400">Host:</span>
+                            <span className="font-semibold text-slate-200">{meeting?.host_name || "Meeting Host"}</span>
+                        </div>
+                        {meeting?.scheduled_end && (
+                            <div className="flex items-center justify-between">
+                                <span className="text-slate-400">Ended At:</span>
+                                <span className="font-semibold text-slate-200">
+                                    {new Date(meeting.scheduled_end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="pt-2 flex flex-col gap-3">
+                        {meeting?.id && (
+                            <button
+                                onClick={() => navigate(`/meetings/history/${meeting.id}`, { replace: true })}
+                                className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                                <i className="fa-solid fa-file-lines"></i>
+                                <span>View Meeting Summary &amp; Notes</span>
+                            </button>
+                        )}
+                        <button
+                            onClick={() => navigate("/meetings", { replace: true })}
+                            className="w-full py-3 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-slate-300 font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                            <i className="fa-solid fa-arrow-left"></i>
+                            <span>Back to Meetings Hub</span>
+                        </button>
+                    </div>
+                </div>
             </div>
         );
     }
@@ -367,8 +589,8 @@ export default function PreJoinRoom() {
                         Room: {roomCode}
                     </span>
                     <button
-                        onClick={() => navigate("/meetings")}
-                        className="px-3 py-1 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                        onClick={handleExit}
+                        className="px-3 py-1 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                     >
                         Exit
                     </button>
@@ -418,7 +640,16 @@ export default function PreJoinRoom() {
                                 </div>
                             ) : (
                                 <video
-                                    ref={videoRef}
+                                    ref={(el) => {
+                                        videoRef.current = el;
+                                        if (el) {
+                                            el.muted = true;
+                                            el.defaultMuted = true;
+                                            if (streamRef.current && el.srcObject !== streamRef.current) {
+                                                el.srcObject = streamRef.current;
+                                            }
+                                        }
+                                    }}
                                     autoPlay
                                     playsInline
                                     muted
@@ -432,8 +663,9 @@ export default function PreJoinRoom() {
                                     <i className="fa-solid fa-microphone text-xs text-emerald-400"></i>
                                     <div className="w-16 h-2 bg-white/20 rounded-full overflow-hidden">
                                         <div
+                                            ref={volumeBarRef}
                                             className="h-full bg-emerald-400 transition-all duration-75 rounded-full"
-                                            style={{ width: `${micVolume}%` }}
+                                            style={{ width: "0%" }}
                                         ></div>
                                     </div>
                                 </div>

@@ -1,7 +1,7 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 
-export default function ProjectCard({ project }) {
+export default function ProjectCard({ project, onEdit, onDelete }) {
     const navigate = useNavigate();
 
     const getStatusStyle = (status) => {
@@ -53,6 +53,12 @@ export default function ProjectCard({ project }) {
                         <span className="text-[11px] font-bold font-mono text-[#17365D] bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
                             {project.code}
                         </span>
+                        {project.parent_project_id && (
+                            <span className="text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-[#17365D] border border-blue-200 px-1.5 py-0.5 rounded flex items-center gap-1">
+                                <i className="fa-solid fa-diagram-project text-[9px] text-[#2878C7]"></i>
+                                Sub-project
+                            </span>
+                        )}
                         {project.visibility === "private" && (
                             <span title="Private project" className="text-slate-400 text-xs">
                                 <i className="fa-solid fa-lock"></i>
@@ -78,6 +84,28 @@ export default function ProjectCard({ project }) {
                 <h3 className="text-base font-bold text-[#17212F] group-hover:text-[#2878C7] transition-colors line-clamp-1 mb-1.5">
                     {project.name}
                 </h3>
+                {project.parent_project_name && (
+                    <div
+                        className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600 bg-slate-50 border border-slate-200/80 px-2.5 py-1 rounded-lg mb-2 w-fit hover:bg-slate-100 transition-colors"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/projects/${project.parent_project_id}`);
+                        }}
+                    >
+                        <span className="text-[#2878C7] font-semibold flex items-center gap-1">
+                            <i className="fa-solid fa-turn-up rotate-90 text-[10px]"></i>
+                            Sub-project of:
+                        </span>
+                        <span className="font-bold text-[#17365D]">
+                            {project.parent_project_name}
+                        </span>
+                        {project.parent_project_code && (
+                            <span className="font-mono text-[10px] text-slate-400">
+                                ({project.parent_project_code})
+                            </span>
+                        )}
+                    </div>
+                )}
                 <p className="text-xs text-[#5B6573] line-clamp-2 leading-relaxed mb-4">
                     {project.description || "No description provided."}
                 </p>
@@ -128,8 +156,8 @@ export default function ProjectCard({ project }) {
                     </span>
                 </div>
 
-                {/* Micro metrics */}
-                <div className="flex items-center gap-3 text-[11px] font-semibold">
+                {/* Micro metrics & Actions */}
+                <div className="flex items-center gap-2.5 text-[11px] font-semibold">
                     <span className="flex items-center gap-1" title="Tasks">
                         <i className="fa-solid fa-list-check text-slate-400"></i>
                         <span>{project.completed_tasks_count || 0}/{project.tasks_count || 0}</span>
@@ -139,6 +167,31 @@ export default function ProjectCard({ project }) {
                             <i className="fa-solid fa-shield-halved"></i>
                             <span>{project.open_risks_count}</span>
                         </span>
+                    )}
+
+                    {(onEdit || onDelete) && (
+                        <div className="flex items-center gap-1 border-l border-slate-200 pl-2 ml-1" onClick={(e) => e.stopPropagation()}>
+                            {onEdit && (
+                                <button
+                                    type="button"
+                                    onClick={() => onEdit(project)}
+                                    className="w-6 h-6 rounded-md text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 flex items-center justify-center transition-colors cursor-pointer"
+                                    title="Edit Project Specifications"
+                                >
+                                    <i className="fa-regular fa-pen-to-square text-[11px]"></i>
+                                </button>
+                            )}
+                            {onDelete && (
+                                <button
+                                    type="button"
+                                    onClick={() => onDelete(project)}
+                                    className="w-6 h-6 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors cursor-pointer"
+                                    title="Delete Project"
+                                >
+                                    <i className="fa-regular fa-trash-can text-[11px]"></i>
+                                </button>
+                            )}
+                        </div>
                     )}
                 </div>
             </div>

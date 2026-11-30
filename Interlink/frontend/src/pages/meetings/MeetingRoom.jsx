@@ -14,6 +14,66 @@ import MeetingChatDrawer from "../../components/meetings/MeetingChatDrawer";
 import MeetingNotesDrawer from "../../components/meetings/MeetingNotesDrawer";
 import RecordingConsentModal from "../../components/meetings/RecordingConsentModal";
 
+function RemoteParticipantAudio({ stream, onAutoplayBlocked }) {
+    const audioRef = useRef(null);
+
+    useEffect(() => {
+        const audioEl = audioRef.current;
+        if (!audioEl || !stream) return;
+
+        if (audioEl.srcObject !== stream) {
+            audioEl.srcObject = stream;
+        }
+
+        const tryPlay = () => {
+            if (audioEl) {
+                audioEl.play().then(() => {
+                    if (onAutoplayBlocked) onAutoplayBlocked(false);
+                }).catch((err) => {
+                    console.warn("[RemoteAudio] Autoplay pending user interaction:", err.message);
+                    if (onAutoplayBlocked) onAutoplayBlocked(true);
+                });
+            }
+        };
+
+        tryPlay();
+
+        const onAddTrack = () => tryPlay();
+        stream.addEventListener("addtrack", onAddTrack);
+
+        stream.getAudioTracks().forEach((track) => {
+            track.addEventListener("unmute", tryPlay);
+        });
+
+        const onUserInteraction = () => {
+            tryPlay();
+        };
+
+        window.addEventListener("click", onUserInteraction);
+        window.addEventListener("touchstart", onUserInteraction);
+        window.addEventListener("keydown", onUserInteraction);
+
+        return () => {
+            stream.removeEventListener("addtrack", onAddTrack);
+            stream.getAudioTracks().forEach((track) => {
+                track.removeEventListener("unmute", tryPlay);
+            });
+            window.removeEventListener("click", onUserInteraction);
+            window.removeEventListener("touchstart", onUserInteraction);
+            window.removeEventListener("keydown", onUserInteraction);
+        };
+    }, [stream, onAutoplayBlocked]);
+
+    return (
+        <audio
+            ref={audioRef}
+            autoPlay
+            playsInline
+            style={{ display: "none" }}
+        />
+    );
+}
+
 export default function MeetingRoom() {
     const { roomCode } = useParams();
     const navigate = useNavigate();
@@ -25,10 +85,13 @@ export default function MeetingRoom() {
     // Meeting & Token State
     const [meeting, setMeeting] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [isMeetingEnded, setIsMeetingEnded] = useState(false);
     const [isHost, setIsHost] = useState(false);
+    const [isAutoplayBlocked, setIsAutoplayBlocked] = useState(false);
 
     // Media Hardware & Streams
     const [localStream, setLocalStream] = useState(null);
+    const [remoteStreams, setRemoteStreams] = useState({});
     const [screenStream, setScreenStream] = useState(null);
     const [isMicMuted, setIsMicMuted] = useState(preJoinState.initialMicMuted ?? false);
     const [isCamOff, setIsCamOff] = useState(preJoinState.initialCamOff ?? false);
@@ -59,18 +122,127 @@ export default function MeetingRoom() {
     const [permissions, setPermissions] = useState({
         canShareScreen: true,
         canEditWhiteboard: true,
-        canChat: true
+        canChat: true,
+        canTurnOnVideo: true
     });
+
+    const permissionsRef = useRef(permissions);
+    useEffect(() => {
+        permissionsRef.current = permissions;
+    }, [permissions]);
 
     const localVideoRef = useRef(null);
     const screenVideoRef = useRef(null);
     const socketRef = useRef(null);
+    const peersRef = useRef({});
+    const localStreamRef = useRef(null);
+    const mediaStartedRef = useRef(false);
     const mediaRecorderRef = useRef(null);
     const recordedChunksRef = useRef([]);
 
     // 1. Initialize Meeting & Socket
     useEffect(() => {
         let mounted = true;
+
+        const createPeerConnection = (targetSocketId, isInitiator, targetParticipant) => {
+            if (peersRef.current[targetSocketId]) {
+                try { peersRef.current[targetSocketId].close(); } catch (e) {}
+            }
+
+            const pc = new RTCPeerConnection({
+                iceServers: [
+                    { urls: "stun:stun.l.google.com:19302" },
+                    { urls: "stun:stun1.l.google.com:19302" }
+                ]
+            });
+
+            peersRef.current[targetSocketId] = pc;
+            pc._pendingCandidates = [];
+
+            // Add local tracks if available
+            const curStream = localStreamRef.current;
+            if (curStream) {
+                curStream.getTracks().forEach((track) => {
+                    pc.addTrack(track, curStream);
+                });
+            }
+
+            // Ensure transceivers exist for both audio and video so SDP always has m-lines
+            const hasAudio = curStream?.getAudioTracks().length > 0;
+            const hasVideo = curStream?.getVideoTracks().length > 0;
+            if (!hasAudio) {
+                try { pc.addTransceiver("audio", { direction: "sendrecv" }); } catch (e) {}
+            }
+            if (!hasVideo) {
+                try { pc.addTransceiver("video", { direction: "sendrecv" }); } catch (e) {}
+            }
+
+            pc.onicecandidate = (event) => {
+                if (event.candidate && socketRef.current) {
+                    socketRef.current.emit("webrtc_signal", {
+                        to: targetSocketId,
+                        signal: {
+                            type: "candidate",
+                            candidate: event.candidate
+                        }
+                    });
+                }
+            };
+
+            pc.ontrack = (event) => {
+                setRemoteStreams((prev) => {
+                    let stream = (event.streams && event.streams[0]) ? event.streams[0] : prev[targetSocketId];
+                    if (!stream) {
+                        stream = new MediaStream([event.track]);
+                    } else if (!stream.getTracks().some((t) => t.id === event.track.id)) {
+                        stream.addTrack(event.track);
+                    }
+                    const next = { ...prev, [targetSocketId]: stream };
+                    if (targetParticipant?.id) next[targetParticipant.id] = stream;
+                    if (targetParticipant?.socketId) next[targetParticipant.socketId] = stream;
+                    if (targetParticipant?.user_id) next[`user_${targetParticipant.user_id}`] = stream;
+                    return next;
+                });
+            };
+
+            pc.onconnectionstatechange = () => {
+                if (pc.connectionState === "disconnected" || pc.connectionState === "failed" || pc.connectionState === "closed") {
+                    setRemoteStreams((prev) => {
+                        const next = { ...prev };
+                        delete next[targetSocketId];
+                        if (targetParticipant?.id) delete next[targetParticipant.id];
+                        if (targetParticipant?.socketId) delete next[targetParticipant.socketId];
+                        if (targetParticipant?.user_id) delete next[`user_${targetParticipant.user_id}`];
+                        return next;
+                    });
+                }
+            };
+
+            if (isInitiator) {
+                (async () => {
+                    try {
+                        const offer = await pc.createOffer({
+                            offerToReceiveAudio: true,
+                            offerToReceiveVideo: true
+                        });
+                        await pc.setLocalDescription(offer);
+                        if (socketRef.current) {
+                            socketRef.current.emit("webrtc_signal", {
+                                to: targetSocketId,
+                                signal: {
+                                    type: "offer",
+                                    sdp: offer
+                                }
+                            });
+                        }
+                    } catch (err) {
+                        console.error("Error creating WebRTC offer:", err);
+                    }
+                })();
+            }
+
+            return pc;
+        };
 
         const initRoom = async () => {
             try {
@@ -80,22 +252,23 @@ export default function MeetingRoom() {
                 if (res.data?.success && res.data.meeting) {
                     const m = res.data.meeting;
                     setMeeting(m);
+
+                    // If meeting is already ended or cancelled, do not start room or hardware
+                    if (m.status === "ended" || m.status === "cancelled") {
+                        setIsMeetingEnded(true);
+                        setLoading(false);
+                        return;
+                    }
+
                     const userIsHost = Boolean(user.id && user.id === m.host_id);
                     setIsHost(userIsHost);
 
                     const myUserId = user.id;
                     const myDisplayName = preJoinState.displayName || user.name || "Guest";
 
-                    // Separate admitted vs waiting participants, excluding self from remote tiles
-                    const allParts = res.data.participants || [];
-                    const remotes = allParts.filter((p) => {
-                        if (p.status !== "admitted") return false;
-                        if (myUserId && (p.user_id === myUserId || p.id === myUserId)) return false;
-                        if (p.guest_name && p.guest_name === myDisplayName && !p.user_id && !myUserId) return false;
-                        return true;
-                    });
-                    setParticipants(remotes);
-                    setWaitingParticipants(allParts.filter((p) => p.status === "waiting_room"));
+                    // Live video grid begins empty and is populated purely by active WebRTC/Socket peers
+                    setParticipants([]);
+                    setWaitingParticipants((res.data.participants || []).filter((p) => p.status === "waiting_room"));
                 } else {
                     toast.error("Meeting not found");
                     navigate("/meetings");
@@ -110,31 +283,176 @@ export default function MeetingRoom() {
                 const myDisplayName = preJoinState.displayName || user.name || "Guest";
                 const myUserId = user.id;
 
+                // Helper to check if a participant object is the local user
+                const isSelf = (p) => {
+                    if (!p) return false;
+                    if (socketRef.current && p.socketId && p.socketId === socketRef.current.id) return true;
+                    if (myIdentity && p.id && String(p.id) === String(myIdentity)) return true;
+
+                    const pUserId = p.user_id || (typeof p.id === "string" && p.id.startsWith("user_") ? p.id.replace("user_", "") : p.id);
+                    if (myUserId && pUserId && String(pUserId) === String(myUserId)) return true;
+
+                    const pName = p.name || p.display_name || p.guest_name;
+                    if (pName && myDisplayName && pName === myDisplayName && !pUserId && !myUserId) return true;
+
+                    return false;
+                };
+
+                // Helper to check if two participant entries correspond to the same human/peer
+                const isSamePeer = (p1, p2) => {
+                    if (!p1 || !p2) return false;
+                    if (p1.socketId && p2.socketId && p1.socketId === p2.socketId) return true;
+                    if (p1.id && p2.id && String(p1.id) === String(p2.id)) return true;
+
+                    const p1UserId = p1.user_id || (typeof p1.id === "string" && p1.id.startsWith("user_") ? p1.id.replace("user_", "") : null);
+                    const p2UserId = p2.user_id || (typeof p2.id === "string" && p2.id.startsWith("user_") ? p2.id.replace("user_", "") : null);
+                    if (p1UserId && p2UserId && String(p1UserId) === String(p2UserId)) return true;
+
+                    if (p1.role === "host" && p2.role === "host") return true;
+
+                    return false;
+                };
+
                 socket.emit("join_meeting_room", {
                     roomCode,
                     participant: {
                         id: myIdentity,
+                        user_id: myUserId,
                         name: myDisplayName,
                         role: user.id && user.id === res.data.meeting.host_id ? "host" : "participant"
                     }
                 });
 
                 // Socket Event Handlers
-                socket.on("peer_joined", ({ participant }) => {
-                    // Ignore self
-                    if (participant.id === myIdentity || (myUserId && participant.id === `user_${myUserId}`)) {
-                        return;
-                    }
-                    const displayName = participant.name || participant.display_name || "A participant";
-                    toast.success(`${displayName} joined the room`);
+                socket.on("existing_meeting_peers", ({ peers }) => {
+                    if (!peers || !Array.isArray(peers)) return;
+
                     setParticipants((prev) => {
-                        if (prev.some((p) => p.id === participant.id || p.identity === participant.id)) return prev;
-                        return [...prev, participant];
+                        const next = [...prev];
+                        peers.forEach(({ socketId, participant }) => {
+                            const partWithSocket = { ...(participant || {}), socketId };
+                            if (isSelf(partWithSocket)) return;
+
+                            const existingIdx = next.findIndex((p) => isSamePeer(p, partWithSocket));
+                            if (existingIdx >= 0) {
+                                next[existingIdx] = { ...next[existingIdx], ...partWithSocket };
+                            } else {
+                                next.push(partWithSocket);
+                            }
+                        });
+                        return next;
+                    });
+
+                    // Initiate WebRTC connection to each existing peer
+                    peers.forEach(({ socketId, participant }) => {
+                        const partWithSocket = { ...(participant || {}), socketId };
+                        if (!isSelf(partWithSocket)) {
+                            createPeerConnection(socketId, true, participant);
+                        }
                     });
                 });
 
-                socket.on("peer_left", ({ participantId }) => {
-                    setParticipants((prev) => prev.filter((p) => p.id !== participantId && p.identity !== participantId));
+                socket.on("webrtc_signal", async ({ from, fromParticipant, signal }) => {
+                    if (!from || !signal) return;
+
+                    try {
+                        if (signal.type === "offer") {
+                            const pc = createPeerConnection(from, false, fromParticipant);
+                            await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+
+                            if (pc._pendingCandidates && pc._pendingCandidates.length > 0) {
+                                for (const cand of pc._pendingCandidates) {
+                                    await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+                                }
+                                pc._pendingCandidates = [];
+                            }
+
+                            // Ensure transceivers on answerer are set to sendrecv so host audio/video are always transmitted
+                            pc.getTransceivers().forEach((t) => {
+                                if (t.direction === "recvonly") {
+                                    t.direction = "sendrecv";
+                                }
+                            });
+
+                            const answer = await pc.createAnswer();
+                            await pc.setLocalDescription(answer);
+
+                            socket.emit("webrtc_signal", {
+                                to: from,
+                                signal: {
+                                    type: "answer",
+                                    sdp: answer
+                                }
+                            });
+                        } else if (signal.type === "answer") {
+                            const pc = peersRef.current[from];
+                            if (pc) {
+                                await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+                                if (pc._pendingCandidates && pc._pendingCandidates.length > 0) {
+                                    for (const cand of pc._pendingCandidates) {
+                                        await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+                                    }
+                                    pc._pendingCandidates = [];
+                                }
+                            }
+                        } else if (signal.type === "candidate") {
+                            const pc = peersRef.current[from];
+                            if (pc) {
+                                if (pc.remoteDescription && pc.remoteDescription.type) {
+                                    await pc.addIceCandidate(new RTCIceCandidate(signal.candidate)).catch(() => {});
+                                } else {
+                                    if (!pc._pendingCandidates) pc._pendingCandidates = [];
+                                    pc._pendingCandidates.push(signal.candidate);
+                                }
+                            }
+                        }
+                    } catch (err) {
+                        console.error("Error processing WebRTC signal:", err);
+                    }
+                });
+
+                socket.on("peer_joined", ({ participant, socketId }) => {
+                    const partWithSocket = { ...(participant || {}), socketId };
+                    // Ignore self
+                    if (isSelf(partWithSocket)) {
+                        return;
+                    }
+                    const displayName = participant?.name || participant?.display_name || "A participant";
+                    toast.success(`${displayName} joined the room`);
+                    setParticipants((prev) => {
+                        const existingIdx = prev.findIndex((p) => isSamePeer(p, partWithSocket));
+                        if (existingIdx >= 0) {
+                            const next = [...prev];
+                            next[existingIdx] = { ...next[existingIdx], ...partWithSocket };
+                            return next;
+                        }
+                        return [...prev, partWithSocket];
+                    });
+
+                    // Sync current room permissions to newcomer if this client is host
+                    if (userIsHost && socketRef.current) {
+                        socketRef.current.emit("host_control_action", {
+                            roomCode,
+                            action: "update_permissions",
+                            payload: permissionsRef.current
+                        });
+                    }
+                });
+
+                socket.on("peer_left", ({ socketId, participantId }) => {
+                    if (socketId && peersRef.current[socketId]) {
+                        try { peersRef.current[socketId].close(); } catch (e) {}
+                        delete peersRef.current[socketId];
+                    }
+                    setRemoteStreams((prev) => {
+                        const next = { ...prev };
+                        if (socketId) delete next[socketId];
+                        if (participantId) delete next[participantId];
+                        return next;
+                    });
+                    setParticipants((prev) =>
+                        prev.filter((p) => p.socketId !== socketId && p.id !== participantId && p.identity !== participantId)
+                    );
                 });
 
                 socket.on("lobby_updated", (data) => {
@@ -176,8 +494,20 @@ export default function MeetingRoom() {
                 });
 
                 socket.on("meeting_ended", () => {
-                    toast.error("The host has ended the meeting.");
-                    navigate(`/meetings/history/${res.data.meeting.id}`);
+                    setIsMeetingEnded(true);
+                    if (localStreamRef.current) {
+                        localStreamRef.current.getTracks().forEach((t) => t.stop());
+                    }
+                    toast("The meeting has concluded.", {
+                        icon: "👋",
+                        style: {
+                            borderRadius: "12px",
+                            background: "#0f172a",
+                            color: "#f8fafc",
+                            border: "1px solid rgba(255, 255, 255, 0.1)"
+                        }
+                    });
+                    navigate(`/meetings/history/${res.data.meeting.id}`, { replace: true });
                 });
 
                 socket.on("host_control_action", ({ action, targetParticipantId, payload }) => {
@@ -190,6 +520,16 @@ export default function MeetingRoom() {
                     } else if (action === "kick_participant" && targetParticipantId === (user.id || myIdentity)) {
                         toast.error("You have been removed from the meeting.");
                         navigate("/meetings");
+                    } else if (action === "update_permissions" && payload) {
+                        setPermissions(payload);
+                        if (payload.canTurnOnVideo === false && !userIsHost) {
+                            const curStream = localStreamRef.current;
+                            if (curStream) {
+                                curStream.getVideoTracks().forEach((t) => (t.enabled = false));
+                            }
+                            setIsCamOff(true);
+                            toast("Host has disabled participant cameras.", { icon: "📹" });
+                        }
                     }
                 });
             } catch (err) {
@@ -208,40 +548,84 @@ export default function MeetingRoom() {
                 socketRef.current.emit("leave_meeting_room", { roomCode });
                 socketRef.current.disconnect();
             }
+            Object.values(peersRef.current).forEach((pc) => {
+                try { pc.close(); } catch (e) {}
+            });
+            peersRef.current = {};
         };
     }, [roomCode, user.id, navigate]);
 
     // 2. Initialize Camera & Mic Stream
     useEffect(() => {
+        if (!meeting || isMeetingEnded || meeting.status === "ended" || meeting.status === "cancelled") return;
+        if (mediaStartedRef.current) return;
+        mediaStartedRef.current = true;
         let active = true;
 
         const startLocalMedia = async () => {
+            let stream = null;
+            let cameraBusy = false;
+
+            const audioConstraints = {
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+                ...(preJoinState.selectedAudioInputId ? { deviceId: { exact: preJoinState.selectedAudioInputId } } : {})
+            };
+
+            const videoConstraints = preJoinState.selectedVideoId
+                ? { deviceId: { exact: preJoinState.selectedVideoId } }
+                : true;
+
             try {
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    video: true,
-                    audio: true
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: videoConstraints,
+                    audio: audioConstraints
                 });
-
-                if (!active) {
-                    stream.getTracks().forEach((t) => t.stop());
-                    return;
+            } catch (err) {
+                console.warn("Could not start local camera stream:", err.message);
+                // Fallback to audio-only if camera is busy / locked by another window
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia({
+                        video: false,
+                        audio: audioConstraints
+                    });
+                    cameraBusy = true;
+                    setIsCamOff(true);
+                    toast("Camera is in use by another window. Audio connected.", { icon: "ℹ️", id: "cam-busy" });
+                } catch (audioErr) {
+                    console.warn("Could not start local audio stream:", audioErr.message);
                 }
+            }
 
+            if (!active) {
+                if (stream) stream.getTracks().forEach((t) => t.stop());
+                return;
+            }
+
+            if (stream) {
+                localStreamRef.current = stream;
                 setLocalStream(stream);
 
                 // Apply initial state from Green Room
                 if (preJoinState.initialMicMuted) {
                     stream.getAudioTracks().forEach((t) => (t.enabled = false));
+                } else {
+                    stream.getAudioTracks().forEach((t) => (t.enabled = true));
                 }
-                if (preJoinState.initialCamOff) {
+                if (preJoinState.initialCamOff || cameraBusy) {
                     stream.getVideoTracks().forEach((t) => (t.enabled = false));
+                    setIsCamOff(true);
+                } else {
+                    stream.getVideoTracks().forEach((t) => (t.enabled = true));
+                    setIsCamOff(false);
                 }
 
-                if (localVideoRef.current) {
-                    localVideoRef.current.srcObject = stream;
+                if (localVideoRef.current && !cameraBusy) {
+                    if (localVideoRef.current.srcObject !== stream) {
+                        localVideoRef.current.srcObject = stream;
+                    }
                 }
-            } catch (err) {
-                console.warn("Could not start local camera stream:", err.message);
             }
         };
 
@@ -249,16 +633,51 @@ export default function MeetingRoom() {
 
         return () => {
             active = false;
-            if (localStream) {
-                localStream.getTracks().forEach((t) => t.stop());
+            mediaStartedRef.current = false;
+            if (localStreamRef.current) {
+                localStreamRef.current.getTracks().forEach((t) => t.stop());
             }
         };
-    }, []);
+    }, [meeting, isMeetingEnded]);
+
+    // Sync localStream tracks to peer connections when stream changes
+    useEffect(() => {
+        localStreamRef.current = localStream;
+        if (!localStream) return;
+
+        Object.values(peersRef.current).forEach((pc) => {
+            try {
+                localStream.getTracks().forEach((track) => {
+                    const transceivers = pc.getTransceivers ? pc.getTransceivers() : [];
+                    const existingTransceiver = transceivers.find(
+                        (t) => t.sender?.track?.kind === track.kind || t.receiver?.track?.kind === track.kind
+                    );
+                    if (existingTransceiver && existingTransceiver.sender) {
+                        existingTransceiver.sender.replaceTrack(track).catch(() => {});
+                        if (existingTransceiver.direction === "recvonly") {
+                            existingTransceiver.direction = "sendrecv";
+                        }
+                    } else {
+                        const senders = pc.getSenders();
+                        const existingSender = senders.find((s) => s.track && s.track.kind === track.kind);
+                        if (existingSender) {
+                            existingSender.replaceTrack(track).catch(() => {});
+                        } else {
+                            pc.addTrack(track, localStream);
+                        }
+                    }
+                });
+            } catch (err) {
+                console.warn("Could not sync track to peer:", err);
+            }
+        });
+    }, [localStream]);
 
     // Toggle Mic
     const handleToggleMic = () => {
-        if (localStream) {
-            localStream.getAudioTracks().forEach((t) => {
+        const stream = localStreamRef.current || localStream;
+        if (stream) {
+            stream.getAudioTracks().forEach((t) => {
                 t.enabled = isMicMuted;
             });
         }
@@ -266,8 +685,9 @@ export default function MeetingRoom() {
     };
 
     const handleMuteLocal = () => {
-        if (localStream) {
-            localStream.getAudioTracks().forEach((t) => {
+        const stream = localStreamRef.current || localStream;
+        if (stream) {
+            stream.getAudioTracks().forEach((t) => {
                 t.enabled = false;
             });
         }
@@ -275,18 +695,83 @@ export default function MeetingRoom() {
     };
 
     // Toggle Camera
-    const handleToggleCam = () => {
-        if (localStream) {
-            localStream.getVideoTracks().forEach((t) => {
-                t.enabled = isCamOff;
-            });
+    const handleToggleCam = async () => {
+        if (permissions.canTurnOnVideo === false && !isHost && isCamOff) {
+            toast.error("Host has disabled participant cameras.");
+            return;
         }
-        setIsCamOff(!isCamOff);
+
+        const stream = localStreamRef.current || localStream;
+        if (stream) {
+            const videoTracks = stream.getVideoTracks();
+            const activeVideoTracks = videoTracks.filter((t) => t.readyState !== "ended");
+            if (activeVideoTracks.length === 0) {
+                // If stream was audio-only (e.g. camera was locked upon join), try to acquire video track now
+                try {
+                    const vStream = await navigator.mediaDevices.getUserMedia({
+                        video: preJoinState.selectedVideoId
+                            ? { deviceId: { exact: preJoinState.selectedVideoId } }
+                            : true
+                    });
+                    const vTrack = vStream.getVideoTracks()[0];
+                    if (vTrack) {
+                        stream.addTrack(vTrack);
+                        const updatedStream = new MediaStream(stream.getTracks());
+                        localStreamRef.current = updatedStream;
+                        setLocalStream(updatedStream);
+
+                        if (localVideoRef.current) {
+                            localVideoRef.current.srcObject = updatedStream;
+                            localVideoRef.current.play().catch(() => {});
+                        }
+                        // Update peer connections with new video track
+                        Object.values(peersRef.current).forEach((pc) => {
+                            const senders = pc.getSenders();
+                            const existingSender = senders.find(
+                                (s) => (s.track && s.track.kind === "video") || s.kind === "video"
+                            );
+                            if (existingSender) {
+                                existingSender.replaceTrack(vTrack).catch(() => {});
+                            } else {
+                                pc.addTrack(vTrack, updatedStream);
+                            }
+                        });
+                        setIsCamOff(false);
+                        toast.success("Camera connected");
+                    }
+                } catch (err) {
+                    toast.error("Camera is in use by another window or application.");
+                }
+                return;
+            }
+
+            const nextCamState = !isCamOff;
+            activeVideoTracks.forEach((t) => {
+                t.enabled = isCamOff; // if currently off, enable track; if on, disable track
+            });
+            setIsCamOff(nextCamState);
+        } else {
+            try {
+                const newStream = await navigator.mediaDevices.getUserMedia({
+                    video: true,
+                    audio: !isMicMuted
+                });
+                setLocalStream(newStream);
+                localStreamRef.current = newStream;
+                if (localVideoRef.current) {
+                    localVideoRef.current.srcObject = newStream;
+                }
+                setIsCamOff(false);
+                toast.success("Camera connected");
+            } catch (err) {
+                toast.error("Could not access camera.");
+            }
+        }
     };
 
     // Toggle Screen Share
     const handleToggleScreenShare = async () => {
-        if (!permissions.canShareScreen && !isHost) {
+        if (permissions.canShareScreen === false && !isHost) {
             toast.error("Screen sharing has been disabled by the host.");
             return;
         }
@@ -359,6 +844,18 @@ export default function MeetingRoom() {
             targetParticipantId,
             payload
         });
+    };
+
+    // Host Permissions Updater
+    const handleUpdatePermissions = (newPermissions) => {
+        setPermissions(newPermissions);
+        if (socketRef.current && isHost) {
+            socketRef.current.emit("host_control_action", {
+                roomCode,
+                action: "update_permissions",
+                payload: newPermissions
+            });
+        }
     };
 
     // Start / Stop Recording
@@ -436,9 +933,9 @@ export default function MeetingRoom() {
         }
 
         if (meeting?.id) {
-            navigate(`/meetings/history/${meeting.id}`);
+            navigate(`/meetings/history/${meeting.id}`, { replace: true });
         } else {
-            navigate("/meetings");
+            navigate("/meetings", { replace: true });
         }
     };
 
@@ -447,6 +944,64 @@ export default function MeetingRoom() {
             <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white gap-3">
                 <i className="fa-solid fa-circle-notch fa-spin text-4xl text-blue-500"></i>
                 <p className="text-sm font-medium text-slate-300">Entering meeting room...</p>
+            </div>
+        );
+    }
+
+    if (isMeetingEnded || (meeting && (meeting.status === "ended" || meeting.status === "cancelled"))) {
+        return (
+            <div className="min-h-screen w-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
+                <div className="max-w-md w-full bg-slate-900 border border-white/10 rounded-3xl p-8 text-center shadow-2xl space-y-6">
+                    <div className="w-20 h-20 mx-auto rounded-3xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center text-3xl shadow-inner">
+                        <i className="fa-solid fa-circle-check"></i>
+                    </div>
+
+                    <div className="space-y-2">
+                        <span className="px-3.5 py-1 rounded-full bg-blue-500/10 text-blue-400 text-[11px] font-bold uppercase tracking-wider border border-blue-500/20">
+                            Meeting Concluded
+                        </span>
+                        <h2 className="text-2xl font-black text-white tracking-tight">
+                            Meeting Has Ended
+                        </h2>
+                        <p className="text-sm text-slate-300 leading-relaxed">
+                            Thank you for participating. {meeting?.title ? `"${meeting.title}"` : "The meeting session"} has concluded.
+                        </p>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-white/5 border border-white/10 text-xs text-slate-300 space-y-2">
+                        <div className="flex items-center justify-between">
+                            <span className="text-slate-400">Host:</span>
+                            <span className="font-semibold text-slate-200">{meeting?.host_name || "Meeting Host"}</span>
+                        </div>
+                        {meeting?.scheduled_end && (
+                            <div className="flex items-center justify-between">
+                                <span className="text-slate-400">Ended At:</span>
+                                <span className="font-semibold text-slate-200">
+                                    {new Date(meeting.scheduled_end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="pt-2 flex flex-col gap-3">
+                        {meeting?.id && (
+                            <button
+                                onClick={() => navigate(`/meetings/history/${meeting.id}`, { replace: true })}
+                                className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                                <i className="fa-solid fa-file-lines"></i>
+                                <span>View Meeting Summary &amp; Notes</span>
+                            </button>
+                        )}
+                        <button
+                            onClick={() => navigate("/meetings", { replace: true })}
+                            className="w-full py-3 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-slate-300 font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                            <i className="fa-solid fa-arrow-left"></i>
+                            <span>Back to Meetings Hub</span>
+                        </button>
+                    </div>
+                </div>
             </div>
         );
     }
@@ -550,6 +1105,7 @@ export default function MeetingRoom() {
                                 ref={screenVideoRef}
                                 autoPlay
                                 playsInline
+                                muted={true}
                                 className="w-full h-full object-contain rounded-2xl"
                             />
                             <div className="absolute top-4 left-4 bg-black/60 backdrop-blur-md px-3 py-1 rounded-full text-xs font-bold text-white flex items-center gap-2 border border-white/10">
@@ -587,7 +1143,20 @@ export default function MeetingRoom() {
                                     </div>
                                 ) : (
                                     <video
-                                        ref={localVideoRef}
+                                        ref={(el) => {
+                                            localVideoRef.current = el;
+                                            if (el) {
+                                                el.muted = true;
+                                                el.defaultMuted = true;
+                                                const curStream = localStreamRef.current || localStream;
+                                                if (curStream && el.srcObject !== curStream) {
+                                                    el.srcObject = curStream;
+                                                }
+                                                if (el.paused) {
+                                                    el.play().catch(() => {});
+                                                }
+                                            }
+                                        }}
                                         autoPlay
                                         playsInline
                                         muted
@@ -621,23 +1190,50 @@ export default function MeetingRoom() {
 
                             {/* Remote Participants Tiles */}
                             {participants.map((p) => {
-                                const pId = p.id || p.identity;
-                                const isRemoteHandRaised = raisedHands.has(pId);
+                                const pId = p.socketId || p.id || p.identity;
+                                const isRemoteHandRaised = raisedHands.has(pId) || (p.id && raisedHands.has(p.id));
                                 const displayName = p.display_name || p.user_name || p.name || p.guest_name || "Participant";
+                                const remoteStream =
+                                    (p.socketId && remoteStreams[p.socketId]) ||
+                                    (p.id && remoteStreams[p.id]) ||
+                                    (p.identity && remoteStreams[p.identity]) ||
+                                    (p.user_id && remoteStreams[`user_${p.user_id}`]);
+                                const hasVideo =
+                                    remoteStream &&
+                                    remoteStream.getVideoTracks().length > 0 &&
+                                    remoteStream.getVideoTracks().some((t) => t.enabled);
 
                                 return (
                                     <div
                                         key={pId}
                                         className="relative aspect-video rounded-2xl overflow-hidden bg-slate-900 border border-white/10 shadow-lg flex items-center justify-center"
                                     >
-                                        <div className="flex flex-col items-center gap-2 text-slate-400">
-                                            <div className="w-14 h-14 rounded-full bg-slate-800 border border-white/10 text-white flex items-center justify-center font-bold text-xl">
-                                                {displayName ? displayName[0].toUpperCase() : "P"}
+                                        {hasVideo ? (
+                                            <video
+                                                ref={(el) => {
+                                                    if (el) {
+                                                        el.muted = true;
+                                                        el.defaultMuted = true;
+                                                        if (remoteStream && el.srcObject !== remoteStream) {
+                                                            el.srcObject = remoteStream;
+                                                        }
+                                                    }
+                                                }}
+                                                autoPlay
+                                                playsInline
+                                                muted={true}
+                                                className="w-full h-full object-cover"
+                                            />
+                                        ) : (
+                                            <div className="flex flex-col items-center gap-2 text-slate-400">
+                                                <div className="w-14 h-14 rounded-full bg-slate-800 border border-white/10 text-white flex items-center justify-center font-bold text-xl">
+                                                    {displayName ? displayName[0].toUpperCase() : "P"}
+                                                </div>
+                                                <span className="text-xs font-semibold text-slate-300">
+                                                    {displayName}
+                                                </span>
                                             </div>
-                                            <span className="text-xs font-semibold text-slate-300">
-                                                {displayName}
-                                            </span>
-                                        </div>
+                                        )}
 
                                         <div className="absolute bottom-2.5 left-2.5 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-lg text-xs font-bold text-white flex items-center gap-1.5 border border-white/10">
                                             <span>{displayName}</span>
@@ -659,6 +1255,36 @@ export default function MeetingRoom() {
                         </div>
                     )}
                 </div>
+
+                {/* Global Dedicated Remote Audio Sink: ensures all remote audio streams (host & participants) are decoded and played seamlessly, avoiding mute conflicts and tile unmount issues */}
+                {Object.entries(remoteStreams).reduce((acc, [, s]) => {
+                    if (s && s.getAudioTracks && s.getAudioTracks().length > 0 && !acc.some((item) => item.id === s.id)) {
+                        acc.push(s);
+                    }
+                    return acc;
+                }, []).map((stream) => (
+                    <RemoteParticipantAudio
+                        key={stream.id}
+                        stream={stream}
+                        onAutoplayBlocked={setIsAutoplayBlocked}
+                    />
+                ))}
+
+                {/* Autoplay Unlock Banner for participants whose browsers suspended unmuted audio */}
+                {isAutoplayBlocked && (
+                    <div
+                        onClick={() => {
+                            document.querySelectorAll("audio").forEach((el) => {
+                                el.play?.().catch(() => {});
+                            });
+                            setIsAutoplayBlocked(false);
+                        }}
+                        className="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2 cursor-pointer transition-all animate-pulse border border-amber-300"
+                    >
+                        <i className="fa-solid fa-volume-high"></i>
+                        <span>Click anywhere to enable meeting audio</span>
+                    </div>
+                )}
 
                 {/* Drawers */}
                 <HostControlsDrawer
@@ -682,7 +1308,7 @@ export default function MeetingRoom() {
                     }}
                     onHostAction={handleHostAction}
                     permissions={permissions}
-                    onUpdatePermissions={setPermissions}
+                    onUpdatePermissions={handleUpdatePermissions}
                 />
 
                 <MeetingChatDrawer

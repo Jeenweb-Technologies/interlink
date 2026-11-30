@@ -6,6 +6,9 @@ import { getTasks, getTaskMetadata, updateTask, bulkUpdateTasks } from "../../ap
 import { createInstantMeeting } from "../../api/meetingApi";
 import ProjectStateWrapper from "../../components/projects/ProjectStateWrapper";
 import ProjectHeader from "../../components/projects/ProjectHeader";
+import ProjectEmailTeamModal from "../../components/projects/ProjectEmailTeamModal";
+import ProjectEditModal from "../../components/projects/ProjectEditModal";
+import ProjectDeleteConfirmModal from "../../components/projects/ProjectDeleteConfirmModal";
 import TaskListView from "../../components/tasks/TaskListView";
 import TaskCreateDrawer from "../../components/tasks/TaskCreateDrawer";
 import TaskDetailDrawer from "../../components/tasks/TaskDetailDrawer";
@@ -53,6 +56,27 @@ export default function ProjectWorkspacePage() {
     // Drawers & Modals
     const [createTaskDrawerOpen, setCreateTaskDrawerOpen] = useState(false);
     const [selectedTaskIdForDetail, setSelectedTaskIdForDetail] = useState(null);
+    const [emailTeamModalOpen, setEmailTeamModalOpen] = useState(false);
+    const [editModalOpen, setEditModalOpen] = useState(false);
+    const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+
+    // Current user & admin / owner permission check for deletion
+    const currentUser = React.useMemo(() => {
+        try {
+            return JSON.parse(localStorage.getItem("user") || "{}");
+        } catch {
+            return {};
+        }
+    }, []);
+
+    const role = (currentUser.role || "").toLowerCase();
+    const isAdmin = role === "admin" || role === "super admin" || role === "super_admin" || role === "developer";
+
+    const canDeleteProject = React.useCallback((proj) => {
+        if (!proj) return false;
+        if (isAdmin) return true;
+        return Number(proj.owner_id) === Number(currentUser.id) || Number(proj.sponsor_id) === Number(currentUser.id);
+    }, [isAdmin, currentUser.id]);
 
     // Selection for Bulk Actions
     const [selectedTaskIds, setSelectedTaskIds] = useState([]);
@@ -170,14 +194,14 @@ export default function ProjectWorkspacePage() {
     };
 
     const tabs = [
-        { id: "overview", label: "Overview", icon: "fa-solid fa-gauge-high" },
-        { id: "tasks", label: `Tasks (${tasks.length})`, icon: "fa-solid fa-list-check" },
-        { id: "subprojects", label: `Sub-projects (${project?.metrics?.subprojects_count || 0})`, icon: "fa-solid fa-folder-tree" },
-        { id: "gantt", label: "Gantt & Timeline", icon: "fa-solid fa-chart-gantt" },
-        { id: "milestones_risks", label: "Milestones & Risks", icon: "fa-solid fa-shield-halved" },
-        { id: "workload", label: "Team Workload", icon: "fa-solid fa-users-gear" },
-        { id: "documents", label: `Files (${project?.metrics?.total_documents || 0})`, icon: "fa-regular fa-folder-open" },
-        { id: "report", label: "Status Report", icon: "fa-solid fa-file-contract" }
+        { id: "overview", label: "Overview" },
+        { id: "tasks", label: `Tasks (${tasks.length})` },
+        { id: "subprojects", label: `Sub-projects (${project?.metrics?.subprojects_count || 0})` },
+        { id: "gantt", label: "Gantt & Timeline" },
+        { id: "milestones_risks", label: "Milestones & Risks" },
+        { id: "workload", label: "Team Workload" },
+        { id: "documents", label: `Files (${project?.metrics?.total_documents || 0})` },
+        { id: "report", label: "Status Report" }
     ];
 
     return (
@@ -197,22 +221,24 @@ export default function ProjectWorkspacePage() {
                             onOpenCreateMilestone={() => setActiveTab("milestones_risks")}
                             onOpenBaselineModal={handleFreezeBaseline}
                             onStartMeeting={handleStartProjectMeeting}
+                            onOpenEmailTeamModal={() => setEmailTeamModalOpen(true)}
+                            onOpenEditModal={() => setEditModalOpen(true)}
+                            onDeleteProject={canDeleteProject(project) ? () => setDeleteModalOpen(true) : null}
                         />
 
-                        {/* Navigation Tabs Bar: Full width, strictly equal spacing across all 8 tabs */}
+                        {/* Navigation Filter / Workspace Tabs Bar: Full width, strictly equal spacing, clean typography without icons */}
                         <div className="w-full bg-white rounded-xl border border-[#E2E8F0] shadow-sm overflow-x-auto scrollbar-none">
-                            <div className="grid grid-cols-8 w-full min-w-[800px] text-xs font-bold divide-x divide-slate-100">
+                            <div className="grid grid-cols-8 w-full min-w-[800px] text-xs font-bold">
                                 {tabs.map((tab) => (
                                     <button
                                         key={tab.id}
                                         onClick={() => setActiveTab(tab.id)}
-                                        className={`py-3.5 px-2 border-b-2 transition-all cursor-pointer flex items-center justify-center gap-2 whitespace-nowrap text-center ${
+                                        className={`py-3.5 px-2 border-b-2 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap text-center ${
                                             activeTab === tab.id
-                                                ? "border-[#17365D] text-[#17365D] bg-blue-50/20"
-                                                : "border-transparent text-[#5B6573] hover:text-[#17212F] hover:bg-slate-50/50"
+                                                ? "border-b-[#17365D] text-[#17365D] bg-blue-50/20"
+                                                : "border-b-transparent text-[#5B6573] hover:text-[#17212F] hover:bg-slate-50/50"
                                         }`}
                                     >
-                                        <i className={`${tab.icon} text-xs`}></i>
                                         <span>{tab.label}</span>
                                     </button>
                                 ))}
@@ -233,6 +259,18 @@ export default function ProjectWorkspacePage() {
                                             <p className="text-xs text-[#5B6573] leading-relaxed">
                                                 {project.description || "No detailed charter provided. Edit project details to establish scope and success criteria."}
                                             </p>
+
+                                            {project.notes && (
+                                                <div className="pt-3 border-t border-slate-100">
+                                                    <h4 className="text-xs font-bold text-[#17365D] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                                                        <i className="fa-solid fa-note-sticky text-[#2878C7]"></i>
+                                                        <span>Project Notes &amp; Operational Details</span>
+                                                    </h4>
+                                                    <div className="text-xs text-[#5B6573] whitespace-pre-wrap leading-relaxed bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
+                                                        {project.notes}
+                                                    </div>
+                                                </div>
+                                            )}
 
                                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-slate-100">
                                                 <div className="p-3 bg-slate-50 rounded-lg">
@@ -294,7 +332,7 @@ export default function ProjectWorkspacePage() {
                             {/* 3. Sub-projects Tab */}
                             {activeTab === "subprojects" && (
                                 <div className="animate-in fade-in duration-150">
-                                    <ProjectSubprojectsView projectId={id} projectCode={project.code} />
+                                    <ProjectSubprojectsView projectId={id} projectCode={project.code} parentProject={project} />
                                 </div>
                             )}
 
@@ -351,6 +389,32 @@ export default function ProjectWorkspacePage() {
                             onClose={handleCloseDetail}
                             onUpdated={loadProject}
                             allTasks={tasks}
+                        />
+
+                        {/* Email Team Modal */}
+                        <ProjectEmailTeamModal
+                            project={project}
+                            isOpen={emailTeamModalOpen}
+                            onClose={() => setEmailTeamModalOpen(false)}
+                        />
+
+                        {/* Edit Project Specifications Modal */}
+                        <ProjectEditModal
+                            isOpen={editModalOpen}
+                            onClose={() => setEditModalOpen(false)}
+                            project={project}
+                            onUpdated={(updated) => {
+                                setProject(prev => ({ ...prev, ...updated }));
+                                loadProject();
+                            }}
+                        />
+
+                        {/* Delete Project Confirmation Modal */}
+                        <ProjectDeleteConfirmModal
+                            isOpen={deleteModalOpen}
+                            onClose={() => setDeleteModalOpen(false)}
+                            project={project}
+                            onDeleted={() => navigate("/projects")}
                         />
                     </>
                 )}

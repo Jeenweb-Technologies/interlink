@@ -5,17 +5,68 @@ const {
     markConversationRead,
     toggleMessageReaction
 } = require("./models/chatModel.js");
+const { getMeetingByRoomCode, updateMeeting } = require("./models/meetingModel.js");
 
 let io = null;
 
-const initSocket = (server) => {
+const checkAndAutoEndMeeting = (roomCode) => {
+    if (!roomCode) return;
+    setTimeout(async () => {
+        try {
+            const roomKey = `meeting_${roomCode}`;
+            const room = io?.sockets.adapter.rooms.get(roomKey);
+            const remainingCount = room ? room.size : 0;
+            if (remainingCount === 0) {
+                const meeting = await getMeetingByRoomCode(roomCode);
+                if (meeting && meeting.status === "live") {
+                    await updateMeeting(meeting.id, { status: "ended", scheduled_end: new Date() });
+                    if (io) {
+                        io.to(`meeting_${roomCode}`).emit("meeting_ended", {
+                            meetingId: meeting.id,
+                            roomCode
+                        });
+                    }
+                }
+            }
+        } catch (err) {
+            console.warn("Auto-ending empty meeting room error:", err.message);
+        }
+    }, 5000);
+};
+
+const initSocket = (server, app) => {
+    // Intercept and normalize /api/socket.io to /socket.io so Socket.IO works behind Passenger /api mount
+    if (server) {
+        server.prependListener("request", (req, res) => {
+            if (req.url && req.url.startsWith("/api/socket.io")) {
+                req.url = req.url.replace(/^\/api\/socket\.io/, "/socket.io");
+            }
+        });
+
+        server.prependListener("upgrade", (req, socket, head) => {
+            if (req.url && req.url.startsWith("/api/socket.io")) {
+                req.url = req.url.replace(/^\/api\/socket\.io/, "/socket.io");
+            }
+        });
+    }
+
     io = new Server(server, {
         cors: {
             origin: (origin, callback) => callback(null, true),
             credentials: true,
             methods: ["GET", "POST"]
-        }
+        },
+        transports: ["polling", "websocket"],
+        allowEIO3: true
     });
+
+    // Directly bind /api/socket.io and /socket.io in Express for cPanel / Passenger environments
+    if (app) {
+        app.use(["/api/socket.io", "/socket.io"], (req, res) => {
+            req.url = (req.originalUrl || req.url).replace(/^.*\/socket\.io/, "/socket.io");
+            io.engine.handleRequest(req, res);
+        });
+    }
 
     // Authentication middleware
     io.use((socket, next) => {
@@ -130,22 +181,66 @@ const initSocket = (server) => {
         });
 
         // ─── Meeting & Whiteboard Realtime Signaling ───────────
-        socket.on("join_lobby", ({ roomCode, participant }) => {
+        socket.on("join_lobby", ({ roomCode }) => {
             if (roomCode) {
                 socket.join(`lobby_${roomCode}`);
-                socket.join(`meeting_${roomCode}`);
             }
         });
 
         socket.on("join_meeting_room", ({ roomCode, participant }) => {
             if (roomCode) {
                 const roomKey = `meeting_${roomCode}`;
-                socket.join(roomKey);
-                socket.to(roomKey).emit("peer_joined", {
-                    participant: participant || {
-                        id: socket.user?.id || socket.id,
-                        name: socket.user?.name || "Participant"
+                socket.leave(`lobby_${roomCode}`);
+
+                socket.meetingRoomKey = roomKey;
+                socket.meetingParticipant = {
+                    ...(participant || {}),
+                    socketId: socket.id,
+                    id: participant?.id || (socket.user?.id ? `user_${socket.user.id}` : socket.id),
+                    user_id: socket.user?.id || (typeof participant?.id === "string" && participant.id.startsWith("user_") ? Number(participant.id.replace("user_", "")) : undefined),
+                    name: participant?.name || socket.user?.name || "Participant"
+                };
+
+                // Find existing peers already in this meeting room (excluding self and deduplicating by peer identity)
+                const existingPeers = [];
+                const seenPeerKeys = new Set();
+                const room = io.sockets.adapter.rooms.get(roomKey);
+                if (room) {
+                    for (const sId of room) {
+                        if (sId !== socket.id) {
+                            const peerSocket = io.sockets.sockets.get(sId);
+                            const peerPart = peerSocket?.meetingParticipant || { socketId: sId, name: "Participant" };
+                            const peerKey = peerPart.id || sId;
+                            if (!seenPeerKeys.has(peerKey)) {
+                                seenPeerKeys.add(peerKey);
+                                existingPeers.push({
+                                    socketId: sId,
+                                    participant: peerPart
+                                });
+                            }
+                        }
                     }
+                }
+
+                socket.join(roomKey);
+
+                // Send list of existing peers to the newly joined participant
+                socket.emit("existing_meeting_peers", { peers: existingPeers });
+
+                // Notify all existing participants in the room
+                socket.to(roomKey).emit("peer_joined", {
+                    participant: socket.meetingParticipant,
+                    socketId: socket.id
+                });
+            }
+        });
+
+        socket.on("webrtc_signal", ({ to, signal }) => {
+            if (to) {
+                io.to(to).emit("webrtc_signal", {
+                    from: socket.id,
+                    fromParticipant: socket.meetingParticipant,
+                    signal
                 });
             }
         });
@@ -155,8 +250,12 @@ const initSocket = (server) => {
                 const roomKey = `meeting_${roomCode}`;
                 socket.leave(roomKey);
                 socket.to(roomKey).emit("peer_left", {
-                    participantId: participantId || socket.user?.id || socket.id
+                    participantId: participantId || socket.meetingParticipant?.id || socket.id,
+                    socketId: socket.id
                 });
+                socket.meetingRoomKey = null;
+                socket.meetingParticipant = null;
+                checkAndAutoEndMeeting(roomCode);
             }
         });
 
@@ -210,6 +309,18 @@ const initSocket = (server) => {
                     payload,
                     senderId: socket.user?.id || socket.id
                 });
+            }
+        });
+
+        socket.on("disconnecting", () => {
+            if (socket.meetingRoomKey) {
+                const roomKey = socket.meetingRoomKey;
+                const roomCode = roomKey.replace(/^meeting_/, "");
+                socket.to(roomKey).emit("peer_left", {
+                    participantId: socket.meetingParticipant?.id || socket.id,
+                    socketId: socket.id
+                });
+                checkAndAutoEndMeeting(roomCode);
             }
         });
 
