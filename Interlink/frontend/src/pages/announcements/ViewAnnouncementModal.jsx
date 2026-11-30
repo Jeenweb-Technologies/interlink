@@ -228,7 +228,24 @@ export default function ViewAnnouncementModal({
                     {/* Acknowledgement Callout */}
                     {announcement.requires_acknowledgement && (
                         <div className="pt-4 border-t border-slate-100">
-                            {announcement.acknowledged_by_me ? (
+                            {Number(announcement.created_by) === Number(currentUser.id) ? (
+                                <div className="flex items-center justify-between p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 shadow-2xs">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded-lg bg-blue-100 text-[#0056cf] flex items-center justify-center shrink-0">
+                                            <i className="fa-solid fa-feather text-sm"></i>
+                                        </div>
+                                        <div>
+                                            <div className="font-bold text-slate-900">Author Exemption</div>
+                                            <div className="text-slate-500 text-[11px] mt-0.5">
+                                                You created and published this announcement. Acknowledgement is tracked only for targeted employees.
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <span className="text-xs text-slate-600 font-semibold bg-slate-200/80 px-3 py-1 rounded-full">
+                                        Author
+                                    </span>
+                                </div>
+                            ) : announcement.acknowledged_by_me ? (
                                 <div className="flex items-center justify-between p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-900 shadow-2xs">
                                     <div className="flex items-center gap-3 font-medium">
                                         <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">

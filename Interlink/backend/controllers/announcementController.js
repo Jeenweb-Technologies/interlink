@@ -535,6 +535,13 @@ const acknowledge = async (req, res) => {
             });
         }
 
+        if (Number(announcement.created_by) === Number(userId)) {
+            return res.status(400).json({
+                success: false,
+                message: "As the creator of this announcement, you do not need to acknowledge it."
+            });
+        }
+
         await recordAnnouncementAcknowledgement(id, userId, note);
 
         // Also ensure a view record exists

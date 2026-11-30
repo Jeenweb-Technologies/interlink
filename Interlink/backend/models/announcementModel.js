@@ -293,10 +293,12 @@ const getAnnouncementsFeed = async (userId, companyId, isSuperOrAdmin = false, f
         params.push(JSON.stringify(Number(userId)));
     }
 
-    // Unacknowledged filter
+    // Unacknowledged filter (excludes creator since author does not need to acknowledge their own notice)
     if (String(only_unacknowledged) === "true" || only_unacknowledged === true) {
         whereConditions.push("a.requires_acknowledgement = 1");
         whereConditions.push("ack.id IS NULL");
+        whereConditions.push("a.created_by != ?");
+        params.push(userId);
     }
 
     const whereSQL = whereConditions.join(" AND ");
@@ -338,18 +340,22 @@ const getAnnouncementsFeed = async (userId, companyId, isSuperOrAdmin = false, f
 
     const [rows] = await db.execute(query, [userId, userId, ...params]);
 
-    // Parse JSON fields safely
-    return rows.map(row => ({
-        ...row,
-        target_ids: typeof row.target_ids === "string" ? JSON.parse(row.target_ids || "[]") : (row.target_ids || []),
-        attachments: typeof row.attachments === "string" ? JSON.parse(row.attachments || "[]") : (row.attachments || []),
-        is_pinned: Boolean(row.is_pinned),
-        requires_acknowledgement: Boolean(row.requires_acknowledgement),
-        allow_comments: Boolean(row.allow_comments),
-        is_archived: Boolean(row.is_archived),
-        viewed_by_me: Boolean(row.viewed_by_me),
-        acknowledged_by_me: Boolean(row.acknowledged_by_me)
-    }));
+    // Parse JSON fields safely and mark author as naturally viewed/exempt
+    return rows.map(row => {
+        const isAuthor = Number(row.created_by) === Number(userId);
+        return {
+            ...row,
+            target_ids: typeof row.target_ids === "string" ? JSON.parse(row.target_ids || "[]") : (row.target_ids || []),
+            attachments: typeof row.attachments === "string" ? JSON.parse(row.attachments || "[]") : (row.attachments || []),
+            is_pinned: Boolean(row.is_pinned),
+            requires_acknowledgement: Boolean(row.requires_acknowledgement),
+            allow_comments: Boolean(row.allow_comments),
+            is_archived: Boolean(row.is_archived),
+            viewed_by_me: isAuthor ? true : Boolean(row.viewed_by_me),
+            acknowledged_by_me: isAuthor ? true : Boolean(row.acknowledged_by_me),
+            is_author: isAuthor
+        };
+    });
 };
 
 // ─── SINGLE ANNOUNCEMENT DETAILS ─────────────────────────────────────────────
@@ -380,6 +386,7 @@ const getAnnouncementById = async (id, userId = null) => {
     if (rows.length === 0) return null;
 
     const row = rows[0];
+    const isAuthor = userId && Number(row.created_by) === Number(userId);
     return {
         ...row,
         target_ids: typeof row.target_ids === "string" ? JSON.parse(row.target_ids || "[]") : (row.target_ids || []),
@@ -388,8 +395,9 @@ const getAnnouncementById = async (id, userId = null) => {
         requires_acknowledgement: Boolean(row.requires_acknowledgement),
         allow_comments: Boolean(row.allow_comments),
         is_archived: Boolean(row.is_archived),
-        viewed_by_me: Boolean(row.viewed_by_me),
-        acknowledged_by_me: Boolean(row.acknowledged_by_me)
+        viewed_by_me: isAuthor ? true : Boolean(row.viewed_by_me),
+        acknowledged_by_me: isAuthor ? true : Boolean(row.acknowledged_by_me),
+        is_author: Boolean(isAuthor)
     };
 };
 
@@ -602,12 +610,13 @@ const getAnnouncementAcknowledgementReport = async (announcementId) => {
     const announcement = await getAnnouncementById(announcementId);
     if (!announcement) return null;
 
-    // 1. Resolve targeted audience
-    const targetUsers = await resolveTargetUsers(
+    // 1. Resolve targeted audience (author excluded since no acknowledgement needed for creator)
+    const rawTargetUsers = await resolveTargetUsers(
         announcement.company_id,
         announcement.target_type,
         announcement.target_ids
     );
+    const targetUsers = rawTargetUsers.filter(u => Number(u.id) !== Number(announcement.created_by));
 
     // 2. Fetch existing views for this announcement
     const [viewRows] = await db.execute(
@@ -793,7 +802,7 @@ const getAnnouncementStats = async (userId, companyId, isSuperOrAdmin = false) =
     const feed = await getAnnouncementsFeed(userId, companyId, isSuperOrAdmin, { is_archived: false });
     const totalActive = feed.length;
     const pinnedCount = feed.filter(a => a.is_pinned).length;
-    const unacknowledgedCount = feed.filter(a => a.requires_acknowledgement && !a.acknowledged_by_me).length;
+    const unacknowledgedCount = feed.filter(a => a.requires_acknowledgement && !a.acknowledged_by_me && Number(a.created_by) !== Number(userId)).length;
     const urgentCount = feed.filter(a => a.priority === "urgent").length;
 
     // 2. Archived count

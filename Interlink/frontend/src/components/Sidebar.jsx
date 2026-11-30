@@ -6,6 +6,7 @@ import { usePermission } from "../context/PermissionContext";
 import { searchAllRecords } from "../api/searchApi";
 import { getProjects } from "../api/projectApi";
 import { getTasks } from "../api/taskApi";
+import { getAnnouncementStats } from "../api/announcementApi";
 import Footer from "./Footer";
 
 // ─── Self-Contained Interlink Logo (Light Mode & Dark Mode Support) ────────────
@@ -109,6 +110,17 @@ export function TopBar({ onMenuClick = () => {} }) {
     const [activeCompanyId, setActiveCompanyId] = useState(
         localStorage.getItem("active_company_id") || user.company_id || "1"
     );
+    const [unackAnnouncementsCount, setUnackAnnouncementsCount] = useState(0);
+
+    useEffect(() => {
+        getAnnouncementStats()
+            .then((res) => {
+                if (res.data?.success && res.data.stats) {
+                    setUnackAnnouncementsCount(res.data.stats.unacknowledged_count || 0);
+                }
+            })
+            .catch(() => {});
+    }, [location.pathname]);
 
     useEffect(() => {
         // Always fetch fresh companies list on mount
@@ -908,6 +920,17 @@ export default function Sidebar({
     const [activeCompanyId, setActiveCompanyId] = useState(
         localStorage.getItem("active_company_id") || user.company_id || "1"
     );
+    const [unackAnnouncementsCount, setUnackAnnouncementsCount] = useState(0);
+
+    useEffect(() => {
+        getAnnouncementStats()
+            .then((res) => {
+                if (res.data?.success && res.data.stats) {
+                    setUnackAnnouncementsCount(res.data.stats.unacknowledged_count || 0);
+                }
+            })
+            .catch(() => {});
+    }, [location.pathname]);
 
     useEffect(() => {
         getCompanies()
@@ -1394,13 +1417,21 @@ export default function Sidebar({
                                                 : "text-slate-300 hover:text-white hover:bg-slate-800/70"
                                         } ${isCollapsed ? "justify-center" : ""}`}
                                     >
-                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
+                                        <span className={`relative flex items-center justify-center w-5 text-center shrink-0 text-base ${
                                             location.pathname.startsWith("/announcements") ? "text-white" : "text-slate-400 group-hover:text-amber-400"
                                         }`}>
                                             <i className="fa-solid fa-bullhorn"></i>
+                                            {isCollapsed && unackAnnouncementsCount > 0 && (
+                                                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-slate-900 animate-pulse"></span>
+                                            )}
                                         </span>
                                         {!isCollapsed && (
-                                            <span className="truncate">Announcements &amp; News</span>
+                                            <span className="truncate flex-1">Announcements &amp; News</span>
+                                        )}
+                                        {!isCollapsed && unackAnnouncementsCount > 0 && (
+                                             <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white shrink-0 shadow-xs">
+                                                 {unackAnnouncementsCount}
+                                             </span>
                                         )}
                                     </button>
 

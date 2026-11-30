@@ -693,7 +693,17 @@ export default function AnnouncementsPage() {
                                     {/* Acknowledgement Action Box */}
                                     {a.requires_acknowledgement && (
                                         <div className="mt-4 pt-3 border-t border-slate-100">
-                                            {a.acknowledged_by_me ? (
+                                            {Number(a.created_by) === Number(currentUser.id) ? (
+                                                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                                                    <div className="flex items-center gap-2">
+                                                        <i className="fa-solid fa-feather text-[#0056cf] text-sm"></i>
+                                                        <span>You authored this notice. Acknowledgement is required only from targeted employees.</span>
+                                                    </div>
+                                                    <span className="text-[11px] text-slate-500 font-semibold bg-slate-200/70 px-2.5 py-0.5 rounded-full">
+                                                        Author
+                                                    </span>
+                                                </div>
+                                            ) : a.acknowledged_by_me ? (
                                                 <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-800">
                                                     <div className="flex items-center gap-2 font-medium">
                                                         <i className="fa-solid fa-circle-check text-emerald-600 text-sm"></i>

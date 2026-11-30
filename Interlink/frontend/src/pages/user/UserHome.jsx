@@ -1,7 +1,9 @@
-import React, { useMemo, useEffect, useState } from "react";
+import React, { useMemo, useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
 import { usePermission } from "../../context/PermissionContext";
-import { getAnnouncements } from "../../api/announcementApi";
+import { getAnnouncements, acknowledgeAnnouncement } from "../../api/announcementApi";
+import ViewAnnouncementModal from "../announcements/ViewAnnouncementModal";
 
 export default function UserHome() {
     const navigate = useNavigate();
@@ -12,6 +14,21 @@ export default function UserHome() {
 
     const [recentAnnouncements, setRecentAnnouncements] = useState([]);
     const [unacknowledgedCount, setUnacknowledgedCount] = useState(0);
+    const [selectedAnnouncement, setSelectedAnnouncement] = useState(null);
+    const [isAcknowledging, setIsAcknowledging] = useState(false);
+
+    const loadAnnouncements = useCallback(() => {
+        getAnnouncements({ is_archived: false })
+            .then(res => {
+                if (res.data.success) {
+                    const list = res.data.announcements || [];
+                    setRecentAnnouncements(list.slice(0, 4));
+                    const unack = list.filter(a => a.requires_acknowledgement && !a.acknowledged_by_me && Number(a.created_by) !== Number(user.id)).length;
+                    setUnacknowledgedCount(unack);
+                }
+            })
+            .catch(() => {});
+    }, []);
 
     useEffect(() => {
         if (isDeveloper) {
@@ -19,18 +36,92 @@ export default function UserHome() {
             return;
         }
 
-        // Fetch top recent announcements for bulletin
-        getAnnouncements({ is_archived: false })
-            .then(res => {
-                if (res.data.success) {
-                    const list = res.data.announcements || [];
-                    setRecentAnnouncements(list.slice(0, 3));
-                    const unack = list.filter(a => a.requires_acknowledgement && !a.acknowledged_by_me).length;
-                    setUnacknowledgedCount(unack);
-                }
-            })
-            .catch(() => {});
-    }, [isDeveloper, navigate]);
+        loadAnnouncements();
+    }, [isDeveloper, navigate, loadAnnouncements]);
+
+    const handleAcknowledge = async (announcementId) => {
+        setIsAcknowledging(true);
+        try {
+            const res = await acknowledgeAnnouncement(announcementId);
+            if (res.data.success) {
+                toast.success("Acknowledgement recorded");
+                setRecentAnnouncements(prev =>
+                    prev.map(a =>
+                        a.id === announcementId
+                            ? {
+                                  ...a,
+                                  acknowledged_by_me: true,
+                                  my_acknowledged_at: new Date().toISOString(),
+                                  acknowledgements_count: (a.acknowledgements_count || 0) + 1
+                              }
+                            : a
+                    )
+                );
+                setSelectedAnnouncement(prev =>
+                    prev && prev.id === announcementId
+                        ? {
+                              ...prev,
+                              acknowledged_by_me: true,
+                              my_acknowledged_at: new Date().toISOString(),
+                              acknowledgements_count: (prev.acknowledgements_count || 0) + 1
+                          }
+                        : prev
+                );
+                setUnacknowledgedCount(prev => Math.max(0, prev - 1));
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to acknowledge");
+        } finally {
+            setIsAcknowledging(false);
+        }
+    };
+
+    const priorityBadge = (priority) => {
+        switch (priority) {
+            case "urgent":
+                return (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-ping"></span>
+                        Urgent
+                    </span>
+                );
+            case "high":
+                return (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                        High Priority
+                    </span>
+                );
+            case "low":
+                return (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600">
+                        Low
+                    </span>
+                );
+            default:
+                return (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                        Notice
+                    </span>
+                );
+        }
+    };
+
+    const categoryIcon = (cat) => {
+        switch (cat) {
+            case "news":
+                return "fa-solid fa-newspaper text-blue-500";
+            case "policy":
+                return "fa-solid fa-scale-balanced text-indigo-500";
+            case "emergency":
+                return "fa-solid fa-triangle-exclamation text-rose-500";
+            case "event":
+                return "fa-solid fa-calendar-star text-amber-500";
+            case "maintenance":
+                return "fa-solid fa-wrench text-teal-500";
+            default:
+                return "fa-solid fa-bullhorn text-slate-500";
+        }
+    };
 
     const canManageUsers = isAdmin || hasPermission("user_master", "read");
     const canManageRoles = isAdmin || hasPermission("user_type", "read");
@@ -82,6 +173,125 @@ export default function UserHome() {
                     </button>
                 </div>
             )}
+
+            {/* Official Announcements & News Widget */}
+            <div className="mb-10">
+                <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white flex items-center justify-center text-sm shadow-sm shadow-amber-500/20">
+                            <i className="fa-solid fa-bullhorn"></i>
+                        </div>
+                        <div>
+                            <h2 className="text-base sm:text-lg font-bold text-slate-800">
+                                Company Announcements &amp; News
+                            </h2>
+                            <p className="text-xs text-slate-500">
+                                Official updates, bulletins, and corporate notices targeted for you
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => navigate("/announcements")}
+                        className="text-xs font-semibold text-[#0056cf] hover:underline flex items-center gap-1.5 cursor-pointer bg-blue-50/60 hover:bg-blue-50 px-3 py-1.5 rounded-xl border border-blue-100 transition-colors"
+                    >
+                        <span>View All Feed</span>
+                        <i className="fa-solid fa-arrow-right text-[10px]"></i>
+                    </button>
+                </div>
+
+                {recentAnnouncements.length === 0 ? (
+                    <div className="p-6 rounded-2xl border border-slate-200 bg-white text-center text-xs text-slate-400">
+                        No active announcements published for your team or department right now.
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                        {recentAnnouncements.map((a) => (
+                            <div
+                                key={a.id}
+                                onClick={() => setSelectedAnnouncement(a)}
+                                className="group relative flex flex-col justify-between p-5 rounded-2xl border border-slate-200 bg-white hover:border-[#0056cf]/40 hover:shadow-lg hover:shadow-blue-500/5 transition-all duration-200 cursor-pointer hover:-translate-y-0.5 overflow-hidden"
+                            >
+                                <div className="space-y-2.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700">
+                                                <i className={`${categoryIcon(a.category)} text-[9px]`}></i>
+                                                <span className="capitalize">{a.category || "General"}</span>
+                                            </span>
+                                            {priorityBadge(a.priority)}
+                                            {a.is_pinned && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                                    <i className="fa-solid fa-thumbtack text-[9px]"></i>
+                                                    Pinned
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <span className="text-[11px] text-slate-400">
+                                            {new Date(a.publish_at).toLocaleDateString([], {
+                                                month: "short",
+                                                day: "numeric"
+                                            })}
+                                        </span>
+                                    </div>
+
+                                    <h3 className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-[#0056cf] transition-colors line-clamp-2 leading-snug">
+                                        {a.title}
+                                    </h3>
+
+                                    <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                                        {a.summary || a.content}
+                                    </p>
+                                </div>
+
+                                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                                    <div className="flex items-center gap-1.5">
+                                        <div className="w-5 h-5 rounded-full bg-blue-100 text-[#0056cf] flex items-center justify-center font-bold text-[9px]">
+                                            {(a.creator_name || "U").charAt(0).toUpperCase()}
+                                        </div>
+                                        <span className="truncate max-w-[100px] text-slate-600 font-medium">{a.creator_name}</span>
+                                    </div>
+
+                                    <div>
+                                        {a.requires_acknowledgement ? (
+                                            Number(a.created_by) === Number(user.id) ? (
+                                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full">
+                                                    <i className="fa-solid fa-feather text-[9px] text-[#0056cf]"></i>
+                                                    Author
+                                                </span>
+                                            ) : a.acknowledged_by_me ? (
+                                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                                                    <i className="fa-solid fa-check text-[9px]"></i>
+                                                    Confirmed
+                                                </span>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        handleAcknowledge(a.id);
+                                                    }}
+                                                    disabled={isAcknowledging}
+                                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 px-2.5 py-0.5 rounded-full transition-colors cursor-pointer"
+                                                >
+                                                    <i className="fa-solid fa-signature text-[10px]"></i>
+                                                    Confirm Now
+                                                </button>
+                                            )
+                                        ) : (
+                                            <span className="text-[11px] text-[#0056cf] font-semibold group-hover:translate-x-0.5 transition-transform flex items-center gap-1">
+                                                Read Notice
+                                                <i className="fa-solid fa-arrow-right text-[9px]"></i>
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
 
             {/* Quick Action Cards Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -231,6 +441,31 @@ export default function UserHome() {
                         </div>
                     )}
                 </div>
+
+            {/* View Full Announcement Modal */}
+            {selectedAnnouncement && (
+                <ViewAnnouncementModal
+                    announcement={selectedAnnouncement}
+                    onClose={() => setSelectedAnnouncement(null)}
+                    onAcknowledge={handleAcknowledge}
+                    isAcknowledging={isAcknowledging}
+                    isAdmin={isAdmin}
+                    currentUser={user}
+                    onViewRecorded={(id, newViewsCount) => {
+                        setRecentAnnouncements(prev =>
+                            prev.map(a =>
+                                a.id === id
+                                    ? {
+                                          ...a,
+                                          viewed_by_me: true,
+                                          views_count: newViewsCount
+                                      }
+                                    : a
+                            )
+                        );
+                    }}
+                />
+            )}
         </div>
     );
 }
