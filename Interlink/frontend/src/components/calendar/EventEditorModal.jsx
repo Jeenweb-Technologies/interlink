@@ -66,6 +66,17 @@ export default function EventEditorModal({
             setMeetingUrl(event.meetingUrl || event.meeting_url || "");
             setAttendees(event.attendees || []);
             setAvailabilityResult(null);
+
+            // Restore recurrence rule
+            let freq = "none";
+            const rule = event.recurrenceRule || event.recurrence_rule;
+            if (rule) {
+                const parsed = typeof rule === "string" ? (() => { try { return JSON.parse(rule); } catch { return null; } })() : rule;
+                freq = parsed?.freq || "none";
+            } else if (event.isRecurring || event.is_recurring) {
+                freq = "DAILY";
+            }
+            setRecurrenceFreq(freq);
         } else {
             const defaultDate = initialDate || new Date().toISOString().slice(0, 10);
             setCalendarId(calendars[0]?.id || "");
@@ -83,6 +94,7 @@ export default function EventEditorModal({
             setMeetingUrl("");
             setAttendees([{ user_id: user.id, guest_name: user.name || "Organizer", is_organizer: true, rsvp_status: 'accepted' }]);
             setAvailabilityResult(null);
+            setRecurrenceFreq("none");
         }
     }, [isOpen, event, initialDate, calendars, user.id, user.name]);
 
@@ -314,13 +326,14 @@ export default function EventEditorModal({
                                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                                     Color Pill
                                 </label>
-                                <div className="flex items-center gap-2 pt-1">
+                                <div className="flex items-center gap-4 sm:gap-5 pt-1.5 pb-1 flex-wrap">
                                     {["#2878C7", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#06B6D4", "#EC4899"].map((col) => (
                                         <button
                                             key={col}
                                             type="button"
                                             onClick={() => setColorOverride(col)}
                                             style={{ backgroundColor: col }}
+                                            title={`Color ${col}`}
                                             className={`w-6 h-6 rounded-full transition-transform cursor-pointer ${
                                                 colorOverride === col ? "scale-125 ring-2 ring-offset-2 ring-slate-400" : "hover:scale-110"
                                             }`}

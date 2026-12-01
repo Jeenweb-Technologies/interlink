@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { io } from "socket.io-client";
 import toast from "react-hot-toast";
 import {
@@ -21,9 +22,12 @@ import {
     getMyChatPermissions
 } from "../../api/chatApi";
 import { getDepartments } from "../../api/departmentApi";
+import { getKbArticleCard } from "../../api/knowledgeBaseApi";
 import FilePreviewModal from "../../components/FilePreviewModal";
+import KbSearchSuggestPanel from "../../components/knowledge/KbSearchSuggestPanel";
 
 export default function ChatPage() {
+    const navigate = useNavigate();
     const user = useMemo(() => JSON.parse(localStorage.getItem("user") || "{}"), []);
     const activeCompanyId = localStorage.getItem("active_company_id") || user.company_id || "1";
     const isAdmin = user.role === "admin" || user.role === "super admin";
@@ -44,6 +48,7 @@ export default function ChatPage() {
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
     const [typingUser, setTypingUser] = useState(null);
     const [showDetailsPanel, setShowDetailsPanel] = useState(false);
+    const [showKbPanel, setShowKbPanel] = useState(false);
 
     // In-App File & Media Preview State
     const [previewFile, setPreviewFile] = useState(null); // { url, name, size, type, isImage, isPdf }
@@ -231,17 +236,38 @@ export default function ChatPage() {
             }
         });
 
-        socket.on("new_message", (newMsg) => {
-            const isCurrentActive = String(newMsg.conversation_id) === String(selectedConvIdRef.current);
-            const isFromMe = String(newMsg.sender_id) === String(user.id);
+        socket.on("new_message", async (newMsg) => {
+            let resolvedMsg = newMsg;
+            if (newMsg?.kb_card?.requires_acl_check && newMsg.kb_card.id) {
+                try {
+                    const cardRes = await getKbArticleCard(newMsg.kb_card.id);
+                    if (cardRes.data?.card) {
+                        resolvedMsg = {
+                            ...newMsg,
+                            message_text: cardRes.data.restricted
+                                ? "Shared a restricted Knowledge Base article."
+                                : `Shared a Knowledge Base ${cardRes.data.card.article_type === "faq" ? "FAQ" : "article"}`,
+                            kb_card: cardRes.data.card
+                        };
+                    }
+                } catch (_) {
+                    resolvedMsg = {
+                        ...newMsg,
+                        kb_card: { id: newMsg.kb_card.id, restricted: true, message: "Restricted Knowledge Article" }
+                    };
+                }
+            }
+
+            const isCurrentActive = String(resolvedMsg.conversation_id) === String(selectedConvIdRef.current);
+            const isFromMe = String(resolvedMsg.sender_id) === String(user.id);
 
             // 1. Only append if message belongs to current open conversation
             if (isCurrentActive) {
                 setMessages(prev => {
-                    if (prev.some(m => String(m.id) === String(newMsg.id))) return prev;
-                    return [...prev, newMsg];
+                    if (prev.some(m => String(m.id) === String(resolvedMsg.id))) return prev;
+                    return [...prev, resolvedMsg];
                 });
-                markConversationRead(newMsg.conversation_id).catch(() => {});
+                markConversationRead(resolvedMsg.conversation_id).catch(() => {});
             }
 
             // 2. Play chime & show interactive notification toast if message is from another user
@@ -678,6 +704,43 @@ export default function ChatPage() {
             setSending(false);
         }
     };
+
+    const handleSendKbCard = async (article) => {
+        if (!selectedConvId || !article?.id) return;
+        try {
+            setSending(true);
+            const res = await postChatMessage(selectedConvId, {
+                messageText: `Shared Knowledge Base ${article.article_type === "faq" ? "FAQ" : "article"}: ${article.title}`,
+                messageType: "KB_ARTICLE",
+                kbArticleId: article.id
+            });
+            if (res.data?.success && res.data.message) {
+                const newMsg = res.data.message;
+                setMessages(prev => prev.some(m => String(m.id) === String(newMsg.id)) ? prev : [...prev, newMsg]);
+                toast.success("Article card shared in chat");
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Could not share article in chat.");
+        } finally {
+            setSending(false);
+        }
+    };
+
+    const handleInsertKbLink = (article, shareUrl) => {
+        const snippet = `${article.title}: ${shareUrl}`;
+        setMessageText(prev => (prev ? `${prev}\n${snippet}` : snippet));
+        setTimeout(adjustTextareaHeight, 0);
+        textareaRef.current?.focus();
+    };
+
+    const kbContextText = useMemo(() => {
+        const recentText = messages
+            .slice(-4)
+            .filter(m => !m.is_deleted && m.message_text)
+            .map(m => m.message_text)
+            .join(" ");
+        return `${messageText} ${recentText}`.trim();
+    }, [messageText, messages]);
 
     // Fetch Channel Participants
     const fetchParticipants = useCallback(async () => {
@@ -1310,7 +1373,23 @@ export default function ChatPage() {
                                     <i className="fa-solid fa-magnifying-glass text-sm"></i>
                                 </button>
                                 <button
-                                    onClick={() => setShowDetailsPanel(!showDetailsPanel)}
+                                    onClick={() => {
+                                        setShowKbPanel(prev => !prev);
+                                        if (!showKbPanel) setShowDetailsPanel(false);
+                                    }}
+                                    className={`px-2.5 py-2 rounded-xl border transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold ${
+                                        showKbPanel ? "bg-[#17365D] text-white border-[#17365D]" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                    }`}
+                                    title="Search & Suggest Knowledge Base Articles"
+                                >
+                                    <i className="fa-solid fa-book-open text-xs"></i>
+                                    <span className="hidden md:inline">Knowledge</span>
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        setShowDetailsPanel(!showDetailsPanel);
+                                        if (!showDetailsPanel) setShowKbPanel(false);
+                                    }}
                                     className={`p-2 rounded-xl border transition-colors cursor-pointer ${
                                         showDetailsPanel ? "bg-blue-50 text-[#2878C7] border-blue-200" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                                     }`}
@@ -1488,6 +1567,39 @@ export default function ChatPage() {
                                                                 <span>✓ Acknowledge</span>
                                                                 {msg.ack_count > 0 && <span>({msg.ack_count})</span>}
                                                             </button>
+                                                        </div>
+                                                    )}
+
+                                                    {/* Permission-Aware Knowledge Base Article Card */}
+                                                    {msg.kb_card && !msg.is_deleted && (
+                                                        <div className="mb-2">
+                                                            {msg.kb_card.restricted ? (
+                                                                <div className="p-3 rounded-xl border border-amber-300/80 bg-amber-50 text-amber-900 text-xs flex items-center gap-2.5">
+                                                                    <i className="fa-solid fa-lock text-amber-600 shrink-0"></i>
+                                                                    <div>
+                                                                        <p className="font-bold">Restricted Knowledge Article</p>
+                                                                        <p className="text-[11px] opacity-80">You do not have permission to view this article.</p>
+                                                                    </div>
+                                                                </div>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => navigate(`/knowledge/articles/${msg.kb_card.id}`)}
+                                                                    className="w-full text-left p-3 rounded-xl border border-[#E2E8F0] bg-white text-[#17212F] hover:border-[#2878C7] transition-all space-y-1.5 cursor-pointer shadow-2xs"
+                                                                >
+                                                                    <div className="flex items-center justify-between gap-2">
+                                                                        <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#2878C7]">
+                                                                            <i className="fa-solid fa-book-open"></i>
+                                                                            {msg.kb_card.article_type === "faq" ? "FAQ" : "Knowledge Article"} • {msg.kb_card.category_name || "General"}
+                                                                        </span>
+                                                                        <i className="fa-solid fa-arrow-up-right-from-square text-[10px] text-slate-400"></i>
+                                                                    </div>
+                                                                    <p className="text-xs font-bold text-[#17365D] line-clamp-2">{msg.kb_card.title}</p>
+                                                                    {msg.kb_card.summary && (
+                                                                        <p className="text-[11px] text-[#5B6573] line-clamp-2">{msg.kb_card.summary}</p>
+                                                                    )}
+                                                                </button>
+                                                            )}
                                                         </div>
                                                     )}
 
@@ -1674,6 +1786,20 @@ export default function ChatPage() {
                                             title="Attach File / Document"
                                         >
                                             <i className="fa-solid fa-paperclip text-sm"></i>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setShowKbPanel(prev => !prev);
+                                                if (!showKbPanel) setShowDetailsPanel(false);
+                                            }}
+                                            className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
+                                                showKbPanel ? "bg-blue-100 text-[#17365D]" : "text-slate-400 hover:text-[#2878C7] hover:bg-blue-50"
+                                            }`}
+                                            title="Search & Suggest Knowledge Base Article"
+                                        >
+                                            <i className="fa-solid fa-book-open text-sm"></i>
                                         </button>
 
                                         {(isAdmin || activeConv?.user_role === "ADMIN" || activeConv?.type === "BROADCAST") && (
@@ -2057,6 +2183,19 @@ export default function ChatPage() {
                             </div>
                         )}
                     </div>
+                </div>
+            )}
+
+            {/* ── Right Collapsible Column: Knowledge Base Search & Suggestions ── */}
+            {showKbPanel && activeConv && (
+                <div className="w-88 border-l border-slate-200 shrink-0 animate-in slide-in-from-right-4 duration-200">
+                    <KbSearchSuggestPanel
+                        mode="chat"
+                        contextText={kbContextText}
+                        onSendCard={handleSendKbCard}
+                        onInsertLink={handleInsertKbLink}
+                        onClose={() => setShowKbPanel(false)}
+                    />
                 </div>
             )}
 

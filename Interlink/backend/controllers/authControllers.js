@@ -36,7 +36,8 @@ const login = async (req, res) => {
         }
 
         // Find User
-        const user = await findUserByUsername(username);
+        const cleanUsername = String(username || "").trim();
+        const user = await findUserByUsername(cleanUsername);
         if (!user) {
             return res.status(404).json({
                 success: false,
@@ -434,8 +435,10 @@ const getMyPermissions = async (req, res) => {
 
 const getActiveUsersController = async (req, res) => {
     try {
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        const companyId = req.user?.company_id || 1;
         const { getAllUsers } = require("../models/userModel.js");
-        const users = await getAllUsers(false);
+        const users = await getAllUsers(false, tenantId, companyId);
         const mapped = users.map(u => ({
             id: u.id,
             name: u.name,

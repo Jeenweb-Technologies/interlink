@@ -1,4 +1,5 @@
 const db = require("../config/db.js");
+const { getUserAclContext, buildAclSqlFilter } = require("../models/knowledgeBaseModel.js");
 
 /**
  * Universal Global Search across all records:
@@ -21,6 +22,7 @@ exports.searchAllRecords = async (req, res) => {
                     projects: [],
                     tasks: [],
                     notes: [],
+                    kb_articles: [],
                     users: [],
                     documents: [],
                     user_types: [],
@@ -33,12 +35,15 @@ exports.searchAllRecords = async (req, res) => {
         const userId = req.user?.id || 0;
         const userTypeId = req.user?.user_type_id || -1;
         const isPrivileged = req.user?.role === 'admin' || req.user?.role === 'super_admin' || req.user?.role === 'developer';
+        const kbCtx = await getUserAclContext(req.user);
+        const kbAcl = buildAclSqlFilter(kbCtx, "a", { includeUnpublishedForAuthor: false });
 
         // Run queries in parallel across all entity tables
         const [
             projectsRes,
             tasksRes,
             notesRes,
+            kbRes,
             usersRes,
             documentsRes,
             userTypesRes,
@@ -80,6 +85,25 @@ exports.searchAllRecords = async (req, res) => {
                  LIMIT 8`,
                 [userId, userTypeId, userId, isPrivileged ? 1 : 0, term, term]
             ),
+            // 3b. Knowledge Base Articles (Permission-Aware)
+            db.execute(
+                `SELECT
+                    a.id,
+                    a.title,
+                    CONCAT(COALESCE(c.name, 'Knowledge Base'), ' • ', UPPER(a.article_type)) AS subtitle,
+                    a.summary AS description,
+                    a.priority,
+                    a.article_type,
+                    'kb_article' AS entity_type
+                 FROM kb_articles a
+                 LEFT JOIN kb_categories c ON c.id = a.category_id
+                 WHERE ${kbAcl.sql}
+                   AND a.status = 'published'
+                   AND (a.title LIKE ? OR a.summary LIKE ? OR a.content_text LIKE ?)
+                 ORDER BY a.is_pinned DESC, a.helpful_count DESC
+                 LIMIT 8`,
+                [...kbAcl.params, term, term, term]
+            ),
             // 4. Users
             db.execute(
                 `SELECT id, name AS title, CONCAT(COALESCE(role, 'Member'), ' • ', email) AS subtitle, email, role, 'user' AS entity_type
@@ -118,12 +142,13 @@ exports.searchAllRecords = async (req, res) => {
         const projects = projectsRes.status === "fulfilled" && projectsRes.value[0] ? projectsRes.value[0] : [];
         const tasks = tasksRes.status === "fulfilled" && tasksRes.value[0] ? tasksRes.value[0] : [];
         const notes = notesRes.status === "fulfilled" && notesRes.value[0] ? notesRes.value[0] : [];
+        const kb_articles = kbRes.status === "fulfilled" && kbRes.value[0] ? kbRes.value[0] : [];
         const users = usersRes.status === "fulfilled" && usersRes.value[0] ? usersRes.value[0] : [];
         const documents = documentsRes.status === "fulfilled" && documentsRes.value[0] ? documentsRes.value[0] : [];
         const userTypes = userTypesRes.status === "fulfilled" && userTypesRes.value[0] ? userTypesRes.value[0] : [];
         const auditLogs = auditLogsRes.status === "fulfilled" && auditLogsRes.value[0] ? auditLogsRes.value[0] : [];
 
-        const total = projects.length + tasks.length + notes.length + users.length + documents.length + userTypes.length + auditLogs.length;
+        const total = projects.length + tasks.length + notes.length + kb_articles.length + users.length + documents.length + userTypes.length + auditLogs.length;
 
         return res.status(200).json({
             success: true,
@@ -133,6 +158,7 @@ exports.searchAllRecords = async (req, res) => {
                 projects,
                 tasks,
                 notes,
+                kb_articles,
                 users,
                 documents,
                 user_types: userTypes,

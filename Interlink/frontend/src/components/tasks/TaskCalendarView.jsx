@@ -34,9 +34,32 @@ export default function TaskCalendarView({
     for (let d = 1; d <= daysInMonth; d++) {
         const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
         const dayTasks = tasks.filter((t) => {
-            if (!t.due_date) return false;
-            const dueStr = new Date(t.due_date).toISOString().slice(0, 10);
-            return dueStr === dateStr;
+            const rawDate = t.due_date || t.start_date;
+            if (!rawDate) return false;
+            const dueStr = new Date(rawDate).toISOString().slice(0, 10);
+            if (dueStr === dateStr) return true;
+
+            // Handle recurring daily tasks (at least 30 days)
+            if (t.is_recurring || t.recurrence_rule) {
+                let rule = t.recurrence_rule;
+                if (typeof rule === "string") {
+                    try { rule = JSON.parse(rule); } catch (_) { rule = null; }
+                }
+                const freq = (rule?.freq || "DAILY").toUpperCase();
+                if (freq === "DAILY") {
+                    const diffDays = Math.round((new Date(dateStr) - new Date(dueStr)) / (24 * 60 * 60 * 1000));
+                    const maxDays = Math.max(30, rule?.count || 60);
+                    return diffDays >= 0 && diffDays < maxDays;
+                } else if (freq === "WEEKLY") {
+                    const diffDays = Math.round((new Date(dateStr) - new Date(dueStr)) / (24 * 60 * 60 * 1000));
+                    return diffDays >= 0 && diffDays % 7 === 0 && diffDays < (rule?.count ? rule.count * 7 : 180);
+                } else if (freq === "MONTHLY") {
+                    const dObj = new Date(dateStr);
+                    const dueObj = new Date(dueStr);
+                    return dObj >= dueObj && dObj.getDate() === dueObj.getDate();
+                }
+            }
+            return false;
         });
 
         const isToday = new Date().toDateString() === new Date(year, month, d).toDateString();

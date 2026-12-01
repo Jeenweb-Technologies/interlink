@@ -28,8 +28,8 @@ export const getDashboardMetrics = async () => {
     return apiClient.get("/tasks/dashboard");
 };
 
-export const getTaskMetadata = async () => {
-    return apiClient.get("/tasks/metadata");
+export const getTaskMetadata = async (params = {}) => {
+    return apiClient.get("/tasks/metadata", { params });
 };
 
 export const getSavedViews = async () => {
