@@ -16,6 +16,7 @@ const MASTERS = [
     // Workspace & Collaboration
     { key: 'projects', label: 'Projects & Portfolio' },
     { key: 'tasks', label: 'Task Management' },
+    { key: 'tickets', label: 'Support Tickets' },
     { key: 'notes', label: 'Notes & Scratchpad' },
     { key: 'chat', label: 'Chat & Communication' },
     { key: 'meetings', label: 'Meetings & Whiteboard' },
@@ -89,6 +90,11 @@ const createUserTypePermissionsTable = async () => {
             await db.execute(
                 `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
                  VALUES (?, 'knowledge_base', 1, 1, 0, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'tickets', 1, 1, 0, 0)`,
                 [ut.id]
             );
         }

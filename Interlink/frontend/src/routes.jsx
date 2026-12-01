@@ -38,6 +38,11 @@ import KnowledgeBrowserPage from "./pages/knowledge/KnowledgeBrowserPage";
 import ArticleViewPage from "./pages/knowledge/ArticleViewPage";
 import ArticleEditorPage from "./pages/knowledge/ArticleEditorPage";
 import ReviewQueuePage from "./pages/knowledge/ReviewQueuePage";
+import TicketsInboxPage from "./pages/tickets/TicketsInboxPage";
+import CreateTicketPage from "./pages/tickets/CreateTicketPage";
+import TicketDetailPage from "./pages/tickets/TicketDetailPage";
+import TicketSettingsPage from "./pages/tickets/TicketSettingsPage";
+import TicketReportsPage from "./pages/tickets/TicketReportsPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
 
@@ -108,6 +113,14 @@ export default function AppRoutes() {
                             path="/tasks"
                             element={<TasksPage />}
                         />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="tickets" requiredAction="read" />}>
+                        <Route path="/tickets" element={<TicketsInboxPage />} />
+                        <Route path="/tickets/new" element={<CreateTicketPage />} />
+                        <Route path="/tickets/settings" element={<TicketSettingsPage />} />
+                        <Route path="/tickets/reports" element={<TicketReportsPage />} />
+                        <Route path="/tickets/:id" element={<TicketDetailPage />} />
                     </Route>
 
                     <Route element={<ProtectedRoute requiredMaster="chat" requiredAction="read" />}>

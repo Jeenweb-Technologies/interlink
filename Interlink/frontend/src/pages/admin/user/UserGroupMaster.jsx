@@ -29,6 +29,7 @@ const PERMISSION_SECTIONS = [
     masters: [
       { key: "projects",              label: "Projects & Portfolio" },
       { key: "tasks",                 label: "Task Management" },
+      { key: "tickets",               label: "Support Tickets" },
       { key: "notes",                 label: "Notes & Scratchpad" },
       { key: "chat",                  label: "Chat & Communication" },
       { key: "meetings",              label: "Meetings & Whiteboard" },
