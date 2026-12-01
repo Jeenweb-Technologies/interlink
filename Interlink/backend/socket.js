@@ -8,6 +8,9 @@ const {
 const { getMeetingByRoomCode, updateMeeting } = require("./models/meetingModel.js");
 
 let io = null;
+const onlineUserSockets = new Map(); // userId -> Set<socketId>
+
+const getOnlineUserIds = () => Array.from(onlineUserSockets.keys());
 
 const checkAndAutoEndMeeting = (roomCode) => {
     if (!roomCode) return;
@@ -89,7 +92,27 @@ const initSocket = (server, app) => {
         const userId = socket.user?.id;
         if (userId) {
             socket.join(`user_${userId}`);
+            const key = Number(userId);
+            if (!onlineUserSockets.has(key)) {
+                onlineUserSockets.set(key, new Set());
+            }
+            const set = onlineUserSockets.get(key);
+            const wasOffline = set.size === 0;
+            set.add(socket.id);
+            if (wasOffline) {
+                io.emit("presence_update", { userId: key, online: true });
+            }
+            socket.emit("online_users_list", { userIds: getOnlineUserIds() });
         }
+
+        socket.on("get_online_users", (callback) => {
+            const list = getOnlineUserIds();
+            if (typeof callback === "function") {
+                callback({ userIds: list });
+            } else {
+                socket.emit("online_users_list", { userIds: list });
+            }
+        });
 
         // Join conversation room
         socket.on("join_conversation", (conversationId) => {
@@ -325,7 +348,18 @@ const initSocket = (server, app) => {
         });
 
         socket.on("disconnect", () => {
-            // disconnected cleanly
+            const userId = socket.user?.id;
+            if (userId) {
+                const key = Number(userId);
+                const set = onlineUserSockets.get(key);
+                if (set) {
+                    set.delete(socket.id);
+                    if (set.size === 0) {
+                        onlineUserSockets.delete(key);
+                        io.emit("presence_update", { userId: key, online: false });
+                    }
+                }
+            }
         });
     });
 
@@ -337,5 +371,6 @@ const getIO = () => io;
 
 module.exports = {
     initSocket,
-    getIO
+    getIO,
+    getOnlineUserIds
 };

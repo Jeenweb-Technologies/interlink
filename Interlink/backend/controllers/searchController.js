@@ -1,5 +1,6 @@
 const db = require("../config/db.js");
 const { getUserAclContext, buildAclSqlFilter } = require("../models/knowledgeBaseModel.js");
+const { searchChatMessages } = require("../models/chatModel.js");
 
 /**
  * Universal Global Search across all records:
@@ -26,7 +27,8 @@ exports.searchAllRecords = async (req, res) => {
                     users: [],
                     documents: [],
                     user_types: [],
-                    audit_logs: []
+                    audit_logs: [],
+                    chat_messages: []
                 }
             });
         }
@@ -47,7 +49,8 @@ exports.searchAllRecords = async (req, res) => {
             usersRes,
             documentsRes,
             userTypesRes,
-            auditLogsRes
+            auditLogsRes,
+            chatMsgsRes
         ] = await Promise.allSettled([
             // 1. Projects
             db.execute(
@@ -136,7 +139,11 @@ exports.searchAllRecords = async (req, res) => {
                  ORDER BY created_at DESC
                  LIMIT 8`,
                 [term, term, term]
-            )
+            ),
+            // 8. Chat Messages (scoped to authorized conversations, removal cutoffs, & retention)
+            req.user?.id
+                ? searchChatMessages(req.user.id, req.user.company_id || 1, query, 8)
+                : Promise.resolve([])
         ]);
 
         const projects = projectsRes.status === "fulfilled" && projectsRes.value[0] ? projectsRes.value[0] : [];
@@ -147,8 +154,17 @@ exports.searchAllRecords = async (req, res) => {
         const documents = documentsRes.status === "fulfilled" && documentsRes.value[0] ? documentsRes.value[0] : [];
         const userTypes = userTypesRes.status === "fulfilled" && userTypesRes.value[0] ? userTypesRes.value[0] : [];
         const auditLogs = auditLogsRes.status === "fulfilled" && auditLogsRes.value[0] ? auditLogsRes.value[0] : [];
+        const rawChatMsgs = chatMsgsRes.status === "fulfilled" && Array.isArray(chatMsgsRes.value) ? chatMsgsRes.value : [];
+        const chat_messages = rawChatMsgs.map((m) => ({
+            id: m.id,
+            conversation_id: m.conversation_id,
+            title: m.announcement_title || m.message_text || m.file_name || "Chat Message",
+            subtitle: `${m.sender_name} • ${m.conversation_title || m.other_user_name || (m.conversation_type === "DIRECT" ? "Direct Message" : "Channel")}`,
+            created_at: m.created_at,
+            entity_type: "chat_message"
+        }));
 
-        const total = projects.length + tasks.length + notes.length + kb_articles.length + users.length + documents.length + userTypes.length + auditLogs.length;
+        const total = projects.length + tasks.length + notes.length + kb_articles.length + users.length + documents.length + userTypes.length + auditLogs.length + chat_messages.length;
 
         return res.status(200).json({
             success: true,
@@ -162,7 +178,8 @@ exports.searchAllRecords = async (req, res) => {
                 users,
                 documents,
                 user_types: userTypes,
-                audit_logs: auditLogs
+                audit_logs: auditLogs,
+                chat_messages
             }
         });
     } catch (error) {
