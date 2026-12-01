@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
 import { getProjectMembers, emailProjectMembers } from "../../api/projectApi";
+import KbSearchSuggestPanel from "../knowledge/KbSearchSuggestPanel";
 
 export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
     const [subject, setSubject] = useState("");
@@ -8,6 +9,7 @@ export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
     const [members, setMembers] = useState([]);
     const [loadingMembers, setLoadingMembers] = useState(true);
     const [sending, setSending] = useState(false);
+    const [showKbPicker, setShowKbPicker] = useState(false);
 
     useEffect(() => {
         if (isOpen && project?.id) {
@@ -71,7 +73,7 @@ export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
+            <div className={`bg-white rounded-2xl border border-slate-200 shadow-2xl w-full ${showKbPicker ? "max-w-4xl" : "max-w-lg"} overflow-hidden flex flex-col max-h-[90vh] transition-all`}>
                 {/* Header */}
                 <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
@@ -83,15 +85,28 @@ export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
                             <p className="text-xs text-slate-500 font-mono">{project.code} • {project.name}</p>
                         </div>
                     </div>
-                    <button
-                        onClick={onClose}
-                        className="text-slate-400 hover:text-slate-600 transition-colors cursor-pointer p-1"
-                    >
-                        <i className="fa-solid fa-xmark text-base"></i>
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setShowKbPicker(prev => !prev)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                                showKbPicker ? "bg-[#17365D] text-white border-[#17365D]" : "bg-white text-[#17365D] border-slate-300 hover:border-[#2878C7]"
+                            }`}
+                        >
+                            <i className="fa-solid fa-book-open text-[11px]"></i>
+                            <span>{showKbPicker ? "Hide KB Panel" : "Suggest KB Articles"}</span>
+                        </button>
+                        <button
+                            onClick={onClose}
+                            className="text-slate-400 hover:text-slate-600 transition-colors cursor-pointer p-1"
+                        >
+                            <i className="fa-solid fa-xmark text-base"></i>
+                        </button>
+                    </div>
                 </div>
 
-                {/* Form Body */}
+                {/* Form + Optional Side KB Search/Suggestion Panel */}
+                <div className="flex flex-1 overflow-hidden">
                 <form onSubmit={handleSend} className="p-6 space-y-4 overflow-y-auto flex-1">
                     {/* Enrolled Recipients Pill Banner */}
                     <div className="bg-slate-50 rounded-xl p-3 border border-slate-200">
@@ -184,6 +199,20 @@ export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
                         </button>
                     </div>
                 </form>
+
+                {showKbPicker && (
+                    <div className="w-80 border-l border-slate-200 flex flex-col overflow-hidden shrink-0">
+                        <KbSearchSuggestPanel
+                            mode="email"
+                            contextText={`${subject} ${message} ${project?.name || ""}`}
+                            onInsertEmailContent={({ textSnippet }) => {
+                                setMessage((prev) => (prev ? `${prev}\n${textSnippet}` : textSnippet.trim()));
+                            }}
+                            onClose={() => setShowKbPicker(false)}
+                        />
+                    </div>
+                )}
+                </div>
             </div>
         </div>
     );

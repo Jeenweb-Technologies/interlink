@@ -5,6 +5,7 @@ const {
     escalateReminder,
     getReminderPreferences
 } = require("../models/reminderModel.js");
+const { runKbStaleContentScan } = require("./kbStaleService.js");
 
 let daemonInterval = null;
 
@@ -117,6 +118,8 @@ const startReminderDaemon = (io) => {
                     }
                 }
             }
+            // 3. Throttled hourly Knowledge Base stale-content scan
+            await runKbStaleContentScan(io, false);
         } catch (err) {
             if (err.code === 'ER_NO_SUCH_TABLE') {
                 return; // Suppress logs while tables are being established
