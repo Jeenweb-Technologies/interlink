@@ -18,11 +18,12 @@ export default function Login() {
         setLoading(true);
         try {
             const deviceId = await getDeviceId();
-            const response = await loginUser({ ...form, deviceId });
+            const cleanUsername = form.username.trim();
+            const response = await loginUser({ ...form, username: cleanUsername, deviceId });
 
             if (!response.data.success) {
                 if (response.data.status === "DEVICE_REGISTRATION_REQUIRED") {
-                    navigate("/device-registration", { state: { username: form.username, password: form.password } });
+                    navigate("/device-registration", { state: { username: cleanUsername, password: form.password } });
                     return;
                 }
                 if (response.data.status === "PENDING_APPROVAL") {
