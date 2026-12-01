@@ -29,6 +29,7 @@ const PERMISSION_SECTIONS = [
       { key: "notes",                 label: "Notes & Scratchpad" },
       { key: "chat",                  label: "Chat & Communication" },
       { key: "meetings",              label: "Meetings & Whiteboard" },
+      { key: "knowledge_base",        label: "Knowledge Base Center" },
     ]
   },
   {

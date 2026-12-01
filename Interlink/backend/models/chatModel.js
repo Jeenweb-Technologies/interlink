@@ -120,6 +120,10 @@ const createChatTables = async () => {
     await ensureColumn("chat_messages", "file_name", "VARCHAR(255) NULL");
     await ensureColumn("chat_messages", "file_size", "INT NULL");
     await ensureColumn("chat_messages", "file_mime", "VARCHAR(100) NULL");
+    await ensureColumn("chat_messages", "metadata", "JSON DEFAULT NULL");
+    try {
+        await db.execute("ALTER TABLE chat_messages MODIFY COLUMN message_type ENUM('TEXT', 'IMAGE', 'FILE', 'SYSTEM', 'KB_ARTICLE') DEFAULT 'TEXT'");
+    } catch (_) {}
 
     // Ensure columns on chat_conversations
     await ensureColumn("chat_conversations", "company_id", "INT DEFAULT 1");
@@ -592,6 +596,7 @@ const getConversationMessages = async (conversationId, limit = 100, beforeMessag
             m.is_deleted,
             m.deleted_at,
             m.reactions,
+            m.metadata,
             m.created_at,
             u.name AS sender_name,
             u.username AS sender_username,
@@ -634,7 +639,8 @@ const sendMessage = async ({
     isAnnouncement = false,
     announcementTitle = null,
     announcementExpiry = null,
-    mentions = null
+    mentions = null,
+    metadata = null
 }) => {
     // 1. Verify participant and check "Only administrators can send messages" rule
     const [convRows] = await db.execute(
@@ -673,14 +679,15 @@ const sendMessage = async ({
         isAnnouncement ? 1 : 0,
         announcementTitle || null,
         announcementExpiry || null,
-        mentions ? JSON.stringify(mentions) : null
+        mentions ? JSON.stringify(mentions) : null,
+        metadata ? JSON.stringify(metadata) : null
     ];
 
     try {
         [msgRes] = await db.execute(`
             INSERT INTO chat_messages 
-            (conversation_id, sender_id, message_text, message_type, file_url, file_name, file_size, file_mime, parent_message_id, is_announcement, announcement_title, announcement_expiry, mentions)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (conversation_id, sender_id, message_text, message_type, file_url, file_name, file_size, file_mime, parent_message_id, is_announcement, announcement_title, announcement_expiry, mentions, metadata)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, insertParams);
     } catch (err) {
         if (err.code === 'ER_BAD_FIELD_ERROR') {
@@ -691,6 +698,7 @@ const sendMessage = async ({
             await ensureColumn("chat_messages", "announcement_title", "VARCHAR(200) NULL");
             await ensureColumn("chat_messages", "announcement_expiry", "TIMESTAMP NULL");
             await ensureColumn("chat_messages", "mentions", "JSON DEFAULT NULL");
+            await ensureColumn("chat_messages", "metadata", "JSON DEFAULT NULL");
             await ensureColumn("chat_messages", "is_edited", "BOOLEAN DEFAULT FALSE");
             await ensureColumn("chat_messages", "edited_at", "TIMESTAMP NULL");
             await ensureColumn("chat_messages", "is_deleted", "BOOLEAN DEFAULT FALSE");
@@ -699,8 +707,8 @@ const sendMessage = async ({
 
             [msgRes] = await db.execute(`
                 INSERT INTO chat_messages 
-                (conversation_id, sender_id, message_text, message_type, file_url, file_name, file_size, file_mime, parent_message_id, is_announcement, announcement_title, announcement_expiry, mentions)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (conversation_id, sender_id, message_text, message_type, file_url, file_name, file_size, file_mime, parent_message_id, is_announcement, announcement_title, announcement_expiry, mentions, metadata)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, insertParams);
         } else {
             throw err;
@@ -744,6 +752,7 @@ const sendMessage = async ({
             m.is_deleted,
             m.deleted_at,
             m.reactions,
+            m.metadata,
             m.created_at,
             u.name AS sender_name,
             u.username AS sender_username,

@@ -177,6 +177,7 @@ export function TopBar({ onMenuClick = () => {} }) {
         { id: "p-proj", title: "Projects & Portfolio", category: "Navigation", path: "/projects", icon: "fa-solid fa-diagram-project text-indigo-500", visible: isAdmin || hasPermission("projects", "read") },
         { id: "p-task", title: "Task Management", category: "Navigation", path: "/tasks", icon: "fa-solid fa-list-check text-emerald-500", visible: isAdmin || hasPermission("tasks", "read") },
         { id: "p-notes", title: "Notes & Scratchpad", category: "Navigation", path: "/notes", icon: "fa-solid fa-note-sticky text-amber-500", visible: isAdmin || hasPermission("notes", "read") },
+        { id: "p-kb", title: "Knowledge Base Center", category: "Navigation", path: "/knowledge", icon: "fa-solid fa-book-open text-sky-600", visible: isAdmin || hasPermission("knowledge_base", "read") },
         { id: "p-chat", title: "Chat & Communication", category: "Navigation", path: "/chat", icon: "fa-solid fa-comments text-cyan-500", visible: isAdmin || hasPermission("chat", "read") },
         { id: "p-att", title: "Attendance & Shifts", category: "Navigation", path: "/attendance", icon: "fa-solid fa-user-clock text-blue-500", visible: isAdmin || hasPermission("attendance", "read") },
         { id: "p-time", title: "Timesheets", category: "Navigation", path: "/timesheets", icon: "fa-solid fa-business-time text-indigo-500", visible: isAdmin || hasPermission("timesheets", "read") },
@@ -200,10 +201,11 @@ export function TopBar({ onMenuClick = () => {} }) {
         { id: "qa-task", title: "Create New Task", subtitle: "Open task drawer", path: "/tasks?openCreate=true", icon: "fa-solid fa-plus-circle text-blue-500" },
         { id: "qa-proj", title: "Create New Project", subtitle: "Open project creation modal", path: "/projects?openCreate=true", icon: "fa-solid fa-folder-plus text-sky-500" },
         { id: "qa-note", title: "Create New Note", subtitle: "Open note editor", path: "/notes", icon: "fa-solid fa-file-circle-plus text-amber-500" },
+        { id: "qa-kb", title: "Write Knowledge Article", subtitle: "Create KB article or FAQ", path: "/knowledge/editor", icon: "fa-solid fa-book-medical text-sky-600" },
         { id: "qa-event", title: "Schedule Event", subtitle: "Open calendar event editor", path: "/calendar", icon: "fa-solid fa-calendar-plus text-indigo-500" },
         { id: "qa-rem", title: "Set Reminder", subtitle: "Open reminder center", path: "/reminders", icon: "fa-solid fa-bell text-rose-500" },
         { id: "qa-announcement", title: "Broadcast Announcement", subtitle: "Post company news or bulletin", path: "/announcements", icon: "fa-solid fa-bullhorn text-amber-500" },
-        { id: "qa-poll", title: "Create Poll or Survey", subtitle: "Collect employee votes or feedback", path: "/polls", icon: "fa-solid fa-square-poll-vertical text-teal-400" }
+        { id: "qa-poll", title: "Create Poll or Survey", subtitle: "Collect employee votes or feedback", path: "/polls/create", icon: "fa-solid fa-square-poll-vertical text-teal-400" }
     ];
 
     const filteredPages = searchQuery.trim()
@@ -233,7 +235,12 @@ export function TopBar({ onMenuClick = () => {} }) {
         if (path.startsWith("/projects")) return { title: "Projects & Portfolio", category: "Governance" };
         if (path.startsWith("/tasks")) return { title: "Task Management", category: "Productivity" };
         if (path.startsWith("/notes")) return { title: "Notes & Scratchpad", category: "Productivity" };
+        if (path.startsWith("/knowledge/reviews")) return { title: "KB Review & Health", category: "Knowledge Base" };
+        if (path.startsWith("/knowledge/editor")) return { title: "KB Article Editor", category: "Knowledge Base" };
+        if (path.startsWith("/knowledge/articles")) return { title: "Knowledge Article", category: "Knowledge Base" };
+        if (path.startsWith("/knowledge")) return { title: "Knowledge Base Center", category: "Knowledge Base" };
         if (path.startsWith("/announcements")) return { title: "Announcements & News", category: "Communications" };
+        if (path.startsWith("/polls/create") || path.startsWith("/polls/edit")) return { title: "Form Builder", category: "Workplace Feedback" };
         if (path.startsWith("/polls")) return { title: "Polls & Surveys", category: "Workplace Feedback" };
         if (path === "/admin/dashboard") return { title: "User Master", category: "Masters" };
         if (path === "/admin/companies") return { title: "Company Master", category: "Masters" };
@@ -541,6 +548,35 @@ export function TopBar({ onMenuClick = () => {} }) {
                                                     </div>
                                                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-100 text-amber-700 shrink-0 capitalize">
                                                         {n.priority || "Note"}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {/* 3b. Knowledge Base Category */}
+                                    {searchResults.kb_articles?.length > 0 && (
+                                        <div className="py-1.5">
+                                            <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                                                <i className="fa-solid fa-book-open text-sky-600 text-[11px]"></i>
+                                                Knowledge Base ({searchResults.kb_articles.length})
+                                            </div>
+                                            {searchResults.kb_articles.map(kb => (
+                                                <div
+                                                    key={`kb-${kb.id}`}
+                                                    onClick={() => handleSelectSearchItem(`/knowledge/articles/${kb.id}`)}
+                                                    className="px-3 py-2 rounded-xl hover:bg-sky-50/70 transition-colors cursor-pointer flex items-center justify-between group"
+                                                >
+                                                    <div className="min-w-0 pr-2">
+                                                        <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-sky-600 block truncate">
+                                                            {kb.title}
+                                                        </span>
+                                                        <span className="text-[11px] text-slate-400 block truncate">
+                                                            {kb.subtitle}
+                                                        </span>
+                                                    </div>
+                                                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-100 text-sky-700 shrink-0 capitalize">
+                                                        {kb.article_type || "Article"}
                                                     </span>
                                                 </div>
                                             ))}
@@ -1027,6 +1063,7 @@ export default function Sidebar({
     const canReadProjects = isAdmin || hasPermission("projects", "read");
     const canReadTasks = isAdmin || hasPermission("tasks", "read");
     const canReadNotes = isAdmin || hasPermission("notes", "read");
+    const canReadKb = isAdmin || hasPermission("knowledge_base", "read");
     const canReadChat = isAdmin || hasPermission("chat", "read");
     const canReadMeetings = isAdmin || hasPermission("meetings", "read");
     const canReadAttendance = isAdmin || hasPermission("attendance", "read");
@@ -1348,6 +1385,27 @@ export default function Sidebar({
                                             </span>
                                             {!isCollapsed && (
                                                 <span className="truncate">Notes &amp; Scratchpad</span>
+                                            )}
+                                        </button>
+                                    )}
+
+                                    {canReadKb && (
+                                        <button
+                                            onClick={() => handleNav("/knowledge")}
+                                            title={isCollapsed ? "Knowledge Base" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
+                                                location.pathname.startsWith("/knowledge")
+                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
+                                                location.pathname.startsWith("/knowledge") ? "text-white" : "text-slate-400 group-hover:text-sky-400"
+                                            }`}>
+                                                <i className="fa-solid fa-book-open"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Knowledge Base</span>
                                             )}
                                         </button>
                                     )}

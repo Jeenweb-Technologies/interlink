@@ -32,6 +32,12 @@ import CalendarPage from "./pages/calendar/CalendarPage";
 import ReminderCenterPage from "./pages/reminders/ReminderCenterPage";
 import AnnouncementsPage from "./pages/announcements/AnnouncementsPage";
 import PollsSurveysPage from "./pages/polls/PollsSurveysPage";
+import CreatePollPage from "./pages/polls/CreatePollPage";
+import KnowledgeHomePage from "./pages/knowledge/KnowledgeHomePage";
+import KnowledgeBrowserPage from "./pages/knowledge/KnowledgeBrowserPage";
+import ArticleViewPage from "./pages/knowledge/ArticleViewPage";
+import ArticleEditorPage from "./pages/knowledge/ArticleEditorPage";
+import ReviewQueuePage from "./pages/knowledge/ReviewQueuePage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
 
@@ -129,6 +135,16 @@ export default function AppRoutes() {
                         />
                     </Route>
 
+                    <Route element={<ProtectedRoute requiredMaster="knowledge_base" requiredAction="read" />}>
+                        <Route path="/knowledge" element={<KnowledgeHomePage />} />
+                        <Route path="/knowledge/browse" element={<KnowledgeBrowserPage />} />
+                        <Route path="/knowledge/categories/:slug" element={<KnowledgeBrowserPage />} />
+                        <Route path="/knowledge/articles/:id" element={<ArticleViewPage />} />
+                        <Route path="/knowledge/editor" element={<ArticleEditorPage />} />
+                        <Route path="/knowledge/editor/:id" element={<ArticleEditorPage />} />
+                        <Route path="/knowledge/reviews" element={<ReviewQueuePage />} />
+                    </Route>
+
                     <Route element={<ProtectedRoute requiredMaster="attendance" requiredAction="read" />}>
                         <Route
                             path="/attendance"
@@ -161,6 +177,16 @@ export default function AppRoutes() {
                     <Route
                         path="/polls"
                         element={<PollsSurveysPage />}
+                    />
+
+                    <Route
+                        path="/polls/create"
+                        element={<CreatePollPage />}
+                    />
+
+                    <Route
+                        path="/polls/edit/:id"
+                        element={<CreatePollPage />}
                     />
 
                     <Route

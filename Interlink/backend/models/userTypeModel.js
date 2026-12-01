@@ -19,6 +19,7 @@ const MASTERS = [
     { key: 'notes', label: 'Notes & Scratchpad' },
     { key: 'chat', label: 'Chat & Communication' },
     { key: 'meetings', label: 'Meetings & Whiteboard' },
+    { key: 'knowledge_base', label: 'Knowledge Base Center' },
 
     // Operations & HR
     { key: 'attendance', label: 'Attendance & Shifts' },
@@ -85,6 +86,11 @@ const createUserTypePermissionsTable = async () => {
                     [ut.id, mKey]
                 );
             }
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'knowledge_base', 1, 1, 0, 0)`,
+                [ut.id]
+            );
         }
     } catch (seedErr) {
         // Table may be empty or newly created, ignore

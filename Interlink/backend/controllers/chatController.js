@@ -24,6 +24,7 @@ const {
     getMyUserChatPermissions
 } = require("../models/chatModel.js");
 const { getIO } = require("../socket.js");
+const { getUserAclContext, canUserAccessArticle, safeJsonParse } = require("../models/knowledgeBaseModel.js");
 
 /**
  * Get all conversations for current user
@@ -41,6 +42,66 @@ const getConversations = async (req, res) => {
 };
 
 /**
+ * Hydrate KB_ARTICLE messages with permission-aware card data for a specific user
+ */
+const hydrateKbMessageForUser = async (ctx, msg) => {
+    const meta = safeJsonParse(msg.metadata, null);
+    const kbArticleId = meta?.kb_article_id;
+    if (!kbArticleId || msg.is_deleted) return msg;
+
+    const [rows] = await db.execute(
+        `SELECT a.id, a.organization_id, a.company_id, a.title, a.summary, a.article_type,
+                a.priority, a.status, a.published_version, a.visibility, a.owner_id, a.created_by,
+                a.tags, a.labels, a.updated_at, a.deleted_at,
+                c.name AS category_name, c.color AS category_color, u.name AS owner_name
+         FROM kb_articles a
+         LEFT JOIN kb_categories c ON c.id = a.category_id
+         LEFT JOIN users u ON u.id = a.owner_id
+         WHERE a.id = ? AND a.deleted_at IS NULL
+         LIMIT 1`,
+        [kbArticleId]
+    );
+
+    if (rows.length === 0) {
+        return {
+            ...msg,
+            kb_card: { id: kbArticleId, restricted: true, message: "Article unavailable" }
+        };
+    }
+
+    const article = rows[0];
+    const allowed = await canUserAccessArticle(ctx, article, "read");
+    if (!allowed) {
+        return {
+            ...msg,
+            message_text: "Shared a restricted Knowledge Base article.",
+            kb_card: {
+                id: article.id,
+                restricted: true,
+                message: "Restricted Knowledge Article — You do not have permission to view this article."
+            }
+        };
+    }
+
+    return {
+        ...msg,
+        kb_card: {
+            id: article.id,
+            restricted: false,
+            title: article.title,
+            summary: article.summary,
+            article_type: article.article_type,
+            category_name: article.category_name,
+            category_color: article.category_color,
+            priority: article.priority,
+            owner_name: article.owner_name,
+            tags: safeJsonParse(article.tags, []),
+            updated_at: article.updated_at
+        }
+    };
+};
+
+/**
  * Get messages in a conversation
  */
 const getMessages = async (req, res) => {
@@ -48,7 +109,17 @@ const getMessages = async (req, res) => {
         const { conversationId } = req.params;
         const { limit, before } = req.query;
         const messages = await getConversationMessages(conversationId, limit, before);
-        return res.status(200).json({ success: true, messages });
+        const ctx = await getUserAclContext(req.user);
+
+        const hydrated = await Promise.all(
+            messages.map((m) =>
+                m.message_type === "KB_ARTICLE" || m.metadata
+                    ? hydrateKbMessageForUser(ctx, m)
+                    : Promise.resolve(m)
+            )
+        );
+
+        return res.status(200).json({ success: true, messages: hydrated });
     } catch (err) {
         console.error("Get Messages Error:", err);
         return res.status(500).json({ success: false, message: "Failed to fetch messages" });
@@ -70,14 +141,47 @@ const postMessage = async (req, res) => {
             fileSize,
             fileMime,
             parentMessageId,
-            isAnnouncement
+            isAnnouncement,
+            kbArticleId
         } = req.body;
+
+        let resolvedType = req.file ? 'FILE' : messageType;
+        let metadata = null;
+        let kbArticleRow = null;
+
+        if (kbArticleId) {
+            const ctx = await getUserAclContext(req.user);
+            const [artRows] = await db.execute(
+                `SELECT a.*, c.name AS category_name, c.color AS category_color, u.name AS owner_name
+                 FROM kb_articles a
+                 LEFT JOIN kb_categories c ON c.id = a.category_id
+                 LEFT JOIN users u ON u.id = a.owner_id
+                 WHERE a.id = ? AND a.deleted_at IS NULL LIMIT 1`,
+                [parseInt(kbArticleId, 10)]
+            );
+            if (artRows.length === 0) {
+                return res.status(404).json({ success: false, message: "Knowledge article not found." });
+            }
+            const canRead = await canUserAccessArticle(ctx, artRows[0], "read");
+            if (!canRead) {
+                return res.status(403).json({ success: false, message: "You do not have permission to share this restricted article." });
+            }
+            kbArticleRow = artRows[0];
+            resolvedType = 'KB_ARTICLE';
+            metadata = { kb_article_id: kbArticleRow.id };
+
+            await db.execute("UPDATE kb_articles SET share_count = share_count + 1 WHERE id = ?", [kbArticleRow.id]).catch(() => {});
+            await db.execute(
+                "INSERT INTO kb_share_logs (article_id, shared_by, channel, target_ref) VALUES (?, ?, 'chat', ?)",
+                [kbArticleRow.id, senderId, String(conversationId)]
+            ).catch(() => {});
+        }
 
         const newMsg = await sendMessage({
             conversationId,
             senderId,
-            messageText,
-            messageType: req.file ? 'FILE' : messageType,
+            messageText: kbArticleRow && !messageText ? `Shared a Knowledge Base ${kbArticleRow.article_type === "faq" ? "FAQ" : "article"}` : messageText,
+            messageType: resolvedType,
             fileUrl: req.file ? `/uploads/${req.file.filename}` : fileUrl,
             fileName: req.file ? req.file.originalname : fileName,
             fileSize: req.file ? req.file.size : fileSize,
@@ -86,16 +190,47 @@ const postMessage = async (req, res) => {
             isAnnouncement: !!isAnnouncement,
             announcementTitle: req.body.announcementTitle || null,
             announcementExpiry: req.body.announcementExpiry || null,
-            mentions: req.body.mentions ? (typeof req.body.mentions === 'string' ? JSON.parse(req.body.mentions) : req.body.mentions) : null
+            mentions: req.body.mentions ? (typeof req.body.mentions === 'string' ? JSON.parse(req.body.mentions) : req.body.mentions) : null,
+            metadata
         });
+
+        let responseMsg = newMsg;
+        let socketMsg = newMsg;
+
+        if (kbArticleRow) {
+            const fullCard = {
+                id: kbArticleRow.id,
+                restricted: false,
+                title: kbArticleRow.title,
+                summary: kbArticleRow.summary,
+                article_type: kbArticleRow.article_type,
+                category_name: kbArticleRow.category_name,
+                category_color: kbArticleRow.category_color,
+                priority: kbArticleRow.priority,
+                owner_name: kbArticleRow.owner_name,
+                tags: safeJsonParse(kbArticleRow.tags, []),
+                updated_at: kbArticleRow.updated_at
+            };
+            responseMsg = { ...newMsg, kb_card: fullCard };
+
+            // For restricted/scoped articles, do NOT broadcast title/summary over room socket; clients verify via /api/kb/articles/:id/card
+            const isPublicOrgOrCompany = ["organization", "company"].includes(kbArticleRow.visibility) && kbArticleRow.status === "published";
+            socketMsg = isPublicOrgOrCompany
+                ? responseMsg
+                : {
+                      ...newMsg,
+                      message_text: "Shared a Knowledge Base resource.",
+                      kb_card: { id: kbArticleRow.id, requires_acl_check: true }
+                  };
+        }
 
         // Emit through socket.io if initialized
         const io = getIO();
         if (io) {
-            io.to(`conv_${conversationId}`).emit("new_message", newMsg);
+            io.to(`conv_${conversationId}`).emit("new_message", socketMsg);
         }
 
-        return res.status(201).json({ success: true, message: newMsg });
+        return res.status(201).json({ success: true, message: responseMsg });
     } catch (err) {
         console.error("Post Message Error:", err);
         return res.status(400).json({ success: false, message: err.message || "Failed to send message" });
