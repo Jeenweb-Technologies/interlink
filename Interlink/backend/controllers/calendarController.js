@@ -1,5 +1,7 @@
+const db = require("../config/db.js");
 const {
     getUserAccessibleCalendars,
+    getCalendarById,
     createCalendar,
     updateCalendar,
     deleteCalendar,
@@ -13,7 +15,69 @@ const {
     upsertEventAttendees,
     updateRSVPStatus
 } = require("../models/calendarModel.js");
+const { createReminder, deleteRemindersBySource } = require("../models/reminderModel.js");
+const { notifyUser } = require("../models/notificationModel.js");
+const { getIO } = require("../socket.js");
 const { getUnifiedFeed, checkAvailability } = require("../services/unifiedCalendarService.js");
+
+const formatMySQLDateTime = (d) => {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
+
+const computeReminderTrigger = (startTimeVal, minutesBefore) => {
+    if (minutesBefore === null || minutesBefore === undefined || minutesBefore === "") return null;
+    const mins = Number(minutesBefore);
+    if (Number.isNaN(mins) || mins < 0) return null;
+
+    const normalized = typeof startTimeVal === "string" ? startTimeVal.trim().replace(" ", "T") : startTimeVal;
+    const startDt = new Date(normalized);
+    if (Number.isNaN(startDt.getTime())) return null;
+
+    const triggerDt = new Date(startDt.getTime() - mins * 60 * 1000);
+    if (triggerDt.getTime() < Date.now() - 5 * 60 * 1000) return null;
+    return formatMySQLDateTime(triggerDt);
+};
+
+const syncEventReminders = async (evt, reminderMinutesBefore) => {
+    if (!evt || !evt.id) return;
+    try {
+        await deleteRemindersBySource("calendar", evt.id);
+        const triggerAt = computeReminderTrigger(evt.start_time, reminderMinutesBefore);
+        if (!triggerAt) return;
+
+        const targetUserIds = new Set();
+        if (evt.creator_id) targetUserIds.add(Number(evt.creator_id));
+        (evt.attendees || []).forEach((a) => {
+            if (a.user_id && a.rsvp_status !== "declined") {
+                targetUserIds.add(Number(a.user_id));
+            }
+        });
+
+        const mins = Number(reminderMinutesBefore);
+        const timingHint = mins === 0 ? "Starting now" : mins >= 60 ? `In ${mins / 60} hr` : `In ${mins} min`;
+        const desc = evt.location
+            ? `${timingHint} • Location: ${evt.location}`
+            : `${timingHint}${evt.description ? ` • ${evt.description}` : ""}`;
+
+        for (const uid of targetUserIds) {
+            await createReminder({
+                organization_id: evt.organization_id || 1,
+                company_id: evt.company_id || 1,
+                user_id: uid,
+                title: evt.title,
+                description: desc,
+                source_type: "calendar",
+                source_id: evt.id,
+                deep_link_url: `/calendar?event=${evt.id}`,
+                trigger_at: triggerAt,
+                timezone: evt.timezone || "UTC"
+            });
+        }
+    } catch (err) {
+        console.warn("[CalendarController] syncEventReminders warning:", err.message);
+    }
+};
 
 // 1. Get unified calendar feed
 exports.getCalendarFeed = async (req, res) => {
@@ -239,6 +303,52 @@ exports.addShare = async (req, res) => {
             permissionLevel: permissionLevel || 'free_busy_only'
         });
 
+        // Notify share recipient(s)
+        try {
+            const io = getIO();
+            const cal = await getCalendarById(calendarId);
+            const sharerName = req.user?.name || req.user?.username || "A colleague";
+            const permLabel = (permissionLevel || "free_busy_only").replace(/_/g, " ");
+            const calTitle = cal?.name || "Calendar";
+
+            if (sharedWithUserId && Number(sharedWithUserId) !== Number(req.user?.id)) {
+                await notifyUser({
+                    io,
+                    organization_id: req.user?.organization_id || 1,
+                    company_id: req.user?.company_id || 1,
+                    user_id: Number(sharedWithUserId),
+                    type: "calendar_share",
+                    title: `Calendar Shared: ${calTitle}`,
+                    message: `${sharerName} shared "${calTitle}" with you (${permLabel})`,
+                    source_type: "calendar",
+                    source_id: calendarId,
+                    deep_link: "/calendar"
+                });
+            } else if (sharedWithDepartmentId) {
+                const [deptUsers] = await db.execute(
+                    `SELECT id FROM users WHERE department_id = ? AND active = 1`,
+                    [sharedWithDepartmentId]
+                );
+                for (const du of deptUsers) {
+                    if (Number(du.id) === Number(req.user?.id)) continue;
+                    await notifyUser({
+                        io,
+                        organization_id: req.user?.organization_id || 1,
+                        company_id: req.user?.company_id || 1,
+                        user_id: du.id,
+                        type: "calendar_share",
+                        title: `Department Calendar Shared: ${calTitle}`,
+                        message: `${sharerName} shared "${calTitle}" with your department (${permLabel})`,
+                        source_type: "calendar",
+                        source_id: calendarId,
+                        deep_link: "/calendar"
+                    });
+                }
+            }
+        } catch (notifErr) {
+            console.warn("[CalendarController] addShare notification warning:", notifErr.message);
+        }
+
         return res.status(201).json({
             success: true,
             message: "Calendar shared successfully",
@@ -289,6 +399,7 @@ exports.createEvent = async (req, res) => {
             linked_meeting_id,
             linked_task_id,
             linked_project_id,
+            reminder_minutes_before = 15,
             attendees = []
         } = req.body;
 
@@ -326,7 +437,8 @@ exports.createEvent = async (req, res) => {
             recurrence_rule,
             linked_meeting_id,
             linked_task_id,
-            linked_project_id
+            linked_project_id,
+            reminder_minutes_before
         });
 
         // Add creator as organizer attendee
@@ -338,6 +450,30 @@ exports.createEvent = async (req, res) => {
         await upsertEventAttendees(eventId, fullAttendees);
 
         const createdEvent = await getCalendarEventById(eventId);
+
+        await syncEventReminders(createdEvent, createdEvent?.reminder_minutes_before);
+        try {
+            const io = getIO();
+            const inviterName = req.user?.name || req.user?.username || "A colleague";
+            for (const att of createdEvent?.attendees || []) {
+                if (att.user_id && Number(att.user_id) !== Number(userId)) {
+                    await notifyUser({
+                        io,
+                        organization_id: organizationId,
+                        company_id: companyId,
+                        user_id: Number(att.user_id),
+                        type: "calendar_invite",
+                        title: `Event Invite: ${createdEvent.title}`,
+                        message: `${inviterName} invited you to "${createdEvent.title}"`,
+                        source_type: "event",
+                        source_id: eventId,
+                        deep_link: `/calendar?event=${eventId}`
+                    });
+                }
+            }
+        } catch (notifErr) {
+            console.warn("[CalendarController] createEvent notification warning:", notifErr.message);
+        }
 
         return res.status(201).json({
             success: true,
@@ -376,8 +512,14 @@ exports.getEventById = async (req, res) => {
 exports.updateEvent = async (req, res) => {
     try {
         const eventId = parseInt(req.params.id, 10);
+        const userId = req.user?.id;
         const updates = req.body;
         const { attendees } = updates;
+
+        const prevEvent = await getCalendarEventById(eventId);
+        const prevUserIds = new Set(
+            (prevEvent?.attendees || []).map((a) => (a.user_id ? Number(a.user_id) : null)).filter(Boolean)
+        );
 
         await updateCalendarEvent(eventId, updates);
 
@@ -386,6 +528,42 @@ exports.updateEvent = async (req, res) => {
         }
 
         const updatedEvent = await getCalendarEventById(eventId);
+
+        if (updatedEvent) {
+            const minsBefore =
+                updates.reminder_minutes_before !== undefined
+                    ? updates.reminder_minutes_before
+                    : updatedEvent.reminder_minutes_before;
+            await syncEventReminders(updatedEvent, minsBefore);
+
+            try {
+                const io = getIO();
+                const editorName = req.user?.name || req.user?.username || "A colleague";
+                for (const att of updatedEvent.attendees || []) {
+                    if (!att.user_id || Number(att.user_id) === Number(userId)) continue;
+                    const uid = Number(att.user_id);
+                    const isNewInvitee = !prevUserIds.has(uid);
+                    await notifyUser({
+                        io,
+                        organization_id: updatedEvent.organization_id || 1,
+                        company_id: updatedEvent.company_id || 1,
+                        user_id: uid,
+                        type: isNewInvitee ? "calendar_invite" : "calendar_update",
+                        title: isNewInvitee
+                            ? `Event Invite: ${updatedEvent.title}`
+                            : `Event Updated: ${updatedEvent.title}`,
+                        message: isNewInvitee
+                            ? `${editorName} invited you to "${updatedEvent.title}"`
+                            : `${editorName} updated details for "${updatedEvent.title}"`,
+                        source_type: "event",
+                        source_id: eventId,
+                        deep_link: `/calendar?event=${eventId}`
+                    });
+                }
+            } catch (notifErr) {
+                console.warn("[CalendarController] updateEvent notification warning:", notifErr.message);
+            }
+        }
 
         return res.status(200).json({
             success: true,
@@ -402,6 +580,7 @@ exports.deleteEvent = async (req, res) => {
     try {
         const eventId = parseInt(req.params.id, 10);
         await deleteCalendarEvent(eventId);
+        await deleteRemindersBySource("calendar", eventId);
 
         return res.status(200).json({
             success: true,
@@ -425,6 +604,28 @@ exports.respondRSVP = async (req, res) => {
         }
 
         await updateRSVPStatus(eventId, userId, status, notes);
+
+        try {
+            const evt = await getCalendarEventById(eventId);
+            if (evt && evt.creator_id && Number(evt.creator_id) !== Number(userId)) {
+                const io = getIO();
+                const responderName = req.user?.name || req.user?.username || "An invitee";
+                await notifyUser({
+                    io,
+                    organization_id: evt.organization_id || 1,
+                    company_id: evt.company_id || 1,
+                    user_id: Number(evt.creator_id),
+                    type: "calendar_rsvp",
+                    title: `RSVP (${status}): ${evt.title}`,
+                    message: `${responderName} marked "${evt.title}" as ${status}`,
+                    source_type: "event",
+                    source_id: eventId,
+                    deep_link: `/calendar?event=${eventId}`
+                });
+            }
+        } catch (notifErr) {
+            console.warn("[CalendarController] respondRSVP notification warning:", notifErr.message);
+        }
 
         return res.status(200).json({
             success: true,

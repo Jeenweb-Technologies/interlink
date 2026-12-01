@@ -150,6 +150,8 @@ const initCalendarTables = async () => {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    await ensureColumn('calendar_events', 'reminder_minutes_before', 'INT NULL DEFAULT 15');
+
     console.log("[Calendar] Tables verified and ready.");
 };
 
@@ -367,7 +369,8 @@ const createCalendarEvent = async (eventData) => {
         recurrence_exception_date = null,
         linked_meeting_id = null,
         linked_task_id = null,
-        linked_project_id = null
+        linked_project_id = null,
+        reminder_minutes_before = 15
     } = eventData;
 
     const [result] = await db.execute(`
@@ -376,15 +379,16 @@ const createCalendarEvent = async (eventData) => {
             location, meeting_url, is_all_day, start_time, end_time, timezone,
             category, color_override, is_recurring, recurrence_rule,
             recurrence_parent_id, recurrence_exception_date,
-            linked_meeting_id, linked_task_id, linked_project_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            linked_meeting_id, linked_task_id, linked_project_id, reminder_minutes_before
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
         organization_id, company_id, calendar_id, creator_id, title, description,
         location, meeting_url, is_all_day ? 1 : 0, start_time, end_time, timezone,
         category, color_override, is_recurring ? 1 : 0,
         recurrence_rule ? JSON.stringify(recurrence_rule) : null,
         recurrence_parent_id, recurrence_exception_date,
-        linked_meeting_id, linked_task_id, linked_project_id
+        linked_meeting_id, linked_task_id, linked_project_id,
+        reminder_minutes_before === null || reminder_minutes_before === undefined ? null : Number(reminder_minutes_before)
     ]);
 
     return result.insertId;
@@ -395,7 +399,7 @@ const updateCalendarEvent = async (eventId, updates) => {
         'title', 'description', 'location', 'meeting_url', 'is_all_day',
         'start_time', 'end_time', 'timezone', 'category', 'color_override',
         'is_recurring', 'recurrence_rule', 'calendar_id', 'linked_meeting_id',
-        'linked_task_id', 'linked_project_id'
+        'linked_task_id', 'linked_project_id', 'reminder_minutes_before'
     ];
     const setClauses = [];
     const values = [];
@@ -557,10 +561,19 @@ const updateRSVPStatus = async (eventId, userId, rsvpStatus, responseNotes = nul
     return true;
 };
 
+const getCalendarById = async (calendarId) => {
+    const [rows] = await db.execute(
+        `SELECT c.*, u.name as owner_name FROM calendars c LEFT JOIN users u ON c.owner_id = u.id WHERE c.id = ? LIMIT 1`,
+        [calendarId]
+    );
+    return rows[0] || null;
+};
+
 module.exports = {
     initCalendarTables,
     ensureDefaultCalendar,
     getUserAccessibleCalendars,
+    getCalendarById,
     createCalendar,
     updateCalendar,
     deleteCalendar,

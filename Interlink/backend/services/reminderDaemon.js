@@ -5,7 +5,7 @@ const {
     escalateReminder,
     getReminderPreferences
 } = require("../models/reminderModel.js");
-const { runKbStaleContentScan } = require("./kbStaleService.js");
+const { notifyUser } = require("../models/notificationModel.js");
 
 let daemonInterval = null;
 
@@ -23,7 +23,7 @@ const startReminderDaemon = (io) => {
         try {
             // 1. Process Due Reminders
             const dueReminders = await getDueRemindersForWorker(50);
-            
+
             for (const rem of dueReminders) {
                 const prefs = await getReminderPreferences(rem.user_id);
 
@@ -40,7 +40,7 @@ const startReminderDaemon = (io) => {
                     }
                 }
 
-                // In-App Socket.IO delivery
+                // In-App Socket.IO delivery + persistent notification bell entry
                 if (prefs.channel_in_app && !suppressForQuietHours && io) {
                     io.to(`user_${rem.user_id}`).emit("reminder_alert", {
                         id: rem.id,
@@ -54,6 +54,19 @@ const startReminderDaemon = (io) => {
                         timestamp: new Date().toISOString()
                     });
                     await logReminderDelivery(rem.id, rem.user_id, 'in_app', 'sent');
+
+                    await notifyUser({
+                        io,
+                        organization_id: rem.organization_id || 1,
+                        company_id: rem.company_id || 1,
+                        user_id: rem.user_id,
+                        type: rem.source_type === 'calendar' ? 'calendar_reminder' : 'reminder',
+                        title: rem.title,
+                        message: rem.description || 'Scheduled reminder is due now',
+                        source_type: rem.source_type,
+                        source_id: rem.source_id || rem.id,
+                        deep_link: rem.deep_link_url || '/reminders'
+                    });
                 } else if (suppressForQuietHours) {
                     await logReminderDelivery(rem.id, rem.user_id, 'in_app', 'suppressed_quiet_hours');
                 }
@@ -83,12 +96,12 @@ const startReminderDaemon = (io) => {
             for (const item of pendingEscalations) {
                 let targetEscalateUserId = null;
                 try {
-                    const escRule = typeof item.escalation_rule === 'string' 
-                        ? JSON.parse(item.escalation_rule) 
+                    const escRule = typeof item.escalation_rule === 'string'
+                        ? JSON.parse(item.escalation_rule)
                         : item.escalation_rule;
 
                     targetEscalateUserId = escRule?.escalate_to_user_id || null;
-                } catch (_) {}
+                } catch (_) { }
 
                 // If no specific user specified in rule, escalate to department head or admin
                 if (!targetEscalateUserId && item.department_id) {
@@ -118,8 +131,6 @@ const startReminderDaemon = (io) => {
                     }
                 }
             }
-            // 3. Throttled hourly Knowledge Base stale-content scan
-            await runKbStaleContentScan(io, false);
         } catch (err) {
             if (err.code === 'ER_NO_SUCH_TABLE') {
                 return; // Suppress logs while tables are being established

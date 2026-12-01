@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { getCalendarFeed, getCalendars, createCalendar, deleteCalendar } from "../../api/calendarApi";
+import { getCalendarFeed, getCalendars, createCalendar, deleteCalendar, getEventById } from "../../api/calendarApi";
 import { getTaskMetadata } from "../../api/taskApi";
 import EventEditorModal from "../../components/calendar/EventEditorModal";
 import CalendarShareModal from "../../components/calendar/CalendarShareModal";
 
 export default function CalendarPage() {
+    const [searchParams, setSearchParams] = useSearchParams();
     const user = useMemo(() => {
         try {
             return JSON.parse(localStorage.getItem("user") || "{}");
@@ -150,6 +152,33 @@ export default function CalendarPage() {
             fetchFeed();
         }
     }, [fetchFeed, loadingCalendars]);
+
+    // Deep-link support: open specific event when navigated via /calendar?event=<id>
+    useEffect(() => {
+        const eventIdParam = searchParams.get("event");
+        if (!eventIdParam) return;
+        const parsedId = parseInt(eventIdParam, 10);
+        if (!parsedId) return;
+
+        getEventById(parsedId)
+            .then((res) => {
+                if (res.data?.success && res.data.data) {
+                    const evt = res.data.data;
+                    setSelectedEvent({
+                        ...evt,
+                        sourceType: "event",
+                        sourceId: evt.id,
+                        isReadOnly: false
+                    });
+                    setIsEventModalOpen(true);
+                }
+            })
+            .catch(() => {})
+            .finally(() => {
+                searchParams.delete("event");
+                setSearchParams(searchParams, { replace: true });
+            });
+    }, [searchParams, setSearchParams]);
 
     // Navigator actions
     const handlePrev = () => {
@@ -407,11 +436,10 @@ export default function CalendarPage() {
                             <button
                                 key={v}
                                 onClick={() => setCurrentView(v)}
-                                className={`px-3.5 py-1.5 rounded-lg capitalize transition-all cursor-pointer ${
-                                    currentView === v
-                                        ? "bg-white text-[#17365D] shadow-xs font-black"
-                                        : "text-slate-600 hover:text-slate-900"
-                                }`}
+                                className={`px-3.5 py-1.5 rounded-lg capitalize transition-all cursor-pointer ${currentView === v
+                                    ? "bg-white text-[#17365D] shadow-xs font-black"
+                                    : "text-slate-600 hover:text-slate-900"
+                                    }`}
                             >
                                 {v}
                             </button>
@@ -689,19 +717,17 @@ export default function CalendarPage() {
                                     <div
                                         key={idx}
                                         onClick={() => handleOpenCreateEvent(cell.dateStr)}
-                                        className={`min-h-[110px] p-2 flex flex-col transition-colors cursor-pointer group hover:bg-blue-50/20 ${
-                                            cell.isOtherMonth ? "bg-slate-50/40 text-slate-400" : "bg-white text-slate-900"
-                                        }`}
+                                        className={`min-h-[110px] p-2 flex flex-col transition-colors cursor-pointer group hover:bg-blue-50/20 ${cell.isOtherMonth ? "bg-slate-50/40 text-slate-400" : "bg-white text-slate-900"
+                                            }`}
                                     >
                                         <div className="flex items-center justify-between mb-1.5">
                                             <span
-                                                className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
-                                                    cell.isToday
-                                                        ? "bg-blue-600 text-white shadow-xs"
-                                                        : cell.isOtherMonth
+                                                className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${cell.isToday
+                                                    ? "bg-blue-600 text-white shadow-xs"
+                                                    : cell.isOtherMonth
                                                         ? "text-slate-400"
                                                         : "text-slate-700"
-                                                }`}
+                                                    }`}
                                             >
                                                 {cell.day}
                                             </span>

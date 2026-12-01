@@ -124,7 +124,8 @@ const getUnifiedFeed = async ({
                     isOrganizer: evt.creator_id === userId,
                     linkedMeetingId: evt.linked_meeting_id,
                     linkedTaskId: evt.linked_task_id,
-                    linkedProjectId: evt.linked_project_id
+                    linkedProjectId: evt.linked_project_id,
+                    reminderMinutesBefore: evt.reminder_minutes_before ?? null
                 }
             };
 
@@ -225,8 +226,8 @@ const getUnifiedFeed = async ({
         for (const m of meetings) {
             if (linkedMeetingIds.has(Number(m.id))) continue;
             const start = toISO(m.scheduled_start);
-            const end = m.scheduled_end 
-                ? toISO(m.scheduled_end) 
+            const end = m.scheduled_end
+                ? toISO(m.scheduled_end)
                 : toISO(new Date(new Date(m.scheduled_start).getTime() + 60 * 60 * 1000));
 
             const isEnded = m.status === 'ended';
@@ -445,6 +446,7 @@ const getUnifiedFeed = async ({
             FROM reminders r
             WHERE r.user_id = ? 
               AND r.organization_id = ?
+              AND r.source_type != 'calendar'
               AND r.status IN ('pending', 'snoozed')
               AND (
                   (r.status = 'pending' AND r.trigger_at BETWEEN ? AND ?)

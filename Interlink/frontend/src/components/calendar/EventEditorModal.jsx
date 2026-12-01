@@ -14,8 +14,8 @@ export default function EventEditorModal({
     users = [],
     companies = [],
     departments = [],
-    onEventSaved = () => {},
-    onEventDeleted = () => {}
+    onEventSaved = () => { },
+    onEventDeleted = () => { }
 }) {
     const user = JSON.parse(localStorage.getItem("user") || "{}");
 
@@ -34,7 +34,8 @@ export default function EventEditorModal({
     const [meetingUrl, setMeetingUrl] = useState("");
     const [linkedMeetingId, setLinkedMeetingId] = useState(null);
     const [recurrenceFreq, setRecurrenceFreq] = useState("none"); // none, DAILY, WEEKLY, MONTHLY
-    
+    const [reminderMinutesBefore, setReminderMinutesBefore] = useState("15");
+
     // Attendees & availability
     const [attendees, setAttendees] = useState([]);
     const [fallbackMeta, setFallbackMeta] = useState({ users: [], companies: [], departments: [] });
@@ -85,7 +86,7 @@ export default function EventEditorModal({
             setDescription(event.description || "");
             setLocation(event.location || "");
             setIsAllDay(Boolean(event.isAllDay ?? event.is_all_day));
-            
+
             const start = event.startTime || event.start_time;
             const end = event.endTime || event.end_time;
             if (start) {
@@ -116,13 +117,21 @@ export default function EventEditorModal({
                 freq = "DAILY";
             }
             setRecurrenceFreq(freq);
+            const remMins = event.metadata?.reminderMinutesBefore ?? event.reminder_minutes_before;
+            setReminderMinutesBefore(remMins === null || remMins === undefined ? "" : String(remMins));
 
             // Hydrate saved attendees for native calendar events when opened from feed
             if (event.sourceType === "event" && event.sourceId && !event.attendees) {
                 getEventById(event.sourceId)
                     .then((res) => {
-                        if (active && res.data?.success && res.data.data?.attendees) {
-                            setAttendees(res.data.data.attendees);
+                        if (active && res.data?.success && res.data.data) {
+                            if (res.data.data.attendees) {
+                                setAttendees(res.data.data.attendees);
+                            }
+                            if (res.data.data.reminder_minutes_before !== undefined) {
+                                const rm = res.data.data.reminder_minutes_before;
+                                setReminderMinutesBefore(rm === null ? "" : String(rm));
+                            }
                         }
                     })
                     .catch((err) => {
@@ -159,17 +168,18 @@ export default function EventEditorModal({
             setAttendees(
                 user.id
                     ? [{
-                          user_id: user.id,
-                          user_name: user.name || "Organizer",
-                          user_email: user.email || null,
-                          guest_name: user.name || "Organizer",
-                          is_organizer: true,
-                          rsvp_status: "accepted"
-                      }]
+                        user_id: user.id,
+                        user_name: user.name || "Organizer",
+                        user_email: user.email || null,
+                        guest_name: user.name || "Organizer",
+                        is_organizer: true,
+                        rsvp_status: "accepted"
+                    }]
                     : []
             );
             setAvailabilityResult(null);
             setRecurrenceFreq("none");
+            setReminderMinutesBefore("15");
         }
 
         return () => {
@@ -283,6 +293,7 @@ export default function EventEditorModal({
                 color_override: colorOverride,
                 is_recurring: recurrenceFreq !== "none",
                 recurrence_rule: recurrenceFreq !== "none" ? { freq: recurrenceFreq } : null,
+                reminder_minutes_before: reminderMinutesBefore === "" ? null : Number(reminderMinutesBefore),
                 attendees
             };
 
@@ -407,11 +418,11 @@ export default function EventEditorModal({
                                     {(isReadOnly
                                         ? calendars
                                         : calendars.filter(
-                                              (c) =>
-                                                  Number(c.owner_id) === Number(user.id) ||
-                                                  c.effective_permission === "edit" ||
-                                                  c.effective_permission === "admin"
-                                          )
+                                            (c) =>
+                                                Number(c.owner_id) === Number(user.id) ||
+                                                c.effective_permission === "edit" ||
+                                                c.effective_permission === "admin"
+                                        )
                                     ).map((c) => {
                                         const isSharedCal = user.id && Number(c.owner_id) !== Number(user.id);
                                         return (
@@ -437,9 +448,8 @@ export default function EventEditorModal({
                                             onClick={() => setColorOverride(col)}
                                             style={{ backgroundColor: col }}
                                             title={`Color ${col}`}
-                                            className={`w-6 h-6 rounded-full transition-transform cursor-pointer ${
-                                                colorOverride === col ? "scale-125 ring-2 ring-offset-2 ring-slate-400" : "hover:scale-110"
-                                            }`}
+                                            className={`w-6 h-6 rounded-full transition-transform cursor-pointer ${colorOverride === col ? "scale-125 ring-2 ring-offset-2 ring-slate-400" : "hover:scale-110"
+                                                }`}
                                         />
                                     ))}
                                 </div>
@@ -511,21 +521,44 @@ export default function EventEditorModal({
                             </div>
                         </div>
 
-                        {/* Recurrence Selector */}
+                        {/* Recurrence & Notification Reminder Selectors */}
                         {!isExternalModule && (
-                            <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
-                                <span className="text-xs font-medium text-slate-600">Repeat:</span>
-                                <select
-                                    disabled={isReadOnly}
-                                    value={recurrenceFreq}
-                                    onChange={(e) => setRecurrenceFreq(e.target.value)}
-                                    className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
-                                >
-                                    <option value="none">Does not repeat</option>
-                                    <option value="DAILY">Daily</option>
-                                    <option value="WEEKLY">Weekly</option>
-                                    <option value="MONTHLY">Monthly</option>
-                                </select>
+                            <div className="pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-medium text-slate-600">Repeat:</span>
+                                    <select
+                                        disabled={isReadOnly}
+                                        value={recurrenceFreq}
+                                        onChange={(e) => setRecurrenceFreq(e.target.value)}
+                                        className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
+                                    >
+                                        <option value="none">Does not repeat</option>
+                                        <option value="DAILY">Daily</option>
+                                        <option value="WEEKLY">Weekly</option>
+                                        <option value="MONTHLY">Monthly</option>
+                                    </select>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-medium text-slate-600 flex items-center gap-1">
+                                        <i className="fa-regular fa-bell text-blue-500"></i>
+                                        Notify:
+                                    </span>
+                                    <select
+                                        disabled={isReadOnly}
+                                        value={reminderMinutesBefore}
+                                        onChange={(e) => setReminderMinutesBefore(e.target.value)}
+                                        className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
+                                    >
+                                        <option value="">No reminder</option>
+                                        <option value="0">At event time</option>
+                                        <option value="5">5 mins before</option>
+                                        <option value="15">15 mins before</option>
+                                        <option value="30">30 mins before</option>
+                                        <option value="60">1 hour before</option>
+                                        <option value="1440">1 day before</option>
+                                    </select>
+                                </div>
                             </div>
                         )}
                     </div>
@@ -634,11 +667,10 @@ export default function EventEditorModal({
 
                             {/* Conflict Detection Results Banner */}
                             {availabilityResult && (
-                                <div className={`p-3 rounded-lg text-xs border ${
-                                    availabilityResult.hasConflict
-                                        ? "bg-rose-50 border-rose-200 text-rose-800"
-                                        : "bg-emerald-50 border-emerald-200 text-emerald-800"
-                                }`}>
+                                <div className={`p-3 rounded-lg text-xs border ${availabilityResult.hasConflict
+                                    ? "bg-rose-50 border-rose-200 text-rose-800"
+                                    : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                                    }`}>
                                     {availabilityResult.hasConflict ? (
                                         <div className="space-y-2">
                                             <div className="font-bold flex items-center gap-1.5">

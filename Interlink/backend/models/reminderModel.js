@@ -13,7 +13,7 @@ const initReminderTables = async () => {
             description TEXT NULL,
             
             -- Polymorphic association
-            source_type ENUM('personal', 'task', 'project', 'document', 'approval', 'meeting') DEFAULT 'personal',
+            source_type ENUM('personal', 'task', 'project', 'document', 'approval', 'meeting', 'calendar') DEFAULT 'personal',
             source_id INT NULL,
             deep_link_url VARCHAR(500) NULL,
             
@@ -93,6 +93,15 @@ const initReminderTables = async () => {
             INDEX idx_deliv_user (user_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
+
+    try {
+        await db.execute(`
+            ALTER TABLE reminders
+            MODIFY COLUMN source_type ENUM('personal', 'task', 'project', 'document', 'approval', 'meeting', 'calendar') DEFAULT 'personal'
+        `);
+    } catch (err) {
+        console.warn("[Reminders] Notice updating source_type enum:", err.message);
+    }
 
     console.log("[Reminders] Tables verified and ready.");
 };
@@ -328,6 +337,16 @@ const deleteReminder = async (reminderId) => {
     return true;
 };
 
+// Delete pending/snoozed reminders linked to a specific source entity (e.g. calendar event)
+const deleteRemindersBySource = async (sourceType, sourceId) => {
+    if (!sourceType || !sourceId) return true;
+    await db.execute(
+        `DELETE FROM reminders WHERE source_type = ? AND source_id = ? AND status IN ('pending', 'snoozed')`,
+        [sourceType, sourceId]
+    );
+    return true;
+};
+
 // User reminder preferences
 const getReminderPreferences = async (userId) => {
     const [rows] = await db.execute(`
@@ -336,11 +355,11 @@ const getReminderPreferences = async (userId) => {
 
     if (rows.length > 0) {
         const p = rows[0];
-        try { if (typeof p.notify_tasks === 'string') p.notify_tasks = JSON.parse(p.notify_tasks); } catch (_) {}
-        try { if (typeof p.notify_projects === 'string') p.notify_projects = JSON.parse(p.notify_projects); } catch (_) {}
-        try { if (typeof p.notify_approvals === 'string') p.notify_approvals = JSON.parse(p.notify_approvals); } catch (_) {}
-        try { if (typeof p.notify_meetings === 'string') p.notify_meetings = JSON.parse(p.notify_meetings); } catch (_) {}
-        try { if (typeof p.notify_personal === 'string') p.notify_personal = JSON.parse(p.notify_personal); } catch (_) {}
+        try { if (typeof p.notify_tasks === 'string') p.notify_tasks = JSON.parse(p.notify_tasks); } catch (_) { }
+        try { if (typeof p.notify_projects === 'string') p.notify_projects = JSON.parse(p.notify_projects); } catch (_) { }
+        try { if (typeof p.notify_approvals === 'string') p.notify_approvals = JSON.parse(p.notify_approvals); } catch (_) { }
+        try { if (typeof p.notify_meetings === 'string') p.notify_meetings = JSON.parse(p.notify_meetings); } catch (_) { }
+        try { if (typeof p.notify_personal === 'string') p.notify_personal = JSON.parse(p.notify_personal); } catch (_) { }
         return p;
     }
 
@@ -479,6 +498,7 @@ module.exports = {
     dismissReminder,
     escalateReminder,
     deleteReminder,
+    deleteRemindersBySource,
     getReminderPreferences,
     updateReminderPreferences,
     getDueRemindersForWorker,
