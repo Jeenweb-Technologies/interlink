@@ -269,9 +269,23 @@ const updateCalendar = async (calendarId, updates) => {
 };
 
 // Delete calendar
-const deleteCalendar = async (calendarId) => {
+const deleteCalendar = async (calendarId, userId = null) => {
+    const [rows] = await db.execute(
+        `SELECT id, owner_id, is_default FROM calendars WHERE id = ?`,
+        [calendarId]
+    );
+    if (rows.length === 0) {
+        return { deleted: false, status: 404, message: "Calendar not found" };
+    }
+    const cal = rows[0];
+    if (cal.is_default) {
+        return { deleted: false, status: 400, message: "Default calendar cannot be deleted" };
+    }
+    if (userId !== null && Number(cal.owner_id) !== Number(userId)) {
+        return { deleted: false, status: 403, message: "You can only delete calendars you own" };
+    }
     await db.execute(`DELETE FROM calendars WHERE id = ? AND is_default = FALSE`, [calendarId]);
-    return true;
+    return { deleted: true, status: 200 };
 };
 
 // Sharing helpers
@@ -282,7 +296,7 @@ const getCalendarShares = async (calendarId) => {
             u.name as user_name,
             u.email as user_email,
             u.role as user_role,
-            d.name as department_name
+            d.department_name as department_name
         FROM calendar_shares cs
         LEFT JOIN users u ON cs.shared_with_user_id = u.id
         LEFT JOIN departments d ON cs.shared_with_department_id = d.id
@@ -292,10 +306,35 @@ const getCalendarShares = async (calendarId) => {
 };
 
 const addCalendarShare = async (calendarId, { sharedWithUserId = null, sharedWithDepartmentId = null, permissionLevel = 'free_busy_only' }) => {
+    if (sharedWithUserId) {
+        const [existing] = await db.execute(
+            `SELECT id FROM calendar_shares WHERE calendar_id = ? AND shared_with_user_id = ? LIMIT 1`,
+            [calendarId, sharedWithUserId]
+        );
+        if (existing.length > 0) {
+            await db.execute(
+                `UPDATE calendar_shares SET permission_level = ? WHERE id = ?`,
+                [permissionLevel, existing[0].id]
+            );
+            return existing[0].id;
+        }
+    } else if (sharedWithDepartmentId) {
+        const [existing] = await db.execute(
+            `SELECT id FROM calendar_shares WHERE calendar_id = ? AND shared_with_department_id = ? LIMIT 1`,
+            [calendarId, sharedWithDepartmentId]
+        );
+        if (existing.length > 0) {
+            await db.execute(
+                `UPDATE calendar_shares SET permission_level = ? WHERE id = ?`,
+                [permissionLevel, existing[0].id]
+            );
+            return existing[0].id;
+        }
+    }
+
     const [result] = await db.execute(`
         INSERT INTO calendar_shares (calendar_id, shared_with_user_id, shared_with_department_id, permission_level)
         VALUES (?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE permission_level = VALUES(permission_level)
     `, [calendarId, sharedWithUserId, sharedWithDepartmentId, permissionLevel]);
     return result.insertId;
 };
@@ -423,24 +462,89 @@ const getCalendarEventById = async (eventId) => {
 
 // Attendees helpers
 const upsertEventAttendees = async (eventId, attendees = []) => {
-    if (!attendees || attendees.length === 0) return;
+    if (!Array.isArray(attendees)) return;
+
+    const [existingRows] = await db.execute(
+        `SELECT * FROM calendar_event_attendees WHERE event_id = ?`,
+        [eventId]
+    );
+
+    const deduped = [];
+    const seenUsers = new Set();
+    const seenEmails = new Set();
 
     for (const att of attendees) {
-        await db.execute(`
-            INSERT INTO calendar_event_attendees (
-                event_id, user_id, guest_email, guest_name, is_organizer, rsvp_status
-            ) VALUES (?, ?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE 
-                rsvp_status = VALUES(rsvp_status),
-                is_organizer = VALUES(is_organizer)
-        `, [
-            eventId,
-            att.user_id || null,
-            att.guest_email || null,
-            att.guest_name || null,
-            att.is_organizer ? 1 : 0,
-            att.rsvp_status || 'needs_action'
-        ]);
+        if (!att) continue;
+        const uid = att.user_id ? Number(att.user_id) : null;
+        const email = att.guest_email ? String(att.guest_email).trim().toLowerCase() : null;
+
+        if (uid) {
+            if (seenUsers.has(uid)) continue;
+            seenUsers.add(uid);
+        } else if (email) {
+            if (seenEmails.has(email)) continue;
+            seenEmails.add(email);
+        } else {
+            continue;
+        }
+
+        deduped.push({
+            user_id: uid,
+            guest_email: att.guest_email ? String(att.guest_email).trim() : null,
+            guest_name: att.guest_name ? String(att.guest_name).trim() : null,
+            is_organizer: att.is_organizer ? 1 : 0,
+            rsvp_status: att.rsvp_status || 'needs_action'
+        });
+    }
+
+    for (const row of existingRows) {
+        const rowUid = row.user_id ? Number(row.user_id) : null;
+        const rowEmail = row.guest_email ? String(row.guest_email).trim().toLowerCase() : null;
+        const stillPresent = rowUid
+            ? seenUsers.has(rowUid)
+            : (rowEmail ? seenEmails.has(rowEmail) : false);
+
+        if (!stillPresent) {
+            await db.execute(`DELETE FROM calendar_event_attendees WHERE id = ?`, [row.id]);
+        }
+    }
+
+    for (const att of deduped) {
+        const existing = existingRows.find((row) =>
+            att.user_id
+                ? Number(row.user_id) === att.user_id
+                : (!row.user_id && row.guest_email && row.guest_email.trim().toLowerCase() === att.guest_email?.toLowerCase())
+        );
+
+        if (existing) {
+            await db.execute(`
+                UPDATE calendar_event_attendees
+                SET guest_email = COALESCE(?, guest_email),
+                    guest_name = COALESCE(?, guest_name),
+                    is_organizer = ?,
+                    rsvp_status = ?
+                WHERE id = ?
+            `, [
+                att.guest_email,
+                att.guest_name,
+                att.is_organizer,
+                att.rsvp_status || existing.rsvp_status || 'needs_action',
+                existing.id
+            ]);
+        } else {
+            await db.execute(`
+                INSERT INTO calendar_event_attendees (
+                    event_id, user_id, guest_email, guest_name, is_organizer, rsvp_status
+                ) VALUES (?, ?, ?, ?, ?, ?)
+            `, [
+                eventId,
+                att.user_id,
+                att.guest_email,
+                att.guest_name,
+                att.is_organizer,
+                att.rsvp_status
+            ]);
+        }
     }
 };
 

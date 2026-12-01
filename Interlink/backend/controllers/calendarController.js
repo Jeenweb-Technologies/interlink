@@ -42,8 +42,11 @@ exports.getCalendarFeed = async (req, res) => {
         }
 
         let parsedCalendarIds = null;
-        if (calendarIds) {
-            parsedCalendarIds = calendarIds.split(',').map((id) => parseInt(id.trim(), 10)).filter(Boolean);
+        if (calendarIds !== undefined) {
+            parsedCalendarIds = String(calendarIds)
+                .split(',')
+                .map((id) => parseInt(id.trim(), 10))
+                .filter(Boolean);
         }
 
         const items = await getUnifiedFeed({
@@ -178,7 +181,15 @@ exports.updateCalendar = async (req, res) => {
 exports.deleteCalendar = async (req, res) => {
     try {
         const calendarId = parseInt(req.params.id, 10);
-        await deleteCalendar(calendarId);
+        const userId = req.user?.id;
+        const result = await deleteCalendar(calendarId, userId);
+
+        if (!result.deleted) {
+            return res.status(result.status).json({
+                success: false,
+                message: result.message
+            });
+        }
 
         return res.status(200).json({
             success: true,
@@ -321,7 +332,7 @@ exports.createEvent = async (req, res) => {
         // Add creator as organizer attendee
         const fullAttendees = [
             { user_id: userId, is_organizer: true, rsvp_status: 'accepted' },
-            ...attendees.filter((a) => a.user_id !== userId)
+            ...attendees.filter((a) => !a.user_id || Number(a.user_id) !== Number(userId))
         ];
 
         await upsertEventAttendees(eventId, fullAttendees);

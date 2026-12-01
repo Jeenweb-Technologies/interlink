@@ -57,7 +57,8 @@ const getUnifiedFeed = async ({
     const endStr = `${endDate} 23:59:59`;
 
     // 1. Native Calendar Events
-    if (includeEvents) {
+    const hasExplicitEmptyCalendarFilter = Array.isArray(selectedCalendarIds) && selectedCalendarIds.length === 0;
+    if (includeEvents && !hasExplicitEmptyCalendarFilter) {
         let calIdFilter = "";
         const calParams = [
             userId, userId, userDepartmentId || -1, organizationId,
@@ -215,7 +216,14 @@ const getUnifiedFeed = async ({
               AND (m.scheduled_end >= ? OR (m.scheduled_end IS NULL AND m.scheduled_start >= ?))
         `, [userId, organizationId, userId, userId, endStr, startStr, startStr]);
 
+        const linkedMeetingIds = new Set(
+            items
+                .filter((i) => i.sourceType === 'event' && i.metadata?.linkedMeetingId)
+                .map((i) => Number(i.metadata.linkedMeetingId))
+        );
+
         for (const m of meetings) {
+            if (linkedMeetingIds.has(Number(m.id))) continue;
             const start = toISO(m.scheduled_start);
             const end = m.scheduled_end 
                 ? toISO(m.scheduled_end) 
