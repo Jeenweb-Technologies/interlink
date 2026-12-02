@@ -51,6 +51,18 @@ import ApprovalQueuePage from "./pages/expenses/ApprovalQueuePage";
 import FinanceReviewPage from "./pages/expenses/FinanceReviewPage";
 import ReimbursementStatusPage from "./pages/expenses/ReimbursementStatusPage";
 import ExpenseReportsPage from "./pages/expenses/ExpenseReportsPage";
+import DocumentCenterPage from "./pages/documents/DocumentCenterPage";
+import DocumentDetailPage from "./pages/documents/DocumentDetailPage";
+import ClassificationPoliciesPage from "./pages/documents/ClassificationPoliciesPage";
+import AccessRequestsPage from "./pages/documents/AccessRequestsPage";
+import SharedDocumentPage from "./pages/documents/SharedDocumentPage";
+import SecureViewerPage from "./pages/documents/SecureViewerPage";
+import WatermarkSettingsPage from "./pages/documents/WatermarkSettingsPage";
+import DocumentApprovalsPage from "./pages/documents/DocumentApprovalsPage";
+import RetentionGovernancePage from "./pages/documents/RetentionGovernancePage";
+import DocumentAuditCenterPage from "./pages/documents/DocumentAuditCenterPage";
+import DlpSecurityAlertsPage from "./pages/documents/DlpSecurityAlertsPage";
+import DocumentReportsPage from "./pages/documents/DocumentReportsPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
 
@@ -164,6 +176,24 @@ export default function AppRoutes() {
                         <Route path="/knowledge/editor" element={<ArticleEditorPage />} />
                         <Route path="/knowledge/editor/:id" element={<ArticleEditorPage />} />
                         <Route path="/knowledge/reviews" element={<ReviewQueuePage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="documents" requiredAction="read" />}>
+                        <Route path="/documents" element={<DocumentCenterPage />} />
+                        <Route path="/documents/access-requests" element={<AccessRequestsPage />} />
+                        <Route path="/documents/approvals" element={<DocumentApprovalsPage />} />
+                        <Route path="/documents/governance/retention" element={<RetentionGovernancePage />} />
+                        <Route path="/documents/settings/classifications" element={<ClassificationPoliciesPage />} />
+                        <Route path="/documents/settings/watermark" element={<WatermarkSettingsPage />} />
+                        <Route path="/documents/shared/:token" element={<SharedDocumentPage />} />
+                        <Route path="/documents/:id/view" element={<SecureViewerPage />} />
+                        <Route path="/documents/:id" element={<DocumentDetailPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="document_audit" requiredAction="read" />}>
+                        <Route path="/documents/audit" element={<DocumentAuditCenterPage />} />
+                        <Route path="/documents/security/dlp" element={<DlpSecurityAlertsPage />} />
+                        <Route path="/documents/reports" element={<DocumentReportsPage />} />
                     </Route>
 
                     <Route element={<ProtectedRoute requiredMaster="attendance" requiredAction="read" />}>

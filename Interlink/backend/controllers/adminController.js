@@ -50,7 +50,7 @@ const fetchUsers = async (req, res) => {
                 u.id, u.name, u.username, u.email, u.mob_no, u.role, u.organization_id, u.company_id,
                 u.designation, u.manager_id, mgr.name AS manager_name, u.employee_code,
                 d.status AS device_status, ut.type_name, u.user_type_id,
-                d.device_id, device_verification_required, u.active,
+                d.device_id, u.device_verification_required, u.active,
                 u.department_id, dept.department_name
             FROM users u
             LEFT JOIN user_devices d ON d.id = (
