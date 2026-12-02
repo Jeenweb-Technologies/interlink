@@ -346,6 +346,12 @@ export function TopBar({ onMenuClick = () => {} }) {
         if (path.startsWith("/expenses/reports")) return { title: "Expense Reports", category: "Expenses & Finance" };
         if (path.startsWith("/expenses/")) return { title: "Claim & Receipt Viewer", category: "Expenses & Finance" };
         if (path.startsWith("/expenses")) return { title: "My Expenses", category: "Expenses & Finance" };
+        if (path.startsWith("/workflows/templates")) return { title: "Workflow Templates", category: "Workflows & Approvals" };
+        if (path.startsWith("/workflows/designer")) return { title: "Workflow Designer", category: "Workflows & Approvals" };
+        if (path.startsWith("/workflows/delegations")) return { title: "Delegation Settings", category: "Workflows & Approvals" };
+        if (path.startsWith("/workflows/reports")) return { title: "Workflow History & Reports", category: "Workflows & Approvals" };
+        if (path.startsWith("/workflows/requests")) return { title: "Request Detail", category: "Workflows & Approvals" };
+        if (path.startsWith("/workflows")) return { title: "Approval Inbox", category: "Workflows & Approvals" };
         if (path.startsWith("/notes")) return { title: "Notes & Scratchpad", category: "Productivity" };
         if (path.startsWith("/knowledge/reviews")) return { title: "KB Review & Health", category: "Knowledge Base" };
         if (path.startsWith("/knowledge/editor")) return { title: "KB Article Editor", category: "Knowledge Base" };
@@ -1868,6 +1874,25 @@ export default function Sidebar({
                                             )}
                                         </button>
                                     )}
+
+                                    <button
+                                        onClick={() => handleNav("/workflows/inbox")}
+                                        title={isCollapsed ? "Workflows & Approvals" : ""}
+                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
+                                            location.pathname.startsWith("/workflows")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                        } ${isCollapsed ? "justify-center" : ""}`}
+                                    >
+                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
+                                            location.pathname.startsWith("/workflows") ? "text-white" : "text-slate-400 group-hover:text-sky-400"
+                                        }`}>
+                                            <i className="fa-solid fa-diagram-project"></i>
+                                        </span>
+                                        {!isCollapsed && (
+                                            <span className="truncate">Workflows &amp; Approvals</span>
+                                        )}
+                                    </button>
                                 </div>
                             </div>
 

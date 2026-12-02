@@ -13,6 +13,7 @@ const {
 } = require("../services/docPermissionService.js");
 const { recordDocAuditEvent } = require("../services/docAuditService.js");
 const { evaluateDlpForAction } = require("../services/docDlpService.js");
+const { syncModuleSubmissionToWorkflow } = require("../services/workflowAdapters.js");
 
 const getCtx = async (req) => {
     const organizationId = Number(req.user?.organization_id || req.user?.tenant_id || 1);
@@ -782,6 +783,16 @@ exports.submitAccessRequestHandler = async (req, res) => {
             source_id: documentId,
             deep_link: "/documents/access-requests"
         }).catch(() => {});
+
+        await syncModuleSubmissionToWorkflow({
+            organizationId: ctx.organizationId,
+            companyId: ctx.companyId,
+            processType: "ACCESS_REQUEST",
+            sourceEntityId: resIns.insertId,
+            triggerEvent: "ON_SUBMIT",
+            io,
+            deviceId: ctx.deviceId
+        });
 
         return res.status(201).json({
             success: true,

@@ -361,9 +361,6 @@ export default function DepartmentMaster() {
                             {activeCompanyName}
                         </span>
                     </div>
-                    <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                        Configure business units, assign leadership, and govern staff department allocations across {activeCompanyName}
-                    </p>
                 </div>
 
                 <div className="flex items-center gap-2.5 self-start sm:self-auto">

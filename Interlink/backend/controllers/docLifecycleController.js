@@ -13,6 +13,7 @@ const { evaluateUploadPolicy } = require("../services/docUploadPolicyService.js"
 const { cleanupTempFiles } = require("../middleware/docUploadMiddleware.js");
 const { runDocumentGovernanceSweep } = require("../services/docGovernanceSweepService.js");
 const { recordDocAuditEvent } = require("../services/docAuditService.js");
+const { syncModuleSubmissionToWorkflow } = require("../services/workflowAdapters.js");
 
 const getCtx = async (req) => {
     const organizationId = Number(req.user?.organization_id || req.user?.tenant_id || 1);
@@ -515,6 +516,17 @@ exports.submitDocumentForApprovalHandler = async (req, res) => {
             source_id: documentId,
             deep_link: "/documents/approvals"
         }).catch(() => {});
+
+        await syncModuleSubmissionToWorkflow({
+            organizationId: ctx.organizationId,
+            companyId: ctx.companyId,
+            processType: "DOCUMENT_REVIEW",
+            sourceEntityId: documentId,
+            triggerEvent: "ON_SUBMIT",
+            extraPayload: { legacy_doc_workflow_id: workflowId },
+            io,
+            deviceId: ctx.deviceId
+        });
 
         return res.status(201).json({ success: true, workflowId, message: "Submitted for multi-stage approval." });
     } catch (err) {
