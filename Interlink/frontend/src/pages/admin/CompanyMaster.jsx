@@ -21,7 +21,7 @@ export default function CompanyMaster() {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [modalMode, setModalMode] = useState("create"); // "create" | "edit"
     const [selectedCompany, setSelectedCompany] = useState(null);
-    const [formData, setFormData] = useState({ name: "", email: "", phone: "" });
+    const [formData, setFormData] = useState({ name: "", email: "", phone: "", default_currency: "INR" });
     const [saving, setSaving] = useState(false);
 
     // Delete confirmation state
@@ -56,7 +56,7 @@ export default function CompanyMaster() {
     const openCreateModal = () => {
         setModalMode("create");
         setSelectedCompany(null);
-        setFormData({ name: "", email: "", phone: "" });
+        setFormData({ name: "", email: "", phone: "", default_currency: "INR" });
         setIsModalOpen(true);
     };
 
@@ -66,7 +66,8 @@ export default function CompanyMaster() {
         setFormData({
             name: comp.name || "",
             email: comp.email || "",
-            phone: comp.phone || ""
+            phone: comp.phone || "",
+            default_currency: comp.default_currency || "INR"
         });
         setIsModalOpen(true);
     };
@@ -84,7 +85,8 @@ export default function CompanyMaster() {
                 const res = await createCompany({
                     name: formData.name.trim(),
                     email: formData.email.trim() || null,
-                    phone: formData.phone.trim() || null
+                    phone: formData.phone.trim() || null,
+                    default_currency: (formData.default_currency || "INR").toUpperCase()
                 });
 
                 if (res.data?.success) {
@@ -102,7 +104,8 @@ export default function CompanyMaster() {
                 const res = await updateCompany(selectedCompany.id, {
                     name: formData.name.trim(),
                     email: formData.email.trim() || null,
-                    phone: formData.phone.trim() || null
+                    phone: formData.phone.trim() || null,
+                    default_currency: (formData.default_currency || "INR").toUpperCase()
                 });
 
                 if (res.data?.success) {
@@ -431,6 +434,21 @@ export default function CompanyMaster() {
                                     placeholder="e.g. +91 9876543210"
                                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
                                 />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                    Base Currency (Expenses &amp; Reporting)
+                                </label>
+                                <select
+                                    value={formData.default_currency}
+                                    onChange={(e) => setFormData({ ...formData, default_currency: e.target.value })}
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-800 bg-white focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                >
+                                    {["INR", "USD", "EUR", "GBP", "AED", "SGD", "CAD", "AUD"].map((curr) => (
+                                        <option key={curr} value={curr}>{curr}</option>
+                                    ))}
+                                </select>
                             </div>
 
                             <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">

@@ -50,6 +50,8 @@ export default function AdminDashboard() {
         email: "",
         mobNo: "",
         designation: "",
+        employeeCode: "",
+        managerId: "",
         departmentIds: [],
         departmentId: "",
         userTypeId: "",
@@ -189,6 +191,8 @@ export default function AdminDashboard() {
             email: u.email || "",
             mobNo: u.mob_no || "",
             designation: u.designation || "",
+            employeeCode: u.employee_code || "",
+            managerId: u.manager_id ? String(u.manager_id) : "",
             departmentIds: assignedDeptIds,
             departmentId: assignedDeptIds[0] || "",
             userTypeId: u.user_type_id ? String(u.user_type_id) : "",
@@ -243,6 +247,8 @@ export default function AdminDashboard() {
                 email: editForm.email.trim(),
                 mobNo: editForm.mobNo ? editForm.mobNo.trim() : null,
                 designation: editForm.designation ? editForm.designation.trim() : null,
+                employeeCode: editForm.employeeCode ? editForm.employeeCode.trim() : null,
+                managerId: editForm.managerId ? parseInt(editForm.managerId, 10) : null,
                 departmentIds: editForm.departmentIds.map(Number),
                 departmentId: editForm.departmentIds[0] ? parseInt(editForm.departmentIds[0], 10) : null,
                 userTypeId: editForm.userTypeId ? parseInt(editForm.userTypeId, 10) : null,
@@ -792,6 +798,39 @@ export default function AdminDashboard() {
                                             placeholder="e.g. Senior Software Engineer"
                                             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-[#0056cf] focus:outline-none"
                                         />
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                                            Employee Code
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={editForm.employeeCode}
+                                            onChange={(e) => setEditForm({ ...editForm, employeeCode: e.target.value })}
+                                            placeholder="e.g. EMP-1042"
+                                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-[#0056cf] focus:outline-none"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                                            Reporting Manager
+                                        </label>
+                                        <select
+                                            value={editForm.managerId}
+                                            onChange={(e) => setEditForm({ ...editForm, managerId: e.target.value })}
+                                            className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg text-sm focus:ring-2 focus:ring-[#0056cf] focus:outline-none"
+                                        >
+                                            <option value="">No Reporting Manager</option>
+                                            {users
+                                                .filter((u) => !editingUser || Number(u.id) !== Number(editingUser.id))
+                                                .map((m) => (
+                                                    <option key={m.id} value={m.id}>
+                                                        {m.name} {m.designation ? `(${m.designation})` : ""}
+                                                    </option>
+                                                ))}
+                                        </select>
                                     </div>
 
                                     <div>

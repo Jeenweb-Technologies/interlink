@@ -330,6 +330,15 @@ export default function TaskDetailDrawer({
                         <div>
                             <span className="text-xs text-slate-300">Screen ID: TASK-04 • Details & Execution</span>
                         </div>
+                        {task?.ticket_id && (
+                            <a
+                                href={`/tickets/${task.ticket_id}`}
+                                className="px-2.5 py-1 rounded bg-blue-500/20 hover:bg-blue-500/30 text-sky-200 text-xs font-semibold border border-sky-400/30 transition-colors"
+                            >
+                                <i className="fa-solid fa-ticket mr-1" />
+                                Linked Ticket #{task.ticket_id}
+                            </a>
+                        )}
                     </div>
                     <div className="flex items-center gap-2">
                         <button

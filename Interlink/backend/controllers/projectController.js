@@ -1371,7 +1371,29 @@ exports.getProjectReport = async (req, res) => {
             ORDER BY severity_score DESC LIMIT 4
         `, [id]);
 
-        // Variance
+        // Variance + Approved Project Expenses
+        let expenseSummary = { total_approved_expenses: 0, billable_expenses: 0, claim_count: 0 };
+        try {
+            const [expRows] = await db.execute(
+                `SELECT COUNT(DISTINCT ec.id) AS claim_count,
+                        COALESCE(SUM(eci.base_amount), 0) AS total_approved_expenses,
+                        COALESCE(SUM(CASE WHEN eci.is_billable = 1 THEN eci.base_amount ELSE 0 END), 0) AS billable_expenses
+                 FROM expense_claim_items eci
+                 JOIN expense_claims ec ON ec.id = eci.claim_id
+                 WHERE eci.project_id = ?
+                   AND ec.deleted_at IS NULL
+                   AND ec.status IN ('APPROVED', 'REIMBURSEMENT_PROCESSING', 'PAID')`,
+                [id]
+            );
+            if (expRows[0]) {
+                expenseSummary = {
+                    claim_count: Number(expRows[0].claim_count || 0),
+                    total_approved_expenses: Number(expRows[0].total_approved_expenses || 0),
+                    billable_expenses: Number(expRows[0].billable_expenses || 0)
+                };
+            }
+        } catch (_) {}
+
         const budgetVariance = Number(p.approved_budget) - Number(p.actual_cost);
         const budgetBurnPercent = Number(p.approved_budget) > 0 ? Math.round((Number(p.actual_cost) / Number(p.approved_budget)) * 100) : 0;
 
@@ -1385,6 +1407,7 @@ exports.getProjectReport = async (req, res) => {
                     variance: budgetVariance,
                     burnRate: budgetBurnPercent
                 },
+                expenseSummary,
                 taskBreakdown: tasks,
                 milestoneBreakdown: milestones,
                 topRisks
