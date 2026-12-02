@@ -39,6 +39,16 @@ const PERMISSION_SECTIONS = [
       { key: "attendance",            label: "Attendance & Shifts" },
       { key: "timesheets",            label: "Timesheets" },
     ]
+  },
+  {
+    title: "Finance & Expenses",
+    masters: [
+      { key: "expenses",              label: "Expenses & Claims" },
+      { key: "expense_approvals",     label: "Expense Approvals" },
+      { key: "expense_finance",       label: "Expense Finance & Payouts" },
+      { key: "expense_settings",      label: "Allowance & Expense Settings" },
+      { key: "expense_reports",       label: "Expense Reports" },
+    ]
   }
 ];
 

@@ -22,6 +22,7 @@ exports.searchAllRecords = async (req, res) => {
                     projects: [],
                     tasks: [],
                     tickets: [],
+                    expense_claims: [],
                     notes: [],
                     kb_articles: [],
                     users: [],
@@ -47,6 +48,7 @@ exports.searchAllRecords = async (req, res) => {
             projectsRes,
             tasksRes,
             ticketsRes,
+            expensesRes,
             notesRes,
             kbRes,
             usersRes,
@@ -82,6 +84,19 @@ exports.searchAllRecords = async (req, res) => {
                  ORDER BY updated_at DESC
                  LIMIT 8`,
                 [tenantId, companyId, userId, userId, isPrivileged ? 1 : 0, term, term, term]
+            ),
+            // 2c. Expense Claims
+            db.execute(
+                `SELECT ec.id, ec.title, CONCAT(ec.claim_code, ' • ', ec.base_currency, ' ', FORMAT(ec.total_base_amount, 2)) AS subtitle,
+                        ec.status, 'expense_claim' AS entity_type
+                 FROM expense_claims ec
+                 WHERE ec.deleted_at IS NULL
+                   AND ec.organization_id = ? AND ec.company_id = ?
+                   AND (ec.user_id = ? OR ? = 1)
+                   AND (ec.claim_code LIKE ? OR ec.title LIKE ? OR ec.payment_reference LIKE ?)
+                 ORDER BY ec.updated_at DESC
+                 LIMIT 8`,
+                [tenantId, companyId, userId, isPrivileged ? 1 : 0, term, term, term]
             ),
             // 3. Notes (Owned or Shared)
             db.execute(
@@ -160,6 +175,7 @@ exports.searchAllRecords = async (req, res) => {
         const projects = projectsRes.status === "fulfilled" && projectsRes.value[0] ? projectsRes.value[0] : [];
         const tasks = tasksRes.status === "fulfilled" && tasksRes.value[0] ? tasksRes.value[0] : [];
         const tickets = ticketsRes.status === "fulfilled" && ticketsRes.value[0] ? ticketsRes.value[0] : [];
+        const expense_claims = expensesRes.status === "fulfilled" && expensesRes.value[0] ? expensesRes.value[0] : [];
         const notes = notesRes.status === "fulfilled" && notesRes.value[0] ? notesRes.value[0] : [];
         const kb_articles = kbRes.status === "fulfilled" && kbRes.value[0] ? kbRes.value[0] : [];
         const users = usersRes.status === "fulfilled" && usersRes.value[0] ? usersRes.value[0] : [];
@@ -167,7 +183,7 @@ exports.searchAllRecords = async (req, res) => {
         const userTypes = userTypesRes.status === "fulfilled" && userTypesRes.value[0] ? userTypesRes.value[0] : [];
         const auditLogs = auditLogsRes.status === "fulfilled" && auditLogsRes.value[0] ? auditLogsRes.value[0] : [];
 
-        const total = projects.length + tasks.length + tickets.length + notes.length + kb_articles.length + users.length + documents.length + userTypes.length + auditLogs.length;
+        const total = projects.length + tasks.length + tickets.length + expense_claims.length + notes.length + kb_articles.length + users.length + documents.length + userTypes.length + auditLogs.length;
 
         return res.status(200).json({
             success: true,
@@ -177,6 +193,7 @@ exports.searchAllRecords = async (req, res) => {
                 projects,
                 tasks,
                 tickets,
+                expense_claims,
                 notes,
                 kb_articles,
                 users,

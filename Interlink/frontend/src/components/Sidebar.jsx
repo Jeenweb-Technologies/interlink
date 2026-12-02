@@ -185,6 +185,13 @@ export function TopBar({ onMenuClick = () => {} }) {
         { id: "p-chat", title: "Chat & Communication", category: "Navigation", path: "/chat", icon: "fa-solid fa-comments text-cyan-500", visible: isAdmin || hasPermission("chat", "read") },
         { id: "p-att", title: "Attendance & Shifts", category: "Navigation", path: "/attendance", icon: "fa-solid fa-user-clock text-blue-500", visible: isAdmin || hasPermission("attendance", "read") },
         { id: "p-time", title: "Timesheets", category: "Navigation", path: "/timesheets", icon: "fa-solid fa-business-time text-indigo-500", visible: isAdmin || hasPermission("timesheets", "read") },
+        { id: "p-exp", title: "My Expenses", category: "Finance & Expenses", path: "/expenses", icon: "fa-solid fa-receipt text-blue-600", visible: isAdmin || hasPermission("expenses", "read") },
+        { id: "p-exp-new", title: "New Expense Claim", category: "Finance & Expenses", path: "/expenses/new", icon: "fa-solid fa-file-invoice-dollar text-emerald-600", visible: isAdmin || hasPermission("expenses", "write") },
+        { id: "p-exp-app", title: "Expense Approval Queue", category: "Finance & Expenses", path: "/expenses/approvals", icon: "fa-solid fa-stamp text-indigo-600", visible: isAdmin || hasPermission("expense_approvals", "read") },
+        { id: "p-exp-fin", title: "Finance Expense Review", category: "Finance & Expenses", path: "/expenses/finance", icon: "fa-solid fa-scale-balanced text-purple-600", visible: isAdmin || hasPermission("expense_finance", "read") },
+        { id: "p-exp-reimb", title: "Reimbursement Status", category: "Finance & Expenses", path: "/expenses/reimbursements", icon: "fa-solid fa-money-check-dollar text-teal-600", visible: isAdmin || hasPermission("expenses", "read") },
+        { id: "p-exp-set", title: "Allowance Settings", category: "Finance & Expenses", path: "/expenses/settings", icon: "fa-solid fa-sliders text-slate-600", visible: isAdmin || hasPermission("expense_settings", "read") },
+        { id: "p-exp-rep", title: "Expense Reports", category: "Analytics", path: "/expenses/reports", icon: "fa-solid fa-chart-pie text-blue-600", visible: isAdmin || hasPermission("expense_reports", "read") || hasPermission("expense_finance", "read") },
         { id: "p-meetings", title: "Meetings & Whiteboard", category: "Navigation", path: "/meetings", icon: "fa-solid fa-video text-teal-400", visible: isAdmin || hasPermission("meetings", "read") },
         { id: "p-cal", title: "Calendar & Schedule", category: "Navigation", path: "/calendar", icon: "fa-solid fa-calendar-days text-indigo-500", visible: true },
         { id: "p-rem", title: "Reminder Center", category: "Navigation", path: "/reminders", icon: "fa-solid fa-bell text-rose-500", visible: true },
@@ -203,6 +210,7 @@ export function TopBar({ onMenuClick = () => {} }) {
     // Quick Actions
     const quickActions = [
         { id: "qa-task", title: "Create New Task", subtitle: "Open task drawer", path: "/tasks?openCreate=true", icon: "fa-solid fa-plus-circle text-blue-500" },
+        { id: "qa-expense", title: "Submit Expense Claim", subtitle: "Attach receipts & claim reimbursement", path: "/expenses/new", icon: "fa-solid fa-receipt text-emerald-600" },
         { id: "qa-ticket", title: "Raise Support Ticket", subtitle: "Open ticket creation form", path: "/tickets/new", icon: "fa-solid fa-ticket text-blue-600" },
         { id: "qa-proj", title: "Create New Project", subtitle: "Open project creation modal", path: "/projects?openCreate=true", icon: "fa-solid fa-folder-plus text-sky-500" },
         { id: "qa-note", title: "Create New Note", subtitle: "Open note editor", path: "/notes", icon: "fa-solid fa-file-circle-plus text-amber-500" },
@@ -244,6 +252,14 @@ export function TopBar({ onMenuClick = () => {} }) {
         if (path.startsWith("/tickets/reports")) return { title: "Ticket Reports", category: "Support Desk" };
         if (path.startsWith("/tickets/")) return { title: "Ticket Detail", category: "Support Desk" };
         if (path.startsWith("/tickets")) return { title: "Ticket Inbox & Queues", category: "Support Desk" };
+        if (path.startsWith("/expenses/new") || path.endsWith("/edit")) return { title: "Expense Claim Builder", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses/approvals")) return { title: "Expense Approval Queue", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses/finance")) return { title: "Finance Expense Review", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses/reimbursements")) return { title: "Reimbursement Status", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses/settings")) return { title: "Allowance Settings", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses/reports")) return { title: "Expense Reports", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses/")) return { title: "Claim & Receipt Viewer", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses")) return { title: "My Expenses", category: "Expenses & Finance" };
         if (path.startsWith("/notes")) return { title: "Notes & Scratchpad", category: "Productivity" };
         if (path.startsWith("/knowledge/reviews")) return { title: "KB Review & Health", category: "Knowledge Base" };
         if (path.startsWith("/knowledge/editor")) return { title: "KB Article Editor", category: "Knowledge Base" };
@@ -558,6 +574,35 @@ export function TopBar({ onMenuClick = () => {} }) {
                                                     </div>
                                                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-blue-100 text-blue-700 shrink-0 capitalize">
                                                         {String(tk.status || "open").replace(/_/g, " ")}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {/* 2c. Expense Claims Category */}
+                                    {searchResults.expense_claims?.length > 0 && (
+                                        <div className="py-1.5">
+                                            <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                                                <i className="fa-solid fa-receipt text-emerald-600 text-[11px]"></i>
+                                                Expense Claims ({searchResults.expense_claims.length})
+                                            </div>
+                                            {searchResults.expense_claims.map(ex => (
+                                                <div
+                                                    key={`exp-${ex.id}`}
+                                                    onClick={() => handleSelectSearchItem(`/expenses/${ex.id}`)}
+                                                    className="px-3 py-2 rounded-xl hover:bg-emerald-50/70 transition-colors cursor-pointer flex items-center justify-between group"
+                                                >
+                                                    <div className="min-w-0 pr-2">
+                                                        <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-emerald-700 block truncate">
+                                                            {ex.title}
+                                                        </span>
+                                                        <span className="text-[11px] text-slate-400 block truncate">
+                                                            {ex.subtitle}
+                                                        </span>
+                                                    </div>
+                                                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 shrink-0">
+                                                        {ex.status}
                                                     </span>
                                                 </div>
                                             ))}
@@ -1108,6 +1153,11 @@ export default function Sidebar({
     const canReadMeetings = isAdmin || hasPermission("meetings", "read");
     const canReadAttendance = isAdmin || hasPermission("attendance", "read");
     const canReadTimesheets = isAdmin || hasPermission("timesheets", "read");
+    const canReadExpenses = isAdmin || hasPermission("expenses", "read");
+    const canReadExpenseApprovals = isAdmin || hasPermission("expense_approvals", "read");
+    const canReadExpenseFinance = isAdmin || hasPermission("expense_finance", "read");
+    const canReadExpenseSettings = isAdmin || hasPermission("expense_settings", "read");
+    const canReadExpenseReports = isAdmin || hasPermission("expense_reports", "read") || canReadExpenseFinance;
 
     const masterItems = [
         {
@@ -1643,6 +1693,27 @@ export default function Sidebar({
                                             </span>
                                             {!isCollapsed && (
                                                 <span className="truncate">Timesheets</span>
+                                            )}
+                                        </button>
+                                    )}
+
+                                    {(canReadExpenses || canReadExpenseApprovals || canReadExpenseFinance || canReadExpenseSettings || canReadExpenseReports) && (
+                                        <button
+                                            onClick={() => handleNav(canReadExpenses ? "/expenses" : canReadExpenseApprovals ? "/expenses/approvals" : canReadExpenseFinance ? "/expenses/finance" : "/expenses/reports")}
+                                            title={isCollapsed ? "Expenses & Reimbursements" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
+                                                location.pathname.startsWith("/expenses")
+                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
+                                                location.pathname.startsWith("/expenses") ? "text-white" : "text-slate-400 group-hover:text-emerald-400"
+                                            }`}>
+                                                <i className="fa-solid fa-receipt"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Expenses &amp; Allowances</span>
                                             )}
                                         </button>
                                     )}

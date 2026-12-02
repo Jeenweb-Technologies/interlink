@@ -70,6 +70,20 @@ const createDepartmentTables = async () => {
         }
     } catch (_) {}
 
+    // 5b. Ensure head_user_id and cost_center_code columns on departments
+    try {
+        const [headUserCols] = await db.execute("SHOW COLUMNS FROM departments LIKE 'head_user_id'");
+        if (headUserCols.length === 0) {
+            await db.execute("ALTER TABLE departments ADD COLUMN head_user_id INT NULL DEFAULT NULL AFTER head_of_department");
+        }
+    } catch (_) {}
+    try {
+        const [ccCols] = await db.execute("SHOW COLUMNS FROM departments LIKE 'cost_center_code'");
+        if (ccCols.length === 0) {
+            await db.execute("ALTER TABLE departments ADD COLUMN cost_center_code VARCHAR(50) NULL DEFAULT NULL AFTER head_user_id");
+        }
+    } catch (_) {}
+
     // 6. Seed default core departments if none exist
     try {
         const [existing] = await db.execute("SELECT id FROM departments LIMIT 1");
@@ -123,6 +137,10 @@ const getDepartments = async (includeInactive = true, companyId = null) => {
             d.department_name,
             d.description,
             d.head_of_department,
+            d.head_user_id,
+            hu.name AS head_user_name,
+            hu.email AS head_user_email,
+            d.cost_center_code,
             d.status,
             d.created_at,
             d.updated_at,
@@ -130,6 +148,7 @@ const getDepartments = async (includeInactive = true, companyId = null) => {
             COUNT(DISTINCT u.id) AS member_count
         FROM departments d
         LEFT JOIN companies c ON d.company_id = c.id
+        LEFT JOIN users hu ON d.head_user_id = hu.id
         LEFT JOIN users u ON (u.department_id = d.id OR u.id IN (SELECT user_id FROM user_departments WHERE department_id = d.id))
         ${whereSQL}
         GROUP BY d.id
@@ -154,6 +173,10 @@ const getDepartmentById = async (id) => {
             d.department_name,
             d.description,
             d.head_of_department,
+            d.head_user_id,
+            hu.name AS head_user_name,
+            hu.email AS head_user_email,
+            d.cost_center_code,
             d.status,
             d.created_at,
             d.updated_at,
@@ -161,6 +184,7 @@ const getDepartmentById = async (id) => {
             COUNT(DISTINCT u.id) AS member_count
         FROM departments d
         LEFT JOIN companies c ON d.company_id = c.id
+        LEFT JOIN users hu ON d.head_user_id = hu.id
         LEFT JOIN users u ON (u.department_id = d.id OR u.id IN (SELECT user_id FROM user_departments WHERE department_id = d.id))
         WHERE d.id = ?
         GROUP BY d.id
@@ -189,14 +213,17 @@ const getDepartmentById = async (id) => {
 /**
  * Create a new department
  */
-const createDepartment = async (departmentName, description = null, status = 'ACTIVE', companyId = 1, headOfDepartment = null) => {
+const createDepartment = async (departmentName, description = null, status = 'ACTIVE', companyId = 1, headOfDepartment = null, headUserId = null, costCenterCode = null) => {
     const cleanName = (departmentName || '').trim();
     if (!cleanName) throw new Error("Department name is required");
 
+    const parsedHeadUserId = headUserId ? parseInt(headUserId, 10) : null;
+    const cleanCostCenter = costCenterCode ? String(costCenterCode).trim() : null;
+
     const [result] = await db.execute(
-        `INSERT INTO departments (company_id, department_name, description, head_of_department, status) 
-         VALUES (?, ?, ?, ?, ?)`,
-        [companyId || 1, cleanName, description || null, headOfDepartment || null, status || 'ACTIVE']
+        `INSERT INTO departments (company_id, department_name, description, head_of_department, head_user_id, cost_center_code, status) 
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [companyId || 1, cleanName, description || null, headOfDepartment || null, parsedHeadUserId, cleanCostCenter, status || 'ACTIVE']
     );
 
     return {
@@ -205,6 +232,8 @@ const createDepartment = async (departmentName, description = null, status = 'AC
         department_name: cleanName,
         description,
         head_of_department: headOfDepartment,
+        head_user_id: parsedHeadUserId,
+        cost_center_code: cleanCostCenter,
         status: status || 'ACTIVE'
     };
 };
@@ -216,12 +245,16 @@ const updateDepartment = async (id, data) => {
     const updates = [];
     const values = [];
 
-    const allowedFields = ['department_name', 'description', 'head_of_department', 'status', 'company_id'];
+    const allowedFields = ['department_name', 'description', 'head_of_department', 'head_user_id', 'cost_center_code', 'status', 'company_id'];
     allowedFields.forEach(field => {
         if (data[field] !== undefined) {
             updates.push(`${field} = ?`);
-            const val = typeof data[field] === 'string' ? data[field].trim() : data[field];
-            values.push(val);
+            if (field === 'head_user_id' || field === 'company_id') {
+                values.push(data[field] ? parseInt(data[field], 10) : null);
+            } else {
+                const val = typeof data[field] === 'string' ? data[field].trim() : data[field];
+                values.push(val);
+            }
         }
     });
 
