@@ -98,6 +98,19 @@ const initSocket = (server, app) => {
             }
         });
 
+        // Join / leave ticket detail room for real-time replies & SLA alerts
+        socket.on("join_ticket", (ticketId) => {
+            if (ticketId) {
+                socket.join(`ticket_${ticketId}`);
+            }
+        });
+
+        socket.on("leave_ticket", (ticketId) => {
+            if (ticketId) {
+                socket.leave(`ticket_${ticketId}`);
+            }
+        });
+
         // Leave conversation room
         socket.on("leave_conversation", (conversationId) => {
             if (conversationId) {

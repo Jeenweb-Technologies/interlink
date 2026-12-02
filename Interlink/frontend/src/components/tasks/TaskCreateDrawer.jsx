@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
 import { createTask } from "../../api/taskApi";
+import { getProjectMembers } from "../../api/projectApi";
 import AssigneeMultiSelect from "./AssigneeMultiSelect";
 
 export default function TaskCreateDrawer({
@@ -27,6 +28,65 @@ export default function TaskCreateDrawer({
 
     const [submitting, setSubmitting] = useState(false);
     const [isDirty, setIsDirty] = useState(false);
+
+    // Project-specific member state
+    const [projectMembers, setProjectMembers] = useState([]);
+    const [loadingProjectMembers, setLoadingProjectMembers] = useState(false);
+
+    // Filter assignees to only users enrolled in the selected project
+    useEffect(() => {
+        if (!projectId) {
+            setProjectMembers([]);
+            return;
+        }
+
+        // Fast synchronous pre-population if metadata provides project_members mapping
+        if (metadata.project_members && metadata.users) {
+            const memberSet = new Set(
+                metadata.project_members
+                    .filter((pm) => Number(pm.project_id) === Number(projectId))
+                    .map((pm) => Number(pm.user_id))
+            );
+            const syncMembers = metadata.users.filter((u) => memberSet.has(Number(u.id)));
+            setProjectMembers(syncMembers);
+        }
+
+        let isMounted = true;
+        setLoadingProjectMembers(true);
+        getProjectMembers(projectId)
+            .then((res) => {
+                if (isMounted && res.data?.success) {
+                    const members = (res.data.data || []).map((m) => ({
+                        ...m,
+                        id: m.id || m.user_id
+                    }));
+                    setProjectMembers(members);
+                }
+            })
+            .catch((err) => {
+                console.error("Error loading project members for TaskCreateDrawer:", err);
+            })
+            .finally(() => {
+                if (isMounted) setLoadingProjectMembers(false);
+            });
+
+        return () => {
+            isMounted = false;
+        };
+    }, [projectId, metadata.project_members, metadata.users]);
+
+    // Prune any selected assignees that do not belong to the selected project
+    useEffect(() => {
+        if (projectId && projectMembers.length > 0) {
+            const validIds = new Set(projectMembers.map((m) => Number(m.id || m.user_id)));
+            setSelectedAssignees((prev) => {
+                const validSelected = prev.filter((id) => validIds.has(Number(id)));
+                return validSelected.length !== prev.length ? validSelected : prev;
+            });
+        } else if (!projectId) {
+            setSelectedAssignees([]);
+        }
+    }, [projectId, projectMembers]);
 
     useEffect(() => {
         if (isOpen) {
@@ -302,17 +362,29 @@ export default function TaskCreateDrawer({
                     </div>
 
                     {/* Assignees Selector */}
-                    <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+                    <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-1.5">
                         <AssigneeMultiSelect
-                            users={metadata.users}
+                            label="Assigned Members"
+                            placeholder={
+                                projectId
+                                    ? (loadingProjectMembers ? "Loading project members..." : "Select members from this project...")
+                                    : "Please select a project first"
+                            }
+                            users={projectMembers}
                             selectedUserIds={selectedAssignees}
                             onChange={(ids) => {
                                 setIsDirty(true);
                                 setSelectedAssignees(ids);
                             }}
+                            disabled={!projectId}
                             companies={metadata.companies}
                             departments={metadata.departments}
                         />
+                        <p className="text-[11px] text-slate-400">
+                            {projectId
+                                ? "Only members enrolled in the selected project can be assigned to this task."
+                                : "Please select a project above to assign members."}
+                        </p>
                     </div>
 
                     {/* Universal Labels */}

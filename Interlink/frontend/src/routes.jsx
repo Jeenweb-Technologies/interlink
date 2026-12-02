@@ -30,6 +30,27 @@ import AttendancePage from "./pages/attendance/AttendancePage";
 import TimesheetsPage from "./pages/timesheets/TimesheetsPage";
 import CalendarPage from "./pages/calendar/CalendarPage";
 import ReminderCenterPage from "./pages/reminders/ReminderCenterPage";
+import AnnouncementsPage from "./pages/announcements/AnnouncementsPage";
+import PollsSurveysPage from "./pages/polls/PollsSurveysPage";
+import CreatePollPage from "./pages/polls/CreatePollPage";
+import KnowledgeHomePage from "./pages/knowledge/KnowledgeHomePage";
+import KnowledgeBrowserPage from "./pages/knowledge/KnowledgeBrowserPage";
+import ArticleViewPage from "./pages/knowledge/ArticleViewPage";
+import ArticleEditorPage from "./pages/knowledge/ArticleEditorPage";
+import ReviewQueuePage from "./pages/knowledge/ReviewQueuePage";
+import TicketsInboxPage from "./pages/tickets/TicketsInboxPage";
+import CreateTicketPage from "./pages/tickets/CreateTicketPage";
+import TicketDetailPage from "./pages/tickets/TicketDetailPage";
+import TicketSettingsPage from "./pages/tickets/TicketSettingsPage";
+import TicketReportsPage from "./pages/tickets/TicketReportsPage";
+import MyExpensesPage from "./pages/expenses/MyExpensesPage";
+import ExpenseClaimFormPage from "./pages/expenses/ExpenseClaimFormPage";
+import ExpenseDetailPage from "./pages/expenses/ExpenseDetailPage";
+import AllowanceSettingsPage from "./pages/expenses/AllowanceSettingsPage";
+import ApprovalQueuePage from "./pages/expenses/ApprovalQueuePage";
+import FinanceReviewPage from "./pages/expenses/FinanceReviewPage";
+import ReimbursementStatusPage from "./pages/expenses/ReimbursementStatusPage";
+import ExpenseReportsPage from "./pages/expenses/ExpenseReportsPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
 
@@ -102,6 +123,14 @@ export default function AppRoutes() {
                         />
                     </Route>
 
+                    <Route element={<ProtectedRoute requiredMaster="tickets" requiredAction="read" />}>
+                        <Route path="/tickets" element={<TicketsInboxPage />} />
+                        <Route path="/tickets/new" element={<CreateTicketPage />} />
+                        <Route path="/tickets/settings" element={<TicketSettingsPage />} />
+                        <Route path="/tickets/reports" element={<TicketReportsPage />} />
+                        <Route path="/tickets/:id" element={<TicketDetailPage />} />
+                    </Route>
+
                     <Route element={<ProtectedRoute requiredMaster="chat" requiredAction="read" />}>
                         <Route
                             path="/chat"
@@ -127,6 +156,16 @@ export default function AppRoutes() {
                         />
                     </Route>
 
+                    <Route element={<ProtectedRoute requiredMaster="knowledge_base" requiredAction="read" />}>
+                        <Route path="/knowledge" element={<KnowledgeHomePage />} />
+                        <Route path="/knowledge/browse" element={<KnowledgeBrowserPage />} />
+                        <Route path="/knowledge/categories/:slug" element={<KnowledgeBrowserPage />} />
+                        <Route path="/knowledge/articles/:id" element={<ArticleViewPage />} />
+                        <Route path="/knowledge/editor" element={<ArticleEditorPage />} />
+                        <Route path="/knowledge/editor/:id" element={<ArticleEditorPage />} />
+                        <Route path="/knowledge/reviews" element={<ReviewQueuePage />} />
+                    </Route>
+
                     <Route element={<ProtectedRoute requiredMaster="attendance" requiredAction="read" />}>
                         <Route
                             path="/attendance"
@@ -141,6 +180,33 @@ export default function AppRoutes() {
                         />
                     </Route>
 
+                    <Route element={<ProtectedRoute requiredMaster="expenses" requiredAction="read" />}>
+                        <Route path="/expenses" element={<MyExpensesPage />} />
+                        <Route path="/expenses/reimbursements" element={<ReimbursementStatusPage />} />
+                        <Route path="/expenses/:id" element={<ExpenseDetailPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="expenses" requiredAction="write" />}>
+                        <Route path="/expenses/new" element={<ExpenseClaimFormPage />} />
+                        <Route path="/expenses/:id/edit" element={<ExpenseClaimFormPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="expense_approvals" requiredAction="read" />}>
+                        <Route path="/expenses/approvals" element={<ApprovalQueuePage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="expense_finance" requiredAction="read" />}>
+                        <Route path="/expenses/finance" element={<FinanceReviewPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="expense_settings" requiredAction="read" />}>
+                        <Route path="/expenses/settings" element={<AllowanceSettingsPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMasters={["expense_reports", "expense_finance"]} requiredAction="read" />}>
+                        <Route path="/expenses/reports" element={<ExpenseReportsPage />} />
+                    </Route>
+
                     <Route
                         path="/calendar"
                         element={<CalendarPage />}
@@ -149,6 +215,26 @@ export default function AppRoutes() {
                     <Route
                         path="/reminders"
                         element={<ReminderCenterPage />}
+                    />
+
+                    <Route
+                        path="/announcements"
+                        element={<AnnouncementsPage />}
+                    />
+
+                    <Route
+                        path="/polls"
+                        element={<PollsSurveysPage />}
+                    />
+
+                    <Route
+                        path="/polls/create"
+                        element={<CreatePollPage />}
+                    />
+
+                    <Route
+                        path="/polls/edit/:id"
+                        element={<CreatePollPage />}
                     />
 
                     <Route

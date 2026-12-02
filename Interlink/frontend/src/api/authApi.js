@@ -1,8 +1,16 @@
 import axios from "axios";
 import { getDeviceId } from "../utils/device";
 
+const getBaseURL = () => {
+    if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+    if (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
+        return "http://localhost:5000/api";
+    }
+    return "https://interlink.jeenhost.in/api";
+};
+
 export const apiClient = axios.create({
-    baseURL: import.meta.env.VITE_API_URL || "https://interlink.jeenhost.in/api",
+    baseURL: getBaseURL(),
     withCredentials: true
 });
 

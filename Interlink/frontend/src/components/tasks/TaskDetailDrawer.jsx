@@ -14,6 +14,7 @@ import {
     addDependency,
     deleteDependency
 } from "../../api/taskApi";
+import { getProjectMembers } from "../../api/projectApi";
 import { TaskStatusBadge, TaskPriorityBadge, BlockedWorkBadge, TaskLabelChip, AssigneeAvatarGroup } from "./TaskBadges";
 import AssigneeMultiSelect from "./AssigneeMultiSelect";
 
@@ -64,16 +65,16 @@ export default function TaskDetailDrawer({
     const [selectedPredId, setSelectedPredId] = useState("");
 
     // Metadata for Assignee management
-    const [metadataUsers, setMetadataUsers] = useState([]);
     const [companies, setCompanies] = useState([]);
     const [departments, setDepartments] = useState([]);
+    const [projectMembers, setProjectMembers] = useState([]);
+    const [loadingProjectMembers, setLoadingProjectMembers] = useState(false);
 
     useEffect(() => {
         if (isOpen) {
             getTaskMetadata()
                 .then((res) => {
                     if (res.data?.success && res.data.data) {
-                        setMetadataUsers(res.data.data.users || []);
                         setCompanies(res.data.data.companies || []);
                         setDepartments(res.data.data.departments || []);
                     }
@@ -82,10 +83,44 @@ export default function TaskDetailDrawer({
         }
     }, [isOpen]);
 
+    // Fetch members of the project this task belongs to
+    useEffect(() => {
+        if (!isOpen || !task?.project_id) {
+            setProjectMembers([]);
+            return;
+        }
+
+        let isMounted = true;
+        setLoadingProjectMembers(true);
+        getProjectMembers(task.project_id)
+            .then((res) => {
+                if (isMounted && res.data?.success) {
+                    const members = (res.data.data || []).map((m) => ({
+                        ...m,
+                        id: m.id || m.user_id
+                    }));
+                    setProjectMembers(members);
+                }
+            })
+            .catch((err) => {
+                console.error("Error loading project members for TaskDetailDrawer:", err);
+                setProjectMembers([]);
+            })
+            .finally(() => {
+                if (isMounted) setLoadingProjectMembers(false);
+            });
+
+        return () => {
+            isMounted = false;
+        };
+    }, [isOpen, task?.project_id, task?.id]);
+
     const handleUpdateAssignees = async (newAssigneeIds) => {
         if (!task) return;
         try {
-            const res = await updateTask(task.id, { assignees: newAssigneeIds });
+            const validSet = new Set(projectMembers.map((m) => Number(m.id || m.user_id)));
+            const validIds = newAssigneeIds.filter((id) => validSet.has(Number(id)));
+            const res = await updateTask(task.id, { assignees: validIds });
             if (res.data?.success) {
                 toast.success("Assignees updated!");
                 fetchDetail(task.id);
@@ -295,6 +330,15 @@ export default function TaskDetailDrawer({
                         <div>
                             <span className="text-xs text-slate-300">Screen ID: TASK-04 • Details & Execution</span>
                         </div>
+                        {task?.ticket_id && (
+                            <a
+                                href={`/tickets/${task.ticket_id}`}
+                                className="px-2.5 py-1 rounded bg-blue-500/20 hover:bg-blue-500/30 text-sky-200 text-xs font-semibold border border-sky-400/30 transition-colors"
+                            >
+                                <i className="fa-solid fa-ticket mr-1" />
+                                Linked Ticket #{task.ticket_id}
+                            </a>
+                        )}
                     </div>
                     <div className="flex items-center gap-2">
                         <button
@@ -443,14 +487,29 @@ export default function TaskDetailDrawer({
 
                             {/* Assignees & Labels */}
                             <div className="space-y-3 pt-2 border-t border-slate-100">
-                                <AssigneeMultiSelect
-                                    label="Assigned Members"
-                                    users={metadataUsers.length > 0 ? metadataUsers : (task.assignees || [])}
-                                    selectedUserIds={task.assignees?.map(a => a.id) || []}
-                                    onChange={handleUpdateAssignees}
-                                    companies={companies}
-                                    departments={departments}
-                                />
+                                <div>
+                                    <AssigneeMultiSelect
+                                        label="Assigned Members"
+                                        placeholder={
+                                            task?.project_id
+                                                ? (loadingProjectMembers ? "Loading project members..." : "Select members from this project...")
+                                                : "No project assigned to this task"
+                                        }
+                                        users={projectMembers}
+                                        selectedUserIds={
+                                            (task.assignees || [])
+                                                .map((a) => a.id)
+                                                .filter((id) => projectMembers.some((m) => Number(m.id || m.user_id) === Number(id)))
+                                        }
+                                        onChange={handleUpdateAssignees}
+                                        disabled={!task?.project_id}
+                                        companies={companies}
+                                        departments={departments}
+                                    />
+                                    <p className="text-[11px] text-slate-400 mt-1">
+                                        Only members enrolled in this project can be assigned.
+                                    </p>
+                                </div>
                                 {task.labels?.length > 0 && (
                                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
                                         <span className="text-xs text-slate-400 mr-1">Labels:</span>

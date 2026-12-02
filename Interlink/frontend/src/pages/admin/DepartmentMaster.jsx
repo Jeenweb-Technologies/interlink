@@ -9,6 +9,7 @@ import {
     toggleDepartmentStatus,
     getDepartmentMembers
 } from "../../api/departmentApi";
+import { getAllUsers } from "../../api/authApi";
 
 export default function DepartmentMaster() {
     const user = useMemo(() => JSON.parse(localStorage.getItem("user") || "{}"), []);
@@ -16,6 +17,7 @@ export default function DepartmentMaster() {
     const activeCompanyName = user.companies?.find(c => String(c.id) === String(activeCompanyId))?.name || "Active Workspace";
 
     const [departments, setDepartments] = useState([]);
+    const [usersList, setUsersList] = useState([]);
     const [loading, setLoading] = useState(true);
     const [showInactive, setShowInactive] = useState(false);
 
@@ -26,6 +28,8 @@ export default function DepartmentMaster() {
     const [formData, setFormData] = useState({
         department_name: "",
         head_of_department: "",
+        head_user_id: "",
+        cost_center_code: "",
         description: "",
         status: "ACTIVE"
     });
@@ -63,6 +67,16 @@ export default function DepartmentMaster() {
         fetchDepartmentList();
     }, [fetchDepartmentList]);
 
+    useEffect(() => {
+        getAllUsers(false)
+            .then((res) => {
+                if (res.data?.success && Array.isArray(res.data.users)) {
+                    setUsersList(res.data.users);
+                }
+            })
+            .catch(() => {});
+    }, [activeCompanyId]);
+
     // Open Create Modal
     const openCreateModal = () => {
         setModalMode("create");
@@ -70,6 +84,8 @@ export default function DepartmentMaster() {
         setFormData({
             department_name: "",
             head_of_department: "",
+            head_user_id: "",
+            cost_center_code: "",
             description: "",
             status: "ACTIVE"
         });
@@ -83,6 +99,8 @@ export default function DepartmentMaster() {
         setFormData({
             department_name: dept.department_name || "",
             head_of_department: dept.head_of_department || "",
+            head_user_id: dept.head_user_id ? String(dept.head_user_id) : "",
+            cost_center_code: dept.cost_center_code || "",
             description: dept.description || "",
             status: dept.status || "ACTIVE"
         });
@@ -125,6 +143,8 @@ export default function DepartmentMaster() {
                 const res = await createDepartment({
                     departmentName: trimmedName,
                     headOfDepartment: formData.head_of_department.trim() || null,
+                    headUserId: formData.head_user_id ? parseInt(formData.head_user_id, 10) : null,
+                    costCenterCode: formData.cost_center_code.trim() || null,
                     description: formData.description.trim() || null,
                     status: formData.status,
                     companyId: parseInt(activeCompanyId, 10)
@@ -141,6 +161,8 @@ export default function DepartmentMaster() {
                 const res = await updateDepartment(selectedDepartment.id, {
                     department_name: trimmedName,
                     head_of_department: formData.head_of_department.trim() || null,
+                    head_user_id: formData.head_user_id ? parseInt(formData.head_user_id, 10) : null,
+                    cost_center_code: formData.cost_center_code.trim() || null,
                     description: formData.description.trim() || null,
                     status: formData.status
                 });
@@ -232,9 +254,16 @@ export default function DepartmentMaster() {
             key: "head_of_department",
             label: "Head of Department (HOD)",
             render: (row) => (
-                <div className="flex items-center gap-1.5 text-xs text-slate-700">
-                    <i className="fa-solid fa-user-tie text-slate-400"></i>
-                    <span className="font-medium">{row.head_of_department || <span className="text-slate-400 italic">Not Assigned</span>}</span>
+                <div className="flex flex-col text-xs text-slate-700">
+                    <div className="flex items-center gap-1.5">
+                        <i className="fa-solid fa-user-tie text-slate-400"></i>
+                        <span className="font-medium">
+                            {row.head_user_name || row.head_of_department || <span className="text-slate-400 italic">Not Assigned</span>}
+                        </span>
+                    </div>
+                    {row.cost_center_code && (
+                        <span className="text-[10px] font-mono text-slate-400 mt-0.5">CC: {row.cost_center_code}</span>
+                    )}
                 </div>
             )
         },
@@ -468,15 +497,55 @@ export default function DepartmentMaster() {
 
                             <div>
                                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                                    Head of Department (HOD) / Team Lead
+                                    Department Head User (Approver)
                                 </label>
-                                <input
-                                    type="text"
-                                    value={formData.head_of_department}
-                                    onChange={(e) => setFormData({ ...formData, head_of_department: e.target.value })}
-                                    placeholder="e.g. Chief Technology Officer or John Doe"
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] focus:border-transparent text-sm text-slate-800 placeholder:text-slate-400 font-medium"
-                                />
+                                <select
+                                    value={formData.head_user_id}
+                                    onChange={(e) => {
+                                        const uid = e.target.value;
+                                        const matched = usersList.find((u) => String(u.id) === uid);
+                                        setFormData((prev) => ({
+                                            ...prev,
+                                            head_user_id: uid,
+                                            head_of_department: matched ? matched.name : prev.head_of_department
+                                        }));
+                                    }}
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] focus:border-transparent text-sm text-slate-800 font-medium bg-white"
+                                >
+                                    <option value="">Select Department Head User</option>
+                                    {usersList.map((u) => (
+                                        <option key={u.id} value={u.id}>
+                                            {u.name} {u.designation ? `(${u.designation})` : ""}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                                        HOD Title / Display Name
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={formData.head_of_department}
+                                        onChange={(e) => setFormData({ ...formData, head_of_department: e.target.value })}
+                                        placeholder="e.g. Chief Technology Officer"
+                                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] focus:border-transparent text-sm text-slate-800 placeholder:text-slate-400 font-medium"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                                        Cost Center Code
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={formData.cost_center_code}
+                                        onChange={(e) => setFormData({ ...formData, cost_center_code: e.target.value })}
+                                        placeholder="e.g. CC-ENG-01"
+                                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] focus:border-transparent text-sm text-slate-800 placeholder:text-slate-400 font-mono"
+                                    />
+                                </div>
                             </div>
 
                             <div>

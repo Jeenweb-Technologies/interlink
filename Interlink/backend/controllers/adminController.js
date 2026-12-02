@@ -44,12 +44,12 @@ const fetchUsers = async (req, res) => {
 
         const whereSQL = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
-        // Fetch users along with their active device status, department, and designation
+        // Fetch users along with their active device status, department, designation, and reporting manager
         const query = `
             SELECT 
                 u.id, u.name, u.username, u.email, u.mob_no, u.role, u.organization_id, u.company_id,
-                u.designation,
-                d.status AS device_status, ut.type_name,
+                u.designation, u.manager_id, mgr.name AS manager_name, u.employee_code,
+                d.status AS device_status, ut.type_name, u.user_type_id,
                 d.device_id, device_verification_required, u.active,
                 u.department_id, dept.department_name
             FROM users u
@@ -61,6 +61,7 @@ const fetchUsers = async (req, res) => {
             )
             LEFT JOIN user_types ut ON u.user_type_id = ut.id
             LEFT JOIN departments dept ON u.department_id = dept.id
+            LEFT JOIN users mgr ON u.manager_id = mgr.id
             ${whereSQL}
             ORDER BY u.id DESC
         `;
@@ -133,6 +134,10 @@ const createUserByAdmin = async (req, res) => {
             departmentId,
             departmentIds,
             designation,
+            managerId,
+            manager_id,
+            employeeCode,
+            employee_code,
             companyId,
             companyIds
         } = req.body;
@@ -153,6 +158,10 @@ const createUserByAdmin = async (req, res) => {
             : (departmentId ? [parseInt(departmentId, 10)].filter(d => !isNaN(d) && d > 0) : []);
         const parsedDeptId = resolvedDeptIds.length > 0 ? resolvedDeptIds[0] : null;
         const cleanDesignation = designation ? designation.trim() : null;
+        const rawManagerId = managerId !== undefined ? managerId : manager_id;
+        const parsedManagerId = rawManagerId ? parseInt(rawManagerId, 10) : null;
+        const rawEmpCode = employeeCode !== undefined ? employeeCode : employee_code;
+        const cleanEmpCode = rawEmpCode ? String(rawEmpCode).trim() : null;
 
         const newUser = await createUser(
             name,
@@ -168,7 +177,9 @@ const createUserByAdmin = async (req, res) => {
             organizationId,
             resolvedCompanyId,
             parsedDeptId,
-            cleanDesignation
+            cleanDesignation,
+            parsedManagerId,
+            cleanEmpCode
         );
 
         if (newUser.insertId) {
@@ -412,6 +423,10 @@ const updateUserByAdmin = async (req, res) => {
             departmentId,
             departmentIds,
             designation,
+            managerId,
+            manager_id,
+            employeeCode,
+            employee_code,
             active,
             companyIds
         } = req.body;
@@ -459,6 +474,20 @@ const updateUserByAdmin = async (req, res) => {
         if (designation !== undefined) {
             updates.push("designation = ?");
             params.push(designation ? designation.trim() : null);
+        }
+        const rawMgrId = managerId !== undefined ? managerId : manager_id;
+        if (rawMgrId !== undefined) {
+            const parsedMgr = rawMgrId ? parseInt(rawMgrId, 10) : null;
+            if (parsedMgr && Number(parsedMgr) === Number(id)) {
+                return res.status(400).json({ success: false, message: "A user cannot be their own reporting manager." });
+            }
+            updates.push("manager_id = ?");
+            params.push(parsedMgr || null);
+        }
+        const rawEmp = employeeCode !== undefined ? employeeCode : employee_code;
+        if (rawEmp !== undefined) {
+            updates.push("employee_code = ?");
+            params.push(rawEmp ? String(rawEmp).trim() : null);
         }
         if (active !== undefined) {
             updates.push("active = ?");

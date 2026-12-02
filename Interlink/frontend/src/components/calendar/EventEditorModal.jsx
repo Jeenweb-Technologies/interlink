@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
-import { createEvent, updateEvent, deleteEvent, respondRSVP, checkAvailability } from "../../api/calendarApi";
+import { createEvent, updateEvent, deleteEvent, respondRSVP, checkAvailability, getEventById } from "../../api/calendarApi";
+import { scheduleMeeting } from "../../api/meetingApi";
+import { getTaskMetadata } from "../../api/taskApi";
+import ParticipantMultiSelect from "./ParticipantMultiSelect";
 
 export default function EventEditorModal({
     isOpen,
@@ -8,8 +11,11 @@ export default function EventEditorModal({
     event = null,
     initialDate = null,
     calendars = [],
-    onEventSaved = () => {},
-    onEventDeleted = () => {}
+    users = [],
+    companies = [],
+    departments = [],
+    onEventSaved = () => { },
+    onEventDeleted = () => { }
 }) {
     const user = JSON.parse(localStorage.getItem("user") || "{}");
 
@@ -26,20 +32,53 @@ export default function EventEditorModal({
     const [colorOverride, setColorOverride] = useState("#2878C7");
     const [hasMeeting, setHasMeeting] = useState(false);
     const [meetingUrl, setMeetingUrl] = useState("");
+    const [linkedMeetingId, setLinkedMeetingId] = useState(null);
     const [recurrenceFreq, setRecurrenceFreq] = useState("none"); // none, DAILY, WEEKLY, MONTHLY
-    
+    const [reminderMinutesBefore, setReminderMinutesBefore] = useState("15");
+
     // Attendees & availability
-    const [attendeeEmail, setAttendeeEmail] = useState("");
     const [attendees, setAttendees] = useState([]);
+    const [fallbackMeta, setFallbackMeta] = useState({ users: [], companies: [], departments: [] });
+    const [loadingUsers, setLoadingUsers] = useState(false);
     const [checkingAvailability, setCheckingAvailability] = useState(false);
     const [availabilityResult, setAvailabilityResult] = useState(null);
 
     const [saving, setSaving] = useState(false);
     const [deleting, setDeleting] = useState(false);
 
+    // Fallback load of participant directory if not passed by parent
+    useEffect(() => {
+        if (!isOpen || users.length > 0) return;
+
+        let active = true;
+        setLoadingUsers(true);
+        getTaskMetadata()
+            .then((res) => {
+                if (active && res.data?.success && res.data.data) {
+                    setFallbackMeta({
+                        users: res.data.data.users || [],
+                        companies: res.data.data.companies || [],
+                        departments: res.data.data.departments || []
+                    });
+                }
+            })
+            .catch((err) => {
+                console.error("Failed to load users for participant selector:", err);
+            })
+            .finally(() => {
+                if (active) setLoadingUsers(false);
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [isOpen, users.length]);
+
     // Initialize state when modal opens
     useEffect(() => {
         if (!isOpen) return;
+
+        let active = true;
 
         if (event) {
             setCalendarId(event.calendarId || event.calendar_id || calendars[0]?.id || "");
@@ -47,7 +86,7 @@ export default function EventEditorModal({
             setDescription(event.description || "");
             setLocation(event.location || "");
             setIsAllDay(Boolean(event.isAllDay ?? event.is_all_day));
-            
+
             const start = event.startTime || event.start_time;
             const end = event.endTime || event.end_time;
             if (start) {
@@ -64,11 +103,55 @@ export default function EventEditorModal({
             setColorOverride(event.color || event.color_override || "#2878C7");
             setHasMeeting(Boolean(event.meetingUrl || event.meeting_url));
             setMeetingUrl(event.meetingUrl || event.meeting_url || "");
+            setLinkedMeetingId(event.metadata?.linkedMeetingId || event.linked_meeting_id || null);
             setAttendees(event.attendees || []);
             setAvailabilityResult(null);
+
+            // Restore recurrence rule
+            let freq = "none";
+            const rule = event.recurrenceRule || event.recurrence_rule;
+            if (rule) {
+                const parsed = typeof rule === "string" ? (() => { try { return JSON.parse(rule); } catch { return null; } })() : rule;
+                freq = parsed?.freq || "none";
+            } else if (event.isRecurring || event.is_recurring) {
+                freq = "DAILY";
+            }
+            setRecurrenceFreq(freq);
+            const remMins = event.metadata?.reminderMinutesBefore ?? event.reminder_minutes_before;
+            setReminderMinutesBefore(remMins === null || remMins === undefined ? "" : String(remMins));
+
+            // Hydrate saved attendees for native calendar events when opened from feed
+            if (event.sourceType === "event" && event.sourceId && !event.attendees) {
+                getEventById(event.sourceId)
+                    .then((res) => {
+                        if (active && res.data?.success && res.data.data) {
+                            if (res.data.data.attendees) {
+                                setAttendees(res.data.data.attendees);
+                            }
+                            if (res.data.data.reminder_minutes_before !== undefined) {
+                                const rm = res.data.data.reminder_minutes_before;
+                                setReminderMinutesBefore(rm === null ? "" : String(rm));
+                            }
+                        }
+                    })
+                    .catch((err) => {
+                        console.error("Failed to fetch event attendees:", err);
+                    });
+            }
         } else {
             const defaultDate = initialDate || new Date().toISOString().slice(0, 10);
-            setCalendarId(calendars[0]?.id || "");
+            const writable = calendars.filter(
+                (c) =>
+                    Number(c.owner_id) === Number(user.id) ||
+                    c.effective_permission === "edit" ||
+                    c.effective_permission === "admin"
+            );
+            const preferredCal =
+                writable.find((c) => Number(c.owner_id) === Number(user.id) && c.is_default) ||
+                writable.find((c) => Number(c.owner_id) === Number(user.id)) ||
+                writable[0] ||
+                calendars[0];
+            setCalendarId(preferredCal?.id || "");
             setTitle("");
             setDescription("");
             setLocation("");
@@ -81,12 +164,34 @@ export default function EventEditorModal({
             setColorOverride("#2878C7");
             setHasMeeting(false);
             setMeetingUrl("");
-            setAttendees([{ user_id: user.id, guest_name: user.name || "Organizer", is_organizer: true, rsvp_status: 'accepted' }]);
+            setLinkedMeetingId(null);
+            setAttendees(
+                user.id
+                    ? [{
+                        user_id: user.id,
+                        user_name: user.name || "Organizer",
+                        user_email: user.email || null,
+                        guest_name: user.name || "Organizer",
+                        is_organizer: true,
+                        rsvp_status: "accepted"
+                    }]
+                    : []
+            );
             setAvailabilityResult(null);
+            setRecurrenceFreq("none");
+            setReminderMinutesBefore("15");
         }
-    }, [isOpen, event, initialDate, calendars, user.id, user.name]);
+
+        return () => {
+            active = false;
+        };
+    }, [isOpen, event, initialDate, calendars, user.id, user.name, user.email]);
 
     if (!isOpen) return null;
+
+    const availableUsers = users.length > 0 ? users : fallbackMeta.users;
+    const availableCompanies = companies.length > 0 ? companies : fallbackMeta.companies;
+    const availableDepartments = departments.length > 0 ? departments : fallbackMeta.departments;
 
     const isReadOnly = event?.isReadOnly;
     const isMeetingModuleItem = event?.sourceType === 'meeting';
@@ -94,16 +199,6 @@ export default function EventEditorModal({
     const isProjectModuleItem = event?.sourceType === 'project';
     const isReminderModuleItem = event?.sourceType === 'reminder';
     const isExternalModule = isMeetingModuleItem || isTaskModuleItem || isProjectModuleItem || isReminderModuleItem;
-
-    const handleAddAttendee = () => {
-        if (!attendeeEmail.trim()) return;
-        setAttendees([...attendees, { guest_email: attendeeEmail.trim(), guest_name: attendeeEmail.trim(), rsvp_status: 'needs_action' }]);
-        setAttendeeEmail("");
-    };
-
-    const handleRemoveAttendee = (idx) => {
-        setAttendees(attendees.filter((_, i) => i !== idx));
-    };
 
     // Live conflict detection
     const handleCheckConflicts = async () => {
@@ -159,21 +254,38 @@ export default function EventEditorModal({
         const startISO = isAllDay ? `${startDate} 00:00:00` : `${startDate} ${startTime}:00`;
         const endISO = isAllDay ? `${endDate} 23:59:59` : `${endDate} ${endTime}:00`;
 
-        // Auto-generate LiveKit room URL if meeting toggled and not provided
-        let generatedMeetingUrl = meetingUrl;
-        if (hasMeeting && !generatedMeetingUrl) {
-            const randomCode = `room-${Math.random().toString(36).substring(2, 9)}`;
-            generatedMeetingUrl = `/meetings/join/${randomCode}`;
-        }
-
         setSaving(true);
         try {
+            // Create a real Interlink Video Chat room in meetings if toggled on and not yet linked
+            let generatedMeetingUrl = meetingUrl;
+            let resolvedMeetingId = linkedMeetingId;
+            if (hasMeeting && !generatedMeetingUrl) {
+                const startDt = new Date(isAllDay ? `${startDate}T09:00:00` : `${startDate}T${startTime}:00`);
+                const endDt = new Date(isAllDay ? `${endDate}T18:00:00` : `${endDate}T${endTime}:00`);
+                const meetingRes = await scheduleMeeting({
+                    title: title.trim(),
+                    description: description.trim() || null,
+                    scheduled_start: startDt.toISOString(),
+                    scheduled_end: endDt.toISOString(),
+                    is_lobby_enabled: true,
+                    is_recording_allowed: false,
+                    is_guest_allowed: true
+                });
+                if (meetingRes.data?.success && meetingRes.data.meeting) {
+                    generatedMeetingUrl = `/meetings/join/${meetingRes.data.meeting.room_code}`;
+                    resolvedMeetingId = meetingRes.data.meeting.id;
+                } else {
+                    throw new Error(meetingRes.data?.message || "Failed to create Interlink Video Chat room");
+                }
+            }
+
             const payload = {
                 calendar_id: calendarId,
                 title: title.trim(),
                 description: description.trim() || null,
                 location: location.trim() || null,
                 meeting_url: hasMeeting ? generatedMeetingUrl : null,
+                linked_meeting_id: hasMeeting ? resolvedMeetingId : null,
                 is_all_day: isAllDay,
                 start_time: startISO,
                 end_time: endISO,
@@ -181,6 +293,7 @@ export default function EventEditorModal({
                 color_override: colorOverride,
                 is_recurring: recurrenceFreq !== "none",
                 recurrence_rule: recurrenceFreq !== "none" ? { freq: recurrenceFreq } : null,
+                reminder_minutes_before: reminderMinutesBefore === "" ? null : Number(reminderMinutesBefore),
                 attendees
             };
 
@@ -302,11 +415,24 @@ export default function EventEditorModal({
                                     onChange={(e) => setCalendarId(e.target.value)}
                                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-sm font-medium focus:outline-hidden focus:border-blue-500 cursor-pointer"
                                 >
-                                    {calendars.map((c) => (
-                                        <option key={c.id} value={c.id}>
-                                            {c.name} ({c.type})
-                                        </option>
-                                    ))}
+                                    {(isReadOnly
+                                        ? calendars
+                                        : calendars.filter(
+                                            (c) =>
+                                                Number(c.owner_id) === Number(user.id) ||
+                                                c.effective_permission === "edit" ||
+                                                c.effective_permission === "admin"
+                                        )
+                                    ).map((c) => {
+                                        const isSharedCal = user.id && Number(c.owner_id) !== Number(user.id);
+                                        return (
+                                            <option key={c.id} value={c.id}>
+                                                {isSharedCal && c.owner_name
+                                                    ? `${c.owner_name}'s (${c.name})`
+                                                    : `${c.name} (${c.type})`}
+                                            </option>
+                                        );
+                                    })}
                                 </select>
                             </div>
 
@@ -314,16 +440,16 @@ export default function EventEditorModal({
                                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                                     Color Pill
                                 </label>
-                                <div className="flex items-center gap-2 pt-1">
+                                <div className="flex items-center gap-4 sm:gap-5 pt-1.5 pb-1 flex-wrap">
                                     {["#2878C7", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#06B6D4", "#EC4899"].map((col) => (
                                         <button
                                             key={col}
                                             type="button"
                                             onClick={() => setColorOverride(col)}
                                             style={{ backgroundColor: col }}
-                                            className={`w-6 h-6 rounded-full transition-transform cursor-pointer ${
-                                                colorOverride === col ? "scale-125 ring-2 ring-offset-2 ring-slate-400" : "hover:scale-110"
-                                            }`}
+                                            title={`Color ${col}`}
+                                            className={`w-6 h-6 rounded-full transition-transform cursor-pointer ${colorOverride === col ? "scale-125 ring-2 ring-offset-2 ring-slate-400" : "hover:scale-110"
+                                                }`}
                                         />
                                     ))}
                                 </div>
@@ -395,33 +521,56 @@ export default function EventEditorModal({
                             </div>
                         </div>
 
-                        {/* Recurrence Selector */}
+                        {/* Recurrence & Notification Reminder Selectors */}
                         {!isExternalModule && (
-                            <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
-                                <span className="text-xs font-medium text-slate-600">Repeat:</span>
-                                <select
-                                    disabled={isReadOnly}
-                                    value={recurrenceFreq}
-                                    onChange={(e) => setRecurrenceFreq(e.target.value)}
-                                    className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
-                                >
-                                    <option value="none">Does not repeat</option>
-                                    <option value="DAILY">Daily</option>
-                                    <option value="WEEKLY">Weekly</option>
-                                    <option value="MONTHLY">Monthly</option>
-                                </select>
+                            <div className="pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-medium text-slate-600">Repeat:</span>
+                                    <select
+                                        disabled={isReadOnly}
+                                        value={recurrenceFreq}
+                                        onChange={(e) => setRecurrenceFreq(e.target.value)}
+                                        className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
+                                    >
+                                        <option value="none">Does not repeat</option>
+                                        <option value="DAILY">Daily</option>
+                                        <option value="WEEKLY">Weekly</option>
+                                        <option value="MONTHLY">Monthly</option>
+                                    </select>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-medium text-slate-600 flex items-center gap-1">
+                                        <i className="fa-regular fa-bell text-blue-500"></i>
+                                        Notify:
+                                    </span>
+                                    <select
+                                        disabled={isReadOnly}
+                                        value={reminderMinutesBefore}
+                                        onChange={(e) => setReminderMinutesBefore(e.target.value)}
+                                        className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
+                                    >
+                                        <option value="">No reminder</option>
+                                        <option value="0">At event time</option>
+                                        <option value="5">5 mins before</option>
+                                        <option value="15">15 mins before</option>
+                                        <option value="30">30 mins before</option>
+                                        <option value="60">1 hour before</option>
+                                        <option value="1440">1 day before</option>
+                                    </select>
+                                </div>
                             </div>
                         )}
                     </div>
 
-                    {/* LiveKit Video Conference Integration */}
+                    {/* Interlink Video Chat Integration */}
                     {!isExternalModule && (
                         <div className="p-4 rounded-xl border border-teal-100 bg-teal-50/40 space-y-2">
                             <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-2">
                                     <i className="fa-solid fa-video text-teal-600"></i>
                                     <span className="text-xs font-bold text-teal-950 uppercase tracking-wider">
-                                        LiveKit Video Meeting
+                                        Interlink Video Chat
                                     </span>
                                 </div>
                                 <label className="relative inline-flex items-center cursor-pointer">
@@ -436,9 +585,20 @@ export default function EventEditorModal({
                                 </label>
                             </div>
                             {hasMeeting && (
-                                <p className="text-xs text-teal-700">
-                                    A dedicated LiveKit room code will be attached, enabling 1-click video conferencing for all invitees.
-                                </p>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="text-xs text-teal-700">
+                                        An Interlink Video Chat room will be created and linked, enabling 1-click video conferencing for all invitees.
+                                    </p>
+                                    {meetingUrl && (
+                                        <a
+                                            href={meetingUrl}
+                                            className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-all shrink-0"
+                                        >
+                                            <i className="fa-solid fa-video text-[11px]"></i>
+                                            <span>Join Video Chat</span>
+                                        </a>
+                                    )}
+                                </div>
                             )}
                         </div>
                     )}
@@ -492,66 +652,25 @@ export default function EventEditorModal({
                                 </button>
                             </div>
 
-                            {/* Add attendee input */}
-                            {!isReadOnly && (
-                                <div className="flex items-center gap-2">
-                                    <input
-                                        type="text"
-                                        value={attendeeEmail}
-                                        onChange={(e) => setAttendeeEmail(e.target.value)}
-                                        placeholder="Add attendee email or name..."
-                                        className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium"
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Enter') {
-                                                e.preventDefault();
-                                                handleAddAttendee();
-                                            }
-                                        }}
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={handleAddAttendee}
-                                        className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold cursor-pointer"
-                                    >
-                                        Add
-                                    </button>
-                                </div>
-                            )}
-
-                            {/* Attendee list */}
-                            <div className="flex flex-wrap gap-2 pt-1">
-                                {attendees.map((a, i) => (
-                                    <span
-                                        key={i}
-                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 font-medium shadow-2xs"
-                                    >
-                                        <i className="fa-regular fa-user text-[10px] text-slate-400"></i>
-                                        <span>{a.guest_name || a.guest_email || a.user_id}</span>
-                                        {a.is_organizer && (
-                                            <span className="text-[9px] px-1 bg-blue-100 text-blue-700 font-bold rounded-xs">
-                                                Host
-                                            </span>
-                                        )}
-                                        {!isReadOnly && !a.is_organizer && (
-                                            <button
-                                                type="button"
-                                                onClick={() => handleRemoveAttendee(i)}
-                                                className="text-slate-400 hover:text-rose-500 cursor-pointer ml-1"
-                                            >
-                                                &times;
-                                            </button>
-                                        )}
-                                    </span>
-                                ))}
-                            </div>
+                            {/* Searchable Multi-Select Participant Dropdown */}
+                            <ParticipantMultiSelect
+                                users={availableUsers}
+                                attendees={attendees}
+                                onChange={setAttendees}
+                                companies={availableCompanies}
+                                departments={availableDepartments}
+                                currentUserId={user.id}
+                                disabled={isReadOnly}
+                                loadingUsers={loadingUsers}
+                                placeholder="Search and add participants..."
+                            />
 
                             {/* Conflict Detection Results Banner */}
                             {availabilityResult && (
-                                <div className={`p-3 rounded-lg text-xs border ${
-                                    availabilityResult.hasConflict
-                                        ? "bg-rose-50 border-rose-200 text-rose-800"
-                                        : "bg-emerald-50 border-emerald-200 text-emerald-800"
-                                }`}>
+                                <div className={`p-3 rounded-lg text-xs border ${availabilityResult.hasConflict
+                                    ? "bg-rose-50 border-rose-200 text-rose-800"
+                                    : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                                    }`}>
                                     {availabilityResult.hasConflict ? (
                                         <div className="space-y-2">
                                             <div className="font-bold flex items-center gap-1.5">

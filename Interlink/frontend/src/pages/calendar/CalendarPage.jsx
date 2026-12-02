@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { getCalendarFeed, getCalendars, createCalendar } from "../../api/calendarApi";
+import { getCalendarFeed, getCalendars, createCalendar, deleteCalendar, getEventById } from "../../api/calendarApi";
+import { getTaskMetadata } from "../../api/taskApi";
 import EventEditorModal from "../../components/calendar/EventEditorModal";
 import CalendarShareModal from "../../components/calendar/CalendarShareModal";
 
 export default function CalendarPage() {
+    const [searchParams, setSearchParams] = useSearchParams();
     const user = useMemo(() => {
         try {
             return JSON.parse(localStorage.getItem("user") || "{}");
@@ -43,6 +46,13 @@ export default function CalendarPage() {
     const [isShareModalOpen, setIsShareModalOpen] = useState(false);
     const [calendarToShare, setCalendarToShare] = useState(null);
 
+    // Organization users/companies/departments for participant multi-select
+    const [participantMeta, setParticipantMeta] = useState({
+        users: [],
+        companies: [],
+        departments: []
+    });
+
     const [showNewCalendarInput, setShowNewCalendarInput] = useState(false);
     const [newCalendarName, setNewCalendarName] = useState("");
     const [newCalendarColor, setNewCalendarColor] = useState("#2878C7");
@@ -72,7 +82,7 @@ export default function CalendarPage() {
             // Day or Agenda
             return {
                 startDate: new Date(currentDate.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-                endDate: new Date(currentDate.getTime() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+                endDate: new Date(currentDate.getTime() + 35 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
             };
         }
     }, [currentDate, currentView]);
@@ -122,13 +132,53 @@ export default function CalendarPage() {
 
     useEffect(() => {
         fetchCalendars();
+        getTaskMetadata()
+            .then((res) => {
+                if (res.data?.success && res.data.data) {
+                    setParticipantMeta({
+                        users: res.data.data.users || [],
+                        companies: res.data.data.companies || [],
+                        departments: res.data.data.departments || []
+                    });
+                }
+            })
+            .catch((err) => {
+                console.error("Failed to load participant directory:", err);
+            });
     }, [fetchCalendars]);
 
     useEffect(() => {
-        if (selectedCalendarIds.length >= 0) {
+        if (!loadingCalendars) {
             fetchFeed();
         }
-    }, [fetchFeed, selectedCalendarIds]);
+    }, [fetchFeed, loadingCalendars]);
+
+    // Deep-link support: open specific event when navigated via /calendar?event=<id>
+    useEffect(() => {
+        const eventIdParam = searchParams.get("event");
+        if (!eventIdParam) return;
+        const parsedId = parseInt(eventIdParam, 10);
+        if (!parsedId) return;
+
+        getEventById(parsedId)
+            .then((res) => {
+                if (res.data?.success && res.data.data) {
+                    const evt = res.data.data;
+                    setSelectedEvent({
+                        ...evt,
+                        sourceType: "event",
+                        sourceId: evt.id,
+                        isReadOnly: false
+                    });
+                    setIsEventModalOpen(true);
+                }
+            })
+            .catch(() => {})
+            .finally(() => {
+                searchParams.delete("event");
+                setSearchParams(searchParams, { replace: true });
+            });
+    }, [searchParams, setSearchParams]);
 
     // Navigator actions
     const handlePrev = () => {
@@ -181,6 +231,23 @@ export default function CalendarPage() {
         }
     };
 
+    // Delete custom (non-default) owned calendar
+    const handleDeleteCalendar = async (cal) => {
+        if (!window.confirm(`Delete calendar "${cal.name}"? Events inside it will also be removed.`)) {
+            return;
+        }
+        try {
+            const res = await deleteCalendar(cal.id);
+            if (res.data?.success) {
+                toast.success("Calendar deleted");
+                setCalendars((prev) => prev.filter((item) => item.id !== cal.id));
+                setSelectedCalendarIds((prev) => prev.filter((id) => id !== cal.id));
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to delete calendar");
+        }
+    };
+
     // Open Event Modal
     const handleOpenCreateEvent = (dateStr = null) => {
         setSelectedEvent(null);
@@ -193,7 +260,51 @@ export default function CalendarPage() {
         setIsEventModalOpen(true);
     };
 
-    const monthTitle = currentDate.toLocaleString("default", { month: "long", year: "numeric" });
+    const ownedCalendars = useMemo(
+        () => calendars.filter((c) => !user.id || Number(c.owner_id) === Number(user.id)),
+        [calendars, user.id]
+    );
+
+    const sharedCalendars = useMemo(
+        () => calendars.filter((c) => user.id && Number(c.owner_id) !== Number(user.id)),
+        [calendars, user.id]
+    );
+
+    const getSharePermissionBadge = (perm) => {
+        switch (perm) {
+            case "free_busy_only":
+                return { label: "Free/Busy", cls: "bg-slate-100 text-slate-600" };
+            case "view_details":
+                return { label: "View", cls: "bg-sky-50 text-sky-700" };
+            case "edit":
+                return { label: "Can Edit", cls: "bg-emerald-50 text-emerald-700" };
+            case "admin":
+                return { label: "Admin", cls: "bg-indigo-50 text-indigo-700" };
+            default:
+                return { label: "Shared", cls: "bg-blue-50 text-blue-700" };
+        }
+    };
+
+    const monthTitle = useMemo(() => {
+        if (currentView === "day") {
+            return currentDate.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+        }
+        return currentDate.toLocaleString("default", { month: "long", year: "numeric" });
+    }, [currentDate, currentView]);
+
+    const activeDateStr = useMemo(() => {
+        const y = currentDate.getFullYear();
+        const m = String(currentDate.getMonth() + 1).padStart(2, '0');
+        const d = String(currentDate.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }, [currentDate]);
+
+    const displayedAgendaItems = useMemo(() => {
+        if (currentView === "day") {
+            return feedItems.filter(item => (item.startDateStr || item.startTime?.slice(0, 10)) === activeDateStr);
+        }
+        return feedItems;
+    }, [currentView, feedItems, activeDateStr]);
 
     // Month Grid Generator
     const monthGridData = useMemo(() => {
@@ -226,7 +337,7 @@ export default function CalendarPage() {
             const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
             const dayItems = feedItems.filter(item => {
                 if (!item.startTime) return false;
-                const itemDateStr = item.startTime.slice(0, 10);
+                const itemDateStr = item.startDateStr || item.startTime.slice(0, 10);
                 return itemDateStr === dateStr;
             });
 
@@ -268,7 +379,7 @@ export default function CalendarPage() {
             const d = new Date(start);
             d.setDate(d.getDate() + i);
             const dateStr = d.toISOString().slice(0, 10);
-            const dayItems = feedItems.filter(item => item.startTime?.slice(0, 10) === dateStr);
+            const dayItems = feedItems.filter(item => (item.startDateStr || item.startTime?.slice(0, 10)) === dateStr);
 
             days.push({
                 date: d,
@@ -325,11 +436,10 @@ export default function CalendarPage() {
                             <button
                                 key={v}
                                 onClick={() => setCurrentView(v)}
-                                className={`px-3.5 py-1.5 rounded-lg capitalize transition-all cursor-pointer ${
-                                    currentView === v
-                                        ? "bg-white text-[#17365D] shadow-xs font-black"
-                                        : "text-slate-600 hover:text-slate-900"
-                                }`}
+                                className={`px-3.5 py-1.5 rounded-lg capitalize transition-all cursor-pointer ${currentView === v
+                                    ? "bg-white text-[#17365D] shadow-xs font-black"
+                                    : "text-slate-600 hover:text-slate-900"
+                                    }`}
                             >
                                 {v}
                             </button>
@@ -392,7 +502,7 @@ export default function CalendarPage() {
                                     autoFocus
                                 />
                                 <div className="flex items-center justify-between">
-                                    <div className="flex gap-1">
+                                    <div className="flex items-center gap-2.5">
                                         {["#2878C7", "#10B981", "#8B5CF6", "#F59E0B"].map((c) => (
                                             <button
                                                 key={c}
@@ -414,7 +524,7 @@ export default function CalendarPage() {
                         )}
 
                         <div className="space-y-1.5">
-                            {calendars.map((c) => (
+                            {ownedCalendars.map((c) => (
                                 <div key={c.id} className="flex items-center justify-between group py-1 px-1.5 rounded-lg hover:bg-slate-50">
                                     <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
                                         <input
@@ -431,20 +541,97 @@ export default function CalendarPage() {
                                             {c.name}
                                         </span>
                                     </label>
-                                    <button
-                                        onClick={() => {
-                                            setCalendarToShare(c);
-                                            setIsShareModalOpen(true);
-                                        }}
-                                        className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-blue-600 text-[10px] p-1 cursor-pointer transition-opacity"
-                                        title="Share Calendar"
-                                    >
-                                        <i className="fa-solid fa-share-nodes"></i>
-                                    </button>
+                                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setCalendarToShare(c);
+                                                setIsShareModalOpen(true);
+                                            }}
+                                            className="text-slate-400 hover:text-blue-600 text-[10px] p-1 cursor-pointer transition-colors"
+                                            title="Share Calendar"
+                                        >
+                                            <i className="fa-solid fa-share-nodes"></i>
+                                        </button>
+                                        {!c.is_default && Number(c.owner_id) === Number(user.id) && (
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    handleDeleteCalendar(c);
+                                                }}
+                                                className="text-slate-400 hover:text-rose-600 text-[10px] p-1 cursor-pointer transition-colors"
+                                                title="Delete Calendar"
+                                            >
+                                                <i className="fa-solid fa-trash-can"></i>
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                             ))}
                         </div>
                     </div>
+
+                    {/* Shared Calendars List */}
+                    {sharedCalendars.length > 0 && (
+                        <div>
+                            <div className="flex items-center justify-between mb-2">
+                                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                                    Shared Calendars
+                                </span>
+                                <span className="text-[10px] font-bold text-slate-400">
+                                    {sharedCalendars.length}
+                                </span>
+                            </div>
+
+                            <div className="space-y-1.5">
+                                {sharedCalendars.map((c) => {
+                                    const badge = getSharePermissionBadge(c.effective_permission);
+                                    return (
+                                        <div key={c.id} className="flex items-start justify-between group py-1.5 px-1.5 rounded-lg hover:bg-slate-50">
+                                            <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={selectedCalendarIds.includes(c.id)}
+                                                    onChange={() => toggleCalendarSelection(c.id)}
+                                                    className="mt-0.5 rounded-sm border-slate-300 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5 cursor-pointer shrink-0"
+                                                />
+                                                <span
+                                                    className="w-2.5 h-2.5 rounded-full shrink-0 mt-1"
+                                                    style={{ backgroundColor: c.color }}
+                                                />
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <span className="text-xs font-semibold text-slate-700 truncate">
+                                                            {c.owner_name ? `${c.owner_name}'s (${c.name})` : c.name}
+                                                        </span>
+                                                        <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider shrink-0 ${badge.cls}`}>
+                                                            {badge.label}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            </label>
+                                            {c.effective_permission === "admin" && (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setCalendarToShare(c);
+                                                        setIsShareModalOpen(true);
+                                                    }}
+                                                    className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-blue-600 text-[10px] p-1 cursor-pointer transition-opacity shrink-0"
+                                                    title="Manage Sharing"
+                                                >
+                                                    <i className="fa-solid fa-share-nodes"></i>
+                                                </button>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
 
                     {/* Integrated Cross-Module Overlays */}
                     <div>
@@ -530,19 +717,17 @@ export default function CalendarPage() {
                                     <div
                                         key={idx}
                                         onClick={() => handleOpenCreateEvent(cell.dateStr)}
-                                        className={`min-h-[110px] p-2 flex flex-col transition-colors cursor-pointer group hover:bg-blue-50/20 ${
-                                            cell.isOtherMonth ? "bg-slate-50/40 text-slate-400" : "bg-white text-slate-900"
-                                        }`}
+                                        className={`min-h-[110px] p-2 flex flex-col transition-colors cursor-pointer group hover:bg-blue-50/20 ${cell.isOtherMonth ? "bg-slate-50/40 text-slate-400" : "bg-white text-slate-900"
+                                            }`}
                                     >
                                         <div className="flex items-center justify-between mb-1.5">
                                             <span
-                                                className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
-                                                    cell.isToday
-                                                        ? "bg-blue-600 text-white shadow-xs"
-                                                        : cell.isOtherMonth
+                                                className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${cell.isToday
+                                                    ? "bg-blue-600 text-white shadow-xs"
+                                                    : cell.isOtherMonth
                                                         ? "text-slate-400"
                                                         : "text-slate-700"
-                                                }`}
+                                                    }`}
                                             >
                                                 {cell.day}
                                             </span>
@@ -633,14 +818,20 @@ export default function CalendarPage() {
                     {(currentView === "day" || currentView === "agenda") && (
                         <div className="flex-1 bg-white rounded-2xl border border-slate-200 shadow-xs p-6 overflow-y-auto space-y-4">
                             <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider mb-2">
-                                Scheduled Agenda
+                                {currentView === "day"
+                                    ? `Daily Schedule - ${currentDate.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}`
+                                    : "Scheduled Agenda"}
                             </h3>
-                            {feedItems.length === 0 ? (
+                            {displayedAgendaItems.length === 0 ? (
                                 <div className="py-16 text-center space-y-3">
                                     <i className="fa-regular fa-calendar-xmark text-4xl text-slate-300"></i>
-                                    <p className="text-sm font-semibold text-slate-500">No events or deadlines scheduled for this period.</p>
+                                    <p className="text-sm font-semibold text-slate-500">
+                                        {currentView === "day"
+                                            ? "No events or deadlines scheduled for this day."
+                                            : "No events or deadlines scheduled for this period."}
+                                    </p>
                                     <button
-                                        onClick={() => handleOpenCreateEvent()}
+                                        onClick={() => handleOpenCreateEvent(activeDateStr)}
                                         className="px-4 py-2 bg-[#17365D] text-white text-xs font-bold rounded-xl shadow-xs"
                                     >
                                         Schedule an Event
@@ -648,7 +839,7 @@ export default function CalendarPage() {
                                 </div>
                             ) : (
                                 <div className="space-y-3">
-                                    {feedItems.map((item) => (
+                                    {displayedAgendaItems.map((item) => (
                                         <div
                                             key={item.id}
                                             onClick={() => handleOpenEditEvent(item)}
@@ -701,6 +892,9 @@ export default function CalendarPage() {
                 event={selectedEvent}
                 initialDate={selectedInitialDate}
                 calendars={calendars}
+                users={participantMeta.users}
+                companies={participantMeta.companies}
+                departments={participantMeta.departments}
                 onEventSaved={fetchFeed}
                 onEventDeleted={fetchFeed}
             />
@@ -710,6 +904,9 @@ export default function CalendarPage() {
                 isOpen={isShareModalOpen}
                 onClose={() => setIsShareModalOpen(false)}
                 calendar={calendarToShare}
+                users={participantMeta.users}
+                companies={participantMeta.companies}
+                departments={participantMeta.departments}
             />
         </div>
     );

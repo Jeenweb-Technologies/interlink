@@ -67,6 +67,14 @@ const createUsersTable = async () => {
         {
             name: 'designation',
             query: 'ALTER TABLE users ADD COLUMN designation VARCHAR(150) DEFAULT NULL'
+        },
+        {
+            name: 'manager_id',
+            query: 'ALTER TABLE users ADD COLUMN manager_id INT DEFAULT NULL'
+        },
+        {
+            name: 'employee_code',
+            query: 'ALTER TABLE users ADD COLUMN employee_code VARCHAR(50) DEFAULT NULL'
         }
     ];
 
@@ -113,13 +121,15 @@ const createUser = async (
     organizationId = 1,
     companyId = 1,
     departmentId = null,
-    designation = null
+    designation = null,
+    managerId = null,
+    employeeCode = null
 ) => {
 
     const query = `
         INSERT INTO users
-        (name, username, email, password, user_type_id, mob_no, date_of_join, device_verification_required, active, role, organization_id, company_id, department_id, designation)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (name, username, email, password, user_type_id, mob_no, date_of_join, device_verification_required, active, role, organization_id, company_id, department_id, designation, manager_id, employee_code)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const [result] = await db.execute(query, [
@@ -136,7 +146,9 @@ const createUser = async (
         organizationId,
         companyId,
         departmentId || null,
-        designation ? designation.trim() : null
+        designation ? designation.trim() : null,
+        managerId ? parseInt(managerId, 10) : null,
+        employeeCode ? employeeCode.trim() : null
     ]);
 
     return result;
@@ -176,8 +188,8 @@ const getAllUsers = async (includeInactive = false, organizationId = null, compa
         params.push(organizationId);
     }
     if (companyId) {
-        whereClauses.push('u.company_id = ?');
-        params.push(companyId);
+        whereClauses.push('(u.company_id = ? OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = ?))');
+        params.push(companyId, companyId);
     }
 
     const whereSQL = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
@@ -185,10 +197,11 @@ const getAllUsers = async (includeInactive = false, organizationId = null, compa
         SELECT 
             u.id, u.name, u.username, u.email,
             u.user_type_id, u.mob_no, u.date_of_join, u.device_verification_required,
-            u.designation,
+            u.designation, u.manager_id, mgr.name AS manager_name, u.employee_code,
             ut.type_name AS user_type_name, u.active, u.organization_id, u.company_id
         FROM users u
         LEFT JOIN user_types ut ON u.user_type_id = ut.id
+        LEFT JOIN users mgr ON u.manager_id = mgr.id
         ${whereSQL}
         ORDER BY u.id DESC
     `;

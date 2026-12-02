@@ -6,7 +6,15 @@ import { usePermission } from "../context/PermissionContext";
 import { searchAllRecords } from "../api/searchApi";
 import { getProjects } from "../api/projectApi";
 import { getTasks } from "../api/taskApi";
+import { getAnnouncementStats } from "../api/announcementApi";
+import { getPollStats } from "../api/pollApi";
+import {
+    getNotifications,
+    markNotificationRead,
+    markAllNotificationsRead
+} from "../api/notificationApi";
 import Footer from "./Footer";
+import GlobalAnnouncementBanner from "./announcements/GlobalAnnouncementBanner";
 
 // ─── Self-Contained Interlink Logo (Light Mode & Dark Mode Support) ────────────
 export function InterlinkLogo({
@@ -81,6 +89,9 @@ export function TopBar({ onMenuClick = () => {} }) {
 
     const [isProfileOpen, setIsProfileOpen] = useState(false);
     const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+    const [notifications, setNotifications] = useState([]);
+    const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+    const [loadingNotifications, setLoadingNotifications] = useState(false);
 
     // Search state
     const [searchQuery, setSearchQuery] = useState("");
@@ -89,6 +100,7 @@ export function TopBar({ onMenuClick = () => {} }) {
     const [searchResults, setSearchResults] = useState({
         projects: [],
         tasks: [],
+        tickets: [],
         notes: [],
         users: [],
         documents: [],
@@ -109,6 +121,104 @@ export function TopBar({ onMenuClick = () => {} }) {
     const [activeCompanyId, setActiveCompanyId] = useState(
         localStorage.getItem("active_company_id") || user.company_id || "1"
     );
+    const [unackAnnouncementsCount, setUnackAnnouncementsCount] = useState(0);
+    const [pendingPollsCount, setPendingPollsCount] = useState(0);
+
+    const fetchNotifications = useCallback(async () => {
+        if (!localStorage.getItem("token")) return;
+        setLoadingNotifications(true);
+        try {
+            const res = await getNotifications(25);
+            if (res.data?.success) {
+                setNotifications(res.data.data || []);
+                setUnreadNotifCount(res.data.unreadCount || 0);
+            }
+        } catch (_) {
+            // Silently ignore transient fetch errors in TopBar
+        } finally {
+            setLoadingNotifications(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchNotifications();
+    }, [fetchNotifications, location.pathname]);
+
+    useEffect(() => {
+        const handleNotifUpdate = () => fetchNotifications();
+        window.addEventListener("notification_updated", handleNotifUpdate);
+        return () => window.removeEventListener("notification_updated", handleNotifUpdate);
+    }, [fetchNotifications]);
+
+    const handleNotificationClick = async (notif) => {
+        if (!notif.is_read) {
+            try {
+                await markNotificationRead(notif.id);
+                setNotifications((prev) =>
+                    prev.map((n) => (n.id === notif.id ? { ...n, is_read: 1 } : n))
+                );
+                setUnreadNotifCount((c) => Math.max(0, c - 1));
+            } catch (_) {}
+        }
+        setIsNotificationOpen(false);
+        if (notif.deep_link) {
+            navigate(notif.deep_link);
+        }
+    };
+
+    const handleMarkAllRead = async () => {
+        try {
+            await markAllNotificationsRead();
+            setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+            setUnreadNotifCount(0);
+        } catch (_) {}
+    };
+
+    const formatRelativeTime = (ts) => {
+        if (!ts) return "";
+        const diffSec = Math.max(0, Math.floor((Date.now() - new Date(ts).getTime()) / 1000));
+        if (diffSec < 60) return "Just now";
+        if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+        if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+        return new Date(ts).toLocaleDateString([], { month: "short", day: "numeric" });
+    };
+
+    const getNotifIcon = (type) => {
+        switch (type) {
+            case "calendar_invite":
+                return { icon: "fa-solid fa-calendar-plus", cls: "bg-blue-100 text-blue-600" };
+            case "calendar_update":
+                return { icon: "fa-solid fa-calendar-day", cls: "bg-indigo-100 text-indigo-600" };
+            case "calendar_rsvp":
+                return { icon: "fa-solid fa-calendar-check", cls: "bg-emerald-100 text-emerald-600" };
+            case "calendar_share":
+                return { icon: "fa-solid fa-share-nodes", cls: "bg-teal-100 text-teal-600" };
+            case "calendar_reminder":
+                return { icon: "fa-solid fa-calendar-days", cls: "bg-rose-100 text-rose-600" };
+            case "reminder":
+                return { icon: "fa-solid fa-bell", cls: "bg-amber-100 text-amber-600" };
+            default:
+                return { icon: "fa-solid fa-circle-info", cls: "bg-slate-100 text-slate-600" };
+        }
+    };
+
+    useEffect(() => {
+        getAnnouncementStats()
+            .then((res) => {
+                if (res.data?.success && res.data.stats) {
+                    setUnackAnnouncementsCount(res.data.stats.unacknowledged_count || 0);
+                }
+            })
+            .catch(() => {});
+
+        getPollStats()
+            .then((res) => {
+                if (res.data?.success && res.data.stats) {
+                    setPendingPollsCount(res.data.stats.pending_my_response || 0);
+                }
+            })
+            .catch(() => {});
+    }, [location.pathname]);
 
     useEffect(() => {
         // Always fetch fresh companies list on mount
@@ -153,13 +263,26 @@ export function TopBar({ onMenuClick = () => {} }) {
         { id: "p-dash", title: "User Dashboard", category: "Navigation", path: "/user/home", icon: "fa-solid fa-gauge-high text-blue-500", visible: true },
         { id: "p-proj", title: "Projects & Portfolio", category: "Navigation", path: "/projects", icon: "fa-solid fa-diagram-project text-indigo-500", visible: isAdmin || hasPermission("projects", "read") },
         { id: "p-task", title: "Task Management", category: "Navigation", path: "/tasks", icon: "fa-solid fa-list-check text-emerald-500", visible: isAdmin || hasPermission("tasks", "read") },
+        { id: "p-tickets", title: "Support Tickets & Queues", category: "Navigation", path: "/tickets", icon: "fa-solid fa-ticket text-blue-600", visible: isAdmin || hasPermission("tickets", "read") },
+        { id: "p-tickets-rep", title: "Ticket Reports", category: "Analytics", path: "/tickets/reports", icon: "fa-solid fa-chart-line text-indigo-600", visible: isAdmin || hasPermission("tickets", "read") },
+        { id: "p-tickets-set", title: "Ticket SLA & Routing Settings", category: "Masters", path: "/tickets/settings", icon: "fa-solid fa-sliders text-slate-600", visible: isAdmin || hasPermission("tickets", "update") },
         { id: "p-notes", title: "Notes & Scratchpad", category: "Navigation", path: "/notes", icon: "fa-solid fa-note-sticky text-amber-500", visible: isAdmin || hasPermission("notes", "read") },
+        { id: "p-kb", title: "Knowledge Base Center", category: "Navigation", path: "/knowledge", icon: "fa-solid fa-book-open text-sky-600", visible: isAdmin || hasPermission("knowledge_base", "read") },
         { id: "p-chat", title: "Chat & Communication", category: "Navigation", path: "/chat", icon: "fa-solid fa-comments text-cyan-500", visible: isAdmin || hasPermission("chat", "read") },
         { id: "p-att", title: "Attendance & Shifts", category: "Navigation", path: "/attendance", icon: "fa-solid fa-user-clock text-blue-500", visible: isAdmin || hasPermission("attendance", "read") },
         { id: "p-time", title: "Timesheets", category: "Navigation", path: "/timesheets", icon: "fa-solid fa-business-time text-indigo-500", visible: isAdmin || hasPermission("timesheets", "read") },
+        { id: "p-exp", title: "My Expenses", category: "Finance & Expenses", path: "/expenses", icon: "fa-solid fa-receipt text-blue-600", visible: isAdmin || hasPermission("expenses", "read") },
+        { id: "p-exp-new", title: "New Expense Claim", category: "Finance & Expenses", path: "/expenses/new", icon: "fa-solid fa-file-invoice-dollar text-emerald-600", visible: isAdmin || hasPermission("expenses", "write") },
+        { id: "p-exp-app", title: "Expense Approval Queue", category: "Finance & Expenses", path: "/expenses/approvals", icon: "fa-solid fa-stamp text-indigo-600", visible: isAdmin || hasPermission("expense_approvals", "read") },
+        { id: "p-exp-fin", title: "Finance Expense Review", category: "Finance & Expenses", path: "/expenses/finance", icon: "fa-solid fa-scale-balanced text-purple-600", visible: isAdmin || hasPermission("expense_finance", "read") },
+        { id: "p-exp-reimb", title: "Reimbursement Status", category: "Finance & Expenses", path: "/expenses/reimbursements", icon: "fa-solid fa-money-check-dollar text-teal-600", visible: isAdmin || hasPermission("expenses", "read") },
+        { id: "p-exp-set", title: "Allowance Settings", category: "Finance & Expenses", path: "/expenses/settings", icon: "fa-solid fa-sliders text-slate-600", visible: isAdmin || hasPermission("expense_settings", "read") },
+        { id: "p-exp-rep", title: "Expense Reports", category: "Analytics", path: "/expenses/reports", icon: "fa-solid fa-chart-pie text-blue-600", visible: isAdmin || hasPermission("expense_reports", "read") || hasPermission("expense_finance", "read") },
         { id: "p-meetings", title: "Meetings & Whiteboard", category: "Navigation", path: "/meetings", icon: "fa-solid fa-video text-teal-400", visible: isAdmin || hasPermission("meetings", "read") },
         { id: "p-cal", title: "Calendar & Schedule", category: "Navigation", path: "/calendar", icon: "fa-solid fa-calendar-days text-indigo-500", visible: true },
         { id: "p-rem", title: "Reminder Center", category: "Navigation", path: "/reminders", icon: "fa-solid fa-bell text-rose-500", visible: true },
+        { id: "p-announcements", title: "Announcements & News", category: "Navigation", path: "/announcements", icon: "fa-solid fa-bullhorn text-amber-500", visible: true },
+        { id: "p-polls", title: "Polls & Surveys", category: "Navigation", path: "/polls", icon: "fa-solid fa-square-poll-vertical text-teal-400", visible: true },
         { id: "p-comp", title: "Company Master", category: "Masters", path: "/admin/companies", icon: "fa-solid fa-building text-blue-500", visible: isAdmin || hasPermission("company_master", "read") },
         { id: "p-dept", title: "Department Master", category: "Masters", path: "/admin/departments", icon: "fa-solid fa-sitemap text-indigo-500", visible: isAdmin || hasPermission("department_master", "read") },
         { id: "p-chatsettings", title: "Chat Settings Master", category: "Masters", path: "/admin/chat-settings", icon: "fa-solid fa-sliders text-cyan-500", visible: isAdmin || hasPermission("chat_settings_master", "read") },
@@ -173,10 +296,15 @@ export function TopBar({ onMenuClick = () => {} }) {
     // Quick Actions
     const quickActions = [
         { id: "qa-task", title: "Create New Task", subtitle: "Open task drawer", path: "/tasks?openCreate=true", icon: "fa-solid fa-plus-circle text-blue-500" },
+        { id: "qa-expense", title: "Submit Expense Claim", subtitle: "Attach receipts & claim reimbursement", path: "/expenses/new", icon: "fa-solid fa-receipt text-emerald-600" },
+        { id: "qa-ticket", title: "Raise Support Ticket", subtitle: "Open ticket creation form", path: "/tickets/new", icon: "fa-solid fa-ticket text-blue-600" },
         { id: "qa-proj", title: "Create New Project", subtitle: "Open project creation modal", path: "/projects?openCreate=true", icon: "fa-solid fa-folder-plus text-sky-500" },
         { id: "qa-note", title: "Create New Note", subtitle: "Open note editor", path: "/notes", icon: "fa-solid fa-file-circle-plus text-amber-500" },
+        { id: "qa-kb", title: "Write Knowledge Article", subtitle: "Create KB article or FAQ", path: "/knowledge/editor", icon: "fa-solid fa-book-medical text-sky-600" },
         { id: "qa-event", title: "Schedule Event", subtitle: "Open calendar event editor", path: "/calendar", icon: "fa-solid fa-calendar-plus text-indigo-500" },
-        { id: "qa-rem", title: "Set Reminder", subtitle: "Open reminder center", path: "/reminders", icon: "fa-solid fa-bell text-rose-500" }
+        { id: "qa-rem", title: "Set Reminder", subtitle: "Open reminder center", path: "/reminders", icon: "fa-solid fa-bell text-rose-500" },
+        { id: "qa-announcement", title: "Broadcast Announcement", subtitle: "Post company news or bulletin", path: "/announcements", icon: "fa-solid fa-bullhorn text-amber-500" },
+        { id: "qa-poll", title: "Create Poll or Survey", subtitle: "Collect employee votes or feedback", path: "/polls/create", icon: "fa-solid fa-square-poll-vertical text-teal-400" }
     ];
 
     const filteredPages = searchQuery.trim()
@@ -205,7 +333,27 @@ export function TopBar({ onMenuClick = () => {} }) {
         if (path.startsWith("/chat")) return { title: "Chat & Communication", category: "Collaboration" };
         if (path.startsWith("/projects")) return { title: "Projects & Portfolio", category: "Governance" };
         if (path.startsWith("/tasks")) return { title: "Task Management", category: "Productivity" };
+        if (path.startsWith("/tickets/new")) return { title: "Create Ticket", category: "Support Desk" };
+        if (path.startsWith("/tickets/settings")) return { title: "Ticket Assignment & SLA Settings", category: "Support Desk" };
+        if (path.startsWith("/tickets/reports")) return { title: "Ticket Reports", category: "Support Desk" };
+        if (path.startsWith("/tickets/")) return { title: "Ticket Detail", category: "Support Desk" };
+        if (path.startsWith("/tickets")) return { title: "Ticket Inbox & Queues", category: "Support Desk" };
+        if (path.startsWith("/expenses/new") || path.endsWith("/edit")) return { title: "Expense Claim Builder", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses/approvals")) return { title: "Expense Approval Queue", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses/finance")) return { title: "Finance Expense Review", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses/reimbursements")) return { title: "Reimbursement Status", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses/settings")) return { title: "Allowance Settings", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses/reports")) return { title: "Expense Reports", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses/")) return { title: "Claim & Receipt Viewer", category: "Expenses & Finance" };
+        if (path.startsWith("/expenses")) return { title: "My Expenses", category: "Expenses & Finance" };
         if (path.startsWith("/notes")) return { title: "Notes & Scratchpad", category: "Productivity" };
+        if (path.startsWith("/knowledge/reviews")) return { title: "KB Review & Health", category: "Knowledge Base" };
+        if (path.startsWith("/knowledge/editor")) return { title: "KB Article Editor", category: "Knowledge Base" };
+        if (path.startsWith("/knowledge/articles")) return { title: "Knowledge Article", category: "Knowledge Base" };
+        if (path.startsWith("/knowledge")) return { title: "Knowledge Base Center", category: "Knowledge Base" };
+        if (path.startsWith("/announcements")) return { title: "Announcements & News", category: "Communications" };
+        if (path.startsWith("/polls/create") || path.startsWith("/polls/edit")) return { title: "Form Builder", category: "Workplace Feedback" };
+        if (path.startsWith("/polls")) return { title: "Polls & Surveys", category: "Workplace Feedback" };
         if (path === "/admin/dashboard") return { title: "User Master", category: "Masters" };
         if (path === "/admin/companies") return { title: "Company Master", category: "Masters" };
         if (path === "/admin/departments") return { title: "Department Master", category: "Masters" };
@@ -489,6 +637,64 @@ export function TopBar({ onMenuClick = () => {} }) {
                                         </div>
                                     )}
 
+                                    {/* 2b. Tickets Category */}
+                                    {searchResults.tickets?.length > 0 && (
+                                        <div className="py-1.5">
+                                            <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                                                <i className="fa-solid fa-ticket text-blue-500 text-[11px]"></i>
+                                                Support Tickets ({searchResults.tickets.length})
+                                            </div>
+                                            {searchResults.tickets.map(tk => (
+                                                <div
+                                                    key={`ticket-${tk.id}`}
+                                                    onClick={() => handleSelectSearchItem(`/tickets/${tk.id}`)}
+                                                    className="px-3 py-2 rounded-xl hover:bg-blue-50/70 transition-colors cursor-pointer flex items-center justify-between group"
+                                                >
+                                                    <div className="min-w-0 pr-2">
+                                                        <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-blue-600 block truncate">
+                                                            {tk.title}
+                                                        </span>
+                                                        <span className="text-[11px] text-slate-400 block truncate">
+                                                            {tk.subtitle} • Priority: {tk.priority || "Medium"}
+                                                        </span>
+                                                    </div>
+                                                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-blue-100 text-blue-700 shrink-0 capitalize">
+                                                        {String(tk.status || "open").replace(/_/g, " ")}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {/* 2c. Expense Claims Category */}
+                                    {searchResults.expense_claims?.length > 0 && (
+                                        <div className="py-1.5">
+                                            <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                                                <i className="fa-solid fa-receipt text-emerald-600 text-[11px]"></i>
+                                                Expense Claims ({searchResults.expense_claims.length})
+                                            </div>
+                                            {searchResults.expense_claims.map(ex => (
+                                                <div
+                                                    key={`exp-${ex.id}`}
+                                                    onClick={() => handleSelectSearchItem(`/expenses/${ex.id}`)}
+                                                    className="px-3 py-2 rounded-xl hover:bg-emerald-50/70 transition-colors cursor-pointer flex items-center justify-between group"
+                                                >
+                                                    <div className="min-w-0 pr-2">
+                                                        <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-emerald-700 block truncate">
+                                                            {ex.title}
+                                                        </span>
+                                                        <span className="text-[11px] text-slate-400 block truncate">
+                                                            {ex.subtitle}
+                                                        </span>
+                                                    </div>
+                                                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 shrink-0">
+                                                        {ex.status}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
                                     {/* 3. Notes Category */}
                                     {searchResults.notes?.length > 0 && (
                                         <div className="py-1.5">
@@ -512,6 +718,35 @@ export function TopBar({ onMenuClick = () => {} }) {
                                                     </div>
                                                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-100 text-amber-700 shrink-0 capitalize">
                                                         {n.priority || "Note"}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {/* 3b. Knowledge Base Category */}
+                                    {searchResults.kb_articles?.length > 0 && (
+                                        <div className="py-1.5">
+                                            <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                                                <i className="fa-solid fa-book-open text-sky-600 text-[11px]"></i>
+                                                Knowledge Base ({searchResults.kb_articles.length})
+                                            </div>
+                                            {searchResults.kb_articles.map(kb => (
+                                                <div
+                                                    key={`kb-${kb.id}`}
+                                                    onClick={() => handleSelectSearchItem(`/knowledge/articles/${kb.id}`)}
+                                                    className="px-3 py-2 rounded-xl hover:bg-sky-50/70 transition-colors cursor-pointer flex items-center justify-between group"
+                                                >
+                                                    <div className="min-w-0 pr-2">
+                                                        <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-sky-600 block truncate">
+                                                            {kb.title}
+                                                        </span>
+                                                        <span className="text-[11px] text-slate-400 block truncate">
+                                                            {kb.subtitle}
+                                                        </span>
+                                                    </div>
+                                                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-100 text-sky-700 shrink-0 capitalize">
+                                                        {kb.article_type || "Article"}
                                                     </span>
                                                 </div>
                                             ))}
@@ -739,76 +974,119 @@ export function TopBar({ onMenuClick = () => {} }) {
                 {/* Notification Bell with Badge */}
                 <div className="relative" ref={notificationRef}>
                     <button
-                        onClick={() => setIsNotificationOpen(!isNotificationOpen)}
+                        onClick={() => {
+                            const next = !isNotificationOpen;
+                            setIsNotificationOpen(next);
+                            if (next) fetchNotifications();
+                        }}
                         className="p-2 rounded-xl text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer focus:outline-none flex items-center justify-center"
                         title="Notifications"
                     >
-                        {/* Relative wrapper for bell icon and top-right notification counter */}
                         <div className="relative inline-flex items-center justify-center">
-                            {/* Outline Bell Icon in Dark Slate */}
                             <i className="fa-regular fa-bell text-xl text-slate-700"></i>
 
-                            {/* Solid Vibrant Red Circle Badge at Top-Right of Bell */}
-                            <span className="absolute -top-1.5 -right-2 w-4 h-4 bg-[#ef4444] text-white text-[10px] font-extrabold rounded-full flex items-center justify-center leading-none pointer-events-none shadow-xs">
-                                3
-                            </span>
+                            {unreadNotifCount > 0 && (
+                                <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 bg-[#ef4444] text-white text-[10px] font-extrabold rounded-full flex items-center justify-center leading-none pointer-events-none shadow-xs">
+                                    {unreadNotifCount > 99 ? "99+" : unreadNotifCount}
+                                </span>
+                            )}
                         </div>
                     </button>
 
-                    {/* Notification Dropdown (Temporary Preview) */}
+                    {/* Live Notification Dropdown */}
                     {isNotificationOpen && (
-                        <div className="absolute right-0 top-full mt-2 w-80 sm:w-88 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-50 origin-top-right animate-in fade-in slide-in-from-top-2 duration-150">
+                        <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-50 origin-top-right animate-in fade-in slide-in-from-top-2 duration-150">
                             <div className="px-4 pb-2.5 border-b border-slate-100 flex items-center justify-between">
                                 <div className="flex items-center gap-2">
                                     <span className="font-bold text-slate-800 text-sm">Notifications</span>
-                                    <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-bold">
-                                        3 New
-                                    </span>
+                                    {unreadNotifCount > 0 && (
+                                        <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-bold">
+                                            {unreadNotifCount} Unread
+                                        </span>
+                                    )}
                                 </div>
-                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-500">
-                                    Preview
-                                </span>
+                                {unreadNotifCount > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={handleMarkAllRead}
+                                        className="text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                                    >
+                                        Mark all read
+                                    </button>
+                                )}
                             </div>
 
-                            <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
-                                <div className="p-3 hover:bg-slate-50 transition-colors flex items-start gap-3">
-                                    <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center shrink-0 text-xs mt-0.5">
-                                        <i className="fa-solid fa-list-check"></i>
+                            <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                                {loadingNotifications && notifications.length === 0 ? (
+                                    <div className="py-8 text-center text-xs text-slate-400">
+                                        <i className="fa-solid fa-circle-notch fa-spin text-blue-500 mr-1.5"></i>
+                                        Loading notifications...
                                     </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-xs font-semibold text-slate-800 truncate">New task assigned</p>
-                                        <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">Prepare Q4 audit report for review</p>
-                                        <span className="text-[10px] text-slate-400 mt-1 block">10 mins ago</span>
+                                ) : notifications.length === 0 ? (
+                                    <div className="py-8 px-4 text-center text-xs text-slate-400 space-y-1">
+                                        <i className="fa-regular fa-bell-slash text-2xl text-slate-300 block mb-1"></i>
+                                        <p className="font-semibold text-slate-500">You're all caught up</p>
+                                        <p>Calendar invites, reminders, and shares appear here.</p>
                                     </div>
-                                </div>
-
-                                <div className="p-3 hover:bg-slate-50 transition-colors flex items-start gap-3">
-                                    <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0 text-xs mt-0.5">
-                                        <i className="fa-solid fa-diagram-project"></i>
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-xs font-semibold text-slate-800 truncate">Milestone achieved</p>
-                                        <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">Interlink v2.0 foundation deployed</p>
-                                        <span className="text-[10px] text-slate-400 mt-1 block">1 hour ago</span>
-                                    </div>
-                                </div>
-
-                                <div className="p-3 hover:bg-slate-50 transition-colors flex items-start gap-3">
-                                    <div className="w-8 h-8 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shrink-0 text-xs mt-0.5">
-                                        <i className="fa-solid fa-shield-halved"></i>
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-xs font-semibold text-slate-800 truncate">Device verification</p>
-                                        <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">Current device approved &amp; active</p>
-                                        <span className="text-[10px] text-slate-400 mt-1 block">Today</span>
-                                    </div>
-                                </div>
+                                ) : (
+                                    notifications.map((n) => {
+                                        const iconMeta = getNotifIcon(n.type);
+                                        return (
+                                            <div
+                                                key={n.id}
+                                                onClick={() => handleNotificationClick(n)}
+                                                className={`p-3 hover:bg-slate-50 transition-colors flex items-start gap-3 cursor-pointer ${
+                                                    !n.is_read ? "bg-blue-50/40" : ""
+                                                }`}
+                                            >
+                                                <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-xs mt-0.5 ${iconMeta.cls}`}>
+                                                    <i className={iconMeta.icon}></i>
+                                                </div>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <p className={`text-xs truncate ${!n.is_read ? "font-bold text-slate-900" : "font-semibold text-slate-700"}`}>
+                                                            {n.title}
+                                                        </p>
+                                                        {!n.is_read && (
+                                                            <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
+                                                        )}
+                                                    </div>
+                                                    {n.message && (
+                                                        <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
+                                                            {n.message}
+                                                        </p>
+                                                    )}
+                                                    <span className="text-[10px] text-slate-400 mt-1 block">
+                                                        {formatRelativeTime(n.created_at)}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })
+                                )}
                             </div>
 
-                            <div className="pt-2 px-4 border-t border-slate-100 text-center">
-                                <span className="text-[11px] text-slate-400">
-                                    Notification actions will be enabled in next update
-                                </span>
+                            <div className="pt-2 px-4 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsNotificationOpen(false);
+                                        navigate("/calendar");
+                                    }}
+                                    className="font-semibold text-slate-600 hover:text-blue-600 cursor-pointer"
+                                >
+                                    Calendar
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsNotificationOpen(false);
+                                        navigate("/reminders");
+                                    }}
+                                    className="font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                                >
+                                    Reminder Center &rarr;
+                                </button>
                             </div>
                         </div>
                     )}
@@ -906,6 +1184,26 @@ export default function Sidebar({
     const [activeCompanyId, setActiveCompanyId] = useState(
         localStorage.getItem("active_company_id") || user.company_id || "1"
     );
+    const [unackAnnouncementsCount, setUnackAnnouncementsCount] = useState(0);
+    const [pendingPollsCount, setPendingPollsCount] = useState(0);
+
+    useEffect(() => {
+        getAnnouncementStats()
+            .then((res) => {
+                if (res.data?.success && res.data.stats) {
+                    setUnackAnnouncementsCount(res.data.stats.unacknowledged_count || 0);
+                }
+            })
+            .catch(() => {});
+
+        getPollStats()
+            .then((res) => {
+                if (res.data?.success && res.data.stats) {
+                    setPendingPollsCount(res.data.stats.pending_my_response || 0);
+                }
+            })
+            .catch(() => {});
+    }, [location.pathname]);
 
     useEffect(() => {
         getCompanies()
@@ -977,11 +1275,18 @@ export default function Sidebar({
 
     const canReadProjects = isAdmin || hasPermission("projects", "read");
     const canReadTasks = isAdmin || hasPermission("tasks", "read");
+    const canReadTickets = isAdmin || hasPermission("tickets", "read");
     const canReadNotes = isAdmin || hasPermission("notes", "read");
+    const canReadKb = isAdmin || hasPermission("knowledge_base", "read");
     const canReadChat = isAdmin || hasPermission("chat", "read");
     const canReadMeetings = isAdmin || hasPermission("meetings", "read");
     const canReadAttendance = isAdmin || hasPermission("attendance", "read");
     const canReadTimesheets = isAdmin || hasPermission("timesheets", "read");
+    const canReadExpenses = isAdmin || hasPermission("expenses", "read");
+    const canReadExpenseApprovals = isAdmin || hasPermission("expense_approvals", "read");
+    const canReadExpenseFinance = isAdmin || hasPermission("expense_finance", "read");
+    const canReadExpenseSettings = isAdmin || hasPermission("expense_settings", "read");
+    const canReadExpenseReports = isAdmin || hasPermission("expense_reports", "read") || canReadExpenseFinance;
 
     const masterItems = [
         {
@@ -1282,6 +1587,27 @@ export default function Sidebar({
                                         </button>
                                     )}
 
+                                    {canReadTickets && (
+                                        <button
+                                            onClick={() => handleNav("/tickets")}
+                                            title={isCollapsed ? "Support Tickets" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
+                                                location.pathname.startsWith("/tickets")
+                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
+                                                location.pathname.startsWith("/tickets") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
+                                            }`}>
+                                                <i className="fa-solid fa-ticket"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Support Tickets</span>
+                                            )}
+                                        </button>
+                                    )}
+
                                     {canReadNotes && (
                                         <button
                                             onClick={() => handleNav("/notes")}
@@ -1299,6 +1625,27 @@ export default function Sidebar({
                                             </span>
                                             {!isCollapsed && (
                                                 <span className="truncate">Notes &amp; Scratchpad</span>
+                                            )}
+                                        </button>
+                                    )}
+
+                                    {canReadKb && (
+                                        <button
+                                            onClick={() => handleNav("/knowledge")}
+                                            title={isCollapsed ? "Knowledge Base" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
+                                                location.pathname.startsWith("/knowledge")
+                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
+                                                location.pathname.startsWith("/knowledge") ? "text-white" : "text-slate-400 group-hover:text-sky-400"
+                                            }`}>
+                                                <i className="fa-solid fa-book-open"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Knowledge Base</span>
                                             )}
                                         </button>
                                     )}
@@ -1383,6 +1730,60 @@ export default function Sidebar({
                                         )}
                                     </button>
 
+                                    <button
+                                        onClick={() => handleNav("/announcements")}
+                                        title={isCollapsed ? "Announcements & News" : ""}
+                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
+                                            location.pathname.startsWith("/announcements")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                        } ${isCollapsed ? "justify-center" : ""}`}
+                                    >
+                                        <span className={`relative flex items-center justify-center w-5 text-center shrink-0 text-base ${
+                                            location.pathname.startsWith("/announcements") ? "text-white" : "text-slate-400 group-hover:text-amber-400"
+                                        }`}>
+                                            <i className="fa-solid fa-bullhorn"></i>
+                                            {isCollapsed && unackAnnouncementsCount > 0 && (
+                                                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-slate-900 animate-pulse"></span>
+                                            )}
+                                        </span>
+                                        {!isCollapsed && (
+                                            <span className="truncate flex-1">Announcements &amp; News</span>
+                                        )}
+                                        {!isCollapsed && unackAnnouncementsCount > 0 && (
+                                             <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white shrink-0 shadow-xs">
+                                                 {unackAnnouncementsCount}
+                                             </span>
+                                        )}
+                                    </button>
+
+                                    <button
+                                        onClick={() => handleNav("/polls")}
+                                        title={isCollapsed ? "Polls & Surveys" : ""}
+                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
+                                            location.pathname.startsWith("/polls")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                        } ${isCollapsed ? "justify-center" : ""}`}
+                                    >
+                                        <span className={`relative flex items-center justify-center w-5 text-center shrink-0 text-base ${
+                                            location.pathname.startsWith("/polls") ? "text-white" : "text-slate-400 group-hover:text-teal-400"
+                                        }`}>
+                                            <i className="fa-solid fa-square-poll-vertical"></i>
+                                            {isCollapsed && pendingPollsCount > 0 && (
+                                                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-teal-400 ring-2 ring-slate-900 animate-pulse"></span>
+                                            )}
+                                        </span>
+                                        {!isCollapsed && (
+                                            <span className="truncate flex-1">Polls &amp; Surveys</span>
+                                        )}
+                                        {!isCollapsed && pendingPollsCount > 0 && (
+                                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-500 text-white shrink-0 shadow-xs">
+                                                {pendingPollsCount}
+                                            </span>
+                                        )}
+                                    </button>
+
                                     {canReadAttendance && (
                                         <button
                                             onClick={() => handleNav("/attendance")}
@@ -1421,6 +1822,27 @@ export default function Sidebar({
                                             </span>
                                             {!isCollapsed && (
                                                 <span className="truncate">Timesheets</span>
+                                            )}
+                                        </button>
+                                    )}
+
+                                    {(canReadExpenses || canReadExpenseApprovals || canReadExpenseFinance || canReadExpenseSettings || canReadExpenseReports) && (
+                                        <button
+                                            onClick={() => handleNav(canReadExpenses ? "/expenses" : canReadExpenseApprovals ? "/expenses/approvals" : canReadExpenseFinance ? "/expenses/finance" : "/expenses/reports")}
+                                            title={isCollapsed ? "Expenses & Reimbursements" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
+                                                location.pathname.startsWith("/expenses")
+                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
+                                                location.pathname.startsWith("/expenses") ? "text-white" : "text-slate-400 group-hover:text-emerald-400"
+                                            }`}>
+                                                <i className="fa-solid fa-receipt"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Expenses &amp; Allowances</span>
                                             )}
                                         </button>
                                     )}
@@ -1587,6 +2009,9 @@ export function DashboardLayout() {
 
     return (
         <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-50 font-sans text-slate-800">
+            {/* Global Sticky Top Announcement Banner */}
+            <GlobalAnnouncementBanner />
+
             {/* 1. Header sits across the very top (full width) */}
             <TopBar onMenuClick={() => setSidebarOpen(prev => !prev)} />
 

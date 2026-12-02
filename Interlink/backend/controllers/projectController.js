@@ -393,14 +393,20 @@ exports.createProject = async (req, res) => {
         // Add additional team members
         if (Array.isArray(members) && members.length > 0) {
             for (const m of members) {
-                const uId = typeof m === 'object' ? m.user_id : m;
+                const uId = typeof m === 'object' ? m.id || m.user_id : m;
                 const role = (typeof m === 'object' && m.role) ? m.role : 'contributor';
                 const alloc = (typeof m === 'object' && m.allocation_percentage) ? m.allocation_percentage : 100;
-                if (uId && uId !== projectOwnerId) {
-                    await db.execute(`
-                        INSERT IGNORE INTO project_members (project_id, user_id, role, allocation_percentage)
-                        VALUES (?, ?, ?, ?)
-                    `, [newProjectId, uId, role, alloc]);
+                if (uId && Number(uId) !== Number(projectOwnerId)) {
+                    const [validUser] = await db.execute(`
+                        SELECT id FROM users 
+                        WHERE id = ? AND organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+                    `, [uId, tenantId, companyId, companyId]);
+                    if (validUser.length > 0) {
+                        await db.execute(`
+                            INSERT IGNORE INTO project_members (project_id, user_id, role, allocation_percentage)
+                            VALUES (?, ?, ?, ?)
+                        `, [newProjectId, uId, role, alloc]);
+                    }
                 }
             }
         }
@@ -529,10 +535,16 @@ exports.updateProject = async (req, res) => {
                 const role = (typeof item === 'object' && item.role) ? item.role : 'contributor';
                 const alloc = (typeof item === 'object' && item.allocation_percentage) ? item.allocation_percentage : 100;
                 if (uId) {
-                    await db.execute(`
-                        INSERT IGNORE INTO project_members (project_id, user_id, role, allocation_percentage)
-                        VALUES (?, ?, ?, ?)
-                    `, [id, uId, role, alloc]);
+                    const [validUser] = await db.execute(`
+                        SELECT id FROM users 
+                        WHERE id = ? AND organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+                    `, [uId, tenantId, companyId, companyId]);
+                    if (validUser.length > 0) {
+                        await db.execute(`
+                            INSERT IGNORE INTO project_members (project_id, user_id, role, allocation_percentage)
+                            VALUES (?, ?, ?, ?)
+                        `, [id, uId, role, alloc]);
+                    }
                 }
             }
         }
@@ -742,14 +754,44 @@ exports.getSubprojects = async (req, res) => {
 exports.getMembers = async (req, res) => {
     try {
         const { id } = req.params;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
         const [members] = await db.execute(`
-            SELECT pm.id, pm.role, pm.allocation_percentage, pm.hourly_billing_rate, pm.joined_at,
-                   u.id as user_id, u.name, u.email
-            FROM project_members pm
-            JOIN users u ON pm.user_id = u.id
-            WHERE pm.project_id = ?
-            ORDER BY pm.role ASC, u.name ASC
-        `, [id]);
+            SELECT DISTINCT 
+                u.id, 
+                u.id as user_id, 
+                u.name, 
+                u.username, 
+                u.email, 
+                u.role, 
+                u.company_id, 
+                u.department_id,
+                COALESCE(c.name, 'Default Company') as company_name,
+                COALESCE(dept.department_name, 'General') as department_name,
+                pm.id as membership_id,
+                COALESCE(pm.role, CASE WHEN p.owner_id = u.id THEN 'project_manager' WHEN p.sponsor_id = u.id THEN 'sponsor' ELSE 'contributor' END) as project_role,
+                COALESCE(pm.allocation_percentage, 100) as allocation_percentage,
+                COALESCE(pm.hourly_billing_rate, 0.00) as hourly_billing_rate,
+                pm.joined_at
+            FROM users u
+            JOIN projects p ON p.id = ? AND p.tenant_id = ? AND p.deleted_at IS NULL
+            LEFT JOIN project_members pm ON pm.user_id = u.id AND pm.project_id = p.id
+            LEFT JOIN companies c ON u.company_id = c.id
+            LEFT JOIN departments dept ON u.department_id = dept.id
+            WHERE (
+                pm.project_id = p.id 
+                OR p.owner_id = u.id 
+                OR p.sponsor_id = u.id
+                OR (p.parent_project_id IS NOT NULL AND (
+                    u.id IN (SELECT user_id FROM project_members WHERE project_id = p.parent_project_id)
+                    OR u.id = (SELECT owner_id FROM projects WHERE id = p.parent_project_id)
+                    OR u.id = (SELECT sponsor_id FROM projects WHERE id = p.parent_project_id)
+                ))
+            )
+            AND u.organization_id = p.tenant_id
+            AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id))
+            AND u.active = 1
+            ORDER BY u.name ASC
+        `, [id, tenantId]);
 
         res.json({ success: true, data: members });
     } catch (err) {
@@ -761,10 +803,24 @@ exports.getMembers = async (req, res) => {
 exports.addMember = async (req, res) => {
     try {
         const { id } = req.params;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
         const { user_id, role = 'contributor', allocation_percentage = 100, hourly_billing_rate = 0 } = req.body;
 
         if (!user_id) {
             return res.status(400).json({ success: false, message: "User ID is required" });
+        }
+
+        const [projRows] = await db.execute("SELECT id, company_id FROM projects WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", [id, tenantId]);
+        if (projRows.length === 0) {
+            return res.status(404).json({ success: false, message: "Project not found" });
+        }
+
+        const [userValid] = await db.execute(`
+            SELECT id FROM users 
+            WHERE id = ? AND organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+        `, [user_id, tenantId, projRows[0].company_id, projRows[0].company_id]);
+        if (userValid.length === 0) {
+            return res.status(400).json({ success: false, message: "User does not belong to the project company" });
         }
 
         await db.execute(`
@@ -1315,7 +1371,29 @@ exports.getProjectReport = async (req, res) => {
             ORDER BY severity_score DESC LIMIT 4
         `, [id]);
 
-        // Variance
+        // Variance + Approved Project Expenses
+        let expenseSummary = { total_approved_expenses: 0, billable_expenses: 0, claim_count: 0 };
+        try {
+            const [expRows] = await db.execute(
+                `SELECT COUNT(DISTINCT ec.id) AS claim_count,
+                        COALESCE(SUM(eci.base_amount), 0) AS total_approved_expenses,
+                        COALESCE(SUM(CASE WHEN eci.is_billable = 1 THEN eci.base_amount ELSE 0 END), 0) AS billable_expenses
+                 FROM expense_claim_items eci
+                 JOIN expense_claims ec ON ec.id = eci.claim_id
+                 WHERE eci.project_id = ?
+                   AND ec.deleted_at IS NULL
+                   AND ec.status IN ('APPROVED', 'REIMBURSEMENT_PROCESSING', 'PAID')`,
+                [id]
+            );
+            if (expRows[0]) {
+                expenseSummary = {
+                    claim_count: Number(expRows[0].claim_count || 0),
+                    total_approved_expenses: Number(expRows[0].total_approved_expenses || 0),
+                    billable_expenses: Number(expRows[0].billable_expenses || 0)
+                };
+            }
+        } catch (_) {}
+
         const budgetVariance = Number(p.approved_budget) - Number(p.actual_cost);
         const budgetBurnPercent = Number(p.approved_budget) > 0 ? Math.round((Number(p.actual_cost) / Number(p.approved_budget)) * 100) : 0;
 
@@ -1329,6 +1407,7 @@ exports.getProjectReport = async (req, res) => {
                     variance: budgetVariance,
                     burnRate: budgetBurnPercent
                 },
+                expenseSummary,
                 taskBreakdown: tasks,
                 milestoneBreakdown: milestones,
                 topRisks

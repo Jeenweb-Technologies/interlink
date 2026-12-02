@@ -38,6 +38,7 @@ export default function ProjectReportView({ projectId }) {
 
     const p = report.project;
     const b = report.budgetSummary;
+    const exp = report.expenseSummary;
     const taskBreakdown = report.taskBreakdown || [];
     const milestoneBreakdown = report.milestoneBreakdown || [];
     const topRisks = report.topRisks || [];
@@ -79,6 +80,11 @@ export default function ProjectReportView({ projectId }) {
                     <p className={`text-xs font-semibold mt-1 ${b.variance < 0 ? "text-red-600" : "text-emerald-700"}`}>
                         Variance: ${b.variance?.toLocaleString()} ({b.burnRate}% consumed)
                     </p>
+                    {exp && exp.claim_count > 0 && (
+                        <p className="text-[11px] text-slate-600 mt-1">
+                            Approved Expenses: <span className="font-bold">${exp.total_approved_expenses.toLocaleString()}</span> ({exp.claim_count} claims, ${exp.billable_expenses.toLocaleString()} billable)
+                        </p>
+                    )}
                 </div>
 
                 <div className="bg-[#F8FAFC] border border-[#EDF2F7] rounded-xl p-4">

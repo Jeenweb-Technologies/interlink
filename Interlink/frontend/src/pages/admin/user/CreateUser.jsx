@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { createUserByAdmin } from "../../../api/authApi";
+import { createUserByAdmin, getAllUsers } from "../../../api/authApi";
 import { getUserTypes } from "../../../api/userTypeMasterApi";
 import { getDepartments } from "../../../api/departmentApi";
 import { getCompanies } from "../../../api/companyApi";
@@ -11,6 +11,7 @@ export default function CreateUser() {
     const [userTypes, setUserTypes] = useState([]);
     const [departments, setDepartments] = useState([]);
     const [companies, setCompanies] = useState([]);
+    const [managers, setManagers] = useState([]);
     const user = JSON.parse(localStorage.getItem("user") || "{}");
     const activeCompanyId = localStorage.getItem("active_company_id") || user.company_id || "1";
     const activeCompanyName = user.companies?.find(c => String(c.id) === String(activeCompanyId))?.name || "Active Workspace";
@@ -24,6 +25,8 @@ export default function CreateUser() {
         email: "",
         password: "",
         designation: "",
+        employeeCode: "",
+        managerId: "",
         userTypeId: "",
         departmentIds: [],
         departmentId: "",
@@ -75,6 +78,13 @@ export default function CreateUser() {
         loadUserTypes();
         loadDepartments();
         loadCompanies();
+        getAllUsers(false)
+            .then((res) => {
+                if (res.data?.success && Array.isArray(res.data.users)) {
+                    setManagers(res.data.users);
+                }
+            })
+            .catch(() => {});
     }, [activeCompanyId]);
 
     const handleToggleCompany = (companyId) => {
@@ -119,6 +129,8 @@ export default function CreateUser() {
             await createUserByAdmin({
                 ...newUserForm,
                 designation: newUserForm.designation ? newUserForm.designation.trim() : null,
+                employeeCode: newUserForm.employeeCode ? newUserForm.employeeCode.trim() : null,
+                managerId: newUserForm.managerId ? parseInt(newUserForm.managerId, 10) : null,
                 departmentIds: newUserForm.departmentIds.map((id) => parseInt(id, 10)),
                 departmentId: newUserForm.departmentIds[0] ? parseInt(newUserForm.departmentIds[0], 10) : null,
                 companyId: activeCompanyId,
@@ -131,6 +143,8 @@ export default function CreateUser() {
                 email: "",
                 password: "",
                 designation: "",
+                employeeCode: "",
+                managerId: "",
                 userTypeId: "",
                 departmentIds: [],
                 departmentId: "",
@@ -246,6 +260,31 @@ export default function CreateUser() {
                                     className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
                                     placeholder="e.g. Senior Software Engineer"
                                 />
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-slate-700 mb-1">Employee Code</label>
+                                <input
+                                    type="text"
+                                    value={newUserForm.employeeCode}
+                                    onChange={(e) => setNewUserForm({ ...newUserForm, employeeCode: e.target.value })}
+                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                    placeholder="e.g. EMP-1042"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-slate-700 mb-1">Reporting Manager</label>
+                                <select
+                                    value={newUserForm.managerId}
+                                    onChange={(e) => setNewUserForm({ ...newUserForm, managerId: e.target.value })}
+                                    className="block w-full px-3 py-2 border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                >
+                                    <option value="">No Reporting Manager</option>
+                                    {managers.map((m) => (
+                                        <option key={m.id} value={m.id}>
+                                            {m.name} {m.designation ? `(${m.designation})` : ""}
+                                        </option>
+                                    ))}
+                                </select>
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-slate-700 mb-1">User Group (Role)</label>
