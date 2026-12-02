@@ -29,6 +29,7 @@ const calendarRoutes = require("./routes/calendarRoutes.js");
 const reminderRoutes = require("./routes/reminderRoutes.js");
 const announcementRoutes = require("./routes/announcementRoutes.js");
 const pollRoutes = require("./routes/pollRoutes.js");
+const notificationRoutes = require("./routes/notificationRoutes.js");
 const knowledgeBaseRoutes = require("./routes/knowledgeBaseRoutes.js");
 const ticketRoutes = require("./routes/ticketRoutes.js");
 const expenseRoutes = require("./routes/expenseRoutes.js");
@@ -51,6 +52,7 @@ const { initCalendarTables } = require("./models/calendarModel.js");
 const { initReminderTables } = require("./models/reminderModel.js");
 const { initAnnouncementTables } = require("./models/announcementModel.js");
 const { initPollTables } = require("./models/pollModel.js");
+const { initNotificationTables } = require("./models/notificationModel.js");
 const { initKnowledgeBaseTables } = require("./models/knowledgeBaseModel.js");
 const { initTicketTables } = require("./models/ticketModel.js");
 const { initExpenseTables } = require("./models/expenseModel.js");
@@ -133,6 +135,7 @@ app.use(["/api/calendar", "/calendar"], calendarRoutes);
 app.use(["/api/reminders", "/reminders"], reminderRoutes);
 app.use(["/api/announcements", "/announcements"], announcementRoutes);
 app.use(["/api/polls", "/polls"], pollRoutes);
+app.use(["/api/notifications", "/notifications"], notificationRoutes);
 app.use(["/api/kb", "/kb"], knowledgeBaseRoutes);
 app.use(["/api/tickets", "/tickets"], ticketRoutes);
 app.use(["/api/expenses", "/expenses"], expenseRoutes);
@@ -195,6 +198,7 @@ const startServer = () => {
                         await initReminderTables();
                         await initAnnouncementTables();
                         await initPollTables();
+                        await initNotificationTables();
                         await initKnowledgeBaseTables();
                         await initTicketTables();
                         await initExpenseTables();
@@ -209,7 +213,7 @@ const startServer = () => {
                     }
                 } catch (dbInitErr) {
                     console.error("Database initialization warning:", dbInitErr.message);
-                    try { await db.execute("SET FOREIGN_KEY_CHECKS = 1"); } catch (_) {}
+                    try { await db.execute("SET FOREIGN_KEY_CHECKS = 1"); } catch (_) { }
                 }
             })();
         });

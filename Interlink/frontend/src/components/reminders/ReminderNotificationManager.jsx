@@ -46,7 +46,7 @@ const showDesktopNotification = (alertData) => {
         } else if (Notification.permission === "default") {
             Notification.requestPermission();
         }
-    } catch (_) {}
+    } catch (_) { }
 };
 
 export default function ReminderNotificationManager() {
@@ -106,6 +106,16 @@ export default function ReminderNotificationManager() {
             });
         });
 
+        socket.on("notification_created", (notif) => {
+            window.dispatchEvent(new CustomEvent("notification_updated", { detail: notif }));
+            if (notif && notif.type && notif.type !== "reminder" && notif.type !== "calendar_reminder") {
+                toast(notif.title || "New notification", {
+                    icon: notif.type.startsWith("calendar") ? "📅" : "🔔",
+                    duration: 4500
+                });
+            }
+        });
+
         return () => {
             socket.disconnect();
         };
@@ -135,7 +145,7 @@ export default function ReminderNotificationManager() {
                     }
                 });
             }
-        } catch (_) {}
+        } catch (_) { }
     }, [triggerAlert]);
 
     useEffect(() => {
@@ -195,78 +205,125 @@ export default function ReminderNotificationManager() {
     if (alerts.length === 0) return null;
 
     return (
-        <div className="fixed top-4 right-4 z-50 flex flex-col gap-3 max-w-sm w-full pointer-events-none select-none">
-            {alerts.map((alert) => (
-                <div
-                    key={alert.id}
-                    className="pointer-events-auto bg-white rounded-2xl border-2 border-rose-300 shadow-2xl p-4 flex flex-col gap-3 animate-in slide-in-from-top-4 duration-200 ring-4 ring-rose-100"
-                >
-                    {/* Header */}
-                    <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                            <span className="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
-                                <i className="fa-solid fa-bell animate-bounce text-sm"></i>
-                            </span>
-                            <div>
-                                <span className="text-[10px] font-black uppercase tracking-wider text-rose-600 block">
-                                    {alert.isEscalated ? "Escalated Reminder" : "Reminder Due"}
-                                </span>
-                                <h4
-                                    onClick={() => handleOpenReminder(alert)}
-                                    className="text-xs font-black text-slate-900 hover:text-blue-600 cursor-pointer line-clamp-1"
-                                    title="Click to view"
+        <div className="fixed top-4 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-full px-4 sm:px-0 pointer-events-none select-none">
+            {alerts.map((alert) => {
+                const isCalendar = alert.sourceType === "calendar";
+                const isEscalated = Boolean(alert.isEscalated);
+                const cleanTitle = (alert.title || "").replace(/^📅\s*/, "");
+
+                const accentBar = isEscalated
+                    ? "bg-rose-500"
+                    : isCalendar
+                    ? "bg-[#2878C7]"
+                    : "bg-indigo-500";
+
+                const iconBox = isEscalated
+                    ? "bg-rose-50 text-rose-600"
+                    : isCalendar
+                    ? "bg-blue-50 text-[#2878C7]"
+                    : "bg-indigo-50 text-indigo-600";
+
+                const eyebrowColor = isEscalated
+                    ? "text-rose-600"
+                    : isCalendar
+                    ? "text-[#2878C7]"
+                    : "text-slate-500";
+
+                const eyebrowLabel = isEscalated
+                    ? "Escalated Reminder"
+                    : isCalendar
+                    ? "Calendar Event"
+                    : "Reminder";
+
+                return (
+                    <div
+                        key={alert.id}
+                        className="pointer-events-auto relative bg-white/95 backdrop-blur-md rounded-xl border border-slate-200/90 shadow-xl shadow-slate-900/10 overflow-hidden animate-in slide-in-from-top-3 fade-in duration-200"
+                    >
+                        <div className={`absolute left-0 top-0 bottom-0 w-1 ${accentBar}`} />
+
+                        <div className="pl-4 pr-3.5 py-3 space-y-2.5">
+                            {/* Header */}
+                            <div className="flex items-start justify-between gap-2.5">
+                                <div className="flex items-start gap-2.5 min-w-0">
+                                    <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${iconBox}`}>
+                                        <i className={`fa-solid ${isEscalated ? "fa-triangle-exclamation" : isCalendar ? "fa-calendar-days" : "fa-bell"} text-sm`}></i>
+                                    </span>
+                                    <div className="min-w-0">
+                                        <span className={`text-[10px] font-bold uppercase tracking-wider block ${eyebrowColor}`}>
+                                            {eyebrowLabel}
+                                        </span>
+                                        <h4
+                                            onClick={() => handleOpenReminder(alert)}
+                                            className="text-xs font-bold text-slate-900 hover:text-[#2878C7] cursor-pointer truncate transition-colors"
+                                            title="Open details"
+                                        >
+                                            {cleanTitle}
+                                        </h4>
+                                    </div>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={() => handleDismiss(alert.id)}
+                                    className="text-slate-400 hover:text-slate-600 w-6 h-6 rounded-md flex items-center justify-center hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                                    title="Dismiss"
                                 >
-                                    {alert.title}
-                                </h4>
+                                    <i className="fa-solid fa-xmark text-xs"></i>
+                                </button>
+                            </div>
+
+                            {/* Description */}
+                            {alert.description && (
+                                <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">
+                                    {alert.description}
+                                </p>
+                            )}
+
+                            {/* Actions */}
+                            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                                <div className="flex items-center gap-1.5">
+                                    <span className="text-[10px] font-medium text-slate-400 mr-0.5">Snooze:</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleSnooze(alert.id, 15)}
+                                        className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition-colors cursor-pointer"
+                                        title="Snooze 15 minutes"
+                                    >
+                                        15m
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleSnooze(alert.id, 60)}
+                                        className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition-colors cursor-pointer"
+                                        title="Snooze 1 hour"
+                                    >
+                                        1h
+                                    </button>
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => handleOpenReminder(alert)}
+                                        className="px-2.5 py-1 rounded-md border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-semibold transition-colors cursor-pointer"
+                                    >
+                                        View
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleComplete(alert.id)}
+                                        className="px-2.5 py-1 rounded-md bg-[#17365D] hover:bg-[#102642] text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                    >
+                                        <i className="fa-solid fa-check text-[9px]"></i>
+                                        Done
+                                    </button>
+                                </div>
                             </div>
                         </div>
-
-                        <button
-                            onClick={() => handleDismiss(alert.id)}
-                            className="text-slate-400 hover:text-slate-600 w-6 h-6 rounded-lg flex items-center justify-center hover:bg-slate-100 transition-colors cursor-pointer"
-                            title="Dismiss notification"
-                        >
-                            <i className="fa-solid fa-xmark text-xs"></i>
-                        </button>
                     </div>
-
-                    {/* Description if present */}
-                    {alert.description && (
-                        <p className="text-[11px] text-slate-600 line-clamp-2 px-1">
-                            {alert.description}
-                        </p>
-                    )}
-
-                    {/* Footer Actions */}
-                    <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-100">
-                        <div className="flex items-center gap-1">
-                            <button
-                                onClick={() => handleSnooze(alert.id, 15)}
-                                className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer"
-                                title="Snooze for 15 minutes"
-                            >
-                                <i className="fa-regular fa-clock text-[9px]"></i>
-                                +15m
-                            </button>
-                            <button
-                                onClick={() => handleSnooze(alert.id, 60)}
-                                className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer"
-                                title="Snooze for 1 hour"
-                            >
-                                +1h
-                            </button>
-                        </div>
-
-                        <button
-                            onClick={() => handleComplete(alert.id)}
-                            className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold flex items-center gap-1 transition-all shadow-2xs cursor-pointer"
-                        >
-                            <i className="fa-solid fa-check text-[9px]"></i>
-                            Complete
-                        </button>
-                    </div>
-                </div>
-            ))}
+                );
+            })}
         </div>
     );
 }

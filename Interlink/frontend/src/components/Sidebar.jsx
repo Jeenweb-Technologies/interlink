@@ -8,6 +8,11 @@ import { getProjects } from "../api/projectApi";
 import { getTasks } from "../api/taskApi";
 import { getAnnouncementStats } from "../api/announcementApi";
 import { getPollStats } from "../api/pollApi";
+import {
+    getNotifications,
+    markNotificationRead,
+    markAllNotificationsRead
+} from "../api/notificationApi";
 import Footer from "./Footer";
 import GlobalAnnouncementBanner from "./announcements/GlobalAnnouncementBanner";
 
@@ -84,6 +89,9 @@ export function TopBar({ onMenuClick = () => {} }) {
 
     const [isProfileOpen, setIsProfileOpen] = useState(false);
     const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+    const [notifications, setNotifications] = useState([]);
+    const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+    const [loadingNotifications, setLoadingNotifications] = useState(false);
 
     // Search state
     const [searchQuery, setSearchQuery] = useState("");
@@ -115,6 +123,84 @@ export function TopBar({ onMenuClick = () => {} }) {
     );
     const [unackAnnouncementsCount, setUnackAnnouncementsCount] = useState(0);
     const [pendingPollsCount, setPendingPollsCount] = useState(0);
+
+    const fetchNotifications = useCallback(async () => {
+        if (!localStorage.getItem("token")) return;
+        setLoadingNotifications(true);
+        try {
+            const res = await getNotifications(25);
+            if (res.data?.success) {
+                setNotifications(res.data.data || []);
+                setUnreadNotifCount(res.data.unreadCount || 0);
+            }
+        } catch (_) {
+            // Silently ignore transient fetch errors in TopBar
+        } finally {
+            setLoadingNotifications(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchNotifications();
+    }, [fetchNotifications, location.pathname]);
+
+    useEffect(() => {
+        const handleNotifUpdate = () => fetchNotifications();
+        window.addEventListener("notification_updated", handleNotifUpdate);
+        return () => window.removeEventListener("notification_updated", handleNotifUpdate);
+    }, [fetchNotifications]);
+
+    const handleNotificationClick = async (notif) => {
+        if (!notif.is_read) {
+            try {
+                await markNotificationRead(notif.id);
+                setNotifications((prev) =>
+                    prev.map((n) => (n.id === notif.id ? { ...n, is_read: 1 } : n))
+                );
+                setUnreadNotifCount((c) => Math.max(0, c - 1));
+            } catch (_) {}
+        }
+        setIsNotificationOpen(false);
+        if (notif.deep_link) {
+            navigate(notif.deep_link);
+        }
+    };
+
+    const handleMarkAllRead = async () => {
+        try {
+            await markAllNotificationsRead();
+            setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+            setUnreadNotifCount(0);
+        } catch (_) {}
+    };
+
+    const formatRelativeTime = (ts) => {
+        if (!ts) return "";
+        const diffSec = Math.max(0, Math.floor((Date.now() - new Date(ts).getTime()) / 1000));
+        if (diffSec < 60) return "Just now";
+        if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+        if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+        return new Date(ts).toLocaleDateString([], { month: "short", day: "numeric" });
+    };
+
+    const getNotifIcon = (type) => {
+        switch (type) {
+            case "calendar_invite":
+                return { icon: "fa-solid fa-calendar-plus", cls: "bg-blue-100 text-blue-600" };
+            case "calendar_update":
+                return { icon: "fa-solid fa-calendar-day", cls: "bg-indigo-100 text-indigo-600" };
+            case "calendar_rsvp":
+                return { icon: "fa-solid fa-calendar-check", cls: "bg-emerald-100 text-emerald-600" };
+            case "calendar_share":
+                return { icon: "fa-solid fa-share-nodes", cls: "bg-teal-100 text-teal-600" };
+            case "calendar_reminder":
+                return { icon: "fa-solid fa-calendar-days", cls: "bg-rose-100 text-rose-600" };
+            case "reminder":
+                return { icon: "fa-solid fa-bell", cls: "bg-amber-100 text-amber-600" };
+            default:
+                return { icon: "fa-solid fa-circle-info", cls: "bg-slate-100 text-slate-600" };
+        }
+    };
 
     useEffect(() => {
         getAnnouncementStats()
@@ -888,76 +974,119 @@ export function TopBar({ onMenuClick = () => {} }) {
                 {/* Notification Bell with Badge */}
                 <div className="relative" ref={notificationRef}>
                     <button
-                        onClick={() => setIsNotificationOpen(!isNotificationOpen)}
+                        onClick={() => {
+                            const next = !isNotificationOpen;
+                            setIsNotificationOpen(next);
+                            if (next) fetchNotifications();
+                        }}
                         className="p-2 rounded-xl text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer focus:outline-none flex items-center justify-center"
                         title="Notifications"
                     >
-                        {/* Relative wrapper for bell icon and top-right notification counter */}
                         <div className="relative inline-flex items-center justify-center">
-                            {/* Outline Bell Icon in Dark Slate */}
                             <i className="fa-regular fa-bell text-xl text-slate-700"></i>
 
-                            {/* Solid Vibrant Red Circle Badge at Top-Right of Bell */}
-                            <span className="absolute -top-1.5 -right-2 w-4 h-4 bg-[#ef4444] text-white text-[10px] font-extrabold rounded-full flex items-center justify-center leading-none pointer-events-none shadow-xs">
-                                3
-                            </span>
+                            {unreadNotifCount > 0 && (
+                                <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 bg-[#ef4444] text-white text-[10px] font-extrabold rounded-full flex items-center justify-center leading-none pointer-events-none shadow-xs">
+                                    {unreadNotifCount > 99 ? "99+" : unreadNotifCount}
+                                </span>
+                            )}
                         </div>
                     </button>
 
-                    {/* Notification Dropdown (Temporary Preview) */}
+                    {/* Live Notification Dropdown */}
                     {isNotificationOpen && (
-                        <div className="absolute right-0 top-full mt-2 w-80 sm:w-88 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-50 origin-top-right animate-in fade-in slide-in-from-top-2 duration-150">
+                        <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-50 origin-top-right animate-in fade-in slide-in-from-top-2 duration-150">
                             <div className="px-4 pb-2.5 border-b border-slate-100 flex items-center justify-between">
                                 <div className="flex items-center gap-2">
                                     <span className="font-bold text-slate-800 text-sm">Notifications</span>
-                                    <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-bold">
-                                        3 New
-                                    </span>
+                                    {unreadNotifCount > 0 && (
+                                        <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-bold">
+                                            {unreadNotifCount} Unread
+                                        </span>
+                                    )}
                                 </div>
-                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-500">
-                                    Preview
-                                </span>
+                                {unreadNotifCount > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={handleMarkAllRead}
+                                        className="text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                                    >
+                                        Mark all read
+                                    </button>
+                                )}
                             </div>
 
-                            <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
-                                <div className="p-3 hover:bg-slate-50 transition-colors flex items-start gap-3">
-                                    <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center shrink-0 text-xs mt-0.5">
-                                        <i className="fa-solid fa-list-check"></i>
+                            <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                                {loadingNotifications && notifications.length === 0 ? (
+                                    <div className="py-8 text-center text-xs text-slate-400">
+                                        <i className="fa-solid fa-circle-notch fa-spin text-blue-500 mr-1.5"></i>
+                                        Loading notifications...
                                     </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-xs font-semibold text-slate-800 truncate">New task assigned</p>
-                                        <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">Prepare Q4 audit report for review</p>
-                                        <span className="text-[10px] text-slate-400 mt-1 block">10 mins ago</span>
+                                ) : notifications.length === 0 ? (
+                                    <div className="py-8 px-4 text-center text-xs text-slate-400 space-y-1">
+                                        <i className="fa-regular fa-bell-slash text-2xl text-slate-300 block mb-1"></i>
+                                        <p className="font-semibold text-slate-500">You're all caught up</p>
+                                        <p>Calendar invites, reminders, and shares appear here.</p>
                                     </div>
-                                </div>
-
-                                <div className="p-3 hover:bg-slate-50 transition-colors flex items-start gap-3">
-                                    <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0 text-xs mt-0.5">
-                                        <i className="fa-solid fa-diagram-project"></i>
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-xs font-semibold text-slate-800 truncate">Milestone achieved</p>
-                                        <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">Interlink v2.0 foundation deployed</p>
-                                        <span className="text-[10px] text-slate-400 mt-1 block">1 hour ago</span>
-                                    </div>
-                                </div>
-
-                                <div className="p-3 hover:bg-slate-50 transition-colors flex items-start gap-3">
-                                    <div className="w-8 h-8 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shrink-0 text-xs mt-0.5">
-                                        <i className="fa-solid fa-shield-halved"></i>
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-xs font-semibold text-slate-800 truncate">Device verification</p>
-                                        <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">Current device approved &amp; active</p>
-                                        <span className="text-[10px] text-slate-400 mt-1 block">Today</span>
-                                    </div>
-                                </div>
+                                ) : (
+                                    notifications.map((n) => {
+                                        const iconMeta = getNotifIcon(n.type);
+                                        return (
+                                            <div
+                                                key={n.id}
+                                                onClick={() => handleNotificationClick(n)}
+                                                className={`p-3 hover:bg-slate-50 transition-colors flex items-start gap-3 cursor-pointer ${
+                                                    !n.is_read ? "bg-blue-50/40" : ""
+                                                }`}
+                                            >
+                                                <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-xs mt-0.5 ${iconMeta.cls}`}>
+                                                    <i className={iconMeta.icon}></i>
+                                                </div>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <p className={`text-xs truncate ${!n.is_read ? "font-bold text-slate-900" : "font-semibold text-slate-700"}`}>
+                                                            {n.title}
+                                                        </p>
+                                                        {!n.is_read && (
+                                                            <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
+                                                        )}
+                                                    </div>
+                                                    {n.message && (
+                                                        <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
+                                                            {n.message}
+                                                        </p>
+                                                    )}
+                                                    <span className="text-[10px] text-slate-400 mt-1 block">
+                                                        {formatRelativeTime(n.created_at)}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })
+                                )}
                             </div>
 
-                            <div className="pt-2 px-4 border-t border-slate-100 text-center">
-                                <span className="text-[11px] text-slate-400">
-                                    Notification actions will be enabled in next update
-                                </span>
+                            <div className="pt-2 px-4 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsNotificationOpen(false);
+                                        navigate("/calendar");
+                                    }}
+                                    className="font-semibold text-slate-600 hover:text-blue-600 cursor-pointer"
+                                >
+                                    Calendar
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsNotificationOpen(false);
+                                        navigate("/reminders");
+                                    }}
+                                    className="font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                                >
+                                    Reminder Center &rarr;
+                                </button>
                             </div>
                         </div>
                     )}
