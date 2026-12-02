@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { io as socketIoClient } from "socket.io-client";
 import toast from "react-hot-toast";
 import {
     Folder,
@@ -52,7 +51,6 @@ import UploadDocumentModal from "../../components/documents/UploadDocumentModal"
 import {
     ClassificationBadge,
     PriorityBadge,
-    ScanBadge,
     DocLoadingSkeleton,
     DocEmptyState,
     DocErrorState,
@@ -63,16 +61,6 @@ import {
     formatBytes,
     getFileVisual
 } from "../../components/documents/docTokens";
-
-const getSocketBaseUrl = () => {
-    if (import.meta.env.VITE_API_URL) {
-        return import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "");
-    }
-    if (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
-        return "http://localhost:5000";
-    }
-    return "https://interlink.jeenhost.in";
-};
 
 export default function DocumentCenterPage() {
     const navigate = useNavigate();
@@ -248,35 +236,6 @@ export default function DocumentCenterPage() {
         }, 120);
         return () => clearTimeout(t);
     }, [loadContents]);
-
-    // Real-time malware scan status listener
-    useEffect(() => {
-        const token = localStorage.getItem("token");
-        if (!token) return;
-        const sock = socketIoClient(getSocketBaseUrl(), {
-            auth: { token },
-            transports: ["polling", "websocket"]
-        });
-        sock.on("doc_scan_updated", (payload) => {
-            setDocuments((prev) =>
-                prev.map((d) =>
-                    Number(d.id) === Number(payload.documentId)
-                        ? {
-                              ...d,
-                              scan_status: payload.scanStatus,
-                              status: payload.scanStatus === "infected" ? "quarantined" : "active"
-                          }
-                        : d
-                )
-            );
-            if (payload.scanStatus === "infected") {
-                toast.error("A document was quarantined by security scan.");
-            }
-        });
-        return () => {
-            sock.disconnect();
-        };
-    }, []);
 
     const handleSelectSpace = (spaceId) => {
         setViewMode("active");
@@ -1088,10 +1047,9 @@ export default function DocumentCenterPage() {
                                                 </div>
 
                                                 <div
-                                                    className="pt-2.5 border-t border-[#E2E8F0] flex items-center justify-between gap-2"
+                                                    className="pt-2.5 border-t border-[#E2E8F0] flex items-center justify-end gap-2"
                                                     onClick={(e) => e.stopPropagation()}
                                                 >
-                                                    <ScanBadge scanStatus={doc.scan_status} />
                                                     <div className="flex items-center gap-1">
                                                         <button
                                                             type="button"
@@ -1189,7 +1147,6 @@ export default function DocumentCenterPage() {
                                                 <th className="py-3 px-4">Document</th>
                                                 <th className="py-3 px-4">Classification</th>
                                                 <th className="py-3 px-4">Priority</th>
-                                                <th className="py-3 px-4">Scan</th>
                                                 <th className="py-3 px-4">Size</th>
                                                 <th className="py-3 px-4 text-right">Actions</th>
                                             </tr>
@@ -1212,9 +1169,6 @@ export default function DocumentCenterPage() {
                                                     </td>
                                                     <td className="py-3 px-4">
                                                         <PriorityBadge priority={doc.priority} />
-                                                    </td>
-                                                    <td className="py-3 px-4">
-                                                        <ScanBadge scanStatus={doc.scan_status} />
                                                     </td>
                                                     <td className="py-3 px-4 text-[#5B6573]">{formatBytes(doc.size_bytes)}</td>
                                                     <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
@@ -1388,7 +1342,6 @@ export default function DocumentCenterPage() {
                                 >
                                     <option value="store_no_preview">Store Safely (No Preview)</option>
                                     <option value="block_upload">Block Upload</option>
-                                    <option value="quarantine">Quarantine for Review</option>
                                 </select>
                             </div>
                             <div>

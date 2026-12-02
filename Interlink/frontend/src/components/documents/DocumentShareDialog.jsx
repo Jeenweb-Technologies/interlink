@@ -23,10 +23,8 @@ export default function DocumentShareDialog({ isOpen, onClose, documentItem, pol
     const [recipientEmail, setRecipientEmail] = useState("");
     const [expiryPreset, setExpiryPreset] = useState("7d");
     const [customExpiry, setCustomExpiry] = useState("");
-    const [password, setPassword] = useState("");
     const [requireOtpMfa, setRequireOtpMfa] = useState(true);
     const [allowDownload, setAllowDownload] = useState(false);
-    const [maxViews, setMaxViews] = useState("");
     const [createdSharePath, setCreatedSharePath] = useState("");
     const [saving, setSaving] = useState(false);
 
@@ -100,15 +98,12 @@ export default function DocumentShareDialog({ isOpen, onClose, documentItem, pol
                 recipientEmail: recipientEmail.trim() || null,
                 expiresAt: computeExpiryIso(),
                 requireOtpMfa,
-                password: password.trim() || null,
-                allowDownload,
-                maxViews: maxViews ? Number(maxViews) : null
+                allowDownload
             });
             const fullUrl = `${window.location.origin}${res.data.sharePath}`;
             setCreatedSharePath(fullUrl);
             toast.success("Authenticated share link created.");
             setRecipientEmail("");
-            setPassword("");
             loadSharing();
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to create share link.");
@@ -271,21 +266,6 @@ export default function DocumentShareDialog({ isOpen, onClose, documentItem, pol
                                     className="sm:col-span-2 px-3 py-2 text-xs rounded-xl border border-[#E2E8F0]"
                                 />
                             )}
-                            <input
-                                type="password"
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                                placeholder="Link password (optional)"
-                                className="px-3 py-2 text-xs rounded-xl border border-[#E2E8F0]"
-                            />
-                            <input
-                                type="number"
-                                min={1}
-                                value={maxViews}
-                                onChange={(e) => setMaxViews(e.target.value)}
-                                placeholder="Max views (optional)"
-                                className="px-3 py-2 text-xs rounded-xl border border-[#E2E8F0]"
-                            />
                         </div>
 
                         <div className="flex flex-wrap items-center gap-4 text-xs">
@@ -345,7 +325,7 @@ export default function DocumentShareDialog({ isOpen, onClose, documentItem, pol
                                             <span className="font-bold text-[#17212F] capitalize">{l.link_type.replace("_", " ")}</span>
                                             {l.recipient_email && <span className="text-[#5B6573]"> • {l.recipient_email}</span>}
                                             <div className="text-[11px] text-[#5B6573]">
-                                                Views: {l.view_count}{l.max_views ? `/${l.max_views}` : ""} • Expires:{" "}
+                                                Views: {l.view_count} • Expires:{" "}
                                                 {l.expires_at ? new Date(l.expires_at).toLocaleString() : "Never"}
                                                 {l.revoked_at ? " • REVOKED" : ""}
                                             </div>

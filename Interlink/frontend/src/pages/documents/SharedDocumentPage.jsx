@@ -19,15 +19,14 @@ export default function SharedDocumentPage() {
     const [doc, setDoc] = useState(null);
     const [shareCaps, setShareCaps] = useState({ allowDownload: false });
     const [errorState, setErrorState] = useState(null); // { code, message, documentId }
-    const [password, setPassword] = useState("");
     const [otp, setOtp] = useState("");
     const [otpRequested, setOtpRequested] = useState(false);
 
-    const resolveLink = useCallback(async (pwd = "") => {
+    const resolveLink = useCallback(async () => {
         try {
             setLoading(true);
             setErrorState(null);
-            const res = await accessSharedLink(token, pwd ? { password: pwd } : {});
+            const res = await accessSharedLink(token, {});
             setDoc(res.data?.document || null);
             setShareCaps(res.data?.shareCapabilities || { allowDownload: false });
         } catch (err) {
@@ -49,11 +48,6 @@ export default function SharedDocumentPage() {
         return () => clearTimeout(t);
     }, [resolveLink]);
 
-    const handlePasswordSubmit = (e) => {
-        e.preventDefault();
-        resolveLink(password);
-    };
-
     const handleSendMfa = async () => {
         if (!errorState?.documentId) return;
         try {
@@ -70,7 +64,7 @@ export default function SharedDocumentPage() {
         try {
             await verifyDocumentMfa(errorState.documentId, otp);
             toast.success("MFA verified.");
-            resolveLink(password);
+            resolveLink();
         } catch (err) {
             toast.error(err.response?.data?.message || "Invalid code.");
         }
@@ -97,30 +91,6 @@ export default function SharedDocumentPage() {
         return (
             <div className="p-6 bg-[#F6F8FB] min-h-full">
                 <DocLoadingSkeleton count={2} />
-            </div>
-        );
-    }
-
-    if (errorState?.code === "SHARE_PASSWORD_REQUIRED") {
-        return (
-            <div className="min-h-full bg-[#F6F8FB] p-6 flex items-center justify-center">
-                <form onSubmit={handlePasswordSubmit} className="bg-white rounded-2xl border border-[#E2E8F0] p-6 w-full max-w-md space-y-4">
-                    <div className="flex items-center gap-2 text-[#17365D]">
-                        <Lock className="w-5 h-5" />
-                        <h2 className="text-base font-bold">Password Protected Share</h2>
-                    </div>
-                    <input
-                        type="password"
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Enter share password"
-                        className="w-full px-3 py-2 text-xs rounded-xl border border-[#E2E8F0]"
-                    />
-                    <button type="submit" className="w-full py-2 rounded-xl bg-[#17365D] text-white text-xs font-bold cursor-pointer">
-                        Unlock Document
-                    </button>
-                </form>
             </div>
         );
     }

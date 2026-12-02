@@ -152,7 +152,7 @@ exports.searchAllRecords = async (req, res) => {
                         d.project_id, 'edms' AS source, 'document' AS entity_type
                  FROM documents d
                  JOIN doc_spaces s ON s.id = d.space_id
-                 WHERE d.deleted_at IS NULL AND d.status != 'quarantined'
+                 WHERE d.deleted_at IS NULL
                    AND d.organization_id = ? AND d.company_id = ?
                    AND (
                        ? = 1 OR d.owner_id = ?

@@ -1,5 +1,5 @@
-import { ShieldAlert, Lock, TriangleAlert, FolderOpen, RotateCw } from "lucide-react";
-import { CLASSIFICATION_CONFIG, PRIORITY_CONFIG, SCAN_STATUS_CONFIG } from "./docTokens";
+import { Lock, TriangleAlert, FolderOpen, RotateCw } from "lucide-react";
+import { CLASSIFICATION_CONFIG, PRIORITY_CONFIG } from "./docTokens";
 
 export function ClassificationBadge({ level = "internal" }) {
     const cfg = CLASSIFICATION_CONFIG[level] || CLASSIFICATION_CONFIG.internal;
@@ -15,16 +15,6 @@ export function PriorityBadge({ priority = "medium" }) {
     const cfg = PRIORITY_CONFIG[priority] || PRIORITY_CONFIG.medium;
     return (
         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${cfg.bg} ${cfg.text} ${cfg.border}`}>
-            {cfg.label}
-        </span>
-    );
-}
-
-export function ScanBadge({ scanStatus = "clean" }) {
-    const cfg = SCAN_STATUS_CONFIG[scanStatus] || SCAN_STATUS_CONFIG.clean;
-    return (
-        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${cfg.bg} ${cfg.text} ${cfg.border}`}>
-            {scanStatus === "infected" && <ShieldAlert className="w-3 h-3" />}
             {cfg.label}
         </span>
     );

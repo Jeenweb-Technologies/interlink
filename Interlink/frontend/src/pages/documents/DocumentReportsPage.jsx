@@ -1,11 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import toast from "react-hot-toast";
 import {
     ArrowLeft,
     BarChart3,
-    Download,
-    FileJson,
     HardDrive,
     History,
     Share2,
@@ -101,43 +98,6 @@ export default function DocumentReportsPage() {
         return Object.keys(rows[0]).filter((k) => k !== "sha256_hash");
     }, [rows]);
 
-    const handleExportCsv = () => {
-        if (!rows.length) {
-            toast.error("No report rows to export.");
-            return;
-        }
-        const escapeCell = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
-        const csv = [
-            columns.map(escapeCell).join(","),
-            ...rows.map((r) => columns.map((c) => escapeCell(r[c])).join(","))
-        ].join("\n");
-        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `edms-report-${activeReport}-${new Date().toISOString().slice(0, 10)}.csv`;
-        link.click();
-        URL.revokeObjectURL(url);
-        toast.success("CSV report exported.");
-    };
-
-    const handleExportJson = () => {
-        if (!rows.length) {
-            toast.error("No report rows to export.");
-            return;
-        }
-        const blob = new Blob([JSON.stringify({ reportType: activeReport, summary, rows }, null, 2)], {
-            type: "application/json"
-        });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `edms-report-${activeReport}-${new Date().toISOString().slice(0, 10)}.json`;
-        link.click();
-        URL.revokeObjectURL(url);
-        toast.success("JSON report exported.");
-    };
-
     if (permissionDenied) {
         return (
             <div className="min-h-screen bg-[#F6F8FB] p-6">
@@ -171,7 +131,7 @@ export default function DocumentReportsPage() {
                             <h1 className="text-lg sm:text-xl font-bold text-[#17212F]">Enterprise Document Reports</h1>
                         </div>
                         <p className="text-xs text-[#5B6573] mt-1">
-                            Compliance, governance, storage consumption, and security incident analytics with CSV &amp; JSON export.
+                            Compliance, governance, storage consumption, and security incident analytics.
                         </p>
                     </div>
                 </div>
@@ -190,22 +150,6 @@ export default function DocumentReportsPage() {
                         className="px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer"
                     >
                         DLP Alerts
-                    </button>
-                    <button
-                        type="button"
-                        onClick={handleExportCsv}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#2878C7] hover:bg-[#17365D] text-white text-xs font-bold cursor-pointer"
-                    >
-                        <Download className="w-3.5 h-3.5" />
-                        CSV
-                    </button>
-                    <button
-                        type="button"
-                        onClick={handleExportJson}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-[#17212F] text-xs font-bold cursor-pointer"
-                    >
-                        <FileJson className="w-3.5 h-3.5 text-[#2878C7]" />
-                        JSON
                     </button>
                 </div>
             </div>

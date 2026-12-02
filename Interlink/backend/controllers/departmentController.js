@@ -194,9 +194,14 @@ const deleteDepartmentController = async (req, res) => {
 const toggleDepartmentStatusController = async (req, res) => {
     try {
         const { id } = req.params;
-        const { status } = req.body;
+        const { currentStatus, status } = req.body || {};
 
-        const updated = await toggleDepartmentStatus(id, status);
+        const before = await getDepartmentById(id);
+        if (!before) {
+            return res.status(404).json({ success: false, message: "Department not found" });
+        }
+
+        const updated = await toggleDepartmentStatus(id, currentStatus || status || before.status);
 
         const adminDeviceId = req.headers['x-device-id'] || req.headers['device-id'] || 'Unknown';
         try {

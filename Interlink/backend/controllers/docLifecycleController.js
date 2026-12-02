@@ -9,7 +9,7 @@ const { getDocumentById, getQuotaSummary } = require("../models/documentModel.js
 const { isDocumentUnderLegalHold } = require("../models/docLifecycleModel.js");
 const { resolveEffectiveDocumentPermissions } = require("../services/docPermissionService.js");
 const { storeTempFileInVault, readVaultBuffer } = require("../services/vaultStorageService.js");
-const { evaluateUploadPolicy, quickInspectTempFile, scanVaultVersion } = require("../services/malwareScanService.js");
+const { evaluateUploadPolicy } = require("../services/docUploadPolicyService.js");
 const { cleanupTempFiles } = require("../middleware/docUploadMiddleware.js");
 const { runDocumentGovernanceSweep } = require("../services/docGovernanceSweepService.js");
 const { recordDocAuditEvent } = require("../services/docAuditService.js");
@@ -144,12 +144,6 @@ exports.uploadNewVersionHandler = async (req, res) => {
             return res.status(413).json({ success: false, message: "Tenant storage quota exceeded." });
         }
 
-        const sigCheck = await quickInspectTempFile(file.path, file.originalname);
-        if (!sigCheck.ok) {
-            cleanupTempFiles([file]);
-            return res.status(400).json({ success: false, message: sigCheck.reason });
-        }
-
         const vaultObj = await storeTempFileInVault({
             tempFilePath: file.path,
             organizationId: ctx.organizationId,
@@ -165,7 +159,7 @@ exports.uploadNewVersionHandler = async (req, res) => {
                 (organization_id, company_id, document_id, version_number, storage_key, original_filename,
                  mime_type, extension, size_bytes, sha256_hash, is_encrypted, is_preview_supported,
                  scan_status, revision_notes, uploaded_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 ctx.organizationId,
                 ctx.companyId,
@@ -177,8 +171,9 @@ exports.uploadNewVersionHandler = async (req, res) => {
                 evalRes.extension,
                 vaultObj.sizeBytes,
                 vaultObj.sha256Hash,
-                vaultObj.isEncrypted ? 1 : 0,
+                0,
                 evalRes.isPreviewSupported ? 1 : 0,
+                evalRes.isPreviewSupported ? "clean" : "unsupported",
                 revisionNotes,
                 ctx.userId
             ]
@@ -192,18 +187,6 @@ exports.uploadNewVersionHandler = async (req, res) => {
         await db.execute(`UPDATE doc_spaces SET used_bytes = used_bytes + ? WHERE id = ?`, [
             vaultObj.sizeBytes,
             doc.space_id
-        ]);
-
-        const scanOutcome = await scanVaultVersion({
-            storageKey: vaultObj.storageKey,
-            extension: evalRes.extension,
-            isPreviewSupported: evalRes.isPreviewSupported,
-            unsupportedMode: evalRes.unsupportedMode
-        });
-        await db.execute(`UPDATE document_versions SET scan_status = ?, scan_detail = ? WHERE id = ?`, [
-            scanOutcome.scanStatus,
-            scanOutcome.detail,
-            newVersionId
         ]);
 
         await createAuditLog(
@@ -230,14 +213,13 @@ exports.uploadNewVersionHandler = async (req, res) => {
             outcome: "success",
             ipAddress: req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.ip || "",
             deviceId: ctx.deviceId,
-            metadata: { previousVersion: doc.version_number, newVersion: nextVer, scanStatus: scanOutcome.scanStatus }
+            metadata: { previousVersion: doc.version_number, newVersion: nextVer, isPreviewSupported: evalRes.isPreviewSupported }
         });
 
         return res.status(201).json({
             success: true,
             versionId: newVersionId,
             versionNumber: nextVer,
-            scanStatus: scanOutcome.scanStatus,
             message: `Uploaded version v${nextVer}.`
         });
     } catch (err) {
@@ -322,10 +304,6 @@ exports.restoreDocumentVersionHandler = async (req, res) => {
         if (targetRows.length === 0) return res.status(404).json({ success: false, message: "Version not found." });
         const target = targetRows[0];
 
-        if (target.scan_status === "infected") {
-            return res.status(423).json({ success: false, message: "Cannot restore a quarantined version." });
-        }
-
         const nextVer = computeNextVersion(doc.version_number, false);
         const [insRes] = await db.execute(
             `INSERT INTO document_versions
@@ -344,7 +322,7 @@ exports.restoreDocumentVersionHandler = async (req, res) => {
                 target.extension,
                 target.size_bytes,
                 target.sha256_hash,
-                target.is_encrypted,
+                0,
                 target.is_preview_supported,
                 target.scan_status,
                 target.scan_detail,

@@ -189,7 +189,8 @@ export default function DepartmentMaster() {
         try {
             const res = await toggleDepartmentStatus(dept.id, dept.status);
             if (res.data?.success) {
-                toast.success(`Department ${dept.department_name} is now ${nextStatus}`);
+                const updatedStatus = res.data?.department?.status || res.data?.data?.status || nextStatus;
+                toast.success(`Department ${dept.department_name} is now ${updatedStatus}`);
                 await fetchDepartmentList();
             }
         } catch (err) {
