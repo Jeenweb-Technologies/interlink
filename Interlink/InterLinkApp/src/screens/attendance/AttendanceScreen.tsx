@@ -41,6 +41,7 @@ import {
 import { AppHeader } from '../../components/common/AppHeader';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { NoPermissionView } from '../../components/common/NoPermissionView';
+import { DateTimePickerField } from '../../components/common/DateTimePickerField';
 import { useAuthStore } from '../../store/authStore';
 import { usePermissionStore } from '../../store/permissionStore';
 import { fetchDepartments, DepartmentItem } from '../../api/masterApi';
@@ -1355,34 +1356,36 @@ export const AttendanceScreen: React.FC = () => {
             </View>
 
             <ScrollView style={styles.modalBodyScroll} showsVerticalScrollIndicator={false}>
-              <Text style={styles.inputLabel}>Work Date (YYYY-MM-DD) *</Text>
-              <TextInput
-                style={styles.textInput}
+              <DateTimePickerField
+                label="Work Date *"
+                labelStyle={styles.inputLabel}
+                mode="date"
                 value={adjDate}
-                onChangeText={setAdjDate}
-                placeholder="2026-11-27"
-                placeholderTextColor="#94A3B8"
+                onChange={setAdjDate}
+                placeholder="YYYY-MM-DD"
               />
 
               <View style={styles.inputRow}>
                 <View style={styles.inputCol}>
-                  <Text style={styles.inputLabel}>Requested In Time *</Text>
-                  <TextInput
-                    style={styles.textInput}
+                  <DateTimePickerField
+                    label="Requested In Time *"
+                    labelStyle={styles.inputLabel}
+                    mode="time"
                     value={adjInTime}
-                    onChangeText={setAdjInTime}
+                    onChange={setAdjInTime}
                     placeholder="09:00"
-                    placeholderTextColor="#94A3B8"
+                    containerStyle={{ marginBottom: 0 }}
                   />
                 </View>
                 <View style={styles.inputCol}>
-                  <Text style={styles.inputLabel}>Requested Out Time *</Text>
-                  <TextInput
-                    style={styles.textInput}
+                  <DateTimePickerField
+                    label="Requested Out Time *"
+                    labelStyle={styles.inputLabel}
+                    mode="time"
                     value={adjOutTime}
-                    onChangeText={setAdjOutTime}
+                    onChange={setAdjOutTime}
                     placeholder="18:00"
-                    placeholderTextColor="#94A3B8"
+                    containerStyle={{ marginBottom: 0 }}
                   />
                 </View>
               </View>

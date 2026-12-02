@@ -3,14 +3,14 @@ import { Platform } from 'react-native';
 import { getDeviceId } from '../utils/device';
 
 // Default development API host (10.0.2.2 for Android emulator, localhost for iOS simulator)
-// export const DEFAULT_API_BASE_URL = Platform.select({
-//   // android: 'http://10.0.2.2:5001/api',
-//   android: 'http://192.168.1.10:5001/api',
-//   // ios: 'http://192.168.1.10:5001/api',
-//   ios: 'http://localhost:5001/api',
-//   default: 'http://localhost:5001/api',
-// });
-export const DEFAULT_API_BASE_URL = 'https://interlink.jeenhost.in/api';
+export const DEFAULT_API_BASE_URL = Platform.select({
+  // android: 'http://10.0.2.2:5001/api',
+  android: 'http://192.168.1.10:5001/api',
+  // ios: 'http://192.168.1.10:5001/api',
+  ios: 'http://localhost:5001/api',
+  default: 'http://localhost:5001/api',
+});
+//export const DEFAULT_API_BASE_URL = 'https://interlink.jeenhost.in/api';
 
 const TOKEN_KEY = '@interlink_token';
 const COMPANY_ID_KEY = '@interlink_active_company_id';

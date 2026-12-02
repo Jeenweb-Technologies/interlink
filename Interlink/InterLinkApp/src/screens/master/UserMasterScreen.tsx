@@ -42,6 +42,7 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { AppHeader } from '../../components/common/AppHeader';
+import { DateTimePickerField } from '../../components/common/DateTimePickerField';
 import { NoPermissionView } from '../../components/common/NoPermissionView';
 import { useAuthStore } from '../../store/authStore';
 import { usePermissionStore } from '../../store/permissionStore';
@@ -1239,13 +1240,12 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
                 containerStyle={styles.formInput}
               />
 
-              <Input
+              <DateTimePickerField
                 label="Date of Join"
-                placeholder="YYYY-MM-DD"
+                mode="date"
                 value={form.dateOfJoin}
-                onChangeText={(text) => setForm((prev) => ({ ...prev, dateOfJoin: text }))}
-                leftIcon={<Calendar size={16} color={theme.colors.textMuted} />}
-                dark={false}
+                onChange={(text) => setForm((prev) => ({ ...prev, dateOfJoin: text }))}
+                placeholder="YYYY-MM-DD"
                 containerStyle={styles.formInput}
               />
 

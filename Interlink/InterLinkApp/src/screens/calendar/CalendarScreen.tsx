@@ -44,6 +44,7 @@ import {
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppHeader } from '../../components/common/AppHeader';
+import { DateTimePickerField } from '../../components/common/DateTimePickerField';
 import { theme } from '../../constants/theme';
 import { useAuthStore } from '../../store/authStore';
 import {
@@ -1420,25 +1421,27 @@ export const CalendarScreen: React.FC = () => {
                 {/* Date & Time Rows */}
                 <View style={styles.dateTimeGrid}>
                   <View style={styles.dateTimeCol}>
-                    <Text style={styles.fieldLabel}>Start Date (YYYY-MM-DD)</Text>
-                    <TextInput
-                      style={styles.fieldInput}
-                      placeholder="2026-11-27"
-                      placeholderTextColor="#94A3B8"
+                    <DateTimePickerField
+                      label="Start Date"
+                      labelStyle={styles.fieldLabel}
+                      mode="date"
                       value={eventStartDate}
-                      onChangeText={setEventStartDate}
+                      onChange={setEventStartDate}
+                      placeholder="YYYY-MM-DD"
+                      containerStyle={{ marginBottom: 0 }}
                     />
                   </View>
 
                   {!eventIsAllDay && (
                     <View style={styles.dateTimeCol}>
-                      <Text style={styles.fieldLabel}>Start Time (HH:mm)</Text>
-                      <TextInput
-                        style={styles.fieldInput}
-                        placeholder="09:00"
-                        placeholderTextColor="#94A3B8"
+                      <DateTimePickerField
+                        label="Start Time"
+                        labelStyle={styles.fieldLabel}
+                        mode="time"
                         value={eventStartTime}
-                        onChangeText={setEventStartTime}
+                        onChange={setEventStartTime}
+                        placeholder="HH:mm"
+                        containerStyle={{ marginBottom: 0 }}
                       />
                     </View>
                   )}
@@ -1446,25 +1449,27 @@ export const CalendarScreen: React.FC = () => {
 
                 <View style={styles.dateTimeGrid}>
                   <View style={styles.dateTimeCol}>
-                    <Text style={styles.fieldLabel}>End Date (YYYY-MM-DD)</Text>
-                    <TextInput
-                      style={styles.fieldInput}
-                      placeholder="2026-11-27"
-                      placeholderTextColor="#94A3B8"
+                    <DateTimePickerField
+                      label="End Date"
+                      labelStyle={styles.fieldLabel}
+                      mode="date"
                       value={eventEndDate}
-                      onChangeText={setEventEndDate}
+                      onChange={setEventEndDate}
+                      placeholder="YYYY-MM-DD"
+                      containerStyle={{ marginBottom: 0 }}
                     />
                   </View>
 
                   {!eventIsAllDay && (
                     <View style={styles.dateTimeCol}>
-                      <Text style={styles.fieldLabel}>End Time (HH:mm)</Text>
-                      <TextInput
-                        style={styles.fieldInput}
-                        placeholder="10:00"
-                        placeholderTextColor="#94A3B8"
+                      <DateTimePickerField
+                        label="End Time"
+                        labelStyle={styles.fieldLabel}
+                        mode="time"
                         value={eventEndTime}
-                        onChangeText={setEventEndTime}
+                        onChange={setEventEndTime}
+                        placeholder="HH:mm"
+                        containerStyle={{ marginBottom: 0 }}
                       />
                     </View>
                   )}

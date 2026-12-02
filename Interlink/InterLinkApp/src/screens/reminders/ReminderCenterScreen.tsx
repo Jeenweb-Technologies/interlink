@@ -35,6 +35,7 @@ import {
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppHeader } from '../../components/common/AppHeader';
+import { DateTimePickerField } from '../../components/common/DateTimePickerField';
 import { theme } from '../../constants/theme';
 import {
   getReminders,
@@ -822,24 +823,26 @@ export const ReminderCenterScreen: React.FC = () => {
               {/* Date & Time Input Grid */}
               <View style={styles.gridRow}>
                 <View style={styles.gridCol}>
-                  <Text style={styles.formLabel}>Trigger Date (YYYY-MM-DD)</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="2026-11-27"
-                    placeholderTextColor="#94A3B8"
+                  <DateTimePickerField
+                    label="Trigger Date"
+                    labelStyle={styles.formLabel}
+                    mode="date"
                     value={newTriggerDate}
-                    onChangeText={setNewTriggerDate}
+                    onChange={setNewTriggerDate}
+                    placeholder="YYYY-MM-DD"
+                    containerStyle={{ marginBottom: 0 }}
                   />
                 </View>
 
                 <View style={styles.gridCol}>
-                  <Text style={styles.formLabel}>Trigger Time (HH:mm)</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="10:00"
-                    placeholderTextColor="#94A3B8"
+                  <DateTimePickerField
+                    label="Trigger Time"
+                    labelStyle={styles.formLabel}
+                    mode="time"
                     value={newTriggerTime}
-                    onChangeText={setNewTriggerTime}
+                    onChange={setNewTriggerTime}
+                    placeholder="HH:mm"
+                    containerStyle={{ marginBottom: 0 }}
                   />
                 </View>
               </View>

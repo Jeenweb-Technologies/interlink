@@ -21,15 +21,24 @@ import { AttendanceScreen } from '../screens/attendance/AttendanceScreen';
 import { TimesheetsScreen } from '../screens/timesheets/TimesheetsScreen';
 import { CalendarScreen } from '../screens/calendar/CalendarScreen';
 import { ReminderCenterScreen } from '../screens/reminders/ReminderCenterScreen';
+import { SuperAdminScreen } from '../screens/superadmin/SuperAdminScreen';
 import { RootStackParamList } from './types';
 import { InterlinkLogo } from '../components/common/InterlinkLogo';
 import { theme } from '../constants/theme';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
+const isSuperAdminRole = (role?: string): boolean => {
+  if (!role) return false;
+  const r = role.toLowerCase().trim();
+  return r === 'super_admin' || r === 'super admin' || r === 'developer';
+};
+
 export const RootNavigator: React.FC = () => {
-  const { isAuthenticated, isInitializing } = useAuthStore();
+  const { isAuthenticated, user, isInitializing } = useAuthStore();
   const [splashVisible, setSplashVisible] = useState(true);
+
+  const isSuperAdmin = isSuperAdminRole(user?.role);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -53,9 +62,102 @@ export const RootNavigator: React.FC = () => {
     );
   }
 
+  const renderCommonScreens = () => (
+    <>
+      <Stack.Screen
+        name="ProjectsScreen"
+        component={ProjectsScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="TasksScreen"
+        component={TasksScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="NotesScratchpadScreen"
+        component={NotesScratchpadScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="TaskKanbanScreen"
+        component={TaskKanbanScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="TaskCalendarScreen"
+        component={TaskCalendarScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="TaskGanttScreen"
+        component={TaskGanttScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="TaskManagementListScreen"
+        component={TaskManagementListScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="ProjectDurationLogScreen"
+        component={ProjectDurationLogScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="TeamWorkloadScreen"
+        component={TeamWorkloadScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="ProjectDetailScreen"
+        component={ProjectDetailScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="EditProfileScreen"
+        component={EditProfileScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="MeetingsScreen"
+        component={MeetingsScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="AttendanceScreen"
+        component={AttendanceScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="TimesheetsScreen"
+        component={TimesheetsScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="CalendarScreen"
+        component={CalendarScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="ReminderCenterScreen"
+        component={ReminderCenterScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="AddMenuScreen"
+        component={AddMenuScreen}
+        options={{
+          animation: 'slide_from_bottom',
+        }}
+      />
+    </>
+  );
+
   return (
     <Stack.Navigator
-      initialRouteName={!isAuthenticated ? 'Auth' : 'Main'}
+      key={!isAuthenticated ? 'auth-stack' : isSuperAdmin ? 'superadmin-stack' : 'user-stack'}
+      initialRouteName={!isAuthenticated ? 'Auth' : isSuperAdmin ? 'SuperAdminScreen' : 'Main'}
       screenOptions={{
         headerShown: false,
         animation: 'fade',
@@ -63,96 +165,16 @@ export const RootNavigator: React.FC = () => {
     >
       {!isAuthenticated ? (
         <Stack.Screen name="Auth" component={AuthNavigator} />
+      ) : isSuperAdmin ? (
+        <>
+          <Stack.Screen name="SuperAdminScreen" component={SuperAdminScreen} />
+          <Stack.Screen name="Main" component={MainTabNavigator} />
+          {renderCommonScreens()}
+        </>
       ) : (
         <>
           <Stack.Screen name="Main" component={MainTabNavigator} />
-          <Stack.Screen
-            name="ProjectsScreen"
-            component={ProjectsScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="TasksScreen"
-            component={TasksScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="NotesScratchpadScreen"
-            component={NotesScratchpadScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="TaskKanbanScreen"
-            component={TaskKanbanScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="TaskCalendarScreen"
-            component={TaskCalendarScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="TaskGanttScreen"
-            component={TaskGanttScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="TaskManagementListScreen"
-            component={TaskManagementListScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="ProjectDurationLogScreen"
-            component={ProjectDurationLogScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="TeamWorkloadScreen"
-            component={TeamWorkloadScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="ProjectDetailScreen"
-            component={ProjectDetailScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="EditProfileScreen"
-            component={EditProfileScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="MeetingsScreen"
-            component={MeetingsScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="AttendanceScreen"
-            component={AttendanceScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="TimesheetsScreen"
-            component={TimesheetsScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="CalendarScreen"
-            component={CalendarScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="ReminderCenterScreen"
-            component={ReminderCenterScreen}
-            options={{ animation: 'slide_from_right' }}
-          />
-          <Stack.Screen
-            name="AddMenuScreen"
-            component={AddMenuScreen}
-            options={{
-              animation: 'slide_from_bottom',
-            }}
-          />
+          {renderCommonScreens()}
         </>
       )}
     </Stack.Navigator>

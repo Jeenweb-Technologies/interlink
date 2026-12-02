@@ -41,6 +41,7 @@ import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { NoPermissionView } from '../../components/common/NoPermissionView';
 import { usePermissionStore } from '../../store/permissionStore';
 import { AppHeader } from '../../components/common/AppHeader';
+import { DateTimePickerField } from '../../components/common/DateTimePickerField';
 import {
   fetchProjects,
   createProjectApi,
@@ -1153,23 +1154,25 @@ export const ProjectsScreen: React.FC = () => {
               {/* Dates */}
               <View style={styles.formRow}>
                 <View style={[styles.formGroup, styles.formHalf]}>
-                  <Text style={styles.formLabel}>Start Date</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor="#94A3B8"
+                  <DateTimePickerField
+                    label="Start Date"
+                    labelStyle={styles.formLabel}
+                    mode="date"
                     value={startDate}
-                    onChangeText={setStartDate}
+                    onChange={setStartDate}
+                    placeholder="YYYY-MM-DD"
+                    containerStyle={{ marginBottom: 0 }}
                   />
                 </View>
                 <View style={[styles.formGroup, styles.formHalf]}>
-                  <Text style={styles.formLabel}>End Date</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor="#94A3B8"
+                  <DateTimePickerField
+                    label="End Date"
+                    labelStyle={styles.formLabel}
+                    mode="date"
                     value={endDate}
-                    onChangeText={setEndDate}
+                    onChange={setEndDate}
+                    placeholder="YYYY-MM-DD"
+                    containerStyle={{ marginBottom: 0 }}
                   />
                 </View>
               </View>
@@ -1410,23 +1413,25 @@ export const ProjectsScreen: React.FC = () => {
               {/* Dates */}
               <View style={styles.formRow}>
                 <View style={[styles.formGroup, styles.formHalf]}>
-                  <Text style={styles.formLabel}>Start Date</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor="#94A3B8"
+                  <DateTimePickerField
+                    label="Start Date"
+                    labelStyle={styles.formLabel}
+                    mode="date"
                     value={editStartDate}
-                    onChangeText={setEditStartDate}
+                    onChange={setEditStartDate}
+                    placeholder="YYYY-MM-DD"
+                    containerStyle={{ marginBottom: 0 }}
                   />
                 </View>
                 <View style={[styles.formGroup, styles.formHalf]}>
-                  <Text style={styles.formLabel}>End Date</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor="#94A3B8"
+                  <DateTimePickerField
+                    label="End Date"
+                    labelStyle={styles.formLabel}
+                    mode="date"
                     value={editEndDate}
-                    onChangeText={setEditEndDate}
+                    onChange={setEditEndDate}
+                    placeholder="YYYY-MM-DD"
+                    containerStyle={{ marginBottom: 0 }}
                   />
                 </View>
               </View>

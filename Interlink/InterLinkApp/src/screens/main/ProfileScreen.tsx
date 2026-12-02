@@ -19,6 +19,7 @@ import {
   LogOut,
   Pencil,
   Building,
+  ChevronRight,
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { useAuthStore } from '../../store/authStore';
@@ -71,12 +72,21 @@ export const ProfileScreen: React.FC = () => {
   const roleDisplay =
     user?.role === 'admin'
       ? 'Administrator'
+      : user?.role === 'super_admin' || user?.role === 'super admin' || user?.role === 'developer'
+      ? 'Platform Developer / Super Admin'
       : user?.role
       ? user.role.charAt(0).toUpperCase() + user.role.slice(1)
       : 'Member';
 
+  const isSuperAdmin = Boolean(
+    user?.role &&
+      ['super_admin', 'super admin', 'developer'].includes(user.role.toLowerCase().trim())
+  );
+
   const roleBadgeText =
-    user?.role === 'admin'
+    isSuperAdmin
+      ? 'SUPER ADMIN'
+      : user?.role === 'admin'
       ? 'ADMINISTRATOR'
       : user?.role
       ? user.role.toUpperCase()
@@ -134,6 +144,26 @@ export const ProfileScreen: React.FC = () => {
                 </View>
               </View>
             </View>
+
+            {/* Platform Control Link for Super Admin */}
+            {isSuperAdmin && (
+              <TouchableOpacity
+                style={styles.devConsolePillBtn}
+                onPress={() => navigation.navigate('SuperAdminScreen')}
+                activeOpacity={0.8}
+              >
+                <View style={styles.devConsolePillLeft}>
+                  <View style={styles.devConsolePillIconWrap}>
+                    <Shield size={18} color="#FFFFFF" />
+                  </View>
+                  <View style={styles.devConsolePillTextCol}>
+                    <Text style={styles.devConsolePillTitle}>Developer Console</Text>
+                    <Text style={styles.devConsolePillSub}>Platform tenant provisioning & governance</Text>
+                  </View>
+                </View>
+                <ChevronRight size={18} color="#94A3B8" />
+              </TouchableOpacity>
+            )}
 
             {/* Personal Information Header: Left Title, Right Edit */}
             <View style={styles.personalInfoHeader}>
@@ -485,6 +515,45 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: '#E2E8F0',
     marginVertical: 10,
+  },
+  devConsolePillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#0F172A',
+    borderRadius: 16,
+    padding: 14,
+    marginTop: 10,
+    marginBottom: 4,
+    borderWidth: 1,
+    borderColor: '#1E293B',
+  },
+  devConsolePillLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  devConsolePillIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#2563EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  devConsolePillTextCol: {
+    flex: 1,
+  },
+  devConsolePillTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  devConsolePillSub: {
+    fontSize: 11,
+    color: '#94A3B8',
+    marginTop: 2,
   },
   logoutBtn: {
     flexDirection: 'row',

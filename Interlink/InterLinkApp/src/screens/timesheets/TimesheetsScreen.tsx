@@ -34,6 +34,7 @@ import {
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppHeader } from '../../components/common/AppHeader';
+import { DateTimePickerField } from '../../components/common/DateTimePickerField';
 import {
   getCurrentTimesheet,
   saveTimeEntry,
@@ -1009,19 +1010,18 @@ export const TimesheetsScreen: React.FC = () => {
 
               {/* Work Date */}
               <View style={styles.fieldHeaderRow}>
-                <Text style={styles.inputLabel}>Work Date (YYYY-MM-DD)</Text>
+                <Text style={styles.inputLabel}>Work Date</Text>
                 <TouchableOpacity
                   onPress={() => setWorkDate(new Date().toISOString().slice(0, 10))}
                 >
                   <Text style={styles.shortcutText}>Set Today</Text>
                 </TouchableOpacity>
               </View>
-              <TextInput
-                style={styles.textInput}
+              <DateTimePickerField
+                mode="date"
                 value={workDate}
-                onChangeText={setWorkDate}
-                placeholder="2026-11-27"
-                placeholderTextColor="#94A3B8"
+                onChange={setWorkDate}
+                placeholder="YYYY-MM-DD"
               />
 
               {/* Duration Hours & Minutes */}

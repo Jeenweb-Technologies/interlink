@@ -52,4 +52,5 @@ export type RootStackParamList = {
   TimesheetsScreen: undefined;
   CalendarScreen?: { openCreateEvent?: boolean; initialDate?: string };
   ReminderCenterScreen?: { openCreate?: boolean };
+  SuperAdminScreen: undefined;
 };

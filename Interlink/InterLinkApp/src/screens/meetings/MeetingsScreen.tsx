@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -10,13 +10,10 @@ import {
   Modal,
   Alert,
   Clipboard,
-  PanResponder,
-  GestureResponderEvent,
-  PanResponderGestureState,
   Platform,
+  RefreshControl,
 } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
   Video,
   VideoOff,
@@ -36,31 +33,30 @@ import {
   Layers,
   Sparkles,
   Radio,
+  Users,
+  Folder,
+  SlidersHorizontal,
+  ChevronDown,
 } from 'lucide-react-native';
 import { AppHeader } from '../../components/common/AppHeader';
 import { NoPermissionView } from '../../components/common/NoPermissionView';
+import { DateTimePickerField } from '../../components/common/DateTimePickerField';
 import { usePermissionStore } from '../../store/permissionStore';
 import {
   getMeetings,
+  getMeetingToken,
   createInstantMeeting,
   scheduleMeeting,
-  saveMeetingWhiteboard,
-  getMeetingWhiteboard,
+  cancelMeeting,
+  endMeeting,
   MeetingItem,
 } from '../../api/meetingApi';
 import { fetchProjects, ProjectItem } from '../../api/projectApi';
 import { useAuthStore } from '../../store/authStore';
+import { WhiteboardCanvas } from './WhiteboardCanvas';
+import { MeetingRoomModal } from './MeetingRoomModal';
+import { MeetingSummaryModal } from './MeetingSummaryModal';
 import { theme } from '../../constants/theme';
-
-interface DrawPath {
-  d: string;
-  color: string;
-  width: number;
-  opacity: number;
-}
-
-const COLOR_PALETTE = ['#2563EB', '#10B981', '#EF4444', '#F59E0B', '#8B5CF6', '#0F172A'];
-const STROKE_WIDTHS = [2, 4, 8];
 
 export const MeetingsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -83,14 +79,29 @@ export const MeetingsScreen: React.FC = () => {
     );
   }
 
+  // Meeting State
   const [meetings, setMeetings] = useState<MeetingItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filterTab, setFilterTab] = useState<'all' | 'live' | 'scheduled' | 'ended' | 'whiteboard'>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [isInstantCreating, setIsInstantCreating] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  // Scheduler Modal State
+  // Filters
+  const [filterTab, setFilterTab] = useState<'all' | 'live' | 'scheduled' | 'ended' | 'whiteboard'>('all');
+  const [scope, setScope] = useState<'all' | 'my'>('all');
+  const [selectedProjectId, setSelectedProjectId] = useState<number | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [projectsList, setProjectsList] = useState<ProjectItem[]>([]);
+
+  // Modals & Active Session State
+  const [isInstantCreating, setIsInstantCreating] = useState(false);
   const [isSchedulerOpen, setIsSchedulerOpen] = useState(false);
+  const [activeMeetingRoom, setActiveMeetingRoom] = useState<MeetingItem | null>(null);
+  const [summaryMeetingId, setSummaryMeetingId] = useState<number | null>(null);
+
+  // Dedicated Whiteboard Studio State
+  const [studioMeetingId, setStudioMeetingId] = useState<number | null>(null);
+  const [studioTitle, setStudioTitle] = useState('Whiteboard Studio');
+
+  // Scheduler Form State
   const [scheduleTitle, setScheduleTitle] = useState('');
   const [scheduleDesc, setScheduleDesc] = useState('');
   const [scheduleDate, setScheduleDate] = useState(() => {
@@ -100,44 +111,50 @@ export const MeetingsScreen: React.FC = () => {
   });
   const [scheduleTime, setScheduleTime] = useState('10:00');
   const [scheduleDuration, setScheduleDuration] = useState(30);
-  const [selectedProjectId, setSelectedProjectId] = useState<number | undefined>(undefined);
-  const [projectsList, setProjectsList] = useState<ProjectItem[]>([]);
+  const [schedulerProjectId, setSchedulerProjectId] = useState<number | undefined>(undefined);
   const [isLobbyEnabled, setIsLobbyEnabled] = useState(true);
   const [submittingSchedule, setSubmittingSchedule] = useState(false);
 
-  // Whiteboard State
-  const [activeWhiteboardMeetingId, setActiveWhiteboardMeetingId] = useState<number | null>(null);
-  const [activeWhiteboardTitle, setActiveWhiteboardTitle] = useState('General Canvas');
-  const [paths, setPaths] = useState<DrawPath[]>([]);
-  const [currentTool, setCurrentTool] = useState<'pen' | 'highlighter' | 'eraser'>('pen');
-  const [selectedColor, setSelectedColor] = useState('#2563EB');
-  const [selectedWidth, setSelectedWidth] = useState(4);
-  const [isSavingWhiteboard, setIsSavingWhiteboard] = useState(false);
-  const currentPathRef = useRef<string>('');
+  // Fetch Meetings (fetches full company dataset so counters & tabs stay reactive)
+  const fetchMeetingsList = useCallback(
+    async (isPull = false) => {
+      try {
+        if (!isPull) setLoading(true);
+        const params: any = {};
+        if (searchQuery.trim()) params.search = searchQuery.trim();
+        if (selectedProjectId !== 'all') params.project_id = selectedProjectId;
 
-  // Fetch Meetings
-  const fetchMeetingsList = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await getMeetings({
-        status: filterTab === 'whiteboard' ? 'all' : filterTab,
-        search: searchQuery.trim() || undefined,
-      });
-      if (res.success && res.data?.meetings) {
-        setMeetings(res.data.meetings);
+        const res = await getMeetings(params);
+        const list = (res as any).meetings || res.data?.meetings || (Array.isArray(res) ? res : []);
+        setMeetings(list);
+      } catch (err) {
+        console.error('Failed to load meetings in mobile app:', err);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-    } catch {
-      // Error handling
-    } finally {
-      setLoading(false);
-    }
-  }, [filterTab, searchQuery]);
+    },
+    [searchQuery, selectedProjectId]
+  );
 
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchMeetingsList(true);
+  }, [fetchMeetingsList]);
+
+  // Initial load
   useEffect(() => {
     fetchMeetingsList();
   }, [fetchMeetingsList]);
 
-  // Load projects for scheduler
+  // Re-fetch every time screen is focused (returning from background, other tab, or meeting room)
+  useFocusEffect(
+    useCallback(() => {
+      fetchMeetingsList(true);
+    }, [fetchMeetingsList])
+  );
+
+  // Load Projects for linkage filter
   useEffect(() => {
     fetchProjects()
       .then((res: any) => {
@@ -148,33 +165,80 @@ export const MeetingsScreen: React.FC = () => {
       .catch(() => {});
   }, []);
 
-  // Handle Start Instant Meeting
+  // Filtered by Scope ("My Meetings" vs "All Company") and Active Tab
+  const filteredMeetings = useMemo(() => {
+    return meetings.filter((m) => {
+      if (scope === 'my') {
+        const isHost =
+          (user?.id && m.host_id === user.id) ||
+          (user?.email && m.host_email === user.email);
+        if (!isHost) return false;
+      }
+
+      if (filterTab === 'live') {
+        const isLive =
+          m.status === 'live' ||
+          (m.meeting_type === 'instant' && m.status !== 'ended' && m.status !== 'cancelled');
+        if (!isLive) return false;
+      }
+      if (filterTab === 'scheduled') {
+        if (m.status !== 'scheduled' || m.meeting_type === 'instant') return false;
+      }
+      if (filterTab === 'ended') {
+        if (m.status !== 'ended' && m.status !== 'cancelled') return false;
+      }
+
+      if (selectedProjectId !== 'all' && String(m.project_id) !== String(selectedProjectId)) {
+        return false;
+      }
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        const matchesTitle = m.title?.toLowerCase().includes(q);
+        const matchesRoom = m.room_code?.toLowerCase().includes(q);
+        const matchesHost = m.host_name?.toLowerCase().includes(q);
+        if (!matchesTitle && !matchesRoom && !matchesHost) return false;
+      }
+
+      return true;
+    });
+  }, [meetings, scope, filterTab, selectedProjectId, searchQuery, user]);
+
+  // Meeting Stats (Real-Time Badge Counters)
+  const liveCount = useMemo(
+    () =>
+      meetings.filter(
+        (m) =>
+          m.status === 'live' ||
+          (m.meeting_type === 'instant' && m.status !== 'ended' && m.status !== 'cancelled')
+      ).length,
+    [meetings]
+  );
+  const scheduledCount = useMemo(
+    () => meetings.filter((m) => m.status === 'scheduled' && m.meeting_type !== 'instant').length,
+    [meetings]
+  );
+  const endedCount = useMemo(
+    () => meetings.filter((m) => m.status === 'ended' || m.status === 'cancelled').length,
+    [meetings]
+  );
+
+  // Start Instant Meeting
   const handleStartInstant = async () => {
     try {
       setIsInstantCreating(true);
       const res = await createInstantMeeting({
-        title: `${user?.name || user?.username || 'Team'}'s Instant Meeting`,
+        title: `${user?.name || user?.username || 'User'}'s Instant Meeting`,
         is_lobby_enabled: true,
       });
 
-      if (res.success && res.data?.meeting) {
-        const newMeeting = res.data.meeting;
-        Alert.alert(
-          'Instant Meeting Created!',
-          `Room Code: ${newMeeting.room_code}\nTitle: ${newMeeting.title}`,
-          [
-            {
-              text: 'Copy Code',
-              onPress: () => Clipboard.setString(newMeeting.room_code),
-            },
-            {
-              text: 'Open Whiteboard',
-              onPress: () => openWhiteboardForMeeting(newMeeting),
-            },
-            { text: 'OK', style: 'cancel' },
-          ]
-        );
-        fetchMeetingsList();
+      const newMeeting = (res as any).meeting || res.data?.meeting;
+      if (res.success && newMeeting) {
+        // Request token to transition meeting status to 'live' on backend
+        getMeetingToken(newMeeting.room_code).catch(() => {});
+        fetchMeetingsList(true);
+        // Immediately launch meeting room
+        setActiveMeetingRoom({ ...newMeeting, status: 'live' });
       } else {
         Alert.alert('Notice', res.message || 'Failed to start instant meeting');
       }
@@ -185,7 +249,7 @@ export const MeetingsScreen: React.FC = () => {
     }
   };
 
-  // Handle Schedule Meeting Submission
+  // Schedule Meeting Submission
   const handleScheduleSubmit = async () => {
     if (!scheduleTitle.trim()) {
       Alert.alert('Required', 'Please enter a meeting title');
@@ -200,7 +264,7 @@ export const MeetingsScreen: React.FC = () => {
         description: scheduleDesc.trim() || undefined,
         scheduled_start: scheduledStart.toISOString(),
         duration_minutes: scheduleDuration,
-        project_id: selectedProjectId,
+        project_id: schedulerProjectId,
         is_lobby_enabled: isLobbyEnabled,
       });
 
@@ -220,88 +284,35 @@ export const MeetingsScreen: React.FC = () => {
     }
   };
 
-  // Open Whiteboard for a specific meeting
-  const openWhiteboardForMeeting = async (meeting?: MeetingItem) => {
-    const meetingId = meeting ? meeting.id : 0;
-    setActiveWhiteboardMeetingId(meetingId);
-    setActiveWhiteboardTitle(meeting ? meeting.title : 'Whiteboard Studio');
-    setFilterTab('whiteboard');
-
-    if (meetingId > 0) {
-      try {
-        const res = await getMeetingWhiteboard(meetingId);
-        if (res.success && res.data?.whiteboard?.canvas_data) {
-          const parsed = JSON.parse(res.data.whiteboard.canvas_data);
-          if (Array.isArray(parsed)) {
-            setPaths(parsed);
-          }
-        } else {
-          setPaths([]);
-        }
-      } catch {
-        setPaths([]);
-      }
-    } else {
-      setPaths([]);
-    }
-  };
-
-  // Save Whiteboard
-  const handleSaveWhiteboard = async () => {
-    if (!activeWhiteboardMeetingId || activeWhiteboardMeetingId <= 0) {
-      Alert.alert('Saved locally', 'Canvas artwork preserved for this session.');
-      return;
-    }
-
-    try {
-      setIsSavingWhiteboard(true);
-      const canvasStr = JSON.stringify(paths);
-      const res = await saveMeetingWhiteboard(activeWhiteboardMeetingId, { canvas_data: canvasStr });
-      if (res.success) {
-        Alert.alert('Saved', 'Whiteboard saved successfully to the meeting record.');
-      } else {
-        Alert.alert('Notice', res.message || 'Could not save whiteboard.');
-      }
-    } catch (err: any) {
-      Alert.alert('Error', err.message || 'Save failed');
-    } finally {
-      setIsSavingWhiteboard(false);
-    }
-  };
-
-  // Copy Room Code
+  // Copy Room Code / Share Link
   const handleCopyCode = (roomCode: string) => {
     Clipboard.setString(roomCode);
     Alert.alert('Copied', `Room Code ${roomCode} copied to clipboard!`);
   };
 
-  // PanResponder for Interactive Whiteboard Drawing
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (evt: GestureResponderEvent) => {
-        const { locationX, locationY } = evt.nativeEvent;
-        currentPathRef.current = `M${locationX.toFixed(1)},${locationY.toFixed(1)}`;
+  // Cancel Meeting
+  const handleCancelMeeting = (m: MeetingItem) => {
+    Alert.alert('Cancel Meeting', `Are you sure you want to cancel "${m.title}"?`, [
+      { text: 'Keep', style: 'cancel' },
+      {
+        text: 'Cancel Meeting',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await cancelMeeting(m.room_code);
+            fetchMeetingsList();
+          } catch {}
+        },
       },
-      onPanResponderMove: (evt: GestureResponderEvent, _gestureState: PanResponderGestureState) => {
-        const { locationX, locationY } = evt.nativeEvent;
-        currentPathRef.current += ` L${locationX.toFixed(1)},${locationY.toFixed(1)}`;
-      },
-      onPanResponderRelease: () => {
-        if (currentPathRef.current) {
-          const newPath: DrawPath = {
-            d: currentPathRef.current,
-            color: currentTool === 'eraser' ? '#FFFFFF' : selectedColor,
-            width: currentTool === 'eraser' ? 24 : currentTool === 'highlighter' ? 16 : selectedWidth,
-            opacity: currentTool === 'highlighter' ? 0.35 : 1,
-          };
-          setPaths((prev) => [...prev, newPath]);
-          currentPathRef.current = '';
-        }
-      },
-    })
-  ).current;
+    ]);
+  };
+
+  // Open Whiteboard for meeting
+  const handleOpenMeetingWhiteboard = (m: MeetingItem) => {
+    setStudioMeetingId(m.id);
+    setStudioTitle(`${m.title} - Whiteboard`);
+    setFilterTab('whiteboard');
+  };
 
   return (
     <View style={styles.screen}>
@@ -309,9 +320,24 @@ export const MeetingsScreen: React.FC = () => {
         title="Meetings & Whiteboard"
         onBackPress={() => navigation.goBack()}
         showBack
+        rightElement={
+          <TouchableOpacity
+            style={styles.headerRefreshBtn}
+            onPress={onRefresh}
+            disabled={refreshing}
+            activeOpacity={0.7}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            {refreshing ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <RotateCcw size={18} color="#FFFFFF" strokeWidth={2.4} />
+            )}
+          </TouchableOpacity>
+        }
       />
 
-      {/* Action Header Banner */}
+      {/* ─── ACTION BANNER & INSTANT LAUNCHER ────────────────────────────── */}
       <View style={styles.actionHeaderCard}>
         <View style={styles.actionHeaderTop}>
           <View style={styles.actionIconWrap}>
@@ -319,13 +345,7 @@ export const MeetingsScreen: React.FC = () => {
           </View>
           <View style={styles.actionTextCol}>
             <Text style={styles.actionHeaderTitle}>Studio & Conference</Text>
-            <Text style={styles.actionHeaderSubtitle}>
-              Interactive collaboration, meetings & drawing
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.actionButtonsRow}>
+               <View style={styles.actionButtonsRow}>
           <TouchableOpacity
             style={[styles.instantBtn, isInstantCreating && styles.btnDisabled]}
             activeOpacity={0.8}
@@ -348,21 +368,64 @@ export const MeetingsScreen: React.FC = () => {
             onPress={() => setIsSchedulerOpen(true)}
           >
             <Calendar size={15} color="#17365D" />
-            <Text style={styles.scheduleBtnText}>Schedule</Text>
+            <Text style={styles.scheduleBtnText}>Schedule Meeting</Text>
           </TouchableOpacity>
         </View>
+            {/* <Text style={styles.actionHeaderSubtitle}>
+              Interactive meetings, video rooms & live whiteboard
+            </Text> */}
+          </View>
+        </View>
+
+     
       </View>
 
-      {/* Filter Tabs & Whiteboard Tab */}
+      {/* ─── SCOPE FILTER ROW & LIVE STATS ───────────────────────────────── */}
+      <View style={styles.scopeStatsRow}>
+        {/* Scope Selector: All vs My */}
+        <View style={styles.scopeButtonGroup}>
+          <TouchableOpacity
+            style={[styles.scopeBtn, scope === 'all' && styles.scopeBtnActive]}
+            onPress={() => setScope('all')}
+          >
+            <Text style={[styles.scopeBtnText, scope === 'all' && styles.scopeBtnTextActive]}>
+              All Company
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.scopeBtn, scope === 'my' && styles.scopeBtnActive]}
+            onPress={() => setScope('my')}
+          >
+            <Text style={[styles.scopeBtnText, scope === 'my' && styles.scopeBtnTextActive]}>
+              My Meetings
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Live Badge Counter */}
+        {liveCount > 0 && (
+          <View style={styles.liveStatBadge}>
+            <View style={styles.liveDot} />
+            <Text style={styles.liveStatText}>{liveCount} Live</Text>
+          </View>
+        )}
+      </View>
+
+      {/* ─── FILTER TABS & WHITEBOARD TAB ────────────────────────────────── */}
       <View style={styles.tabsContainer}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsScroll}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabsScroll}
+        >
           <TouchableOpacity
             style={[styles.tabPill, filterTab === 'all' && styles.tabPillActive]}
             onPress={() => setFilterTab('all')}
           >
             <Layers size={13} color={filterTab === 'all' ? '#FFFFFF' : '#64748B'} />
             <Text style={[styles.tabPillText, filterTab === 'all' && styles.tabPillTextActive]}>
-              All
+              All ({filteredMeetings.length})
             </Text>
           </TouchableOpacity>
 
@@ -372,7 +435,7 @@ export const MeetingsScreen: React.FC = () => {
           >
             <Radio size={13} color={filterTab === 'live' ? '#FFFFFF' : '#EF4444'} />
             <Text style={[styles.tabPillText, filterTab === 'live' && styles.tabPillTextActive]}>
-              Live Now
+              Live Now {liveCount > 0 ? `(${liveCount})` : ''}
             </Text>
           </TouchableOpacity>
 
@@ -381,8 +444,13 @@ export const MeetingsScreen: React.FC = () => {
             onPress={() => setFilterTab('scheduled')}
           >
             <Clock size={13} color={filterTab === 'scheduled' ? '#FFFFFF' : '#2563EB'} />
-            <Text style={[styles.tabPillText, filterTab === 'scheduled' && styles.tabPillTextActive]}>
-              Scheduled
+            <Text
+              style={[
+                styles.tabPillText,
+                filterTab === 'scheduled' && styles.tabPillTextActive,
+              ]}
+            >
+              Scheduled {scheduledCount > 0 ? `(${scheduledCount})` : ''}
             </Text>
           </TouchableOpacity>
 
@@ -392,13 +460,21 @@ export const MeetingsScreen: React.FC = () => {
           >
             <CheckCircle2 size={13} color={filterTab === 'ended' ? '#FFFFFF' : '#64748B'} />
             <Text style={[styles.tabPillText, filterTab === 'ended' && styles.tabPillTextActive]}>
-              History
+              Completed {endedCount > 0 ? `(${endedCount})` : ''}
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.tabPill, styles.tabPillWhiteboard, filterTab === 'whiteboard' && styles.tabPillWhiteboardActive]}
-            onPress={() => openWhiteboardForMeeting()}
+            style={[
+              styles.tabPill,
+              styles.tabPillWhiteboard,
+              filterTab === 'whiteboard' && styles.tabPillWhiteboardActive,
+            ]}
+            onPress={() => {
+              setStudioMeetingId(null);
+              setStudioTitle('Whiteboard Studio');
+              setFilterTab('whiteboard');
+            }}
           >
             <PenTool size={13} color={filterTab === 'whiteboard' ? '#FFFFFF' : '#D97706'} />
             <Text
@@ -414,154 +490,95 @@ export const MeetingsScreen: React.FC = () => {
         </ScrollView>
       </View>
 
-      {/* Main Content Area */}
+      {/* ─── MAIN CONTENT: WHITEBOARD STUDIO OR MEETINGS LIST ─────────────── */}
       {filterTab === 'whiteboard' ? (
-        /* Whiteboard Studio Mode */
-        <View style={styles.whiteboardContainer}>
-          {/* Whiteboard Controls Toolbar */}
-          <View style={styles.wbToolbar}>
-            <View style={styles.wbHeaderRow}>
-              <View style={styles.wbTitleCol}>
-                <Text style={styles.wbTitleText}>{activeWhiteboardTitle}</Text>
-                <Text style={styles.wbSubtitleText}>Draw, sketch or highlight</Text>
-              </View>
-              <View style={styles.wbActionRow}>
-                <TouchableOpacity
-                  style={styles.wbIconBtn}
-                  onPress={() => setPaths((prev) => prev.slice(0, -1))}
-                  accessibilityLabel="Undo"
-                >
-                  <RotateCcw size={16} color="#475569" />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.wbIconBtn}
-                  onPress={() => setPaths([])}
-                  accessibilityLabel="Clear"
-                >
-                  <Trash2 size={16} color="#EF4444" />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.wbSaveBtn, isSavingWhiteboard && styles.btnDisabled]}
-                  onPress={handleSaveWhiteboard}
-                  disabled={isSavingWhiteboard}
-                >
-                  {isSavingWhiteboard ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <>
-                      <Save size={14} color="#FFFFFF" />
-                      <Text style={styles.wbSaveText}>Save</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            {/* Tool Selection */}
-            <View style={styles.wbToolRow}>
+        /* Standalone Whiteboard Studio with Full Canvas Tooling & Meeting Linker */
+        <View style={styles.whiteboardStudioWrapper}>
+          <View style={styles.studioMeetingSelectorBar}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.studioSelectorScroll}
+            >
               <TouchableOpacity
-                style={[styles.wbToolChip, currentTool === 'pen' && styles.wbToolChipActive]}
-                onPress={() => setCurrentTool('pen')}
+                style={[
+                  styles.studioSelectorChip,
+                  !studioMeetingId && styles.studioSelectorChipActive,
+                ]}
+                onPress={() => {
+                  setStudioMeetingId(null);
+                  setStudioTitle('Whiteboard Studio');
+                }}
               >
-                <PenTool size={13} color={currentTool === 'pen' ? '#FFFFFF' : '#475569'} />
-                <Text style={[styles.wbToolChipText, currentTool === 'pen' && styles.wbToolChipTextActive]}>
-                  Pen
+                <Sparkles size={12} color={!studioMeetingId ? '#FFFFFF' : '#D97706'} />
+                <Text
+                  style={[
+                    styles.studioSelectorChipText,
+                    !studioMeetingId && styles.studioSelectorChipTextActive,
+                  ]}
+                >
+                  Blank Studio Canvas
                 </Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.wbToolChip, currentTool === 'highlighter' && styles.wbToolChipActive]}
-                onPress={() => setCurrentTool('highlighter')}
-              >
-                <Sparkles size={13} color={currentTool === 'highlighter' ? '#FFFFFF' : '#475569'} />
-                <Text style={[styles.wbToolChipText, currentTool === 'highlighter' && styles.wbToolChipTextActive]}>
-                  Highlighter
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.wbToolChip, currentTool === 'eraser' && styles.wbToolChipActive]}
-                onPress={() => setCurrentTool('eraser')}
-              >
-                <Text style={[styles.wbToolChipText, currentTool === 'eraser' && styles.wbToolChipTextActive]}>
-                  Eraser
-                </Text>
-              </TouchableOpacity>
-
-              {/* Color Swatches */}
-              <View style={styles.wbPaletteRow}>
-                {COLOR_PALETTE.map((c) => (
-                  <TouchableOpacity
-                    key={c}
+              {meetings.map((m) => (
+                <TouchableOpacity
+                  key={m.id}
+                  style={[
+                    styles.studioSelectorChip,
+                    studioMeetingId === m.id && styles.studioSelectorChipActive,
+                  ]}
+                  onPress={() => {
+                    setStudioMeetingId(m.id);
+                    setStudioTitle(`${m.title} - Whiteboard`);
+                  }}
+                >
+                  <PenTool size={12} color={studioMeetingId === m.id ? '#FFFFFF' : '#475569'} />
+                  <Text
                     style={[
-                      styles.colorDot,
-                      { backgroundColor: c },
-                      selectedColor === c && styles.colorDotSelected,
+                      styles.studioSelectorChipText,
+                      studioMeetingId === m.id && styles.studioSelectorChipTextActive,
                     ]}
-                    onPress={() => setSelectedColor(c)}
-                  />
-                ))}
-              </View>
-
-              {/* Stroke Widths */}
-              <View style={styles.strokeWidthRow}>
-                {STROKE_WIDTHS.map((w) => (
-                  <TouchableOpacity
-                    key={w}
-                    style={[
-                      styles.strokeDotWrap,
-                      selectedWidth === w && styles.strokeDotWrapActive,
-                    ]}
-                    onPress={() => setSelectedWidth(w)}
+                    numberOfLines={1}
                   >
-                    <View
-                      style={[
-                        styles.strokeDot,
-                        { width: w * 2.5, height: w * 2.5, borderRadius: (w * 2.5) / 2 },
-                      ]}
-                    />
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
+                    {m.title}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
           </View>
 
-          {/* Interactive Canvas Area */}
-          <View style={styles.canvasArea} {...panResponder.panHandlers}>
-            <Svg style={StyleSheet.absoluteFill}>
-              {paths.map((p, idx) => (
-                <Path
-                  key={`path-${idx}`}
-                  d={p.d}
-                  stroke={p.color}
-                  strokeWidth={p.width}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  fill="none"
-                  opacity={p.opacity}
-                />
-              ))}
-            </Svg>
-            {paths.length === 0 && (
-              <View style={styles.canvasEmptyOverlay} pointerEvents="none">
-                <Text style={styles.canvasEmptyText}>Use your finger to draw on canvas</Text>
-              </View>
-            )}
-          </View>
+          <WhiteboardCanvas
+            meetingId={studioMeetingId}
+            meetingTitle={studioTitle}
+            showHeader
+            onSaveSuccess={() => fetchMeetingsList(true)}
+          />
         </View>
       ) : (
-        /* Meetings List Mode */
-        <ScrollView style={styles.listContainer} contentContainerStyle={styles.listContent}>
-          {/* Search bar */}
+        /* Meetings List */
+        <ScrollView
+          style={styles.listContainer}
+          contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[theme.colors.primary]}
+              tintColor={theme.colors.primary}
+            />
+          }
+        >
+          {/* Search Bar */}
           <View style={styles.searchBar}>
             <Search size={16} color="#94A3B8" />
             <TextInput
               style={styles.searchInput}
-              placeholder="Search by title or room code..."
+              placeholder="Search by meeting title or room code..."
               placeholderTextColor="#94A3B8"
               value={searchQuery}
               onChangeText={setSearchQuery}
-              onSubmitEditing={fetchMeetingsList}
+              onSubmitEditing={() => fetchMeetingsList()}
             />
             {searchQuery.length > 0 && (
               <TouchableOpacity onPress={() => setSearchQuery('')}>
@@ -570,12 +587,58 @@ export const MeetingsScreen: React.FC = () => {
             )}
           </View>
 
+          {/* Project Filter Chips (if projects exist) */}
+          {projectsList.length > 0 && (
+            <View style={styles.projectFilterRow}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.projectScroll}>
+                <TouchableOpacity
+                  style={[
+                    styles.projectFilterChip,
+                    selectedProjectId === 'all' && styles.projectFilterChipActive,
+                  ]}
+                  onPress={() => setSelectedProjectId('all')}
+                >
+                  <Text
+                    style={[
+                      styles.projectFilterChipText,
+                      selectedProjectId === 'all' && styles.projectFilterChipTextActive,
+                    ]}
+                  >
+                    All Projects
+                  </Text>
+                </TouchableOpacity>
+
+                {projectsList.map((p) => (
+                  <TouchableOpacity
+                    key={p.id}
+                    style={[
+                      styles.projectFilterChip,
+                      selectedProjectId === p.id && styles.projectFilterChipActive,
+                    ]}
+                    onPress={() => setSelectedProjectId(p.id)}
+                  >
+                    <Text
+                      style={[
+                        styles.projectFilterChipText,
+                        selectedProjectId === p.id && styles.projectFilterChipTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {p.name}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          )}
+
+          {/* Content Loading / Empty / Cards */}
           {loading ? (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="large" color={theme.colors.primary} />
-              <Text style={styles.loadingText}>Loading meetings studio...</Text>
+              <Text style={styles.loadingText}>Loading conference studio...</Text>
             </View>
-          ) : meetings.length === 0 ? (
+          ) : filteredMeetings.length === 0 ? (
             <View style={styles.emptyCard}>
               <View style={styles.emptyIconWrap}>
                 <VideoOff size={32} color="#94A3B8" />
@@ -583,22 +646,22 @@ export const MeetingsScreen: React.FC = () => {
               <Text style={styles.emptyTitle}>No Meetings Found</Text>
               <Text style={styles.emptySubtitle}>
                 {searchQuery
-                  ? 'No meetings match your search query.'
-                  : 'Start an instant meeting or schedule one for your team.'}
+                  ? 'No meetings match your current search query.'
+                  : 'Start an instant meeting with your team or schedule one in advance.'}
               </Text>
-              <TouchableOpacity
-                style={styles.emptyActionBtn}
-                onPress={handleStartInstant}
-              >
+              <TouchableOpacity style={styles.emptyActionBtn} onPress={handleStartInstant}>
                 <Plus size={15} color="#FFFFFF" />
                 <Text style={styles.emptyActionText}>Start Instant Meeting</Text>
               </TouchableOpacity>
             </View>
           ) : (
-            meetings.map((m) => {
+            filteredMeetings.map((m) => {
               const isLive = m.status === 'live';
               const isScheduled = m.status === 'scheduled';
               const isEnded = m.status === 'ended';
+              const isHostOfMeeting =
+                (user?.id && m.host_id === user.id) ||
+                (user?.email && m.host_email === user.email);
 
               return (
                 <View key={m.id} style={styles.meetingCard}>
@@ -666,13 +729,18 @@ export const MeetingsScreen: React.FC = () => {
                   {/* Host & Date info */}
                   <View style={styles.hostDateRow}>
                     <View style={styles.hostWrap}>
-                      <View style={styles.hostAvatar}>
+                      <View
+                        style={[
+                          styles.hostAvatar,
+                          isHostOfMeeting && styles.hostAvatarMine,
+                        ]}
+                      >
                         <Text style={styles.hostAvatarText}>
                           {(m.host_name || 'H').charAt(0).toUpperCase()}
                         </Text>
                       </View>
                       <Text style={styles.hostNameText} numberOfLines={1}>
-                        {m.host_name || 'Host'}
+                        {m.host_name || 'Host'} {isHostOfMeeting ? '(You)' : ''}
                       </Text>
                     </View>
 
@@ -684,11 +752,11 @@ export const MeetingsScreen: React.FC = () => {
                             hour: '2-digit',
                             minute: '2-digit',
                           })
-                        : 'Instant'}
+                        : 'Instant Session'}
                     </Text>
                   </View>
 
-                  {/* Bottom Actions */}
+                  {/* Bottom Actions Row */}
                   <View style={styles.cardFooter}>
                     <TouchableOpacity
                       style={styles.cardFooterActionBtn}
@@ -700,7 +768,7 @@ export const MeetingsScreen: React.FC = () => {
 
                     <TouchableOpacity
                       style={styles.cardFooterActionBtn}
-                      onPress={() => openWhiteboardForMeeting(m)}
+                      onPress={() => handleOpenMeetingWhiteboard(m)}
                     >
                       <PenTool size={13} color="#D97706" />
                       <Text style={[styles.cardFooterActionText, styles.textAmber]}>
@@ -708,6 +776,7 @@ export const MeetingsScreen: React.FC = () => {
                       </Text>
                     </TouchableOpacity>
 
+                    {/* Join / Summary Button */}
                     <TouchableOpacity
                       style={[
                         styles.cardPrimaryBtn,
@@ -716,9 +785,9 @@ export const MeetingsScreen: React.FC = () => {
                       ]}
                       onPress={() => {
                         if (isEnded) {
-                          Alert.alert('Meeting Summary', `Meeting ID: ${m.id}\nTitle: ${m.title}`);
+                          setSummaryMeetingId(m.id);
                         } else {
-                          openWhiteboardForMeeting(m);
+                          setActiveMeetingRoom(m);
                         }
                       }}
                     >
@@ -726,6 +795,16 @@ export const MeetingsScreen: React.FC = () => {
                         {isLive ? 'Join Live' : isEnded ? 'Summary' : 'Enter Room'}
                       </Text>
                     </TouchableOpacity>
+
+                    {/* Cancel button if host & scheduled */}
+                    {isHostOfMeeting && isScheduled && (
+                      <TouchableOpacity
+                        style={styles.cancelIconBtn}
+                        onPress={() => handleCancelMeeting(m)}
+                      >
+                        <Trash2 size={14} color="#EF4444" />
+                      </TouchableOpacity>
+                    )}
                   </View>
                 </View>
               );
@@ -734,7 +813,31 @@ export const MeetingsScreen: React.FC = () => {
         </ScrollView>
       )}
 
-      {/* Schedule Meeting Modal */}
+      {/* ─── LIVE MEETING ROOM MODAL (AUDIO, VIDEO, WHITEBOARD, CHAT, NOTES) ─── */}
+      <MeetingRoomModal
+        visible={!!activeMeetingRoom}
+        meeting={activeMeetingRoom}
+        onClose={(didEnd) => {
+          setActiveMeetingRoom(null);
+          fetchMeetingsList(true);
+        }}
+      />
+
+      {/* ─── POST-MEETING SUMMARY MODAL (OVERVIEW, NOTES, WHITEBOARD VIEWER) ─── */}
+      <MeetingSummaryModal
+        visible={!!summaryMeetingId}
+        meetingId={summaryMeetingId}
+        onClose={() => setSummaryMeetingId(null)}
+        onOpenWhiteboardStudio={(wb) => {
+          if (summaryMeetingId) {
+            setStudioMeetingId(summaryMeetingId);
+            setStudioTitle(wb?.title || 'Meeting Whiteboard');
+            setFilterTab('whiteboard');
+          }
+        }}
+      />
+
+      {/* ─── SCHEDULE MEETING MODAL ───────────────────────────────────────── */}
       <Modal
         visible={isSchedulerOpen}
         transparent
@@ -764,7 +867,7 @@ export const MeetingsScreen: React.FC = () => {
               </Text>
               <TextInput
                 style={styles.formInput}
-                placeholder="e.g. Architecture Sync & Planning"
+                placeholder="e.g. Architecture Sync & Sprint Planning"
                 placeholderTextColor="#94A3B8"
                 value={scheduleTitle}
                 onChangeText={setScheduleTitle}
@@ -783,30 +886,32 @@ export const MeetingsScreen: React.FC = () => {
 
               <View style={styles.formRow}>
                 <View style={styles.formCol}>
-                  <Text style={styles.formLabel}>Date (YYYY-MM-DD)</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="2026-11-26"
-                    placeholderTextColor="#94A3B8"
+                  <DateTimePickerField
+                    label="Date"
+                    labelStyle={styles.formLabel}
+                    mode="date"
                     value={scheduleDate}
-                    onChangeText={setScheduleDate}
+                    onChange={setScheduleDate}
+                    placeholder="YYYY-MM-DD"
+                    containerStyle={{ marginBottom: 0 }}
                   />
                 </View>
                 <View style={styles.formCol}>
-                  <Text style={styles.formLabel}>Time (HH:MM)</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="10:00"
-                    placeholderTextColor="#94A3B8"
+                  <DateTimePickerField
+                    label="Time"
+                    labelStyle={styles.formLabel}
+                    mode="time"
                     value={scheduleTime}
-                    onChangeText={setScheduleTime}
+                    onChange={setScheduleTime}
+                    placeholder="HH:mm"
+                    containerStyle={{ marginBottom: 0 }}
                   />
                 </View>
               </View>
 
               <Text style={styles.formLabel}>Duration (Minutes)</Text>
               <View style={styles.durationRow}>
-                {[15, 30, 45, 60, 90].map((d) => (
+                {[15, 30, 45, 60, 90, 120].map((d) => (
                   <TouchableOpacity
                     key={d}
                     style={[
@@ -832,14 +937,14 @@ export const MeetingsScreen: React.FC = () => {
                 <TouchableOpacity
                   style={[
                     styles.projectPickChip,
-                    selectedProjectId === undefined && styles.projectPickChipActive,
+                    schedulerProjectId === undefined && styles.projectPickChipActive,
                   ]}
-                  onPress={() => setSelectedProjectId(undefined)}
+                  onPress={() => setSchedulerProjectId(undefined)}
                 >
                   <Text
                     style={[
                       styles.projectPickText,
-                      selectedProjectId === undefined && styles.projectPickTextActive,
+                      schedulerProjectId === undefined && styles.projectPickTextActive,
                     ]}
                   >
                     None
@@ -850,14 +955,14 @@ export const MeetingsScreen: React.FC = () => {
                     key={p.id}
                     style={[
                       styles.projectPickChip,
-                      selectedProjectId === p.id && styles.projectPickChipActive,
+                      schedulerProjectId === p.id && styles.projectPickChipActive,
                     ]}
-                    onPress={() => setSelectedProjectId(p.id)}
+                    onPress={() => setSchedulerProjectId(p.id)}
                   >
                     <Text
                       style={[
                         styles.projectPickText,
-                        selectedProjectId === p.id && styles.projectPickTextActive,
+                        schedulerProjectId === p.id && styles.projectPickTextActive,
                       ]}
                     >
                       {p.name}
@@ -916,9 +1021,19 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F8FAFC',
   },
+  headerRefreshBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+  },
   actionHeaderCard: {
     marginHorizontal: 16,
-    marginTop: -28,
+    marginTop: 10,
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     padding: 16,
@@ -979,7 +1094,7 @@ const styles = StyleSheet.create({
   },
   instantBtnText: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: theme.typography.weights.bold,
   },
   scheduleBtn: {
@@ -996,14 +1111,58 @@ const styles = StyleSheet.create({
   },
   scheduleBtnText: {
     color: '#17365D',
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: theme.typography.weights.bold,
   },
   btnDisabled: {
     opacity: 0.6,
   },
-  tabsContainer: {
+  scopeStatsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
     marginTop: 14,
+  },
+  scopeButtonGroup: {
+    flexDirection: 'row',
+    backgroundColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 3,
+  },
+  scopeBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 9,
+  },
+  scopeBtnActive: {
+    backgroundColor: '#FFFFFF',
+  },
+  scopeBtnText: {
+    fontSize: 11,
+    fontWeight: theme.typography.weights.semibold,
+    color: '#64748B',
+  },
+  scopeBtnTextActive: {
+    color: '#0F172A',
+    fontWeight: theme.typography.weights.bold,
+  },
+  liveStatBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+    gap: 5,
+  },
+  liveStatText: {
+    fontSize: 11,
+    fontWeight: theme.typography.weights.bold,
+    color: '#DC2626',
+  },
+  tabsContainer: {
+    marginTop: 10,
     marginBottom: 8,
   },
   tabsScroll: {
@@ -1044,6 +1203,45 @@ const styles = StyleSheet.create({
   tabPillTextAmber: {
     color: '#B45309',
   },
+  whiteboardStudioWrapper: {
+    flex: 1,
+  },
+  studioMeetingSelectorBar: {
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    paddingVertical: 8,
+  },
+  studioSelectorScroll: {
+    paddingHorizontal: 16,
+    alignItems: 'center',
+  },
+  studioSelectorChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginRight: 8,
+    gap: 6,
+  },
+  studioSelectorChipActive: {
+    backgroundColor: '#17365D',
+    borderColor: '#17365D',
+  },
+  studioSelectorChipText: {
+    fontSize: 11,
+    fontWeight: theme.typography.weights.semibold,
+    color: '#475569',
+    maxWidth: 160,
+  },
+  studioSelectorChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: theme.typography.weights.bold,
+  },
   listContainer: {
     flex: 1,
   },
@@ -1060,7 +1258,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    marginBottom: 12,
+    marginBottom: 10,
     gap: 8,
   },
   searchInput: {
@@ -1068,6 +1266,33 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#0F172A',
     padding: 0,
+  },
+  projectFilterRow: {
+    marginBottom: 12,
+  },
+  projectScroll: {
+    gap: 6,
+  },
+  projectFilterChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  projectFilterChipActive: {
+    backgroundColor: '#2563EB',
+    borderColor: '#2563EB',
+  },
+  projectFilterChipText: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: theme.typography.weights.medium,
+  },
+  projectFilterChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: theme.typography.weights.bold,
   },
   loadingContainer: {
     paddingVertical: 40,
@@ -1271,6 +1496,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  hostAvatarMine: {
+    backgroundColor: '#059669',
+  },
   hostAvatarText: {
     fontSize: 10,
     fontWeight: theme.typography.weights.bold,
@@ -1280,7 +1508,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: theme.typography.weights.medium,
     color: '#334155',
-    maxWidth: 120,
+    maxWidth: 140,
   },
   dateText: {
     fontSize: 11,
@@ -1296,13 +1524,17 @@ const styles = StyleSheet.create({
     borderTopColor: '#F1F5F9',
   },
   cardFooterActionBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    justifyContent: 'center',
+    height: 34,
     borderRadius: 8,
     backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginRight: 6,
+    gap: 4,
   },
   cardFooterActionText: {
     fontSize: 11,
@@ -1313,10 +1545,14 @@ const styles = StyleSheet.create({
     color: '#D97706',
   },
   cardPrimaryBtn: {
+    flex: 1.2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 34,
     backgroundColor: '#2563EB',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 10,
+    borderRadius: 8,
+    paddingHorizontal: 8,
   },
   cardPrimaryBtnLive: {
     backgroundColor: '#DC2626',
@@ -1329,147 +1565,16 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weights.bold,
     color: '#FFFFFF',
   },
-
-  /* Whiteboard Styles */
-  whiteboardContainer: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  wbToolbar: {
-    backgroundColor: '#F8FAFC',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  wbHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  wbTitleCol: {
-    flex: 1,
-  },
-  wbTitleText: {
-    fontSize: 15,
-    fontWeight: theme.typography.weights.bold,
-    color: '#0F172A',
-  },
-  wbSubtitleText: {
-    fontSize: 11,
-    color: '#64748B',
-  },
-  wbActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  wbIconBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+  cancelIconBtn: {
+    width: 34,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  wbSaveBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#2563EB',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    gap: 4,
-  },
-  wbSaveText: {
-    fontSize: 11,
-    fontWeight: theme.typography.weights.bold,
-    color: '#FFFFFF',
-  },
-  wbToolRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 4,
-  },
-  wbToolChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
-    gap: 4,
-  },
-  wbToolChipActive: {
-    backgroundColor: '#17365D',
-    borderColor: '#17365D',
-  },
-  wbToolChipText: {
-    fontSize: 11,
-    fontWeight: theme.typography.weights.semibold,
-    color: '#475569',
-  },
-  wbToolChipTextActive: {
-    color: '#FFFFFF',
-  },
-  wbPaletteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    borderColor: '#FECACA',
+    borderRadius: 8,
     marginLeft: 6,
-  },
-  colorDot: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-  },
-  colorDotSelected: {
-    borderWidth: 2,
-    borderColor: '#0F172A',
-    transform: [{ scale: 1.2 }],
-  },
-  strokeWidthRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginLeft: 8,
-  },
-  strokeDotWrap: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#F1F5F9',
-  },
-  strokeDotWrapActive: {
-    backgroundColor: '#E2E8F0',
-    borderWidth: 1,
-    borderColor: '#94A3B8',
-  },
-  strokeDot: {
-    backgroundColor: '#0F172A',
-  },
-  canvasArea: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  canvasEmptyOverlay: {
-    ...StyleSheet.absoluteFill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  canvasEmptyText: {
-    fontSize: 13,
-    color: '#CBD5E1',
-    fontWeight: theme.typography.weights.medium,
   },
 
   /* Modal Styles */
@@ -1547,6 +1652,7 @@ const styles = StyleSheet.create({
   },
   durationRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   durationPill: {
