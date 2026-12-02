@@ -145,13 +145,26 @@ exports.searchAllRecords = async (req, res) => {
                  LIMIT 8`,
                 [term, term, term, term]
             ),
-            // 5. Project Documents
+            // 5. Enterprise Documents (EDMS) & Project Documents
             db.execute(
-                `SELECT id, file_name AS title, CONCAT('Project #', project_id) AS subtitle, project_id, file_path, 'document' AS entity_type
-                 FROM project_documents
-                 WHERE file_name LIKE ?
+                `SELECT d.id, d.title,
+                        CONCAT(d.doc_code, ' • ', UPPER(d.classification_key)) AS subtitle,
+                        d.project_id, 'edms' AS source, 'document' AS entity_type
+                 FROM documents d
+                 JOIN doc_spaces s ON s.id = d.space_id
+                 WHERE d.deleted_at IS NULL AND d.status != 'quarantined'
+                   AND d.organization_id = ? AND d.company_id = ?
+                   AND (
+                       ? = 1 OR d.owner_id = ?
+                       OR (s.space_type = 'personal' AND s.owner_user_id = ?)
+                       OR (s.space_type = 'department' AND EXISTS (SELECT 1 FROM user_departments ud WHERE ud.department_id = s.department_id AND ud.user_id = ?))
+                       OR (s.space_type = 'team' AND EXISTS (SELECT 1 FROM doc_team_members tm WHERE tm.team_id = s.team_id AND tm.user_id = ?))
+                       OR (s.space_type = 'project' AND EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = s.project_id AND pm.user_id = ?))
+                   )
+                   AND (d.title LIKE ? OR d.doc_code LIKE ? OR d.description LIKE ?)
+                 ORDER BY d.updated_at DESC
                  LIMIT 8`,
-                [term]
+                [tenantId, companyId, isPrivileged ? 1 : 0, userId, userId, userId, userId, userId, term, term, term]
             ),
             // 6. User Types (Roles)
             db.execute(

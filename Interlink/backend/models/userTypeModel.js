@@ -21,6 +21,11 @@ const MASTERS = [
     { key: 'chat', label: 'Chat & Communication' },
     { key: 'meetings', label: 'Meetings & Whiteboard' },
     { key: 'knowledge_base', label: 'Knowledge Base Center' },
+    { key: 'documents', label: 'Enterprise Documents' },
+    { key: 'document_policies', label: 'Document Classification & Policies' },
+    { key: 'document_approvals', label: 'Document Approvals' },
+    { key: 'document_retention', label: 'Document Retention & Legal Hold' },
+    { key: 'document_audit', label: 'Document Audit, DLP & Reports' },
 
     // Operations & HR
     { key: 'attendance', label: 'Attendance & Shifts' },
@@ -107,6 +112,11 @@ const createUserTypePermissionsTable = async () => {
             await db.execute(
                 `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
                  VALUES (?, 'expenses', 1, 1, 1, 1)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'documents', 1, 1, 1, 0)`,
                 [ut.id]
             );
         }

@@ -33,6 +33,7 @@ const notificationRoutes = require("./routes/notificationRoutes.js");
 const knowledgeBaseRoutes = require("./routes/knowledgeBaseRoutes.js");
 const ticketRoutes = require("./routes/ticketRoutes.js");
 const expenseRoutes = require("./routes/expenseRoutes.js");
+const documentRoutes = require("./routes/documentRoutes.js");
 
 // Model Initializations
 const { initCompanyModel } = require("./models/companyModel.js");
@@ -56,6 +57,10 @@ const { initNotificationTables } = require("./models/notificationModel.js");
 const { initKnowledgeBaseTables } = require("./models/knowledgeBaseModel.js");
 const { initTicketTables } = require("./models/ticketModel.js");
 const { initExpenseTables } = require("./models/expenseModel.js");
+const { initDocumentTables } = require("./models/documentModel.js");
+const { initDocGovernanceTables } = require("./models/docGovernanceModel.js");
+const { initDocLifecycleTables } = require("./models/docLifecycleModel.js");
+const { initDocAuditDlpTables } = require("./models/docAuditDlpModel.js");
 const { startReminderDaemon } = require("./services/reminderDaemon.js");
 
 
@@ -82,7 +87,18 @@ app.use(cors({
         return callback(new Error("Not allowed by CORS"));
     },
     credentials: true,
-    allowedHeaders: ["Content-Type", "Authorization", "X-HTTP-Method-Override", "x-device-id", "device-id", "x-company-id", "company-id"],
+    allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "X-HTTP-Method-Override",
+        "x-device-id",
+        "device-id",
+        "x-company-id",
+        "company-id",
+        "x-viewer-token",
+        "X-Viewer-Token",
+        "x-client-platform"
+    ],
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
 }));
 app.use(express.json());
@@ -139,6 +155,7 @@ app.use(["/api/notifications", "/notifications"], notificationRoutes);
 app.use(["/api/kb", "/kb"], knowledgeBaseRoutes);
 app.use(["/api/tickets", "/tickets"], ticketRoutes);
 app.use(["/api/expenses", "/expenses"], expenseRoutes);
+app.use(["/api/documents", "/documents"], documentRoutes);
 
 
 // Global 404 handler (must remain after all routes and Socket.IO handler)
@@ -202,6 +219,10 @@ const startServer = () => {
                         await initKnowledgeBaseTables();
                         await initTicketTables();
                         await initExpenseTables();
+                        await initDocumentTables();
+                        await initDocGovernanceTables();
+                        await initDocLifecycleTables();
+                        await initDocAuditDlpTables();
 
                         await db.execute("SET FOREIGN_KEY_CHECKS = 1");
                         console.log("All database tables are initialized and ready.");

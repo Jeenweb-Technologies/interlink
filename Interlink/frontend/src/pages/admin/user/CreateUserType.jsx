@@ -31,6 +31,11 @@ const PERMISSION_SECTIONS = [
       { key: "chat",                  label: "Chat & Communication" },
       { key: "meetings",              label: "Meetings & Whiteboard" },
       { key: "knowledge_base",        label: "Knowledge Base Center" },
+      { key: "documents",             label: "Enterprise Documents" },
+      { key: "document_policies",     label: "Document Classification & Policies" },
+      { key: "document_approvals",    label: "Document Approvals" },
+      { key: "document_retention",    label: "Document Retention & Legal Hold" },
+      { key: "document_audit",        label: "Document Audit, DLP & Reports" },
     ]
   },
   {

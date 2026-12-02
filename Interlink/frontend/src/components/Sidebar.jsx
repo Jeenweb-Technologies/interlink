@@ -792,7 +792,7 @@ export function TopBar({ onMenuClick = () => {} }) {
                                             {searchResults.documents.map(d => (
                                                 <div
                                                     key={`doc-${d.id}`}
-                                                    onClick={() => handleSelectSearchItem(`/projects/${d.project_id}`)}
+                                                    onClick={() => handleSelectSearchItem(d.source === "edms" ? `/documents/${d.id}` : `/projects/${d.project_id}`)}
                                                     className="px-3 py-2 rounded-xl hover:bg-amber-50/70 transition-colors cursor-pointer flex items-center justify-between group"
                                                 >
                                                     <div className="min-w-0 pr-2">
@@ -1278,6 +1278,7 @@ export default function Sidebar({
     const canReadTickets = isAdmin || hasPermission("tickets", "read");
     const canReadNotes = isAdmin || hasPermission("notes", "read");
     const canReadKb = isAdmin || hasPermission("knowledge_base", "read");
+    const canReadDocuments = isAdmin || hasPermission("documents", "read");
     const canReadChat = isAdmin || hasPermission("chat", "read");
     const canReadMeetings = isAdmin || hasPermission("meetings", "read");
     const canReadAttendance = isAdmin || hasPermission("attendance", "read");
@@ -1646,6 +1647,27 @@ export default function Sidebar({
                                             </span>
                                             {!isCollapsed && (
                                                 <span className="truncate">Knowledge Base</span>
+                                            )}
+                                        </button>
+                                    )}
+
+                                    {canReadDocuments && (
+                                        <button
+                                            onClick={() => handleNav("/documents")}
+                                            title={isCollapsed ? "Document Center" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
+                                                location.pathname.startsWith("/documents")
+                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
+                                                location.pathname.startsWith("/documents") ? "text-white" : "text-slate-400 group-hover:text-sky-400"
+                                            }`}>
+                                                <i className="fa-solid fa-folder-tree"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Document Center</span>
                                             )}
                                         </button>
                                     )}
