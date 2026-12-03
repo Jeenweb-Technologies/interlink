@@ -12,6 +12,7 @@ export default function PreJoinRoom() {
 
     // Meeting Info State
     const [meeting, setMeeting] = useState(null);
+    const [isInvited, setIsInvited] = useState(false);
     const [loadingMeeting, setLoadingMeeting] = useState(true);
 
     // Guest / Passcode State
@@ -20,6 +21,7 @@ export default function PreJoinRoom() {
     const [passcode, setPasscode] = useState("");
     const [requiresPasscode, setRequiresPasscode] = useState(false);
     const [isMeetingEnded, setIsMeetingEnded] = useState(false);
+    const [isAccessRestricted, setIsAccessRestricted] = useState(false);
 
     // Media Hardware State
     const [videoDevices, setVideoDevices] = useState([]);
@@ -85,6 +87,12 @@ export default function PreJoinRoom() {
                 if (res.data?.success && res.data.meeting) {
                     const m = res.data.meeting;
                     setMeeting(m);
+                    if (user.id && Array.isArray(res.data.participants)) {
+                        const mine = res.data.participants.find((p) => Number(p.user_id) === Number(user.id));
+                        if (mine && (mine.status === "invited" || mine.invited_by)) {
+                            setIsInvited(true);
+                        }
+                    }
                     if (m.status === "ended" || m.status === "cancelled") {
                         setIsMeetingEnded(true);
                         if (streamRef.current) {
@@ -100,6 +108,13 @@ export default function PreJoinRoom() {
                 }
             })
             .catch((err) => {
+                if (err.response?.status === 403 || err.response?.data?.isPrivateRestricted) {
+                    setIsAccessRestricted(true);
+                    if (streamRef.current) {
+                        streamRef.current.getTracks().forEach((t) => t.stop());
+                    }
+                    return;
+                }
                 toast.error(err.response?.data?.message || "Failed to load meeting details");
             })
             .finally(() => {
@@ -319,7 +334,6 @@ export default function PreJoinRoom() {
                     toast.success("Admitted by host! Entering room...");
                     if (res.data.token) {
                         sessionStorage.setItem(`meeting_token_${roomCode}`, res.data.token);
-                        sessionStorage.setItem(`meeting_server_${roomCode}`, res.data.serverUrl);
                     }
                     hasJoinedRef.current = true;
                     navigate(`/meetings/room/${roomCode}`, {
@@ -413,7 +427,6 @@ export default function PreJoinRoom() {
                             const tokenRes = await getMeetingToken(roomCode, payload);
                             if (tokenRes.data?.token) {
                                 sessionStorage.setItem(`meeting_token_${roomCode}`, tokenRes.data.token);
-                                sessionStorage.setItem(`meeting_server_${roomCode}`, tokenRes.data.serverUrl);
                             }
                         } catch (e) {
                             // proceed with navigation
@@ -442,8 +455,9 @@ export default function PreJoinRoom() {
                 });
             } else if (res.data?.status === "admitted") {
                 // Save token & session data
-                sessionStorage.setItem(`meeting_token_${roomCode}`, res.data.token);
-                sessionStorage.setItem(`meeting_server_${roomCode}`, res.data.serverUrl);
+                if (res.data?.token) {
+                    sessionStorage.setItem(`meeting_token_${roomCode}`, res.data.token);
+                }
 
                 hasJoinedRef.current = true;
                 navigate(`/meetings/room/${roomCode}`, {
@@ -460,6 +474,10 @@ export default function PreJoinRoom() {
                 toast.error(res.data?.message || "Failed to join meeting");
             }
         } catch (err) {
+            if (err.response?.status === 403 || err.response?.data?.isPrivateRestricted) {
+                setIsAccessRestricted(true);
+                return;
+            }
             const errorMsg = err.response?.data?.message || err.message || "";
             if (errorMsg.toLowerCase().includes("ended") || err.response?.data?.status === "ended") {
                 setIsMeetingEnded(true);
@@ -508,6 +526,38 @@ export default function PreJoinRoom() {
             <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center text-white gap-3">
                 <i className="fa-solid fa-circle-notch fa-spin text-4xl text-blue-500"></i>
                 <p className="text-sm font-medium text-slate-300">Checking room status...</p>
+            </div>
+        );
+    }
+
+    if (isAccessRestricted) {
+        return (
+            <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
+                <div className="max-w-md w-full bg-slate-900 border border-amber-500/20 rounded-3xl p-8 text-center shadow-2xl space-y-6">
+                    <div className="w-20 h-20 mx-auto rounded-3xl bg-amber-500/10 border border-amber-500/25 text-amber-400 flex items-center justify-center text-3xl shadow-inner">
+                        <i className="fa-solid fa-lock"></i>
+                    </div>
+
+                    <div className="space-y-2">
+                        <span className="px-3.5 py-1 rounded-full bg-amber-500/10 text-amber-400 text-[11px] font-bold uppercase tracking-wider border border-amber-500/20">
+                            Private Meeting
+                        </span>
+                        <h2 className="text-2xl font-black text-white tracking-tight">
+                            Access Restricted
+                        </h2>
+                        <p className="text-sm text-slate-300 leading-relaxed">
+                            This is an invite-only private meeting. Only invited participants, the host, and administrators can view or join it.
+                        </p>
+                    </div>
+
+                    <button
+                        onClick={() => navigate("/meetings", { replace: true })}
+                        className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                        <i className="fa-solid fa-arrow-left"></i>
+                        <span>Back to Meetings Hub</span>
+                    </button>
+                </div>
             </div>
         );
     }
@@ -752,9 +802,16 @@ export default function PreJoinRoom() {
                     <div className="lg:col-span-5 bg-slate-900/80 border border-white/15 rounded-3xl p-6 sm:p-7 shadow-2xl backdrop-blur-md space-y-5">
                         {/* Meeting Metadata */}
                         <div className="border-b border-white/10 pb-4 space-y-1">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-400">
-                                Ready to join
-                            </span>
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-400">
+                                    Ready to join
+                                </span>
+                                {isInvited && (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[10px] font-bold">
+                                        Invited • Direct Entry
+                                    </span>
+                                )}
+                            </div>
                             <h2 className="text-xl font-black text-white tracking-tight">
                                 {meeting?.title || "Enterprise Meeting"}
                             </h2>

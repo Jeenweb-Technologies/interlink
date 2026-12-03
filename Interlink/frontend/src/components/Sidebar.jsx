@@ -185,6 +185,8 @@ export function TopBar({ onMenuClick = () => {} }) {
 
     const getNotifIcon = (type) => {
         switch (type) {
+            case "meeting_invite":
+                return { icon: "fa-solid fa-video", cls: "bg-emerald-100 text-emerald-600" };
             case "calendar_invite":
                 return { icon: "fa-solid fa-calendar-plus", cls: "bg-blue-100 text-blue-600" };
             case "calendar_update":

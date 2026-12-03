@@ -1,7 +1,162 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { Stage, Layer, Line, Rect, Circle, Arrow, Text, Group } from "react-konva";
+import { Stage, Layer, Line, Rect, Circle, Arrow, Text, Group, Image as KonvaImage } from "react-konva";
 import toast from "react-hot-toast";
-import { saveMeetingWhiteboard, getMeetingWhiteboard } from "../../api/meetingApi";
+import { saveMeetingWhiteboard, getMeetingWhiteboard, uploadWhiteboardImage } from "../../api/meetingApi";
+import { apiClient } from "../../api/authApi";
+
+const cloneElements = (list) => JSON.parse(JSON.stringify(Array.isArray(list) ? list : []));
+
+const resolveWhiteboardImageSrc = (src) => {
+    if (!src || typeof src !== "string") return "";
+    if (src.startsWith("data:") || src.startsWith("blob:")) return src;
+
+    const apiBase = apiClient?.defaults?.baseURL || "";
+    const backendOrigin = apiBase ? apiBase.replace(/\/api\/?$/, "") : "";
+
+    if (src.startsWith("/uploads/")) {
+        return backendOrigin ? `${backendOrigin}${src}` : src;
+    }
+
+    if (
+        typeof window !== "undefined" &&
+        (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") &&
+        /^https?:\/\/interlink\.jeenhost\.in\/uploads\//i.test(src)
+    ) {
+        return src.replace(/^https?:\/\/interlink\.jeenhost\.in\/uploads\//i, `${backendOrigin || "http://localhost:5000"}/uploads/`);
+    }
+
+    return src;
+};
+
+function WhiteboardImageNode({
+    el,
+    isSelected,
+    canEdit,
+    tool,
+    onInteract,
+    onErase,
+    onDragEndPos,
+    onResizeEndSize
+}) {
+    const [imgObj, setImgObj] = useState(null);
+    const [loadError, setLoadError] = useState(false);
+
+    useEffect(() => {
+        const resolved = resolveWhiteboardImageSrc(el.src);
+        if (!resolved) {
+            setImgObj(null);
+            return;
+        }
+        let cancelled = false;
+        const img = new window.Image();
+        if (/^https?:\/\//i.test(resolved)) {
+            img.crossOrigin = "anonymous";
+        }
+        img.onload = () => {
+            if (!cancelled) {
+                setLoadError(false);
+                setImgObj(img);
+            }
+        };
+        img.onerror = () => {
+            if (!cancelled) {
+                setLoadError(true);
+                setImgObj(null);
+            }
+        };
+        img.src = resolved;
+        return () => {
+            cancelled = true;
+        };
+    }, [el.src]);
+
+    const w = Math.max(40, Number(el.width) || 280);
+    const h = Math.max(40, Number(el.height) || 200);
+    const aspect = w / h;
+
+    return (
+        <Group
+            x={el.x}
+            y={el.y}
+            draggable={canEdit && tool === "select"}
+            onClick={onInteract}
+            onTap={onInteract}
+            onMouseEnter={() => {
+                if (tool === "eraser" && onErase) {
+                    onErase(el.id);
+                }
+            }}
+            onDragEnd={(e) => {
+                onDragEndPos(el.id, e.target.x(), e.target.y());
+            }}
+        >
+            {imgObj ? (
+                <KonvaImage image={imgObj} width={w} height={h} cornerRadius={6} />
+            ) : (
+                <Group>
+                    <Rect
+                        width={w}
+                        height={h}
+                        fill="#1e293b"
+                        stroke="#475569"
+                        strokeWidth={1.5}
+                        dash={[6, 4]}
+                        cornerRadius={6}
+                    />
+                    <Text
+                        x={12}
+                        y={h / 2 - 8}
+                        width={w - 24}
+                        align="center"
+                        text={loadError ? "Failed to load image" : "Loading image..."}
+                        fill="#94a3b8"
+                        fontSize={12}
+                    />
+                </Group>
+            )}
+            {isSelected && (
+                <>
+                    <Rect
+                        width={w}
+                        height={h}
+                        stroke="#38bdf8"
+                        strokeWidth={2}
+                        dash={[6, 4]}
+                        cornerRadius={6}
+                        listening={false}
+                    />
+                    {canEdit && tool === "select" && (
+                        <Circle
+                            x={w}
+                            y={h}
+                            radius={7}
+                            fill="#38bdf8"
+                            stroke="#0f172a"
+                            strokeWidth={2}
+                            draggable
+                            onClick={(e) => {
+                                e.cancelBubble = true;
+                            }}
+                            onDragStart={(e) => {
+                                e.cancelBubble = true;
+                            }}
+                            onDragMove={(e) => {
+                                e.cancelBubble = true;
+                            }}
+                            onDragEnd={(e) => {
+                                e.cancelBubble = true;
+                                const rawW = Math.max(48, e.target.x());
+                                const rawH = Math.max(48, Math.round(rawW / (aspect || 1)));
+                                e.target.position({ x: rawW, y: rawH });
+                                onResizeEndSize(el.id, Math.round(rawW), Math.round(rawH));
+                            }}
+                        />
+                    )}
+                </>
+            )}
+        </Group>
+    );
+}
 
 export default function MeetingWhiteboard({
     roomCode,
@@ -9,33 +164,42 @@ export default function MeetingWhiteboard({
     projectId,
     socket,
     currentUser,
-    canEdit = true
+    canEdit = true,
+    isVisible = true
 }) {
     const stageRef = useRef(null);
     const containerRef = useRef(null);
     const textareaRef = useRef(null);
+    const fileInputRef = useRef(null);
 
     // Canvas Dimensions
     const [dimensions, setDimensions] = useState({ width: 1200, height: 800 });
 
-    // Drawing Elements & History State
-    // History initialized with empty array as step 0 so undo works on the very 1st stroke!
+    // Drawing Elements & Synchronous History Refs (Single Source of Truth)
     const [elements, setElements] = useState([]);
-    const [history, setHistory] = useState([[]]);
-    const [historyStep, setHistoryStep] = useState(0);
+    const elementsRef = useRef([]);
+    const historyRef = useRef({ entries: [[]], step: 0 });
+    const [historyUi, setHistoryUi] = useState({ canUndo: false, canRedo: false });
+    const hasReceivedSyncRef = useRef(false);
+    const hasLocalMutationRef = useRef(false);
 
     // Selection & Editing State
     const [selectedId, setSelectedId] = useState(null);
     const [editingText, setEditingText] = useState(null);
+    const [uploadingImage, setUploadingImage] = useState(false);
 
     // Active Tool State
-    // tools: 'select', 'pen', 'highlighter', 'rect', 'circle', 'arrow', 'text', 'sticky', 'laser'
+    // tools: 'select', 'pan', 'pen', 'highlighter', 'rect', 'circle', 'arrow', 'text', 'sticky', 'eraser', 'laser'
     const [tool, setTool] = useState("pen");
     const [color, setColor] = useState("#2563eb"); // default blue
     const [strokeWidth, setStrokeWidth] = useState(4);
     const [stickyColor, setStickyColor] = useState("#fef08a"); // pastel yellow
+    const [saving, setSaving] = useState(false);
 
     const isDrawing = useRef(false);
+    const isPanning = useRef(false);
+    const lastPanPoint = useRef({ x: 0, y: 0 });
+    const lastCursorEmitRef = useRef(0);
     const [currentShape, setCurrentShape] = useState(null);
 
     // Live Remote Cursor Pointers
@@ -48,20 +212,32 @@ export default function MeetingWhiteboard({
     const [scale, setScale] = useState(1);
     const [stagePos, setStagePos] = useState({ x: 0, y: 0 });
 
-    // Handle container resize
+    // Handle container resize (and re-measure whenever panel becomes visible again)
     useEffect(() => {
         const updateSize = () => {
-            if (containerRef.current) {
+            if (containerRef.current && containerRef.current.offsetWidth > 0 && containerRef.current.offsetHeight > 0) {
                 setDimensions({
-                    width: containerRef.current.offsetWidth || 1200,
-                    height: containerRef.current.offsetHeight || 800
+                    width: containerRef.current.offsetWidth,
+                    height: containerRef.current.offsetHeight
                 });
             }
         };
         updateSize();
+        const rafId = isVisible ? requestAnimationFrame(updateSize) : null;
         window.addEventListener("resize", updateSize);
-        return () => window.removeEventListener("resize", updateSize);
-    }, []);
+
+        let observer = null;
+        if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+            observer = new ResizeObserver(updateSize);
+            observer.observe(containerRef.current);
+        }
+
+        return () => {
+            if (rafId) cancelAnimationFrame(rafId);
+            window.removeEventListener("resize", updateSize);
+            if (observer) observer.disconnect();
+        };
+    }, [isVisible]);
 
     // Broadcast helper
     const broadcastAction = useCallback(
@@ -78,56 +254,99 @@ export default function MeetingWhiteboard({
         [socket, roomCode]
     );
 
-    // History Snapshot Management (Deep Cloned)
-    const pushHistory = useCallback(
-        (newElements) => {
-            setHistory((prev) => {
-                const sliced = prev.slice(0, historyStep + 1);
-                return [...sliced, JSON.parse(JSON.stringify(newElements))];
-            });
-            setHistoryStep((prev) => prev + 1);
+    const syncHistoryUi = useCallback(() => {
+        const cur = historyRef.current;
+        setHistoryUi({
+            canUndo: cur.step > 0,
+            canRedo: cur.step < cur.entries.length - 1
+        });
+    }, []);
+
+    // Atomic state + history commit (prevents stale closures & rapid eraser/blur desync)
+    const commitElements = useCallback(
+        (nextElements, { recordHistory = true, broadcast = "update_all", elementForAdd = null, skipBroadcast = false } = {}) => {
+            const cloned = cloneElements(nextElements);
+
+            if (recordHistory && JSON.stringify(cloned) === JSON.stringify(elementsRef.current)) {
+                return false;
+            }
+
+            hasLocalMutationRef.current = true;
+            elementsRef.current = cloned;
+            setElements(cloned);
+
+            if (recordHistory) {
+                const cur = historyRef.current;
+                const sliced = cur.entries.slice(0, cur.step + 1);
+                let nextEntries = [...sliced, cloned];
+                if (nextEntries.length > 100) {
+                    nextEntries = nextEntries.slice(nextEntries.length - 100);
+                }
+                historyRef.current = {
+                    entries: nextEntries,
+                    step: nextEntries.length - 1
+                };
+                syncHistoryUi();
+            }
+
+            if (!skipBroadcast && broadcast) {
+                if (broadcast === "add" && elementForAdd) {
+                    broadcastAction("add", elementForAdd);
+                } else if (broadcast === "clear") {
+                    broadcastAction("clear");
+                } else {
+                    broadcastAction("update_all", null, cloned);
+                }
+            }
+            return true;
         },
-        [historyStep]
+        [broadcastAction, syncHistoryUi]
     );
 
-    // Undo action
+    // Undo action (Back)
     const handleUndo = useCallback(() => {
-        if (historyStep > 0) {
-            const prevStep = historyStep - 1;
-            const target = history[prevStep] || [];
-            const cloned = JSON.parse(JSON.stringify(target));
-            setHistoryStep(prevStep);
-            setElements(cloned);
-            setSelectedId(null);
-            setEditingText(null);
-            broadcastAction("update_all", null, cloned);
-        }
-    }, [history, historyStep, broadcastAction]);
+        if (!canEdit) return;
+        const cur = historyRef.current;
+        if (cur.step <= 0) return;
 
-    // Redo action
+        const prevStep = cur.step - 1;
+        const target = cloneElements(cur.entries[prevStep] || []);
+        historyRef.current = { ...cur, step: prevStep };
+        elementsRef.current = target;
+        hasLocalMutationRef.current = true;
+        setElements(target);
+        syncHistoryUi();
+        setSelectedId(null);
+        setEditingText(null);
+        broadcastAction("update_all", null, target);
+    }, [canEdit, broadcastAction, syncHistoryUi]);
+
+    // Redo action (Forward)
     const handleRedo = useCallback(() => {
-        if (historyStep < history.length - 1) {
-            const nextStep = historyStep + 1;
-            const target = history[nextStep] || [];
-            const cloned = JSON.parse(JSON.stringify(target));
-            setHistoryStep(nextStep);
-            setElements(cloned);
-            setSelectedId(null);
-            setEditingText(null);
-            broadcastAction("update_all", null, cloned);
-        }
-    }, [history, historyStep, broadcastAction]);
+        if (!canEdit) return;
+        const cur = historyRef.current;
+        if (cur.step >= cur.entries.length - 1) return;
+
+        const nextStep = cur.step + 1;
+        const target = cloneElements(cur.entries[nextStep] || []);
+        historyRef.current = { ...cur, step: nextStep };
+        elementsRef.current = target;
+        hasLocalMutationRef.current = true;
+        setElements(target);
+        syncHistoryUi();
+        setSelectedId(null);
+        setEditingText(null);
+        broadcastAction("update_all", null, target);
+    }, [canEdit, broadcastAction, syncHistoryUi]);
 
     // Delete selected element
     const handleDeleteSelected = useCallback(() => {
-        if (!selectedId) return;
-        const updated = elements.filter((el) => el.id !== selectedId);
-        setElements(updated);
-        pushHistory(updated);
-        broadcastAction("update_all", null, updated);
+        if (!selectedId || !canEdit) return;
+        const updated = elementsRef.current.filter((el) => el.id !== selectedId);
+        commitElements(updated, { broadcast: "update_all" });
         setSelectedId(null);
         toast.success("Element deleted");
-    }, [selectedId, elements, pushHistory, broadcastAction]);
+    }, [selectedId, canEdit, commitElements]);
 
     // Color change handler (also recolors selected shapes/sticky notes)
     const handleSelectColor = (c) => {
@@ -143,27 +362,29 @@ export default function MeetingWhiteboard({
         const pastel = stickyPastelMap[c] || c;
         setStickyColor(pastel);
 
-        if (selectedId) {
-            const updated = elements.map((item) => {
+        if (selectedId && canEdit) {
+            const updated = elementsRef.current.map((item) => {
                 if (item.id === selectedId) {
                     if (item.type === "sticky") return { ...item, fill: pastel };
                     if (item.type === "text") return { ...item, fill: c };
+                    if (item.type === "image") return item;
                     return { ...item, stroke: c };
                 }
                 return item;
             });
-            setElements(updated);
-            pushHistory(updated);
-            broadcastAction("update_all", null, updated);
+            commitElements(updated, { broadcast: "update_all" });
         }
     };
 
-    // Load initial whiteboard state from database
+    // Load initial whiteboard state from database (only if no live room state/edits exist yet)
     useEffect(() => {
         if (!meetingId) return;
 
         getMeetingWhiteboard(meetingId)
             .then((res) => {
+                if (hasReceivedSyncRef.current || hasLocalMutationRef.current || elementsRef.current.length > 0) {
+                    return;
+                }
                 if (res.data?.success && res.data.whiteboard?.canvas_data) {
                     try {
                         const parsed =
@@ -171,9 +392,14 @@ export default function MeetingWhiteboard({
                                 ? JSON.parse(res.data.whiteboard.canvas_data)
                                 : res.data.whiteboard.canvas_data;
                         if (Array.isArray(parsed) && parsed.length > 0) {
-                            setElements(parsed);
-                            setHistory([[], parsed]);
-                            setHistoryStep(1);
+                            const cloned = cloneElements(parsed);
+                            elementsRef.current = cloned;
+                            setElements(cloned);
+                            historyRef.current = {
+                                entries: [[], cloned],
+                                step: 1
+                            };
+                            syncHistoryUi();
                         }
                     } catch (e) {
                         console.warn("Could not parse whiteboard data:", e);
@@ -181,31 +407,78 @@ export default function MeetingWhiteboard({
                 }
             })
             .catch(() => {});
-    }, [meetingId]);
+    }, [meetingId, syncHistoryUi]);
 
-    // Socket.IO Realtime Listeners
+    // Socket.IO Realtime Listeners & Late-Joiner Live State Sync
     useEffect(() => {
         if (!socket) return;
 
+        const appendRemoteHistory = (nextList) => {
+            const cloned = cloneElements(nextList);
+            elementsRef.current = cloned;
+            setElements(cloned);
+            const cur = historyRef.current;
+            const base = cur.entries.slice(0, cur.step + 1);
+            let nextEntries = [...base, cloned];
+            if (nextEntries.length > 100) {
+                nextEntries = nextEntries.slice(nextEntries.length - 100);
+            }
+            historyRef.current = {
+                entries: nextEntries,
+                step: nextEntries.length - 1
+            };
+            syncHistoryUi();
+        };
+
         const handleRemoteDraw = (data) => {
-            if (data.senderId === (currentUser?.id || currentUser?.identity)) return;
+            if (socket.id && data.senderSocketId === socket.id) return;
 
             if (data.action === "add" && data.element) {
-                setElements((prev) => [...prev, data.element]);
+                if (elementsRef.current.some((item) => item.id === data.element.id)) return;
+                appendRemoteHistory([...elementsRef.current, data.element]);
             } else if (data.action === "update_all" && Array.isArray(data.elements)) {
-                setElements(data.elements);
+                appendRemoteHistory(data.elements);
             } else if (data.action === "clear") {
-                setElements([]);
                 setSelectedId(null);
+                setEditingText(null);
+                appendRemoteHistory([]);
             }
         };
 
+        const handleRemoteSync = (data) => {
+            hasReceivedSyncRef.current = true;
+            if (!Array.isArray(data?.elements)) return;
+
+            // Avoid wiping unsaved local strokes on transient socket reconnects when room state is empty
+            if (data.elements.length === 0 && hasLocalMutationRef.current && elementsRef.current.length > 0) {
+                return;
+            }
+
+            const cloned = cloneElements(data.elements);
+            elementsRef.current = cloned;
+            setElements(cloned);
+
+            if (cloned.length > 0) {
+                historyRef.current = {
+                    entries: [[], cloned],
+                    step: 1
+                };
+            } else {
+                historyRef.current = {
+                    entries: [[]],
+                    step: 0
+                };
+            }
+            syncHistoryUi();
+        };
+
         const handleRemoteCursor = (data) => {
-            if (data.senderId === (currentUser?.id || currentUser?.identity)) return;
+            if (socket.id && data.senderSocketId === socket.id) return;
+            const cursorKey = data.senderSocketId || data.senderId;
 
             setRemoteCursors((prev) => ({
                 ...prev,
-                [data.senderId]: {
+                [cursorKey]: {
                     x: data.x,
                     y: data.y,
                     name: data.senderName || "Collaborator",
@@ -216,13 +489,19 @@ export default function MeetingWhiteboard({
         };
 
         socket.on("whiteboard_draw", handleRemoteDraw);
+        socket.on("whiteboard_sync", handleRemoteSync);
         socket.on("whiteboard_cursor", handleRemoteCursor);
+
+        if (roomCode) {
+            socket.emit("whiteboard_request_sync", { roomCode });
+        }
 
         return () => {
             socket.off("whiteboard_draw", handleRemoteDraw);
+            socket.off("whiteboard_sync", handleRemoteSync);
             socket.off("whiteboard_cursor", handleRemoteCursor);
         };
-    }, [socket, currentUser]);
+    }, [socket, roomCode, syncHistoryUi]);
 
     // Cleanup stale remote cursors (older than 4 seconds)
     useEffect(() => {
@@ -243,10 +522,12 @@ export default function MeetingWhiteboard({
         return () => clearInterval(interval);
     }, []);
 
-    // Global Keyboard Shortcuts (Ctrl+Z, Ctrl+Y, Delete)
+    // Global Keyboard Shortcuts (Ctrl+Z, Ctrl+Y, Delete) — active only when whiteboard is visible
     useEffect(() => {
+        if (!isVisible) return;
+
         const handleKeyDown = (e) => {
-            if (["INPUT", "TEXTAREA"].includes(e.target?.tagName)) {
+            if (["INPUT", "TEXTAREA"].includes(e.target?.tagName) || e.target?.isContentEditable) {
                 return;
             }
 
@@ -277,6 +558,7 @@ export default function MeetingWhiteboard({
             // Tool hotkeys
             if (!e.ctrlKey && !e.metaKey && !e.altKey) {
                 if (e.key === "v" || e.key === "V") setTool("select");
+                else if (e.key === "m" || e.key === "M") setTool("pan");
                 else if (e.key === "p" || e.key === "P") setTool("pen");
                 else if (e.key === "h" || e.key === "H") setTool("highlighter");
                 else if (e.key === "r" || e.key === "R") setTool("rect");
@@ -284,13 +566,14 @@ export default function MeetingWhiteboard({
                 else if (e.key === "a" || e.key === "A") setTool("arrow");
                 else if (e.key === "s" || e.key === "S") setTool("sticky");
                 else if (e.key === "t" || e.key === "T") setTool("text");
+                else if (e.key === "e" || e.key === "E") setTool("eraser");
                 else if (e.key === "l" || e.key === "L") setTool("laser");
             }
         };
 
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [handleUndo, handleRedo, selectedId, handleDeleteSelected]);
+    }, [isVisible, handleUndo, handleRedo, selectedId, handleDeleteSelected]);
 
     // Focus and select textarea only once upon opening editor for an element
     const prevEditingIdRef = useRef(null);
@@ -339,7 +622,7 @@ export default function MeetingWhiteboard({
         if (!editingText) return;
         const finalContent = editingText.text.trim();
 
-        const updated = elements.map((item) => {
+        const updated = elementsRef.current.map((item) => {
             if (item.id === editingText.id) {
                 return {
                     ...item,
@@ -349,38 +632,175 @@ export default function MeetingWhiteboard({
             return item;
         });
 
-        setElements(updated);
-        pushHistory(updated);
-        broadcastAction("update_all", null, updated);
+        commitElements(updated, { broadcast: "update_all" });
         setEditingText(null);
-    }, [editingText, elements, pushHistory, broadcastAction]);
+    }, [editingText, commitElements]);
 
     // Handle element drag move end
     const handleElementDragEnd = useCallback(
         (id, newX, newY) => {
-            const updated = elements.map((item) => {
+            const updated = elementsRef.current.map((item) => {
                 if (item.id === id) {
                     return { ...item, x: newX, y: newY };
                 }
                 return item;
             });
-            setElements(updated);
-            pushHistory(updated);
-            broadcastAction("update_all", null, updated);
+            commitElements(updated, { broadcast: "update_all" });
         },
-        [elements, pushHistory, broadcastAction]
+        [commitElements]
     );
 
-    // Mouse Move (Drawing & Cursor Tracking)
+    // Handle uploaded image corner resize end
+    const handleImageResizeEnd = useCallback(
+        (id, newWidth, newHeight) => {
+            const updated = elementsRef.current.map((item) => {
+                if (item.id === id) {
+                    return { ...item, width: newWidth, height: newHeight };
+                }
+                return item;
+            });
+            commitElements(updated, { broadcast: "update_all" });
+        },
+        [commitElements]
+    );
+
+    // Handle dragging vector points (Line / Arrow) cleanly
+    const handlePointsElementDragEnd = useCallback(
+        (id, deltaX, deltaY) => {
+            if (!deltaX && !deltaY) return;
+            const updated = elementsRef.current.map((item) => {
+                if (item.id === id && Array.isArray(item.points)) {
+                    const shifted = item.points.map((coord, idx) =>
+                        idx % 2 === 0 ? coord + deltaX : coord + deltaY
+                    );
+                    return { ...item, points: shifted };
+                }
+                return item;
+            });
+            commitElements(updated, { broadcast: "update_all" });
+        },
+        [commitElements]
+    );
+
+    // Erase a single element by id (uses synchronous elementsRef so rapid drag-erase never restores older items)
+    const handleEraseElement = useCallback(
+        (id) => {
+            if (!canEdit) return;
+            const currentList = elementsRef.current;
+            const updated = currentList.filter((item) => item.id !== id);
+            if (updated.length === currentList.length) return;
+            commitElements(updated, { broadcast: "update_all" });
+            if (selectedId === id) setSelectedId(null);
+        },
+        [canEdit, selectedId, commitElements]
+    );
+
+    // Upload image from local PC and place centered in current viewport
+    const uploadAndPlaceImage = useCallback(
+        async (file) => {
+            if (!canEdit || !file) return;
+            if (!file.type || !file.type.startsWith("image/")) {
+                toast.error("Please select a valid image file (PNG, JPG, GIF, WebP)");
+                return;
+            }
+            if (file.size > 15 * 1024 * 1024) {
+                toast.error("Image size must be 15MB or less");
+                return;
+            }
+            if (!meetingId) {
+                toast.error("Meeting session is still loading, try again in a moment");
+                return;
+            }
+
+            // Read natural aspect ratio locally
+            const readImageDimensions = () =>
+                new Promise((resolve) => {
+                    const objectUrl = URL.createObjectURL(file);
+                    const probe = new window.Image();
+                    probe.onload = () => {
+                        const natW = probe.naturalWidth || 400;
+                        const natH = probe.naturalHeight || 300;
+                        URL.revokeObjectURL(objectUrl);
+                        resolve({ natW, natH });
+                    };
+                    probe.onerror = () => {
+                        URL.revokeObjectURL(objectUrl);
+                        resolve({ natW: 400, natH: 300 });
+                    };
+                    probe.src = objectUrl;
+                });
+
+            setUploadingImage(true);
+            try {
+                const { natW, natH } = await readImageDimensions();
+                const maxW = 480;
+                const maxH = 360;
+                const ratio = Math.min(maxW / natW, maxH / natH, 1);
+                const width = Math.max(80, Math.round(natW * ratio));
+                const height = Math.max(60, Math.round(natH * ratio));
+
+                const formData = new FormData();
+                formData.append("image", file);
+                const res = await uploadWhiteboardImage(meetingId, formData);
+                if (!res.data?.success || !res.data?.imagePath) {
+                    throw new Error(res.data?.message || "Image upload failed");
+                }
+
+                const centerX = (-stagePos.x + dimensions.width / 2) / scale - width / 2;
+                const centerY = (-stagePos.y + dimensions.height / 2) / scale - height / 2;
+
+                const newImgElement = {
+                    id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                    type: "image",
+                    src: res.data.imagePath,
+                    x: Math.round(centerX),
+                    y: Math.round(centerY),
+                    width,
+                    height
+                };
+
+                const updated = [...elementsRef.current, newImgElement];
+                commitElements(updated, { broadcast: "add", elementForAdd: newImgElement });
+                setSelectedId(newImgElement.id);
+                setTool("select");
+                toast.success("Image added to whiteboard");
+            } catch (err) {
+                toast.error(err.response?.data?.message || err.message || "Failed to upload image");
+            } finally {
+                setUploadingImage(false);
+            }
+        },
+        [canEdit, meetingId, stagePos, dimensions, scale, commitElements]
+    );
+
+    const handleImageFileSelected = (e) => {
+        const file = e.target.files?.[0];
+        if (file) {
+            uploadAndPlaceImage(file);
+        }
+        e.target.value = "";
+    };
+
+    // Mouse Move (Drawing, Panning & Throttled Cursor Tracking)
     const handleMouseMove = (e) => {
         const stage = e.target.getStage();
         const point = stage.getPointerPosition();
         if (!point) return;
 
+        if (tool === "pan" && isPanning.current) {
+            const dx = point.x - lastPanPoint.current.x;
+            const dy = point.y - lastPanPoint.current.y;
+            lastPanPoint.current = { x: point.x, y: point.y };
+            setStagePos((prev) => ({ x: prev.x + dx, y: prev.y + dy }));
+            return;
+        }
+
         const realX = (point.x - stagePos.x) / scale;
         const realY = (point.y - stagePos.y) / scale;
 
-        if (socket && roomCode) {
+        const now = Date.now();
+        if (socket && roomCode && now - lastCursorEmitRef.current > 45) {
+            lastCursorEmitRef.current = now;
             socket.emit("whiteboard_cursor", {
                 roomCode,
                 cursor: {
@@ -419,8 +839,18 @@ export default function MeetingWhiteboard({
         }
     };
 
-    // Mouse Down (Start Drawing or Place Sticky/Text)
+    // Mouse Down (Start Drawing, Panning, or Place Sticky/Text)
     const handleMouseDown = (e) => {
+        if (tool === "pan") {
+            const stage = e.target.getStage();
+            const point = stage.getPointerPosition();
+            if (point) {
+                isPanning.current = true;
+                lastPanPoint.current = { x: point.x, y: point.y };
+            }
+            return;
+        }
+
         if (!canEdit) return;
 
         // Clicking on canvas background in select mode deselects
@@ -431,7 +861,10 @@ export default function MeetingWhiteboard({
             }
         }
 
-        if (tool === "select") {
+        if (tool === "select" || tool === "eraser") {
+            if (tool === "eraser") {
+                isDrawing.current = true;
+            }
             return;
         }
 
@@ -507,10 +940,8 @@ export default function MeetingWhiteboard({
                 text: "Sticky Note",
                 fill: stickyColor || "#fef08a"
             };
-            const updated = [...elements, newSticky];
-            setElements(updated);
-            pushHistory(updated);
-            broadcastAction("add", newSticky);
+            const updated = [...elementsRef.current, newSticky];
+            commitElements(updated, { broadcast: "add", elementForAdd: newSticky });
             isDrawing.current = false;
             setSelectedId(newSticky.id);
             setTool("select");
@@ -531,10 +962,8 @@ export default function MeetingWhiteboard({
                 fill: color,
                 fontSize: 18
             };
-            const updated = [...elements, newText];
-            setElements(updated);
-            pushHistory(updated);
-            broadcastAction("add", newText);
+            const updated = [...elementsRef.current, newText];
+            commitElements(updated, { broadcast: "add", elementForAdd: newText });
             isDrawing.current = false;
             setSelectedId(newText.id);
             setTool("select");
@@ -546,8 +975,12 @@ export default function MeetingWhiteboard({
         }
     };
 
-    // Mouse Up (Finalize in-progress shapes)
+    // Mouse Up (Finalize in-progress shapes or panning)
     const handleMouseUp = () => {
+        if (isPanning.current) {
+            isPanning.current = false;
+            return;
+        }
         if (!canEdit || !isDrawing.current) return;
         isDrawing.current = false;
 
@@ -555,7 +988,11 @@ export default function MeetingWhiteboard({
             let finalizedShape = null;
 
             if (currentShape.type === "line") {
-                finalizedShape = currentShape;
+                const pts =
+                    currentShape.points.length === 2
+                        ? [...currentShape.points, currentShape.points[0] + 0.5, currentShape.points[1] + 0.5]
+                        : currentShape.points;
+                finalizedShape = { ...currentShape, points: pts };
             } else if (currentShape.type === "rect") {
                 const x = Math.min(currentShape.startX, currentShape.endX);
                 const y = Math.min(currentShape.startY, currentShape.endY);
@@ -585,17 +1022,21 @@ export default function MeetingWhiteboard({
                     };
                 }
             } else if (currentShape.type === "arrow") {
-                finalizedShape = {
-                    ...currentShape,
-                    points: [currentShape.startX, currentShape.startY, currentShape.endX, currentShape.endY]
-                };
+                const dist = Math.hypot(
+                    currentShape.endX - currentShape.startX,
+                    currentShape.endY - currentShape.startY
+                );
+                if (dist > 3) {
+                    finalizedShape = {
+                        ...currentShape,
+                        points: [currentShape.startX, currentShape.startY, currentShape.endX, currentShape.endY]
+                    };
+                }
             }
 
             if (finalizedShape) {
-                const updated = [...elements, finalizedShape];
-                setElements(updated);
-                pushHistory(updated);
-                broadcastAction("add", finalizedShape);
+                const updated = [...elementsRef.current, finalizedShape];
+                commitElements(updated, { broadcast: "add", elementForAdd: finalizedShape });
             }
 
             setCurrentShape(null);
@@ -604,11 +1045,9 @@ export default function MeetingWhiteboard({
 
     // Clear whole canvas
     const handleClearCanvas = () => {
-        if (elements.length === 0) return;
+        if (elementsRef.current.length === 0) return;
         if (!window.confirm("Are you sure you want to clear the entire whiteboard?")) return;
-        setElements([]);
-        pushHistory([]);
-        broadcastAction("clear");
+        commitElements([], { broadcast: "clear" });
         setSelectedId(null);
         setEditingText(null);
         toast.success("Whiteboard canvas cleared");
@@ -616,21 +1055,54 @@ export default function MeetingWhiteboard({
 
     // Save whiteboard vector state & snapshot to backend database
     const handleSaveToProject = async () => {
-        if (!meetingId) return;
+        if (!meetingId || saving) return;
+        setSaving(true);
         try {
             setSelectedId(null);
-            const dataUrl = stageRef.current ? stageRef.current.toDataURL() : null;
+            let dataUrl = null;
+            try {
+                dataUrl = stageRef.current ? stageRef.current.toDataURL() : null;
+            } catch (e) {
+                dataUrl = null;
+            }
 
             await saveMeetingWhiteboard(meetingId, {
-                canvas_data: elements,
-                thumbnail_url: dataUrl,
+                canvas_data: elementsRef.current,
+                thumbnail_url: dataUrl && dataUrl.length <= 490 ? dataUrl : null,
                 project_id: projectId || null
             });
 
-            toast.success("Whiteboard saved to project workspace! 🎨");
+            toast.success("Whiteboard saved to workspace! 🎨");
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to save whiteboard");
+        } finally {
+            setSaving(false);
         }
+    };
+
+    // Mouse wheel zoom around pointer
+    const handleWheel = (e) => {
+        e.evt.preventDefault();
+        const stage = stageRef.current;
+        if (!stage) return;
+        const oldScale = scale;
+        const pointer = stage.getPointerPosition();
+        if (!pointer) return;
+
+        const scaleBy = 1.08;
+        const direction = e.evt.deltaY > 0 ? -1 : 1;
+        const newScale = Math.min(2.5, Math.max(0.4, direction > 0 ? oldScale * scaleBy : oldScale / scaleBy));
+
+        const mousePointTo = {
+            x: (pointer.x - stagePos.x) / oldScale,
+            y: (pointer.y - stagePos.y) / oldScale
+        };
+
+        setScale(newScale);
+        setStagePos({
+            x: pointer.x - mousePointTo.x * newScale,
+            y: pointer.y - mousePointTo.y * newScale
+        });
     };
 
     // Export to High-Res PNG
@@ -638,14 +1110,18 @@ export default function MeetingWhiteboard({
         if (!stageRef.current) return;
         setSelectedId(null);
         setTimeout(() => {
-            const uri = stageRef.current.toDataURL({ pixelRatio: 2 });
-            const link = document.createElement("a");
-            link.download = `interlink-whiteboard-${roomCode || "export"}.png`;
-            link.href = uri;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            toast.success("Whiteboard exported as PNG");
+            try {
+                const uri = stageRef.current.toDataURL({ pixelRatio: 2 });
+                const link = document.createElement("a");
+                link.download = `interlink-whiteboard-${roomCode || "export"}.png`;
+                link.href = uri;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                toast.success("Whiteboard exported as PNG");
+            } catch (err) {
+                toast.error("Could not export PNG due to image security restriction");
+            }
         }, 50);
     };
 
@@ -669,6 +1145,23 @@ export default function MeetingWhiteboard({
                         title="Select & Move Tool (V)"
                     >
                         <i className="fa-solid fa-arrow-pointer"></i>
+                    </button>
+
+                    {/* Hand / Pan Canvas */}
+                    <button
+                        onClick={() => {
+                            setTool("pan");
+                            setSelectedId(null);
+                            if (editingText) handleFinishTextEdit();
+                        }}
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs transition-all cursor-pointer ${
+                            tool === "pan"
+                                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30 font-bold"
+                                : "text-slate-400 hover:text-white hover:bg-white/10"
+                        }`}
+                        title="Pan Canvas (M)"
+                    >
+                        <i className="fa-solid fa-hand"></i>
                     </button>
 
                     {/* Pen */}
@@ -790,6 +1283,43 @@ export default function MeetingWhiteboard({
                         <i className="fa-solid fa-font"></i>
                     </button>
 
+                    {/* Upload Image from Local PC */}
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImageFileSelected}
+                        className="hidden"
+                    />
+                    <button
+                        onClick={() => {
+                            if (editingText) handleFinishTextEdit();
+                            fileInputRef.current?.click();
+                        }}
+                        disabled={!canEdit || uploadingImage}
+                        className="w-8 h-8 rounded-xl flex items-center justify-center text-xs text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-40 transition-all cursor-pointer"
+                        title="Upload Image from PC"
+                    >
+                        <i className={`fa-solid ${uploadingImage ? "fa-circle-notch fa-spin text-blue-400" : "fa-image"}`}></i>
+                    </button>
+
+                    {/* Eraser */}
+                    <button
+                        onClick={() => {
+                            setTool("eraser");
+                            setSelectedId(null);
+                            if (editingText) handleFinishTextEdit();
+                        }}
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs transition-all cursor-pointer ${
+                            tool === "eraser"
+                                ? "bg-rose-600 text-white shadow-md shadow-rose-600/30 font-bold"
+                                : "text-slate-400 hover:text-white hover:bg-white/10"
+                        }`}
+                        title="Eraser (E) - Click or drag over items to erase"
+                    >
+                        <i className="fa-solid fa-eraser"></i>
+                    </button>
+
                     {/* Laser Pointer */}
                     <button
                         onClick={() => {
@@ -844,7 +1374,7 @@ export default function MeetingWhiteboard({
                     {/* Undo (Ctrl+Z) */}
                     <button
                         onClick={handleUndo}
-                        disabled={historyStep <= 0}
+                        disabled={!canEdit || !historyUi.canUndo}
                         className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer transition-all"
                         title="Undo (Ctrl+Z)"
                     >
@@ -854,7 +1384,7 @@ export default function MeetingWhiteboard({
                     {/* Redo (Ctrl+Y) */}
                     <button
                         onClick={handleRedo}
-                        disabled={historyStep >= history.length - 1}
+                        disabled={!canEdit || !historyUi.canRedo}
                         className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer transition-all"
                         title="Redo (Ctrl+Y)"
                     >
@@ -884,13 +1414,20 @@ export default function MeetingWhiteboard({
 
                 {/* Right Island: Save & Export (Zero overlap guaranteed) */}
                 <div className="pointer-events-auto shrink-0 flex items-center gap-1.5 bg-slate-900/95 border border-white/15 p-1.5 rounded-2xl shadow-2xl backdrop-blur-md">
+                    {!canEdit && (
+                        <span className="px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-400/30 text-amber-300 text-[11px] font-bold flex items-center gap-1">
+                            <i className="fa-solid fa-lock text-[10px]"></i>
+                            View Only
+                        </span>
+                    )}
                     <button
                         onClick={handleSaveToProject}
-                        className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md shadow-blue-600/30 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                        disabled={saving || !canEdit}
+                        className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold shadow-md shadow-blue-600/30 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
                         title="Save Whiteboard to Project"
                     >
-                        <i className="fa-solid fa-cloud-arrow-up text-xs"></i>
-                        <span className="hidden sm:inline">Save</span>
+                        <i className={`fa-solid ${saving ? "fa-circle-notch fa-spin" : "fa-cloud-arrow-up"} text-xs`}></i>
+                        <span className="hidden sm:inline">{saving ? "Saving..." : "Save"}</span>
                     </button>
 
                     <button
@@ -907,8 +1444,30 @@ export default function MeetingWhiteboard({
             {/* ─── Canvas Stage ─────────────────────────────────────────── */}
             <div
                 ref={containerRef}
+                onDragOver={(e) => {
+                    if (canEdit && e.dataTransfer?.types?.includes("Files")) {
+                        e.preventDefault();
+                    }
+                }}
+                onDrop={(e) => {
+                    if (!canEdit) return;
+                    const file = e.dataTransfer?.files?.[0];
+                    if (file && file.type?.startsWith("image/")) {
+                        e.preventDefault();
+                        uploadAndPlaceImage(file);
+                    }
+                }}
+                style={{
+                    backgroundImage: "radial-gradient(rgba(148, 163, 184, 0.18) 1px, transparent 1px)",
+                    backgroundSize: `${24 * scale}px ${24 * scale}px`,
+                    backgroundPosition: `${stagePos.x}px ${stagePos.y}px`
+                }}
                 className={`flex-1 w-full h-full relative bg-[#0d1527] ${
-                    tool === "select" ? "cursor-default" : "cursor-crosshair"
+                    tool === "pan"
+                        ? "cursor-grab active:cursor-grabbing"
+                        : tool === "select"
+                        ? "cursor-default"
+                        : "cursor-crosshair"
                 }`}
             >
                 <Stage
@@ -918,6 +1477,10 @@ export default function MeetingWhiteboard({
                     onMouseDown={handleMouseDown}
                     onMouseMove={handleMouseMove}
                     onMouseUp={handleMouseUp}
+                    onTouchStart={handleMouseDown}
+                    onTouchMove={handleMouseMove}
+                    onTouchEnd={handleMouseUp}
+                    onWheel={handleWheel}
                     scaleX={scale}
                     scaleY={scale}
                     x={stagePos.x}
@@ -927,6 +1490,19 @@ export default function MeetingWhiteboard({
                         {/* Render Elements */}
                         {elements.map((el) => {
                             const isSelected = selectedId === el.id;
+                            const handleElementInteract = (e) => {
+                                if (tool === "eraser" && canEdit) {
+                                    e.cancelBubble = true;
+                                    handleEraseElement(el.id);
+                                    return true;
+                                }
+                                if (tool === "select") {
+                                    e.cancelBubble = true;
+                                    setSelectedId(el.id);
+                                    return true;
+                                }
+                                return false;
+                            };
 
                             if (el.type === "line") {
                                 return (
@@ -935,15 +1511,23 @@ export default function MeetingWhiteboard({
                                         points={el.points}
                                         stroke={isSelected ? "#38bdf8" : el.stroke}
                                         strokeWidth={el.strokeWidth}
+                                        hitStrokeWidth={Math.max(14, el.strokeWidth + 8)}
                                         tension={0.4}
                                         lineCap="round"
                                         lineJoin="round"
                                         opacity={el.opacity || 1}
-                                        onClick={(e) => {
-                                            if (tool === "select") {
-                                                e.cancelBubble = true;
-                                                setSelectedId(el.id);
+                                        draggable={canEdit && tool === "select"}
+                                        onClick={handleElementInteract}
+                                        onMouseEnter={() => {
+                                            if (tool === "eraser" && isDrawing.current) {
+                                                handleEraseElement(el.id);
                                             }
+                                        }}
+                                        onDragEnd={(e) => {
+                                            const dx = e.target.x();
+                                            const dy = e.target.y();
+                                            e.target.position({ x: 0, y: 0 });
+                                            handlePointsElementDragEnd(el.id, dx, dy);
                                         }}
                                     />
                                 );
@@ -957,13 +1541,14 @@ export default function MeetingWhiteboard({
                                         height={el.height}
                                         stroke={isSelected ? "#38bdf8" : el.stroke}
                                         strokeWidth={isSelected ? el.strokeWidth + 2 : el.strokeWidth}
+                                        hitStrokeWidth={12}
                                         dash={isSelected ? [6, 4] : undefined}
                                         cornerRadius={4}
                                         draggable={canEdit && tool === "select"}
-                                        onClick={(e) => {
-                                            if (tool === "select") {
-                                                e.cancelBubble = true;
-                                                setSelectedId(el.id);
+                                        onClick={handleElementInteract}
+                                        onMouseEnter={() => {
+                                            if (tool === "eraser" && isDrawing.current) {
+                                                handleEraseElement(el.id);
                                             }
                                         }}
                                         onDragEnd={(e) => {
@@ -980,12 +1565,13 @@ export default function MeetingWhiteboard({
                                         radius={el.radius}
                                         stroke={isSelected ? "#38bdf8" : el.stroke}
                                         strokeWidth={isSelected ? el.strokeWidth + 2 : el.strokeWidth}
+                                        hitStrokeWidth={12}
                                         dash={isSelected ? [6, 4] : undefined}
                                         draggable={canEdit && tool === "select"}
-                                        onClick={(e) => {
-                                            if (tool === "select") {
-                                                e.cancelBubble = true;
-                                                setSelectedId(el.id);
+                                        onClick={handleElementInteract}
+                                        onMouseEnter={() => {
+                                            if (tool === "eraser" && isDrawing.current) {
+                                                handleEraseElement(el.id);
                                             }
                                         }}
                                         onDragEnd={(e) => {
@@ -1001,13 +1587,21 @@ export default function MeetingWhiteboard({
                                         stroke={isSelected ? "#38bdf8" : el.stroke}
                                         fill={isSelected ? "#38bdf8" : el.stroke}
                                         strokeWidth={el.strokeWidth}
+                                        hitStrokeWidth={Math.max(14, el.strokeWidth + 8)}
                                         pointerLength={10}
                                         pointerWidth={10}
-                                        onClick={(e) => {
-                                            if (tool === "select") {
-                                                e.cancelBubble = true;
-                                                setSelectedId(el.id);
+                                        draggable={canEdit && tool === "select"}
+                                        onClick={handleElementInteract}
+                                        onMouseEnter={() => {
+                                            if (tool === "eraser" && isDrawing.current) {
+                                                handleEraseElement(el.id);
                                             }
+                                        }}
+                                        onDragEnd={(e) => {
+                                            const dx = e.target.x();
+                                            const dy = e.target.y();
+                                            e.target.position({ x: 0, y: 0 });
+                                            handlePointsElementDragEnd(el.id, dx, dy);
                                         }}
                                     />
                                 );
@@ -1022,9 +1616,18 @@ export default function MeetingWhiteboard({
                                         draggable={canEdit && tool === "select"}
                                         onClick={(e) => {
                                             e.cancelBubble = true;
+                                            if (tool === "eraser" && canEdit) {
+                                                handleEraseElement(el.id);
+                                                return;
+                                            }
                                             setSelectedId(el.id);
                                             if (tool === "text") {
                                                 handleStartTextEdit(el);
+                                            }
+                                        }}
+                                        onMouseEnter={() => {
+                                            if (tool === "eraser" && isDrawing.current) {
+                                                handleEraseElement(el.id);
                                             }
                                         }}
                                         onDblClick={(e) => {
@@ -1085,9 +1688,18 @@ export default function MeetingWhiteboard({
                                         draggable={canEdit && tool === "select"}
                                         onClick={(e) => {
                                             e.cancelBubble = true;
+                                            if (tool === "eraser" && canEdit) {
+                                                handleEraseElement(el.id);
+                                                return;
+                                            }
                                             setSelectedId(el.id);
                                             if (tool === "text") {
                                                 handleStartTextEdit(el);
+                                            }
+                                        }}
+                                        onMouseEnter={() => {
+                                            if (tool === "eraser" && isDrawing.current) {
+                                                handleEraseElement(el.id);
                                             }
                                         }}
                                         onDblClick={(e) => {
@@ -1121,6 +1733,24 @@ export default function MeetingWhiteboard({
                                             />
                                         )}
                                     </Group>
+                                );
+                            } else if (el.type === "image") {
+                                return (
+                                    <WhiteboardImageNode
+                                        key={el.id}
+                                        el={el}
+                                        isSelected={isSelected}
+                                        canEdit={canEdit}
+                                        tool={tool}
+                                        onInteract={handleElementInteract}
+                                        onErase={(id) => {
+                                            if (isDrawing.current) {
+                                                handleEraseElement(id);
+                                            }
+                                        }}
+                                        onDragEndPos={handleElementDragEnd}
+                                        onResizeEndSize={handleImageResizeEnd}
+                                    />
                                 );
                             }
                             return null;
