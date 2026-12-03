@@ -1,8 +1,43 @@
 const express = require("express");
 const router = express.Router();
 const jwt = require("jsonwebtoken");
+const multer = require("multer");
+const path = require("path");
+const uploadConfig = require("../config/uploadConfig.js");
 const meetingController = require("../controllers/meetingController.js");
 const { verifyToken } = require("../middleware/authMiddleware.js");
+
+const whiteboardImageStorage = multer.diskStorage({
+    destination: (req, file, cb) => {
+        cb(null, uploadConfig.uploadDir);
+    },
+    filename: (req, file, cb) => {
+        const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+        const ext = path.extname(file.originalname || "") || ".png";
+        cb(null, "wb-" + uniqueSuffix + ext);
+    }
+});
+
+const uploadWhiteboardImg = multer({
+    storage: whiteboardImageStorage,
+    limits: { fileSize: 15 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        if (file.mimetype && file.mimetype.startsWith("image/")) {
+            cb(null, true);
+        } else {
+            cb(new Error("Only image files are allowed on the whiteboard"));
+        }
+    }
+});
+
+const handleWhiteboardImageUpload = (req, res, next) => {
+    uploadWhiteboardImg.single("image")(req, res, (err) => {
+        if (err) {
+            return res.status(400).json({ success: false, message: err.message || "Invalid image upload" });
+        }
+        next();
+    });
+};
 
 // Optional auth helper for guest entry endpoints
 const optionalAuth = async (req, res, next) => {
@@ -39,7 +74,9 @@ router.get("/room/:roomCode", optionalAuth, meetingController.getMeetingDetails)
 router.post("/:roomCode/token", optionalAuth, meetingController.generateMeetingToken);
 router.post("/:roomCode/lobby", optionalAuth, meetingController.joinLobby);
 
-// ─── Host Control Endpoints ─────────────────────────────────────────
+// ─── Host Control & Invite Endpoints ────────────────────────────────
+router.post("/:roomCode/invite", verifyToken, meetingController.inviteParticipants);
+router.post("/:roomCode/invite-response", verifyToken, meetingController.respondToInvite);
 router.put("/:roomCode/participants/:participantId/admit", verifyToken, meetingController.admitParticipant);
 router.put("/:roomCode/participants/:participantId/deny", verifyToken, meetingController.denyParticipant);
 router.post("/:roomCode/cancel", verifyToken, meetingController.cancelMeeting);
@@ -48,6 +85,7 @@ router.post("/:roomCode/end", verifyToken, meetingController.endMeetingSession);
 // ─── Whiteboard Endpoints ───────────────────────────────────────────
 router.get("/:meetingId/whiteboard", optionalAuth, meetingController.getMeetingWhiteboard);
 router.post("/:meetingId/whiteboard", optionalAuth, meetingController.saveMeetingWhiteboard);
+router.post("/:meetingId/whiteboard/image", optionalAuth, handleWhiteboardImageUpload, meetingController.uploadWhiteboardImage);
 
 // ─── Collaborative Notes Endpoints ──────────────────────────────────
 router.get("/:meetingId/notes", optionalAuth, meetingController.getNotes);

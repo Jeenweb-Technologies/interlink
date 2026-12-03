@@ -26,10 +26,16 @@ const PERMISSION_SECTIONS = [
     masters: [
       { key: "projects",              label: "Projects & Portfolio" },
       { key: "tasks",                 label: "Task Management" },
+      { key: "tickets",               label: "Support Tickets" },
       { key: "notes",                 label: "Notes & Scratchpad" },
       { key: "chat",                  label: "Chat & Communication" },
       { key: "meetings",              label: "Meetings & Whiteboard" },
       { key: "knowledge_base",        label: "Knowledge Base Center" },
+      { key: "documents",             label: "Enterprise Documents" },
+      { key: "document_policies",     label: "Document Classification & Policies" },
+      { key: "document_approvals",    label: "Document Approvals" },
+      { key: "document_retention",    label: "Document Retention & Legal Hold" },
+      { key: "document_audit",        label: "Document Audit, DLP & Reports" },
     ]
   },
   {
@@ -37,6 +43,16 @@ const PERMISSION_SECTIONS = [
     masters: [
       { key: "attendance",            label: "Attendance & Shifts" },
       { key: "timesheets",            label: "Timesheets" },
+    ]
+  },
+  {
+    title: "Finance & Expenses",
+    masters: [
+      { key: "expenses",              label: "Expenses & Claims" },
+      { key: "expense_approvals",     label: "Expense Approvals" },
+      { key: "expense_finance",       label: "Expense Finance & Payouts" },
+      { key: "expense_settings",      label: "Allowance & Expense Settings" },
+      { key: "expense_reports",       label: "Expense Reports" },
     ]
   }
 ];

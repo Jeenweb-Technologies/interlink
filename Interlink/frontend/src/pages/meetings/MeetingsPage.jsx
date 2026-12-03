@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { getMeetings, createInstantMeeting } from "../../api/meetingApi";
+import { getMeetings } from "../../api/meetingApi";
 import { getProjects } from "../../api/projectApi";
 import MeetingSchedulerModal from "../../components/meetings/MeetingSchedulerModal";
+import InstantMeetingModal from "../../components/meetings/InstantMeetingModal";
 
 export default function MeetingsPage() {
     const navigate = useNavigate();
@@ -32,7 +33,7 @@ export default function MeetingsPage() {
 
     // Modals & Instant meeting
     const [isSchedulerOpen, setIsSchedulerOpen] = useState(false);
-    const [creatingInstant, setCreatingInstant] = useState(false);
+    const [isInstantModalOpen, setIsInstantModalOpen] = useState(false);
 
     // Fetch projects for project filter dropdown
     useEffect(() => {
@@ -83,26 +84,8 @@ export default function MeetingsPage() {
         localStorage.setItem("meetings_view_mode", mode);
     };
 
-    const handleStartInstant = async () => {
-        setCreatingInstant(true);
-        try {
-            const res = await createInstantMeeting({
-                title: `${user.name || "User"}'s Instant Meeting`,
-                is_lobby_enabled: true
-            });
-
-            if (res.data?.success && res.data.meeting) {
-                toast.success("Instant meeting created!");
-                const roomCode = res.data.meeting.room_code;
-                navigate(`/meetings/join/${roomCode}`);
-            } else {
-                toast.error(res.data?.message || "Failed to launch meeting");
-            }
-        } catch (err) {
-            toast.error(err.response?.data?.message || err.message || "Failed to launch instant meeting");
-        } finally {
-            setCreatingInstant(false);
-        }
+    const handleStartInstant = () => {
+        setIsInstantModalOpen(true);
     };
 
     const handleCopyInvite = (roomCode, e) => {
@@ -118,7 +101,8 @@ export default function MeetingsPage() {
             // Scope filter: "My Meetings" vs "All Company"
             if (scope === "my") {
                 const isHost = (user.id && m.host_id === user.id) || (user.email && m.host_email === user.email);
-                if (!isHost) return false;
+                const isParticipant = Boolean(m.is_invited_or_participant);
+                if (!isHost && !isParticipant) return false;
             }
 
             // Project filter
@@ -188,14 +172,9 @@ export default function MeetingsPage() {
                     <div className="flex items-center gap-3">
                         <button
                             onClick={handleStartInstant}
-                            disabled={creatingInstant}
-                            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-sm shadow-md shadow-emerald-600/20 hover:from-emerald-700 hover:to-teal-700 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-sm shadow-md shadow-emerald-600/20 hover:from-emerald-700 hover:to-teal-700 transition-all flex items-center gap-2 cursor-pointer"
                         >
-                            {creatingInstant ? (
-                                <i className="fa-solid fa-circle-notch fa-spin"></i>
-                            ) : (
-                                <i className="fa-solid fa-bolt"></i>
-                            )}
+                            <i className="fa-solid fa-bolt"></i>
                             <span>Start Instant Meeting</span>
                         </button>
 
@@ -383,25 +362,36 @@ export default function MeetingsPage() {
                                     {/* Card Top */}
                                     <div className="p-5 space-y-3">
                                         <div className="flex items-start justify-between gap-2">
-                                            {/* Status Badge */}
-                                            {isLive && (
-                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200/80 animate-pulse">
-                                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-600"></span>
-                                                    LIVE NOW
-                                                </span>
-                                            )}
-                                            {isScheduled && (
-                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-600 border border-blue-200/80">
-                                                    <i className="fa-regular fa-clock text-[10px]"></i>
-                                                    {m.meeting_type === "instant" ? "In Green Room" : "Scheduled"}
-                                                </span>
-                                            )}
-                                            {isEnded && (
-                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200/80">
-                                                    <i className="fa-solid fa-check text-[10px]"></i>
-                                                    Completed
-                                                </span>
-                                            )}
+                                            {/* Status & Visibility Badges */}
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                {isLive && (
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200/80 animate-pulse">
+                                                        <span className="w-1.5 h-1.5 rounded-full bg-rose-600"></span>
+                                                        LIVE NOW
+                                                    </span>
+                                                )}
+                                                {isScheduled && (
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-600 border border-blue-200/80">
+                                                        <i className="fa-regular fa-clock text-[10px]"></i>
+                                                        {m.meeting_type === "instant" ? "In Green Room" : "Scheduled"}
+                                                    </span>
+                                                )}
+                                                {isEnded && (
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200/80">
+                                                        <i className="fa-solid fa-check text-[10px]"></i>
+                                                        Completed
+                                                    </span>
+                                                )}
+                                                {Boolean(m.is_private) && (
+                                                    <span
+                                                        title="Private Meeting (Invited & Admins Only)"
+                                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/80"
+                                                    >
+                                                        <i className="fa-solid fa-lock text-[9px]"></i>
+                                                        Private
+                                                    </span>
+                                                )}
+                                            </div>
 
                                             {/* Room Code Badge */}
                                             <button
@@ -550,8 +540,14 @@ export default function MeetingsPage() {
 
                                                 {/* Title Column */}
                                                 <td className="py-3 px-4 max-w-[240px]">
-                                                    <div className="font-bold text-slate-900 group-hover:text-blue-600 transition-colors truncate">
-                                                        {m.title}
+                                                    <div className="font-bold text-slate-900 group-hover:text-blue-600 transition-colors truncate flex items-center gap-1.5">
+                                                        {Boolean(m.is_private) && (
+                                                            <i
+                                                                className="fa-solid fa-lock text-amber-600 text-[11px] shrink-0"
+                                                                title="Private Meeting (Invited & Admins Only)"
+                                                            ></i>
+                                                        )}
+                                                        <span className="truncate">{m.title}</span>
                                                     </div>
                                                     {m.description && (
                                                         <div className="text-[11px] text-slate-400 truncate mt-0.5">
@@ -746,6 +742,16 @@ export default function MeetingsPage() {
                     </div>
                 )}
             </div>
+
+            {/* Instant Meeting Modal */}
+            <InstantMeetingModal
+                isOpen={isInstantModalOpen}
+                onClose={() => setIsInstantModalOpen(false)}
+                defaultProjectId={selectedProject !== "all" ? selectedProject : ""}
+                onMeetingCreated={() => {
+                    fetchMeetings();
+                }}
+            />
 
             {/* Scheduler Modal */}
             <MeetingSchedulerModal

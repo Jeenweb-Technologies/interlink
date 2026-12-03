@@ -57,7 +57,8 @@ const getUnifiedFeed = async ({
     const endStr = `${endDate} 23:59:59`;
 
     // 1. Native Calendar Events
-    if (includeEvents) {
+    const hasExplicitEmptyCalendarFilter = Array.isArray(selectedCalendarIds) && selectedCalendarIds.length === 0;
+    if (includeEvents && !hasExplicitEmptyCalendarFilter) {
         let calIdFilter = "";
         const calParams = [
             userId, userId, userDepartmentId || -1, organizationId,
@@ -123,7 +124,8 @@ const getUnifiedFeed = async ({
                     isOrganizer: evt.creator_id === userId,
                     linkedMeetingId: evt.linked_meeting_id,
                     linkedTaskId: evt.linked_task_id,
-                    linkedProjectId: evt.linked_project_id
+                    linkedProjectId: evt.linked_project_id,
+                    reminderMinutesBefore: evt.reminder_minutes_before ?? null
                 }
             };
 
@@ -195,7 +197,7 @@ const getUnifiedFeed = async ({
         }
     }
 
-    // 2. Scheduled Meetings (LiveKit / Video Meetings from `meetings` table)
+    // 2. Scheduled Meetings (WebRTC Video Meetings from `meetings` table)
     if (includeMeetings) {
         const [meetings] = await db.execute(`
             SELECT 
@@ -215,10 +217,17 @@ const getUnifiedFeed = async ({
               AND (m.scheduled_end >= ? OR (m.scheduled_end IS NULL AND m.scheduled_start >= ?))
         `, [userId, organizationId, userId, userId, endStr, startStr, startStr]);
 
+        const linkedMeetingIds = new Set(
+            items
+                .filter((i) => i.sourceType === 'event' && i.metadata?.linkedMeetingId)
+                .map((i) => Number(i.metadata.linkedMeetingId))
+        );
+
         for (const m of meetings) {
+            if (linkedMeetingIds.has(Number(m.id))) continue;
             const start = toISO(m.scheduled_start);
-            const end = m.scheduled_end 
-                ? toISO(m.scheduled_end) 
+            const end = m.scheduled_end
+                ? toISO(m.scheduled_end)
                 : toISO(new Date(new Date(m.scheduled_start).getTime() + 60 * 60 * 1000));
 
             const isEnded = m.status === 'ended';
@@ -437,6 +446,7 @@ const getUnifiedFeed = async ({
             FROM reminders r
             WHERE r.user_id = ? 
               AND r.organization_id = ?
+              AND r.source_type != 'calendar'
               AND r.status IN ('pending', 'snoozed')
               AND (
                   (r.status = 'pending' AND r.trigger_at BETWEEN ? AND ?)

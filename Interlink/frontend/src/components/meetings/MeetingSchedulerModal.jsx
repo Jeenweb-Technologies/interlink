@@ -1,10 +1,19 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import toast from "react-hot-toast";
 import { scheduleMeeting } from "../../api/meetingApi";
 import { getProjects } from "../../api/projectApi";
-import { getTasks } from "../../api/taskApi";
+import { getTasks, getTaskMetadata } from "../../api/taskApi";
+import ParticipantMultiSelect from "../calendar/ParticipantMultiSelect";
 
 export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingScheduled }) {
+    const user = useMemo(() => {
+        try {
+            return JSON.parse(localStorage.getItem("user") || "{}");
+        } catch {
+            return {};
+        }
+    }, []);
+
     const [title, setTitle] = useState("");
     const [description, setDescription] = useState("");
     const [date, setDate] = useState(() => {
@@ -19,10 +28,14 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
     const [taskId, setTaskId] = useState("");
     const [projects, setProjects] = useState([]);
     const [tasks, setTasks] = useState([]);
+    const [attendees, setAttendees] = useState([]);
+    const [meta, setMeta] = useState({ users: [], companies: [], departments: [] });
+    const [loadingUsers, setLoadingUsers] = useState(false);
 
     const [isLobbyEnabled, setIsLobbyEnabled] = useState(true);
     const [isRecordingAllowed, setIsRecordingAllowed] = useState(false);
     const [isGuestAllowed, setIsGuestAllowed] = useState(true);
+    const [isPrivate, setIsPrivate] = useState(false);
     const [requiresPasscode, setRequiresPasscode] = useState(false);
     const [passcode, setPasscode] = useState("");
 
@@ -30,6 +43,23 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
 
     useEffect(() => {
         if (!isOpen) return;
+
+        setIsPrivate(false);
+
+        setAttendees(
+            user.id
+                ? [
+                      {
+                          user_id: user.id,
+                          user_name: user.name || "Host",
+                          user_email: user.email || null,
+                          guest_name: user.name || "Host",
+                          is_organizer: true,
+                          rsvp_status: "accepted"
+                      }
+                  ]
+                : []
+        );
 
         // Fetch projects for linking
         getProjects()
@@ -48,7 +78,21 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                 }
             })
             .catch(() => {});
-    }, [isOpen]);
+
+        setLoadingUsers(true);
+        getTaskMetadata()
+            .then(res => {
+                if (res.data?.success && res.data.data) {
+                    setMeta({
+                        users: res.data.data.users || [],
+                        companies: res.data.data.companies || [],
+                        departments: res.data.data.departments || []
+                    });
+                }
+            })
+            .catch(() => {})
+            .finally(() => setLoadingUsers(false));
+    }, [isOpen, user.id, user.name, user.email]);
 
     if (!isOpen) return null;
 
@@ -62,6 +106,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
         const scheduledStart = new Date(`${date}T${time}:00`);
         const scheduledEnd = new Date(scheduledStart.getTime() + durationMinutes * 60000);
 
+        const invitedAttendees = attendees.filter((a) => !a.is_organizer);
         setSubmitting(true);
         try {
             const payload = {
@@ -73,8 +118,11 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                 scheduled_end: scheduledEnd.toISOString(),
                 is_lobby_enabled: isLobbyEnabled,
                 is_recording_allowed: isRecordingAllowed,
-                is_guest_allowed: isGuestAllowed,
-                passcode: requiresPasscode && passcode.trim() ? passcode.trim() : null
+                is_guest_allowed: isPrivate ? false : isGuestAllowed,
+                is_private: isPrivate,
+                passcode: requiresPasscode && passcode.trim() ? passcode.trim() : null,
+                participant_ids: invitedAttendees.filter((a) => a.user_id).map((a) => Number(a.user_id)),
+                participants: invitedAttendees
             };
 
             const res = await scheduleMeeting(payload);
@@ -193,6 +241,24 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                         </div>
                     </div>
 
+                    {/* Invite Participants */}
+                    <div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                            Invite Participants <span className="text-slate-400 font-normal">(Optional)</span>
+                        </label>
+                        <ParticipantMultiSelect
+                            users={meta.users}
+                            attendees={attendees}
+                            onChange={setAttendees}
+                            companies={meta.companies}
+                            departments={meta.departments}
+                            currentUserId={user.id}
+                            loadingUsers={loadingUsers}
+                            placeholder="Search and invite team members..."
+                            allowExternalEmails={true}
+                        />
+                    </div>
+
                     {/* Link to Project & Task */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                         <div>
@@ -238,6 +304,30 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                             Security &amp; Room Governance
                         </div>
 
+                        <label className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition-colors ${isPrivate ? "bg-amber-50 border-amber-200 text-amber-900" : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"}`}>
+                            <input
+                                type="checkbox"
+                                checked={isPrivate}
+                                onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    setIsPrivate(checked);
+                                    if (checked) {
+                                        setIsGuestAllowed(false);
+                                    }
+                                }}
+                                className="rounded text-amber-600 focus:ring-amber-500 w-4 h-4 mt-0.5"
+                            />
+                            <div>
+                                <div className="font-bold flex items-center gap-1.5">
+                                    <i className="fa-solid fa-lock text-amber-600 text-[11px]"></i>
+                                    Private Meeting (Invited &amp; Admins Only)
+                                </div>
+                                <div className="text-[11px] opacity-80 mt-0.5">
+                                    Hidden from the company meetings list for uninvited employees. Only selected attendees, host, and admins can see or join.
+                                </div>
+                            </div>
+                        </label>
+
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-700">
                             <label className="flex items-center gap-2 cursor-pointer">
                                 <input
@@ -249,10 +339,11 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                                 <span>Enable Waiting Room (Lobby)</span>
                             </label>
 
-                            <label className="flex items-center gap-2 cursor-pointer">
+                            <label className={`flex items-center gap-2 ${isPrivate ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}>
                                 <input
                                     type="checkbox"
-                                    checked={isGuestAllowed}
+                                    checked={isPrivate ? false : isGuestAllowed}
+                                    disabled={isPrivate}
                                     onChange={(e) => setIsGuestAllowed(e.target.checked)}
                                     className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
                                 />

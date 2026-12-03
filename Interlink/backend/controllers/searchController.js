@@ -22,6 +22,8 @@ exports.searchAllRecords = async (req, res) => {
                 results: {
                     projects: [],
                     tasks: [],
+                    tickets: [],
+                    expense_claims: [],
                     notes: [],
                     kb_articles: [],
                     users: [],
@@ -40,10 +42,15 @@ exports.searchAllRecords = async (req, res) => {
         const kbCtx = await getUserAclContext(req.user);
         const kbAcl = buildAclSqlFilter(kbCtx, "a", { includeUnpublishedForAuthor: false });
 
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        const companyId = req.user?.company_id || 1;
+
         // Run queries in parallel across all entity tables
         const [
             projectsRes,
             tasksRes,
+            ticketsRes,
+            expensesRes,
             notesRes,
             kbRes,
             usersRes,
@@ -67,6 +74,32 @@ exports.searchAllRecords = async (req, res) => {
                  WHERE title LIKE ? OR task_code LIKE ? OR description LIKE ?
                  LIMIT 8`,
                 [term, term, term]
+            ),
+            // 2b. Support Tickets
+            db.execute(
+                `SELECT id, subject AS title, CONCAT(ticket_code, ' • ', UPPER(status)) AS subtitle,
+                        description, status, priority, 'ticket' AS entity_type
+                 FROM tickets
+                 WHERE deleted_at IS NULL
+                   AND tenant_id = ? AND company_id = ?
+                   AND (requester_id = ? OR assignee_id = ? OR ? = 1)
+                   AND (ticket_code LIKE ? OR subject LIKE ? OR description LIKE ?)
+                 ORDER BY updated_at DESC
+                 LIMIT 8`,
+                [tenantId, companyId, userId, userId, isPrivileged ? 1 : 0, term, term, term]
+            ),
+            // 2c. Expense Claims
+            db.execute(
+                `SELECT ec.id, ec.title, CONCAT(ec.claim_code, ' • ', ec.base_currency, ' ', FORMAT(ec.total_base_amount, 2)) AS subtitle,
+                        ec.status, 'expense_claim' AS entity_type
+                 FROM expense_claims ec
+                 WHERE ec.deleted_at IS NULL
+                   AND ec.organization_id = ? AND ec.company_id = ?
+                   AND (ec.user_id = ? OR ? = 1)
+                   AND (ec.claim_code LIKE ? OR ec.title LIKE ? OR ec.payment_reference LIKE ?)
+                 ORDER BY ec.updated_at DESC
+                 LIMIT 8`,
+                [tenantId, companyId, userId, isPrivileged ? 1 : 0, term, term, term]
             ),
             // 3. Notes (Owned or Shared)
             db.execute(
@@ -115,13 +148,26 @@ exports.searchAllRecords = async (req, res) => {
                  LIMIT 8`,
                 [term, term, term, term]
             ),
-            // 5. Project Documents
+            // 5. Enterprise Documents (EDMS) & Project Documents
             db.execute(
-                `SELECT id, file_name AS title, CONCAT('Project #', project_id) AS subtitle, project_id, file_path, 'document' AS entity_type
-                 FROM project_documents
-                 WHERE file_name LIKE ?
+                `SELECT d.id, d.title,
+                        CONCAT(d.doc_code, ' • ', UPPER(d.classification_key)) AS subtitle,
+                        d.project_id, 'edms' AS source, 'document' AS entity_type
+                 FROM documents d
+                 JOIN doc_spaces s ON s.id = d.space_id
+                 WHERE d.deleted_at IS NULL
+                   AND d.organization_id = ? AND d.company_id = ?
+                   AND (
+                       ? = 1 OR d.owner_id = ?
+                       OR (s.space_type = 'personal' AND s.owner_user_id = ?)
+                       OR (s.space_type = 'department' AND EXISTS (SELECT 1 FROM user_departments ud WHERE ud.department_id = s.department_id AND ud.user_id = ?))
+                       OR (s.space_type = 'team' AND EXISTS (SELECT 1 FROM doc_team_members tm WHERE tm.team_id = s.team_id AND tm.user_id = ?))
+                       OR (s.space_type = 'project' AND EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = s.project_id AND pm.user_id = ?))
+                   )
+                   AND (d.title LIKE ? OR d.doc_code LIKE ? OR d.description LIKE ?)
+                 ORDER BY d.updated_at DESC
                  LIMIT 8`,
-                [term]
+                [tenantId, companyId, isPrivileged ? 1 : 0, userId, userId, userId, userId, userId, term, term, term]
             ),
             // 6. User Types (Roles)
             db.execute(
@@ -148,6 +194,8 @@ exports.searchAllRecords = async (req, res) => {
 
         const projects = projectsRes.status === "fulfilled" && projectsRes.value[0] ? projectsRes.value[0] : [];
         const tasks = tasksRes.status === "fulfilled" && tasksRes.value[0] ? tasksRes.value[0] : [];
+        const tickets = ticketsRes.status === "fulfilled" && ticketsRes.value[0] ? ticketsRes.value[0] : [];
+        const expense_claims = expensesRes.status === "fulfilled" && expensesRes.value[0] ? expensesRes.value[0] : [];
         const notes = notesRes.status === "fulfilled" && notesRes.value[0] ? notesRes.value[0] : [];
         const kb_articles = kbRes.status === "fulfilled" && kbRes.value[0] ? kbRes.value[0] : [];
         const users = usersRes.status === "fulfilled" && usersRes.value[0] ? usersRes.value[0] : [];
@@ -164,7 +212,7 @@ exports.searchAllRecords = async (req, res) => {
             entity_type: "chat_message"
         }));
 
-        const total = projects.length + tasks.length + notes.length + kb_articles.length + users.length + documents.length + userTypes.length + auditLogs.length + chat_messages.length;
+        const total = projects.length + tasks.length + tickets.length + expense_claims.length + notes.length + kb_articles.length + users.length + documents.length + userTypes.length + auditLogs.length;
 
         return res.status(200).json({
             success: true,
@@ -173,6 +221,8 @@ exports.searchAllRecords = async (req, res) => {
             results: {
                 projects,
                 tasks,
+                tickets,
+                expense_claims,
                 notes,
                 kb_articles,
                 users,

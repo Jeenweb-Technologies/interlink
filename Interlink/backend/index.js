@@ -29,7 +29,12 @@ const calendarRoutes = require("./routes/calendarRoutes.js");
 const reminderRoutes = require("./routes/reminderRoutes.js");
 const announcementRoutes = require("./routes/announcementRoutes.js");
 const pollRoutes = require("./routes/pollRoutes.js");
+const notificationRoutes = require("./routes/notificationRoutes.js");
 const knowledgeBaseRoutes = require("./routes/knowledgeBaseRoutes.js");
+const ticketRoutes = require("./routes/ticketRoutes.js");
+const expenseRoutes = require("./routes/expenseRoutes.js");
+const documentRoutes = require("./routes/documentRoutes.js");
+const workflowRoutes = require("./routes/workflowRoutes.js");
 
 // Model Initializations
 const { initCompanyModel } = require("./models/companyModel.js");
@@ -49,7 +54,15 @@ const { initCalendarTables } = require("./models/calendarModel.js");
 const { initReminderTables } = require("./models/reminderModel.js");
 const { initAnnouncementTables } = require("./models/announcementModel.js");
 const { initPollTables } = require("./models/pollModel.js");
+const { initNotificationTables } = require("./models/notificationModel.js");
 const { initKnowledgeBaseTables } = require("./models/knowledgeBaseModel.js");
+const { initTicketTables } = require("./models/ticketModel.js");
+const { initExpenseTables } = require("./models/expenseModel.js");
+const { initDocumentTables } = require("./models/documentModel.js");
+const { initDocGovernanceTables } = require("./models/docGovernanceModel.js");
+const { initDocLifecycleTables } = require("./models/docLifecycleModel.js");
+const { initDocAuditDlpTables } = require("./models/docAuditDlpModel.js");
+const { initWorkflowTables } = require("./models/workflowModel.js");
 const { startReminderDaemon } = require("./services/reminderDaemon.js");
 
 
@@ -76,7 +89,18 @@ app.use(cors({
         return callback(new Error("Not allowed by CORS"));
     },
     credentials: true,
-    allowedHeaders: ["Content-Type", "Authorization", "X-HTTP-Method-Override", "x-device-id", "device-id", "x-company-id", "company-id"],
+    allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "X-HTTP-Method-Override",
+        "x-device-id",
+        "device-id",
+        "x-company-id",
+        "company-id",
+        "x-viewer-token",
+        "X-Viewer-Token",
+        "x-client-platform"
+    ],
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
 }));
 app.use(express.json());
@@ -129,7 +153,12 @@ app.use(["/api/calendar", "/calendar"], calendarRoutes);
 app.use(["/api/reminders", "/reminders"], reminderRoutes);
 app.use(["/api/announcements", "/announcements"], announcementRoutes);
 app.use(["/api/polls", "/polls"], pollRoutes);
+app.use(["/api/notifications", "/notifications"], notificationRoutes);
 app.use(["/api/kb", "/kb"], knowledgeBaseRoutes);
+app.use(["/api/tickets", "/tickets"], ticketRoutes);
+app.use(["/api/expenses", "/expenses"], expenseRoutes);
+app.use(["/api/documents", "/documents"], documentRoutes);
+app.use(["/api/workflows", "/workflows"], workflowRoutes);
 
 
 // Global 404 handler (must remain after all routes and Socket.IO handler)
@@ -189,7 +218,15 @@ const startServer = () => {
                         await initReminderTables();
                         await initAnnouncementTables();
                         await initPollTables();
+                        await initNotificationTables();
                         await initKnowledgeBaseTables();
+                        await initTicketTables();
+                        await initExpenseTables();
+                        await initDocumentTables();
+                        await initDocGovernanceTables();
+                        await initDocLifecycleTables();
+                        await initDocAuditDlpTables();
+                        await initWorkflowTables();
 
                         await db.execute("SET FOREIGN_KEY_CHECKS = 1");
                         console.log("All database tables are initialized and ready.");
@@ -201,7 +238,7 @@ const startServer = () => {
                     }
                 } catch (dbInitErr) {
                     console.error("Database initialization warning:", dbInitErr.message);
-                    try { await db.execute("SET FOREIGN_KEY_CHECKS = 1"); } catch (_) {}
+                    try { await db.execute("SET FOREIGN_KEY_CHECKS = 1"); } catch (_) { }
                 }
             })();
         });

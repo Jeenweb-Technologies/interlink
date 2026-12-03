@@ -38,6 +38,37 @@ import KnowledgeBrowserPage from "./pages/knowledge/KnowledgeBrowserPage";
 import ArticleViewPage from "./pages/knowledge/ArticleViewPage";
 import ArticleEditorPage from "./pages/knowledge/ArticleEditorPage";
 import ReviewQueuePage from "./pages/knowledge/ReviewQueuePage";
+import TicketsInboxPage from "./pages/tickets/TicketsInboxPage";
+import CreateTicketPage from "./pages/tickets/CreateTicketPage";
+import TicketDetailPage from "./pages/tickets/TicketDetailPage";
+import TicketSettingsPage from "./pages/tickets/TicketSettingsPage";
+import TicketReportsPage from "./pages/tickets/TicketReportsPage";
+import MyExpensesPage from "./pages/expenses/MyExpensesPage";
+import ExpenseClaimFormPage from "./pages/expenses/ExpenseClaimFormPage";
+import ExpenseDetailPage from "./pages/expenses/ExpenseDetailPage";
+import AllowanceSettingsPage from "./pages/expenses/AllowanceSettingsPage";
+import ApprovalQueuePage from "./pages/expenses/ApprovalQueuePage";
+import FinanceReviewPage from "./pages/expenses/FinanceReviewPage";
+import ReimbursementStatusPage from "./pages/expenses/ReimbursementStatusPage";
+import ExpenseReportsPage from "./pages/expenses/ExpenseReportsPage";
+import DocumentCenterPage from "./pages/documents/DocumentCenterPage";
+import DocumentDetailPage from "./pages/documents/DocumentDetailPage";
+import ClassificationPoliciesPage from "./pages/documents/ClassificationPoliciesPage";
+import AccessRequestsPage from "./pages/documents/AccessRequestsPage";
+import SharedDocumentPage from "./pages/documents/SharedDocumentPage";
+import SecureViewerPage from "./pages/documents/SecureViewerPage";
+import WatermarkSettingsPage from "./pages/documents/WatermarkSettingsPage";
+import DocumentApprovalsPage from "./pages/documents/DocumentApprovalsPage";
+import RetentionGovernancePage from "./pages/documents/RetentionGovernancePage";
+import DocumentAuditCenterPage from "./pages/documents/DocumentAuditCenterPage";
+import DlpSecurityAlertsPage from "./pages/documents/DlpSecurityAlertsPage";
+import DocumentReportsPage from "./pages/documents/DocumentReportsPage";
+import WorkflowInboxPage from "./pages/workflows/WorkflowInboxPage";
+import WorkflowDesignerPage from "./pages/workflows/WorkflowDesignerPage";
+import WorkflowRequestDetailPage from "./pages/workflows/WorkflowRequestDetailPage";
+import WorkflowTemplatesPage from "./pages/workflows/WorkflowTemplatesPage";
+import WorkflowDelegationsPage from "./pages/workflows/WorkflowDelegationsPage";
+import WorkflowReportsPage from "./pages/workflows/WorkflowReportsPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
 
@@ -110,6 +141,14 @@ export default function AppRoutes() {
                         />
                     </Route>
 
+                    <Route element={<ProtectedRoute requiredMaster="tickets" requiredAction="read" />}>
+                        <Route path="/tickets" element={<TicketsInboxPage />} />
+                        <Route path="/tickets/new" element={<CreateTicketPage />} />
+                        <Route path="/tickets/settings" element={<TicketSettingsPage />} />
+                        <Route path="/tickets/reports" element={<TicketReportsPage />} />
+                        <Route path="/tickets/:id" element={<TicketDetailPage />} />
+                    </Route>
+
                     <Route element={<ProtectedRoute requiredMaster="chat" requiredAction="read" />}>
                         <Route
                             path="/chat"
@@ -145,6 +184,24 @@ export default function AppRoutes() {
                         <Route path="/knowledge/reviews" element={<ReviewQueuePage />} />
                     </Route>
 
+                    <Route element={<ProtectedRoute requiredMaster="documents" requiredAction="read" />}>
+                        <Route path="/documents" element={<DocumentCenterPage />} />
+                        <Route path="/documents/access-requests" element={<AccessRequestsPage />} />
+                        <Route path="/documents/approvals" element={<DocumentApprovalsPage />} />
+                        <Route path="/documents/governance/retention" element={<RetentionGovernancePage />} />
+                        <Route path="/documents/settings/classifications" element={<ClassificationPoliciesPage />} />
+                        <Route path="/documents/settings/watermark" element={<WatermarkSettingsPage />} />
+                        <Route path="/documents/shared/:token" element={<SharedDocumentPage />} />
+                        <Route path="/documents/:id/view" element={<SecureViewerPage />} />
+                        <Route path="/documents/:id" element={<DocumentDetailPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="document_audit" requiredAction="read" />}>
+                        <Route path="/documents/audit" element={<DocumentAuditCenterPage />} />
+                        <Route path="/documents/security/dlp" element={<DlpSecurityAlertsPage />} />
+                        <Route path="/documents/reports" element={<DocumentReportsPage />} />
+                    </Route>
+
                     <Route element={<ProtectedRoute requiredMaster="attendance" requiredAction="read" />}>
                         <Route
                             path="/attendance"
@@ -157,6 +214,45 @@ export default function AppRoutes() {
                             path="/timesheets"
                             element={<TimesheetsPage />}
                         />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="expenses" requiredAction="read" />}>
+                        <Route path="/expenses" element={<MyExpensesPage />} />
+                        <Route path="/expenses/reimbursements" element={<ReimbursementStatusPage />} />
+                        <Route path="/expenses/:id" element={<ExpenseDetailPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="expenses" requiredAction="write" />}>
+                        <Route path="/expenses/new" element={<ExpenseClaimFormPage />} />
+                        <Route path="/expenses/:id/edit" element={<ExpenseClaimFormPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="expense_approvals" requiredAction="read" />}>
+                        <Route path="/expenses/approvals" element={<ApprovalQueuePage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="expense_finance" requiredAction="read" />}>
+                        <Route path="/expenses/finance" element={<FinanceReviewPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="expense_settings" requiredAction="read" />}>
+                        <Route path="/expenses/settings" element={<AllowanceSettingsPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMasters={["expense_reports", "expense_finance"]} requiredAction="read" />}>
+                        <Route path="/expenses/reports" element={<ExpenseReportsPage />} />
+                    </Route>
+
+                    {/* Workflow & Approval Management (WF-01 to WF-06) */}
+                    <Route path="/workflows/inbox" element={<WorkflowInboxPage />} />
+                    <Route path="/workflows/requests/:id" element={<WorkflowRequestDetailPage />} />
+                    <Route path="/workflows/delegations" element={<WorkflowDelegationsPage />} />
+
+                    <Route element={<ProtectedRoute allowedRole="admin" />}>
+                        <Route path="/workflows/templates" element={<WorkflowTemplatesPage />} />
+                        <Route path="/workflows/designer" element={<WorkflowDesignerPage />} />
+                        <Route path="/workflows/designer/:id" element={<WorkflowDesignerPage />} />
+                        <Route path="/workflows/reports" element={<WorkflowReportsPage />} />
                     </Route>
 
                     <Route

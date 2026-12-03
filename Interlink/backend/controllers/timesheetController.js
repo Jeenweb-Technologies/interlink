@@ -1,4 +1,5 @@
 const timesheetModel = require("../models/timesheetModel");
+const { syncModuleSubmissionToWorkflow } = require("../services/workflowAdapters.js");
 
 /**
  * Get or initialize current weekly timesheet
@@ -67,6 +68,14 @@ const submitTimesheet = async (req, res) => {
         const { id } = req.params;
 
         await timesheetModel.submitTimesheet(id, userId, organizationId, companyId);
+        await syncModuleSubmissionToWorkflow({
+            organizationId,
+            companyId,
+            processType: "TIMESHEET",
+            sourceEntityId: Number(id),
+            triggerEvent: "ON_SUBMIT",
+            io: req.app?.get("io") || null
+        });
         return res.status(200).json({ success: true, message: "Timesheet submitted for review." });
     } catch (error) {
         console.error("submitTimesheet error:", error);

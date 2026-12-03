@@ -48,7 +48,7 @@ const getCompanies = async (req, res) => {
 // 2. Create a new company under the user's organization
 const createCompany = async (req, res) => {
     try {
-        const { name, email, phone } = req.body;
+        const { name, email, phone, default_currency, defaultCurrency } = req.body;
         const organizationId = req.user?.organization_id || 1;
 
         if (!name || name.trim() === "") {
@@ -58,11 +58,14 @@ const createCompany = async (req, res) => {
             });
         }
 
+        const currency = (default_currency || defaultCurrency || "INR").trim().toUpperCase().slice(0, 10);
+
         const newCompany = await createCompanyRecord(
             organizationId,
             name.trim(),
             email || null,
-            phone || null
+            phone || null,
+            currency
         );
 
         return res.status(201).json({
@@ -166,7 +169,7 @@ const switchActiveCompany = async (req, res) => {
 const updateCompany = async (req, res) => {
     try {
         const { id } = req.params;
-        const { name, email, phone } = req.body;
+        const { name, email, phone, default_currency, defaultCurrency } = req.body;
         const organizationId = req.user?.organization_id || 1;
 
         if (!name || name.trim() === "") {
@@ -185,9 +188,11 @@ const updateCompany = async (req, res) => {
             });
         }
 
+        const currency = (default_currency || defaultCurrency || company.default_currency || "INR").trim().toUpperCase().slice(0, 10);
+
         await db.execute(
-            "UPDATE companies SET name = ?, email = ?, phone = ? WHERE id = ? AND organization_id = ?",
-            [name.trim(), email ? email.trim() : null, phone ? phone.trim() : null, id, organizationId]
+            "UPDATE companies SET name = ?, email = ?, phone = ?, default_currency = ? WHERE id = ? AND organization_id = ?",
+            [name.trim(), email ? email.trim() : null, phone ? phone.trim() : null, currency, id, organizationId]
         );
 
         return res.status(200).json({
@@ -198,7 +203,8 @@ const updateCompany = async (req, res) => {
                 organization_id: organizationId,
                 name: name.trim(),
                 email: email ? email.trim() : null,
-                phone: phone ? phone.trim() : null
+                phone: phone ? phone.trim() : null,
+                default_currency: currency
             }
         });
     } catch (error) {

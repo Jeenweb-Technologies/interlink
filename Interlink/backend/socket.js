@@ -5,12 +5,19 @@ const {
     markConversationRead,
     toggleMessageReaction
 } = require("./models/chatModel.js");
-const { getMeetingByRoomCode, updateMeeting } = require("./models/meetingModel.js");
+const { getMeetingByRoomCode, getMeetingParticipants, getWhiteboardByMeeting, updateMeeting } = require("./models/meetingModel.js");
 
 let io = null;
 const onlineUserSockets = new Map(); // userId -> Set<socketId>
 
 const getOnlineUserIds = () => Array.from(onlineUserSockets.keys());
+const roomWhiteboards = new Map();
+
+const clearRoomWhiteboard = (roomCode) => {
+    if (roomCode) {
+        roomWhiteboards.delete(roomCode);
+    }
+};
 
 const checkAndAutoEndMeeting = (roomCode) => {
     if (!roomCode) return;
@@ -22,11 +29,21 @@ const checkAndAutoEndMeeting = (roomCode) => {
             if (remainingCount === 0) {
                 const meeting = await getMeetingByRoomCode(roomCode);
                 if (meeting && meeting.status === "live") {
+                    const participants = await getMeetingParticipants(meeting.id);
                     await updateMeeting(meeting.id, { status: "ended", scheduled_end: new Date() });
+                    clearRoomWhiteboard(roomCode);
                     if (io) {
                         io.to(`meeting_${roomCode}`).emit("meeting_ended", {
                             meetingId: meeting.id,
                             roomCode
+                        });
+                        participants.forEach((p) => {
+                            if (p.user_id) {
+                                io.to(`user_${p.user_id}`).emit("meeting_invite_cancelled", {
+                                    meetingId: meeting.id,
+                                    roomCode
+                                });
+                            }
                         });
                     }
                 }
@@ -121,6 +138,19 @@ const initSocket = (server, app) => {
             }
         });
 
+        // Join / leave ticket detail room for real-time replies & SLA alerts
+        socket.on("join_ticket", (ticketId) => {
+            if (ticketId) {
+                socket.join(`ticket_${ticketId}`);
+            }
+        });
+
+        socket.on("leave_ticket", (ticketId) => {
+            if (ticketId) {
+                socket.leave(`ticket_${ticketId}`);
+            }
+        });
+
         // Leave conversation room
         socket.on("leave_conversation", (conversationId) => {
             if (conversationId) {
@@ -210,18 +240,20 @@ const initSocket = (server, app) => {
             }
         });
 
-        socket.on("join_meeting_room", ({ roomCode, participant }) => {
+        socket.on("join_meeting_room", ({ roomCode, participant, mediaState }) => {
             if (roomCode) {
                 const roomKey = `meeting_${roomCode}`;
                 socket.leave(`lobby_${roomCode}`);
 
                 socket.meetingRoomKey = roomKey;
+                socket.meetingMediaState = mediaState || { micMuted: false, camOff: false, isScreenSharing: false };
                 socket.meetingParticipant = {
                     ...(participant || {}),
                     socketId: socket.id,
                     id: participant?.id || (socket.user?.id ? `user_${socket.user.id}` : socket.id),
                     user_id: socket.user?.id || (typeof participant?.id === "string" && participant.id.startsWith("user_") ? Number(participant.id.replace("user_", "")) : undefined),
-                    name: participant?.name || socket.user?.name || "Participant"
+                    name: participant?.name || socket.user?.name || "Participant",
+                    mediaState: socket.meetingMediaState
                 };
 
                 // Find existing peers already in this meeting room (excluding self and deduplicating by peer identity)
@@ -238,7 +270,10 @@ const initSocket = (server, app) => {
                                 seenPeerKeys.add(peerKey);
                                 existingPeers.push({
                                     socketId: sId,
-                                    participant: peerPart
+                                    participant: {
+                                        ...peerPart,
+                                        mediaState: peerSocket?.meetingMediaState || peerPart.mediaState || {}
+                                    }
                                 });
                             }
                         }
@@ -254,6 +289,28 @@ const initSocket = (server, app) => {
                 socket.to(roomKey).emit("peer_joined", {
                     participant: socket.meetingParticipant,
                     socketId: socket.id
+                });
+            }
+        });
+
+        socket.on("participant_media_state", ({ roomCode, micMuted, camOff, isScreenSharing, screenStreamId, screenTrackId, cameraStreamId, cameraTrackId }) => {
+            if (roomCode) {
+                socket.meetingMediaState = {
+                    micMuted: Boolean(micMuted),
+                    camOff: Boolean(camOff),
+                    isScreenSharing: Boolean(isScreenSharing),
+                    screenStreamId: screenStreamId || null,
+                    screenTrackId: screenTrackId || null,
+                    cameraStreamId: cameraStreamId || null,
+                    cameraTrackId: cameraTrackId || null
+                };
+                if (socket.meetingParticipant) {
+                    socket.meetingParticipant.mediaState = socket.meetingMediaState;
+                }
+                socket.to(`meeting_${roomCode}`).emit("participant_media_state", {
+                    socketId: socket.id,
+                    participantId: socket.meetingParticipant?.id || socket.id,
+                    ...socket.meetingMediaState
                 });
             }
         });
@@ -278,17 +335,54 @@ const initSocket = (server, app) => {
                 });
                 socket.meetingRoomKey = null;
                 socket.meetingParticipant = null;
+                socket.meetingMediaState = null;
                 checkAndAutoEndMeeting(roomCode);
+            }
+        });
+
+        socket.on("whiteboard_request_sync", async ({ roomCode }) => {
+            if (!roomCode) return;
+            if (roomWhiteboards.has(roomCode)) {
+                socket.emit("whiteboard_sync", { elements: roomWhiteboards.get(roomCode) });
+                return;
+            }
+            try {
+                const meeting = await getMeetingByRoomCode(roomCode);
+                if (meeting) {
+                    const wb = await getWhiteboardByMeeting(meeting.id);
+                    if (wb && wb.canvas_data) {
+                        const parsed = typeof wb.canvas_data === "string" ? JSON.parse(wb.canvas_data) : wb.canvas_data;
+                        if (Array.isArray(parsed)) {
+                            roomWhiteboards.set(roomCode, parsed);
+                            socket.emit("whiteboard_sync", { elements: parsed });
+                        }
+                    }
+                }
+            } catch (err) {
+                console.warn("[Socket.IO] whiteboard_request_sync error:", err.message);
             }
         });
 
         socket.on("whiteboard_draw", ({ roomCode, action, element, elements }) => {
             if (roomCode) {
+                if (action === "add" && element) {
+                    const current = roomWhiteboards.get(roomCode) || [];
+                    if (!current.some((el) => el.id === element.id)) {
+                        roomWhiteboards.set(roomCode, [...current, element]);
+                    }
+                } else if (action === "update_all" && Array.isArray(elements)) {
+                    roomWhiteboards.set(roomCode, elements);
+                } else if (action === "clear") {
+                    roomWhiteboards.set(roomCode, []);
+                }
+
                 socket.to(`meeting_${roomCode}`).emit("whiteboard_draw", {
                     action,
                     element,
                     elements,
-                    senderId: socket.user?.id || socket.id
+                    senderId: socket.user?.id || socket.id,
+                    senderSocketId: socket.id,
+                    senderName: socket.meetingParticipant?.name || socket.user?.name || "Participant"
                 });
             }
         });
@@ -298,6 +392,7 @@ const initSocket = (server, app) => {
                 socket.to(`meeting_${roomCode}`).emit("whiteboard_cursor", {
                     ...cursor,
                     senderId: socket.user?.id || socket.id,
+                    senderSocketId: socket.id,
                     senderName: cursor.senderName || socket.user?.name || "Collaborator"
                 });
             }
@@ -372,5 +467,6 @@ const getIO = () => io;
 module.exports = {
     initSocket,
     getIO,
-    getOnlineUserIds
+    getOnlineUserIds,
+    clearRoomWhiteboard
 };

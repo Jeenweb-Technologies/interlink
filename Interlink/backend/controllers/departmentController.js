@@ -51,6 +51,10 @@ const createDepartmentController = async (req, res) => {
             description,
             head_of_department,
             headOfDepartment,
+            head_user_id,
+            headUserId,
+            cost_center_code,
+            costCenterCode,
             status = 'ACTIVE',
             company_id,
             companyId
@@ -58,13 +62,15 @@ const createDepartmentController = async (req, res) => {
 
         const name = (department_name || departmentName || '').trim();
         const hod = (head_of_department || headOfDepartment || null);
+        const targetHeadUserId = head_user_id !== undefined ? head_user_id : headUserId;
+        const targetCostCenter = cost_center_code !== undefined ? cost_center_code : costCenterCode;
         const targetCompanyId = company_id !== undefined ? company_id : (companyId || req.user?.company_id || 1);
 
         if (!name) {
             return res.status(400).json({ success: false, message: "Department name is required" });
         }
 
-        const newDept = await createDepartment(name, description, status, targetCompanyId, hod);
+        const newDept = await createDepartment(name, description, status, targetCompanyId, hod, targetHeadUserId, targetCostCenter);
 
         const adminDeviceId = req.headers['x-device-id'] || req.headers['device-id'] || 'Unknown';
         try {
@@ -101,6 +107,10 @@ const updateDepartmentController = async (req, res) => {
             description,
             head_of_department,
             headOfDepartment,
+            head_user_id,
+            headUserId,
+            cost_center_code,
+            costCenterCode,
             status,
             company_id,
             companyId
@@ -115,6 +125,8 @@ const updateDepartmentController = async (req, res) => {
             department_name: (department_name || departmentName),
             description,
             head_of_department: (head_of_department !== undefined ? head_of_department : headOfDepartment),
+            head_user_id: (head_user_id !== undefined ? head_user_id : headUserId),
+            cost_center_code: (cost_center_code !== undefined ? cost_center_code : costCenterCode),
             status,
             company_id: company_id !== undefined ? company_id : companyId
         });
@@ -182,9 +194,14 @@ const deleteDepartmentController = async (req, res) => {
 const toggleDepartmentStatusController = async (req, res) => {
     try {
         const { id } = req.params;
-        const { status } = req.body;
+        const { currentStatus, status } = req.body || {};
 
-        const updated = await toggleDepartmentStatus(id, status);
+        const before = await getDepartmentById(id);
+        if (!before) {
+            return res.status(404).json({ success: false, message: "Department not found" });
+        }
+
+        const updated = await toggleDepartmentStatus(id, currentStatus || status || before.status);
 
         const adminDeviceId = req.headers['x-device-id'] || req.headers['device-id'] || 'Unknown';
         try {

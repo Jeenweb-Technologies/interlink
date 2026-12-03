@@ -1,58 +1,197 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import toast from "react-hot-toast";
 import { getCalendarShares, addCalendarShare, removeCalendarShare } from "../../api/calendarApi";
+import { getTaskMetadata } from "../../api/taskApi";
+import ParticipantMultiSelect from "./ParticipantMultiSelect";
+
+const PERMISSION_LABELS = {
+    free_busy_only: "Free/Busy Only",
+    view_details: "View Details",
+    edit: "Can Edit",
+    admin: "Full Admin"
+};
 
 export default function CalendarShareModal({
     isOpen,
     onClose,
-    calendar = null
+    calendar = null,
+    users = [],
+    companies = [],
+    departments = []
 }) {
     const [shares, setShares] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [targetUserId, setTargetUserId] = useState("");
+    const [shareTargetType, setShareTargetType] = useState("user"); // 'user' | 'department'
+    const [selectedColleagues, setSelectedColleagues] = useState([]);
+    const [selectedDepartmentId, setSelectedDepartmentId] = useState("");
     const [permissionLevel, setPermissionLevel] = useState("free_busy_only");
     const [submitting, setSubmitting] = useState(false);
+
+    const [fallbackMeta, setFallbackMeta] = useState({ users: [], companies: [], departments: [] });
+    const [loadingUsers, setLoadingUsers] = useState(false);
 
     useEffect(() => {
         if (!isOpen || !calendar) return;
 
+        let active = true;
         setLoading(true);
+        setSelectedColleagues([]);
+        setSelectedDepartmentId("");
+        setShareTargetType("user");
+
         getCalendarShares(calendar.id)
             .then((res) => {
-                if (res.data?.success) {
+                if (active && res.data?.success) {
                     setShares(res.data.data || []);
                 }
             })
             .catch((err) => {
                 console.error("Failed to load shares:", err);
+                toast.error(err.response?.data?.message || "Failed to load calendar shares");
             })
-            .finally(() => setLoading(false));
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+
+        return () => {
+            active = false;
+        };
     }, [isOpen, calendar]);
+
+    useEffect(() => {
+        if (!isOpen || users.length > 0) return;
+
+        let active = true;
+        setLoadingUsers(true);
+        getTaskMetadata()
+            .then((res) => {
+                if (active && res.data?.success && res.data.data) {
+                    setFallbackMeta({
+                        users: res.data.data.users || [],
+                        companies: res.data.data.companies || [],
+                        departments: res.data.data.departments || []
+                    });
+                }
+            })
+            .catch((err) => {
+                console.error("Failed to load directory for calendar sharing:", err);
+            })
+            .finally(() => {
+                if (active) setLoadingUsers(false);
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [isOpen, users.length]);
+
+    const availableUsers = users.length > 0 ? users : fallbackMeta.users;
+    const availableCompanies = companies.length > 0 ? companies : fallbackMeta.companies;
+    const availableDepartments = departments.length > 0 ? departments : fallbackMeta.departments;
+
+    const alreadySharedUserIds = useMemo(() => {
+        return new Set(
+            shares
+                .map((s) => (s.shared_with_user_id ? Number(s.shared_with_user_id) : null))
+                .filter(Boolean)
+        );
+    }, [shares]);
+
+    const alreadySharedDeptIds = useMemo(() => {
+        return new Set(
+            shares
+                .map((s) => (s.shared_with_department_id ? Number(s.shared_with_department_id) : null))
+                .filter(Boolean)
+        );
+    }, [shares]);
+
+    // Exclude the calendar owner and colleagues already shared with
+    const selectableUsers = useMemo(() => {
+        const ownerId = calendar?.owner_id ? Number(calendar.owner_id) : null;
+        return availableUsers.filter((u) => {
+            const uid = Number(u.id);
+            if (ownerId && uid === ownerId) return false;
+            if (alreadySharedUserIds.has(uid)) return false;
+            return true;
+        });
+    }, [availableUsers, calendar?.owner_id, alreadySharedUserIds]);
+
+    const selectableDepartments = useMemo(() => {
+        return availableDepartments.filter((d) => !alreadySharedDeptIds.has(Number(d.id)));
+    }, [availableDepartments, alreadySharedDeptIds]);
 
     if (!isOpen || !calendar) return null;
 
     const handleAddShare = async (e) => {
         e.preventDefault();
-        if (!targetUserId) {
-            toast.error("Please enter a user ID");
-            return;
-        }
 
-        setSubmitting(true);
+        if (shareTargetType === "user") {
+            const targetIds = selectedColleagues.map((c) => Number(c.user_id)).filter(Boolean);
+            if (targetIds.length === 0) {
+                toast.error("Please select at least one colleague");
+                return;
+            }
+
+            setSubmitting(true);
+            try {
+                await Promise.all(
+                    targetIds.map((uid) =>
+                        addCalendarShare(calendar.id, {
+                            sharedWithUserId: uid,
+                            permissionLevel
+                        })
+                    )
+                );
+                toast.success(
+                    targetIds.length === 1
+                        ? "Calendar shared with colleague!"
+                        : `Calendar shared with ${targetIds.length} colleagues!`
+                );
+                setSelectedColleagues([]);
+                const res = await getCalendarShares(calendar.id);
+                setShares(res.data?.data || []);
+            } catch (err) {
+                toast.error(err.response?.data?.message || "Failed to share calendar");
+            } finally {
+                setSubmitting(false);
+            }
+        } else {
+            if (!selectedDepartmentId) {
+                toast.error("Please select a department");
+                return;
+            }
+
+            setSubmitting(true);
+            try {
+                await addCalendarShare(calendar.id, {
+                    sharedWithDepartmentId: parseInt(selectedDepartmentId, 10),
+                    permissionLevel
+                });
+                toast.success("Calendar shared with department!");
+                setSelectedDepartmentId("");
+                const res = await getCalendarShares(calendar.id);
+                setShares(res.data?.data || []);
+            } catch (err) {
+                toast.error(err.response?.data?.message || "Failed to share calendar");
+            } finally {
+                setSubmitting(false);
+            }
+        }
+    };
+
+    const handleChangeSharePermission = async (share, nextPermission) => {
         try {
             await addCalendarShare(calendar.id, {
-                sharedWithUserId: parseInt(targetUserId, 10),
-                permissionLevel
+                sharedWithUserId: share.shared_with_user_id || null,
+                sharedWithDepartmentId: share.shared_with_department_id || null,
+                permissionLevel: nextPermission
             });
-            toast.success("Calendar share added!");
-            setTargetUserId("");
-            // Refresh list
-            const res = await getCalendarShares(calendar.id);
-            setShares(res.data?.data || []);
+            setShares((prev) =>
+                prev.map((s) => (s.id === share.id ? { ...s, permission_level: nextPermission } : s))
+            );
+            toast.success(`Permission updated to ${PERMISSION_LABELS[nextPermission] || nextPermission}`);
         } catch (err) {
-            toast.error(err.response?.data?.message || "Failed to share calendar");
-        } finally {
-            setSubmitting(false);
+            toast.error(err.response?.data?.message || "Failed to update permission");
         }
     };
 
@@ -60,7 +199,7 @@ export default function CalendarShareModal({
         try {
             await removeCalendarShare(calendar.id, shareId);
             toast.success("Share permission removed");
-            setShares(shares.filter(s => s.id !== shareId));
+            setShares((prev) => prev.filter((s) => s.id !== shareId));
         } catch (err) {
             toast.error("Failed to revoke share");
         }
@@ -68,7 +207,7 @@ export default function CalendarShareModal({
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs select-none">
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
                 {/* Header */}
                 <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                     <div className="flex items-center gap-2">
@@ -78,6 +217,7 @@ export default function CalendarShareModal({
                         </h2>
                     </div>
                     <button
+                        type="button"
                         onClick={onClose}
                         className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
                     >
@@ -85,32 +225,80 @@ export default function CalendarShareModal({
                     </button>
                 </div>
 
-                <div className="p-6 space-y-5">
+                <div className="p-6 space-y-5 overflow-y-auto">
                     {/* Permission explanations */}
                     <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-600 space-y-1">
                         <p><strong>Free/Busy Only:</strong> Collaborators only see when you are occupied; event names and agendas stay private.</p>
                         <p><strong>View Details:</strong> Can see titles, agendas, and attendees.</p>
-                        <p><strong>Edit:</strong> Can add, modify, and delete events.</p>
+                        <p><strong>Can Edit / Full Admin:</strong> Can add, modify, and delete events.</p>
                     </div>
 
                     {/* Add Share Form */}
                     <form onSubmit={handleAddShare} className="space-y-3">
-                        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                            Invite Colleague (User ID)
-                        </label>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <input
-                                type="number"
-                                value={targetUserId}
-                                onChange={(e) => setTargetUserId(e.target.value)}
-                                placeholder="User ID"
-                                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
-                                required
+                        <div className="flex items-center justify-between">
+                            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                                {shareTargetType === "user" ? "Invite Colleagues" : "Share with Department"}
+                            </label>
+
+                            {availableDepartments.length > 0 && (
+                                <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-bold">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShareTargetType("user")}
+                                        className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                                            shareTargetType === "user"
+                                                ? "bg-white text-[#17365D] shadow-2xs"
+                                                : "text-slate-500 hover:text-slate-800"
+                                        }`}
+                                    >
+                                        Colleagues
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShareTargetType("department")}
+                                        className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                                            shareTargetType === "department"
+                                                ? "bg-white text-[#17365D] shadow-2xs"
+                                                : "text-slate-500 hover:text-slate-800"
+                                        }`}
+                                    >
+                                        Department
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+
+                        {shareTargetType === "user" ? (
+                            <ParticipantMultiSelect
+                                users={selectableUsers}
+                                attendees={selectedColleagues}
+                                onChange={setSelectedColleagues}
+                                companies={availableCompanies}
+                                departments={availableDepartments}
+                                loadingUsers={loadingUsers}
+                                allowExternalEmails={false}
+                                placeholder="Search colleagues by name, email, or department..."
                             />
+                        ) : (
+                            <select
+                                value={selectedDepartmentId}
+                                onChange={(e) => setSelectedDepartmentId(e.target.value)}
+                                className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-hidden focus:border-blue-500 cursor-pointer"
+                            >
+                                <option value="">Select a department...</option>
+                                {selectableDepartments.map((d) => (
+                                    <option key={d.id} value={d.id}>
+                                        {d.department_name || d.name}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+
+                        <div className="flex items-center gap-2">
                             <select
                                 value={permissionLevel}
                                 onChange={(e) => setPermissionLevel(e.target.value)}
-                                className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold cursor-pointer"
+                                className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 cursor-pointer"
                             >
                                 <option value="free_busy_only">Free/Busy Only</option>
                                 <option value="view_details">View Details</option>
@@ -119,8 +307,13 @@ export default function CalendarShareModal({
                             </select>
                             <button
                                 type="submit"
-                                disabled={submitting}
-                                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold cursor-pointer transition-all shadow-xs"
+                                disabled={
+                                    submitting ||
+                                    (shareTargetType === "user"
+                                        ? selectedColleagues.length === 0
+                                        : !selectedDepartmentId)
+                                }
+                                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold cursor-pointer transition-all shadow-xs"
                             >
                                 {submitting ? "Sharing..." : "Share"}
                             </button>
@@ -144,24 +337,61 @@ export default function CalendarShareModal({
                             </p>
                         ) : (
                             <div className="space-y-2 max-h-48 overflow-y-auto">
-                                {shares.map((s) => (
-                                    <div
-                                        key={s.id}
-                                        className="flex items-center justify-between p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
-                                    >
-                                        <div>
-                                            <p className="font-bold text-slate-800">{s.user_name || `User #${s.shared_with_user_id}`}</p>
-                                            <p className="text-[11px] text-slate-500">{s.permission_level.replace('_', ' ')}</p>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleRevoke(s.id)}
-                                            className="px-2.5 py-1 text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-semibold transition-all cursor-pointer"
+                                {shares.map((s) => {
+                                    const isDept = Boolean(s.shared_with_department_id && !s.shared_with_user_id);
+                                    const displayName = isDept
+                                        ? s.department_name || `Department #${s.shared_with_department_id}`
+                                        : s.user_name || `User #${s.shared_with_user_id}`;
+
+                                    return (
+                                        <div
+                                            key={s.id}
+                                            className="flex items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
                                         >
-                                            Revoke
-                                        </button>
-                                    </div>
-                                ))}
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <div
+                                                    className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0 ${
+                                                        isDept
+                                                            ? "bg-indigo-600"
+                                                            : "bg-gradient-to-tr from-[#17365D] to-[#2878C7]"
+                                                    }`}
+                                                >
+                                                    {isDept ? (
+                                                        <i className="fa-solid fa-sitemap text-[10px]"></i>
+                                                    ) : (
+                                                        displayName[0].toUpperCase()
+                                                    )}
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <p className="font-bold text-slate-800 truncate">{displayName}</p>
+                                                    <p className="text-[11px] text-slate-500 truncate">
+                                                        {isDept ? "Department" : s.user_email || s.user_role || "Colleague"}
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                <select
+                                                    value={s.permission_level}
+                                                    onChange={(e) => handleChangeSharePermission(s, e.target.value)}
+                                                    className="px-2 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700 cursor-pointer"
+                                                >
+                                                    <option value="free_busy_only">Free/Busy Only</option>
+                                                    <option value="view_details">View Details</option>
+                                                    <option value="edit">Can Edit</option>
+                                                    <option value="admin">Full Admin</option>
+                                                </select>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleRevoke(s.id)}
+                                                    className="px-2 py-1 text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-semibold transition-all cursor-pointer"
+                                                >
+                                                    Revoke
+                                                </button>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
                             </div>
                         )}
                     </div>

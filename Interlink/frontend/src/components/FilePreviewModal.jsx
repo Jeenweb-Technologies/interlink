@@ -23,7 +23,18 @@ export default function FilePreviewModal({
     const [filterQuery, setFilterQuery] = useState("");
 
     const fileName = file.name || "Attachment";
-    const fileUrl = resolvedUrl || file.url;
+    const fileUrl = useMemo(() => {
+        const raw = file.url || "";
+        if (!raw) return "";
+        if (
+            typeof window !== "undefined" &&
+            (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") &&
+            /^https?:\/\/interlink\.jeenhost\.in\/uploads\//i.test(raw)
+        ) {
+            return raw.replace(/^https?:\/\/interlink\.jeenhost\.in\/uploads\//i, "http://localhost:5000/uploads/");
+        }
+        return raw;
+    }, [file.url]);
     const fileExt = useMemo(() => {
         const parts = fileName.split(".");
         return parts.length > 1 ? parts.pop().toLowerCase() : "";

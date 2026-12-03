@@ -137,6 +137,7 @@ export default function UserHome() {
     const canManageUsers = isAdmin || hasPermission("user_master", "read");
     const canManageRoles = isAdmin || hasPermission("user_type", "read");
     const canViewReport = isAdmin || hasPermission("activity_report", "read");
+    const canReadExpenses = isAdmin || hasPermission("expenses", "read");
 
     return (
         <div className="w-full max-w-7xl mx-auto py-8 sm:py-10 px-4 sm:px-6 lg:px-8">
@@ -506,6 +507,36 @@ export default function UserHome() {
                                 <span>Inspect Logs</span>
                                 <span className="text-indigo-600 font-bold group-hover:translate-x-1.5 transition-transform flex items-center gap-1">
                                     View Report
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-3.5 h-3.5">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
+                                    </svg>
+                                </span>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Expenses & Reimbursements Card */}
+                    {canReadExpenses && (
+                        <div
+                            onClick={() => navigate("/expenses")}
+                            className="group relative flex flex-col justify-between p-6 rounded-2xl border border-slate-200 bg-white hover:border-blue-200 hover:shadow-lg hover:shadow-blue-500/5 transition-all duration-300 cursor-pointer hover:-translate-y-1 overflow-hidden"
+                        >
+                            <div className="absolute top-0 left-0 w-full h-1 bg-transparent group-hover:bg-gradient-to-r group-hover:from-blue-600 group-hover:to-emerald-500 transition-all duration-300" />
+                            <div>
+                                <div className="w-12 h-12 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                                    <i className="fa-solid fa-receipt text-blue-600 text-lg"></i>
+                                </div>
+                                <h3 className="text-lg font-bold text-slate-800 mb-2 group-hover:text-blue-700 transition-colors">
+                                    Expenses &amp; Allowances
+                                </h3>
+                                <p className="text-slate-500 text-xs leading-relaxed">
+                                    Submit multi-line expense claims, upload receipts, check allowance balances, and track reimbursements.
+                                </p>
+                            </div>
+                            <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
+                                <span>Claims &amp; Payouts</span>
+                                <span className="text-blue-600 font-bold group-hover:translate-x-1.5 transition-transform flex items-center gap-1">
+                                    Open Expenses
                                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-3.5 h-3.5">
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
                                     </svg>

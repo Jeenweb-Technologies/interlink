@@ -81,6 +81,10 @@ const createOrganizationAndCompanyTables = async () => {
     await ensureColumn('companies', 'name', 'VARCHAR(150) DEFAULT NULL');
     await ensureColumn('companies', 'email', 'VARCHAR(150) DEFAULT NULL');
     await ensureColumn('companies', 'phone', 'VARCHAR(50) DEFAULT NULL');
+    await ensureColumn('companies', 'default_currency', "VARCHAR(10) DEFAULT 'INR'");
+    try {
+        await db.execute("ALTER TABLE companies MODIFY COLUMN default_currency VARCHAR(10) DEFAULT 'INR'");
+    } catch (_) {}
 
     // Backward-compatibility: if legacy company_name or company_code columns exist from previous schema migrations,
     // ensure they don't block inserts if they have NOT NULL constraints
@@ -166,30 +170,31 @@ const findOrganizationById = async (id) => {
 
 const findCompaniesByOrgId = async (orgId) => {
     const [rows] = await db.execute(
-        "SELECT id, organization_id, name, email, phone, created_at FROM companies WHERE organization_id = ? ORDER BY name ASC",
+        "SELECT id, organization_id, name, email, phone, COALESCE(default_currency, 'INR') AS default_currency, created_at FROM companies WHERE organization_id = ? ORDER BY name ASC",
         [orgId]
     );
     return rows;
 };
 
 const findCompanyById = async (companyId) => {
-    const [rows] = await db.execute("SELECT id, organization_id, name, email, phone, created_at FROM companies WHERE id = ?", [companyId]);
+    const [rows] = await db.execute("SELECT id, organization_id, name, email, phone, COALESCE(default_currency, 'INR') AS default_currency, created_at FROM companies WHERE id = ?", [companyId]);
     return rows[0] || null;
 };
 
-const createCompanyRecord = async (organizationId, name, email = null, phone = null) => {
+const createCompanyRecord = async (organizationId, name, email = null, phone = null, defaultCurrency = 'INR') => {
     try {
         const [result] = await db.execute(
-            `INSERT INTO companies (organization_id, name, email, phone) 
-             VALUES (?, ?, ?, ?)`,
-            [organizationId, name, email, phone]
+            `INSERT INTO companies (organization_id, name, email, phone, default_currency) 
+             VALUES (?, ?, ?, ?, ?)`,
+            [organizationId, name, email, phone, (defaultCurrency || 'INR').toUpperCase().slice(0, 10)]
         );
         return {
             id: result.insertId,
             organization_id: organizationId,
             name,
             email,
-            phone
+            phone,
+            default_currency: (defaultCurrency || 'INR').toUpperCase().slice(0, 10)
         };
     } catch (err) {
         if (err.code === 'ER_BAD_FIELD_ERROR' || err.code === 'ER_NO_DEFAULT_FOR_FIELD') {
