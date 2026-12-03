@@ -14,7 +14,6 @@ import {
     markAllNotificationsRead
 } from "../api/notificationApi";
 import Footer from "./Footer";
-import GlobalAnnouncementBanner from "./announcements/GlobalAnnouncementBanner";
 
 // ─── Self-Contained Interlink Logo (Light Mode & Dark Mode Support) ────────────
 export function InterlinkLogo({
@@ -79,7 +78,7 @@ export function InterlinkLogo({
 }
 
 // ─── Header with Light-Mode Logo, Universal Record Search Dropdown & Notification ───
-export function TopBar({ onMenuClick = () => {} }) {
+export function TopBar({ onMenuClick = () => { } }) {
     const navigate = useNavigate();
     const location = useLocation();
     const user = JSON.parse(localStorage.getItem("user") || "{}");
@@ -269,7 +268,6 @@ export function TopBar({ onMenuClick = () => {} }) {
         { id: "p-tickets-rep", title: "Ticket Reports", category: "Analytics", path: "/tickets/reports", icon: "fa-solid fa-chart-line text-indigo-600", visible: isAdmin || hasPermission("tickets", "read") },
         { id: "p-tickets-set", title: "Ticket SLA & Routing Settings", category: "Masters", path: "/tickets/settings", icon: "fa-solid fa-sliders text-slate-600", visible: isAdmin || hasPermission("tickets", "update") },
         { id: "p-notes", title: "Notes & Scratchpad", category: "Navigation", path: "/notes", icon: "fa-solid fa-note-sticky text-amber-500", visible: isAdmin || hasPermission("notes", "read") },
-        { id: "p-kb", title: "Knowledge Base Center", category: "Navigation", path: "/knowledge", icon: "fa-solid fa-book-open text-sky-600", visible: isAdmin || hasPermission("knowledge_base", "read") },
         { id: "p-chat", title: "Chat & Communication", category: "Navigation", path: "/chat", icon: "fa-solid fa-comments text-cyan-500", visible: isAdmin || hasPermission("chat", "read") },
         { id: "p-att", title: "Attendance & Shifts", category: "Navigation", path: "/attendance", icon: "fa-solid fa-user-clock text-blue-500", visible: isAdmin || hasPermission("attendance", "read") },
         { id: "p-time", title: "Timesheets", category: "Navigation", path: "/timesheets", icon: "fa-solid fa-business-time text-indigo-500", visible: isAdmin || hasPermission("timesheets", "read") },
@@ -283,8 +281,6 @@ export function TopBar({ onMenuClick = () => {} }) {
         { id: "p-meetings", title: "Meetings & Whiteboard", category: "Navigation", path: "/meetings", icon: "fa-solid fa-video text-teal-400", visible: isAdmin || hasPermission("meetings", "read") },
         { id: "p-cal", title: "Calendar & Schedule", category: "Navigation", path: "/calendar", icon: "fa-solid fa-calendar-days text-indigo-500", visible: true },
         { id: "p-rem", title: "Reminder Center", category: "Navigation", path: "/reminders", icon: "fa-solid fa-bell text-rose-500", visible: true },
-        { id: "p-announcements", title: "Announcements & News", category: "Navigation", path: "/announcements", icon: "fa-solid fa-bullhorn text-amber-500", visible: true },
-        { id: "p-polls", title: "Polls & Surveys", category: "Navigation", path: "/polls", icon: "fa-solid fa-square-poll-vertical text-teal-400", visible: true },
         { id: "p-comp", title: "Company Master", category: "Masters", path: "/admin/companies", icon: "fa-solid fa-building text-blue-500", visible: isAdmin || hasPermission("company_master", "read") },
         { id: "p-dept", title: "Department Master", category: "Masters", path: "/admin/departments", icon: "fa-solid fa-sitemap text-indigo-500", visible: isAdmin || hasPermission("department_master", "read") },
         { id: "p-chatsettings", title: "Chat Settings Master", category: "Masters", path: "/admin/chat-settings", icon: "fa-solid fa-sliders text-cyan-500", visible: isAdmin || hasPermission("chat_settings_master", "read") },
@@ -302,11 +298,8 @@ export function TopBar({ onMenuClick = () => {} }) {
         { id: "qa-ticket", title: "Raise Support Ticket", subtitle: "Open ticket creation form", path: "/tickets/new", icon: "fa-solid fa-ticket text-blue-600" },
         { id: "qa-proj", title: "Create New Project", subtitle: "Open project creation modal", path: "/projects?openCreate=true", icon: "fa-solid fa-folder-plus text-sky-500" },
         { id: "qa-note", title: "Create New Note", subtitle: "Open note editor", path: "/notes", icon: "fa-solid fa-file-circle-plus text-amber-500" },
-        { id: "qa-kb", title: "Write Knowledge Article", subtitle: "Create KB article or FAQ", path: "/knowledge/editor", icon: "fa-solid fa-book-medical text-sky-600" },
         { id: "qa-event", title: "Schedule Event", subtitle: "Open calendar event editor", path: "/calendar", icon: "fa-solid fa-calendar-plus text-indigo-500" },
-        { id: "qa-rem", title: "Set Reminder", subtitle: "Open reminder center", path: "/reminders", icon: "fa-solid fa-bell text-rose-500" },
-        { id: "qa-announcement", title: "Broadcast Announcement", subtitle: "Post company news or bulletin", path: "/announcements", icon: "fa-solid fa-bullhorn text-amber-500" },
-        { id: "qa-poll", title: "Create Poll or Survey", subtitle: "Collect employee votes or feedback", path: "/polls/create", icon: "fa-solid fa-square-poll-vertical text-teal-400" }
+        { id: "qa-rem", title: "Set Reminder", subtitle: "Open reminder center", path: "/reminders", icon: "fa-solid fa-bell text-rose-500" }
     ];
 
     const filteredPages = searchQuery.trim()
@@ -355,13 +348,6 @@ export function TopBar({ onMenuClick = () => {} }) {
         if (path.startsWith("/workflows/requests")) return { title: "Request Detail", category: "Workflows & Approvals" };
         if (path.startsWith("/workflows")) return { title: "Approval Inbox", category: "Workflows & Approvals" };
         if (path.startsWith("/notes")) return { title: "Notes & Scratchpad", category: "Productivity" };
-        if (path.startsWith("/knowledge/reviews")) return { title: "KB Review & Health", category: "Knowledge Base" };
-        if (path.startsWith("/knowledge/editor")) return { title: "KB Article Editor", category: "Knowledge Base" };
-        if (path.startsWith("/knowledge/articles")) return { title: "Knowledge Article", category: "Knowledge Base" };
-        if (path.startsWith("/knowledge")) return { title: "Knowledge Base Center", category: "Knowledge Base" };
-        if (path.startsWith("/announcements")) return { title: "Announcements & News", category: "Communications" };
-        if (path.startsWith("/polls/create") || path.startsWith("/polls/edit")) return { title: "Form Builder", category: "Workplace Feedback" };
-        if (path.startsWith("/polls")) return { title: "Polls & Surveys", category: "Workplace Feedback" };
         if (path === "/admin/dashboard") return { title: "User Master", category: "Masters" };
         if (path === "/admin/companies") return { title: "Company Master", category: "Masters" };
         if (path === "/admin/departments") return { title: "Department Master", category: "Masters" };
@@ -502,15 +488,13 @@ export function TopBar({ onMenuClick = () => {} }) {
             {/* Middle Area: Search Bar with Anchored Normal Dropdown */}
             <div className="relative flex-1 max-w-sm sm:max-w-md lg:max-w-lg mx-2 sm:mx-6" ref={searchContainerRef}>
                 <div
-                    className={`flex items-center w-full px-3.5 py-1.5 sm:py-2 bg-slate-100 hover:bg-slate-200/60 border rounded-full transition-all duration-150 ${
-                        isSearchOpen
-                            ? "bg-white border-blue-500 ring-2 ring-blue-500/20 shadow-sm"
-                            : "border-slate-200/80 shadow-2xs"
-                    }`}
+                    className={`flex items-center w-full px-3.5 py-1.5 sm:py-2 bg-slate-100 hover:bg-slate-200/60 border rounded-full transition-all duration-150 ${isSearchOpen
+                        ? "bg-white border-blue-500 ring-2 ring-blue-500/20 shadow-sm"
+                        : "border-slate-200/80 shadow-2xs"
+                        }`}
                 >
-                    <i className={`fa-solid fa-magnifying-glass text-xs sm:text-sm mr-2.5 shrink-0 transition-colors ${
-                        isSearchOpen ? "text-blue-600" : "text-slate-400"
-                    }`}></i>
+                    <i className={`fa-solid fa-magnifying-glass text-xs sm:text-sm mr-2.5 shrink-0 transition-colors ${isSearchOpen ? "text-blue-600" : "text-slate-400"
+                        }`}></i>
                     <input
                         ref={searchInputRef}
                         type="text"
@@ -732,35 +716,6 @@ export function TopBar({ onMenuClick = () => {} }) {
                                         </div>
                                     )}
 
-                                    {/* 3b. Knowledge Base Category */}
-                                    {searchResults.kb_articles?.length > 0 && (
-                                        <div className="py-1.5">
-                                            <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                                                <i className="fa-solid fa-book-open text-sky-600 text-[11px]"></i>
-                                                Knowledge Base ({searchResults.kb_articles.length})
-                                            </div>
-                                            {searchResults.kb_articles.map(kb => (
-                                                <div
-                                                    key={`kb-${kb.id}`}
-                                                    onClick={() => handleSelectSearchItem(`/knowledge/articles/${kb.id}`)}
-                                                    className="px-3 py-2 rounded-xl hover:bg-sky-50/70 transition-colors cursor-pointer flex items-center justify-between group"
-                                                >
-                                                    <div className="min-w-0 pr-2">
-                                                        <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-sky-600 block truncate">
-                                                            {kb.title}
-                                                        </span>
-                                                        <span className="text-[11px] text-slate-400 block truncate">
-                                                            {kb.subtitle}
-                                                        </span>
-                                                    </div>
-                                                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-100 text-sky-700 shrink-0 capitalize">
-                                                        {kb.article_type || "Article"}
-                                                    </span>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-
                                     {/* 4. Users Category */}
                                     {searchResults.users?.length > 0 && (
                                         <div className="py-1.5">
@@ -871,6 +826,35 @@ export function TopBar({ onMenuClick = () => {} }) {
                                                     </div>
                                                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 shrink-0">
                                                         Audit
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {/* 7. Chat Messages */}
+                                    {searchResults.chat_messages?.length > 0 && (
+                                        <div className="py-1.5 border-b border-slate-100">
+                                            <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                                                <i className="fa-solid fa-comments text-blue-600 text-[11px]"></i>
+                                                Chat Messages ({searchResults.chat_messages.length})
+                                            </div>
+                                            {searchResults.chat_messages.map(cm => (
+                                                <div
+                                                    key={`chatmsg-${cm.id}`}
+                                                    onClick={() => handleSelectSearchItem(`/chat?convId=${cm.conversation_id}&msgId=${cm.id}`)}
+                                                    className="px-3 py-2 rounded-xl hover:bg-blue-50/70 transition-colors cursor-pointer flex items-center justify-between group"
+                                                >
+                                                    <div className="min-w-0 pr-2">
+                                                        <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-blue-600 block truncate">
+                                                            {cm.title}
+                                                        </span>
+                                                        <span className="text-[11px] text-slate-400 block truncate">
+                                                            {cm.subtitle}
+                                                        </span>
+                                                    </div>
+                                                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-blue-100 text-blue-700 shrink-0">
+                                                        Message
                                                     </span>
                                                 </div>
                                             ))}
@@ -1177,9 +1161,9 @@ export function TopBar({ onMenuClick = () => {} }) {
 // ─── Main Sidebar Navigation (Positioned UNDER Header) ──────────────────────
 export default function Sidebar({
     isOpen = false,
-    onClose = () => {},
+    onClose = () => { },
     isCollapsed = false,
-    onToggleCollapse = () => {}
+    onToggleCollapse = () => { }
 }) {
     const navigate = useNavigate();
     const location = useLocation();
@@ -1192,26 +1176,6 @@ export default function Sidebar({
     const [activeCompanyId, setActiveCompanyId] = useState(
         localStorage.getItem("active_company_id") || user.company_id || "1"
     );
-    const [unackAnnouncementsCount, setUnackAnnouncementsCount] = useState(0);
-    const [pendingPollsCount, setPendingPollsCount] = useState(0);
-
-    useEffect(() => {
-        getAnnouncementStats()
-            .then((res) => {
-                if (res.data?.success && res.data.stats) {
-                    setUnackAnnouncementsCount(res.data.stats.unacknowledged_count || 0);
-                }
-            })
-            .catch(() => {});
-
-        getPollStats()
-            .then((res) => {
-                if (res.data?.success && res.data.stats) {
-                    setPendingPollsCount(res.data.stats.pending_my_response || 0);
-                }
-            })
-            .catch(() => {});
-    }, [location.pathname]);
 
     useEffect(() => {
         getCompanies()
@@ -1478,17 +1442,15 @@ export default function Sidebar({
                                 <button
                                     onClick={() => handleNav("/developer")}
                                     title={isCollapsed ? "Developer Console" : ""}
-                                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                        (location.pathname === "/developer" || location.pathname === "/admin/developer") && !location.search.includes("createOrg=true")
-                                            ? "bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg shadow-purple-600/30 font-semibold"
-                                            : "text-purple-300 hover:text-white hover:bg-purple-950/40 border border-purple-900/30"
-                                    } ${isCollapsed ? "justify-center" : ""}`}
+                                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${(location.pathname === "/developer" || location.pathname === "/admin/developer") && !location.search.includes("createOrg=true")
+                                        ? "bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg shadow-purple-600/30 font-semibold"
+                                        : "text-purple-300 hover:text-white hover:bg-purple-950/40 border border-purple-900/30"
+                                        } ${isCollapsed ? "justify-center" : ""}`}
                                 >
-                                    <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                        (location.pathname === "/developer" || location.pathname === "/admin/developer") && !location.search.includes("createOrg=true")
-                                            ? "text-white"
-                                            : "text-purple-400 group-hover:text-purple-300"
-                                    }`}>
+                                    <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${(location.pathname === "/developer" || location.pathname === "/admin/developer") && !location.search.includes("createOrg=true")
+                                        ? "text-white"
+                                        : "text-purple-400 group-hover:text-purple-300"
+                                        }`}>
                                         <i className="fa-solid fa-laptop-code"></i>
                                     </span>
                                     {!isCollapsed && (
@@ -1504,15 +1466,13 @@ export default function Sidebar({
                                 <button
                                     onClick={() => handleNav("/developer?createOrg=true")}
                                     title={isCollapsed ? "Create Client Organization" : ""}
-                                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                        location.search.includes("createOrg=true")
-                                            ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg shadow-emerald-600/30 font-semibold"
-                                            : "text-emerald-300 hover:text-white hover:bg-emerald-950/40 border border-emerald-900/30"
-                                    } ${isCollapsed ? "justify-center" : ""}`}
+                                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.search.includes("createOrg=true")
+                                        ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg shadow-emerald-600/30 font-semibold"
+                                        : "text-emerald-300 hover:text-white hover:bg-emerald-950/40 border border-emerald-900/30"
+                                        } ${isCollapsed ? "justify-center" : ""}`}
                                 >
-                                    <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                        location.search.includes("createOrg=true") ? "text-white" : "text-emerald-400 group-hover:text-emerald-300"
-                                    }`}>
+                                    <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.search.includes("createOrg=true") ? "text-white" : "text-emerald-400 group-hover:text-emerald-300"
+                                        }`}>
                                         <i className="fa-solid fa-building-circle-plus"></i>
                                     </span>
                                     {!isCollapsed && (
@@ -1538,15 +1498,13 @@ export default function Sidebar({
                                     <button
                                         onClick={() => handleNav("/user/home")}
                                         title={isCollapsed ? "User Dashboard" : ""}
-                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                            location.pathname === "/user/home"
-                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                        } ${isCollapsed ? "justify-center" : ""}`}
+                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname === "/user/home"
+                                            ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                            : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                            } ${isCollapsed ? "justify-center" : ""}`}
                                     >
-                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                            location.pathname === "/user/home" ? "text-white" : "text-slate-400 group-hover:text-blue-400"
-                                        }`}>
+                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname === "/user/home" ? "text-white" : "text-slate-400 group-hover:text-blue-400"
+                                            }`}>
                                             <i className="fa-solid fa-gauge-high"></i>
                                         </span>
                                         {!isCollapsed && (
@@ -1558,15 +1516,13 @@ export default function Sidebar({
                                         <button
                                             onClick={() => handleNav("/projects")}
                                             title={isCollapsed ? "Projects & Portfolio" : ""}
-                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                                location.pathname.startsWith("/projects")
-                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/projects")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
                                         >
-                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                                location.pathname.startsWith("/projects") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
-                                            }`}>
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/projects") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
+                                                }`}>
                                                 <i className="fa-solid fa-diagram-project"></i>
                                             </span>
                                             {!isCollapsed && (
@@ -1579,15 +1535,13 @@ export default function Sidebar({
                                         <button
                                             onClick={() => handleNav("/tasks")}
                                             title={isCollapsed ? "Task Management" : ""}
-                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                                location.pathname.startsWith("/tasks")
-                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/tasks")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
                                         >
-                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                                location.pathname.startsWith("/tasks") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
-                                            }`}>
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/tasks") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
+                                                }`}>
                                                 <i className="fa-solid fa-list-check"></i>
                                             </span>
                                             {!isCollapsed && (
@@ -1621,15 +1575,13 @@ export default function Sidebar({
                                         <button
                                             onClick={() => handleNav("/notes")}
                                             title={isCollapsed ? "Notes & Scratchpad" : ""}
-                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                                location.pathname.startsWith("/notes")
-                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/notes")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
                                         >
-                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                                location.pathname.startsWith("/notes") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
-                                            }`}>
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/notes") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
+                                                }`}>
                                                 <i className="fa-solid fa-note-sticky"></i>
                                             </span>
                                             {!isCollapsed && (
@@ -1684,15 +1636,13 @@ export default function Sidebar({
                                         <button
                                             onClick={() => handleNav("/chat")}
                                             title={isCollapsed ? "Chat & Communication" : ""}
-                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                                location.pathname.startsWith("/chat")
-                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/chat")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
                                         >
-                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                                location.pathname.startsWith("/chat") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
-                                            }`}>
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/chat") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
+                                                }`}>
                                                 <i className="fa-solid fa-comments"></i>
                                             </span>
                                             {!isCollapsed && (
@@ -1705,15 +1655,13 @@ export default function Sidebar({
                                         <button
                                             onClick={() => handleNav("/meetings")}
                                             title={isCollapsed ? "Meetings & Whiteboard" : ""}
-                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                                location.pathname.startsWith("/meetings")
-                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/meetings")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
                                         >
-                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                                location.pathname.startsWith("/meetings") ? "text-white" : "text-slate-400 group-hover:text-teal-400"
-                                            }`}>
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/meetings") ? "text-white" : "text-slate-400 group-hover:text-teal-400"
+                                                }`}>
                                                 <i className="fa-solid fa-video"></i>
                                             </span>
                                             {!isCollapsed && (
@@ -1725,15 +1673,13 @@ export default function Sidebar({
                                     <button
                                         onClick={() => handleNav("/calendar")}
                                         title={isCollapsed ? "Calendar & Schedule" : ""}
-                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                            location.pathname.startsWith("/calendar")
-                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                        } ${isCollapsed ? "justify-center" : ""}`}
+                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/calendar")
+                                            ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                            : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                            } ${isCollapsed ? "justify-center" : ""}`}
                                     >
-                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                            location.pathname.startsWith("/calendar") ? "text-white" : "text-slate-400 group-hover:text-indigo-400"
-                                        }`}>
+                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/calendar") ? "text-white" : "text-slate-400 group-hover:text-indigo-400"
+                                            }`}>
                                             <i className="fa-solid fa-calendar-days"></i>
                                         </span>
                                         {!isCollapsed && (
@@ -1744,15 +1690,13 @@ export default function Sidebar({
                                     <button
                                         onClick={() => handleNav("/reminders")}
                                         title={isCollapsed ? "Reminder Center" : ""}
-                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                            location.pathname.startsWith("/reminders")
-                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                        } ${isCollapsed ? "justify-center" : ""}`}
+                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/reminders")
+                                            ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                            : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                            } ${isCollapsed ? "justify-center" : ""}`}
                                     >
-                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                            location.pathname.startsWith("/reminders") ? "text-white" : "text-slate-400 group-hover:text-rose-400"
-                                        }`}>
+                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/reminders") ? "text-white" : "text-slate-400 group-hover:text-rose-400"
+                                            }`}>
                                             <i className="fa-solid fa-bell"></i>
                                         </span>
                                         {!isCollapsed && (
@@ -1760,73 +1704,17 @@ export default function Sidebar({
                                         )}
                                     </button>
 
-                                    <button
-                                        onClick={() => handleNav("/announcements")}
-                                        title={isCollapsed ? "Announcements & News" : ""}
-                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                            location.pathname.startsWith("/announcements")
-                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                        } ${isCollapsed ? "justify-center" : ""}`}
-                                    >
-                                        <span className={`relative flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                            location.pathname.startsWith("/announcements") ? "text-white" : "text-slate-400 group-hover:text-amber-400"
-                                        }`}>
-                                            <i className="fa-solid fa-bullhorn"></i>
-                                            {isCollapsed && unackAnnouncementsCount > 0 && (
-                                                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-slate-900 animate-pulse"></span>
-                                            )}
-                                        </span>
-                                        {!isCollapsed && (
-                                            <span className="truncate flex-1">Announcements &amp; News</span>
-                                        )}
-                                        {!isCollapsed && unackAnnouncementsCount > 0 && (
-                                             <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white shrink-0 shadow-xs">
-                                                 {unackAnnouncementsCount}
-                                             </span>
-                                        )}
-                                    </button>
-
-                                    <button
-                                        onClick={() => handleNav("/polls")}
-                                        title={isCollapsed ? "Polls & Surveys" : ""}
-                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                            location.pathname.startsWith("/polls")
-                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                        } ${isCollapsed ? "justify-center" : ""}`}
-                                    >
-                                        <span className={`relative flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                            location.pathname.startsWith("/polls") ? "text-white" : "text-slate-400 group-hover:text-teal-400"
-                                        }`}>
-                                            <i className="fa-solid fa-square-poll-vertical"></i>
-                                            {isCollapsed && pendingPollsCount > 0 && (
-                                                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-teal-400 ring-2 ring-slate-900 animate-pulse"></span>
-                                            )}
-                                        </span>
-                                        {!isCollapsed && (
-                                            <span className="truncate flex-1">Polls &amp; Surveys</span>
-                                        )}
-                                        {!isCollapsed && pendingPollsCount > 0 && (
-                                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-500 text-white shrink-0 shadow-xs">
-                                                {pendingPollsCount}
-                                            </span>
-                                        )}
-                                    </button>
-
                                     {canReadAttendance && (
                                         <button
                                             onClick={() => handleNav("/attendance")}
                                             title={isCollapsed ? "Attendance & Shifts" : ""}
-                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                                location.pathname.startsWith("/attendance")
-                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/attendance")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
                                         >
-                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                                location.pathname.startsWith("/attendance") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
-                                            }`}>
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/attendance") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
+                                                }`}>
                                                 <i className="fa-solid fa-user-clock"></i>
                                             </span>
                                             {!isCollapsed && (
@@ -1839,15 +1727,13 @@ export default function Sidebar({
                                         <button
                                             onClick={() => handleNav("/timesheets")}
                                             title={isCollapsed ? "Timesheets" : ""}
-                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                                location.pathname.startsWith("/timesheets")
-                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/timesheets")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
                                         >
-                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                                location.pathname.startsWith("/timesheets") ? "text-white" : "text-slate-400 group-hover:text-indigo-400"
-                                            }`}>
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/timesheets") ? "text-white" : "text-slate-400 group-hover:text-indigo-400"
+                                                }`}>
                                                 <i className="fa-solid fa-business-time"></i>
                                             </span>
                                             {!isCollapsed && (
@@ -1911,23 +1797,20 @@ export default function Sidebar({
                                             <>
                                                 <button
                                                     onClick={() => setMastersOpen(!mastersOpen)}
-                                                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group ${
-                                                        isMasterRoute
-                                                            ? "text-blue-400 bg-blue-950/40 border border-blue-900/50"
-                                                            : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                                    }`}
+                                                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group ${isMasterRoute
+                                                        ? "text-blue-400 bg-blue-950/40 border border-blue-900/50"
+                                                        : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                        }`}
                                                 >
                                                     <div className="flex items-center gap-3 truncate">
-                                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                                            isMasterRoute ? "text-blue-400" : "text-slate-400 group-hover:text-blue-400"
-                                                        }`}>
+                                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${isMasterRoute ? "text-blue-400" : "text-slate-400 group-hover:text-blue-400"
+                                                            }`}>
                                                             <i className="fa-solid fa-layer-group"></i>
                                                         </span>
                                                         <span className="truncate font-semibold">Masters</span>
                                                     </div>
-                                                    <i className={`fa-solid fa-chevron-down text-xs transition-transform duration-200 text-slate-500 ${
-                                                        mastersOpen ? "rotate-180 text-blue-400" : ""
-                                                    }`}></i>
+                                                    <i className={`fa-solid fa-chevron-down text-xs transition-transform duration-200 text-slate-500 ${mastersOpen ? "rotate-180 text-blue-400" : ""
+                                                        }`}></i>
                                                 </button>
 
                                                 {mastersOpen && (
@@ -1938,11 +1821,10 @@ export default function Sidebar({
                                                                 <button
                                                                     key={idx}
                                                                     onClick={() => handleNav(item.path)}
-                                                                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer text-left ${
-                                                                        isActive
-                                                                            ? "bg-blue-600 text-white font-semibold shadow-md shadow-blue-600/20"
-                                                                            : "text-slate-400 hover:text-white hover:bg-slate-800/60"
-                                                                    }`}
+                                                                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer text-left ${isActive
+                                                                        ? "bg-blue-600 text-white font-semibold shadow-md shadow-blue-600/20"
+                                                                        : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+                                                                        }`}
                                                                 >
                                                                     <i className={`${item.icon} text-xs w-4 text-center ${isActive ? "text-white" : "text-slate-400"}`}></i>
                                                                     <span className="truncate">{item.name}</span>
@@ -1960,11 +1842,10 @@ export default function Sidebar({
                                                         key={idx}
                                                         onClick={() => handleNav(item.path)}
                                                         title={item.name}
-                                                        className={`w-full flex items-center justify-center px-3 py-2.5 rounded-xl text-sm transition-all duration-150 cursor-pointer ${
-                                                            isActive
-                                                                ? "bg-blue-600 text-white font-semibold shadow-lg shadow-blue-600/30"
-                                                                : "text-slate-400 hover:text-white hover:bg-slate-800/70"
-                                                        }`}
+                                                        className={`w-full flex items-center justify-center px-3 py-2.5 rounded-xl text-sm transition-all duration-150 cursor-pointer ${isActive
+                                                            ? "bg-blue-600 text-white font-semibold shadow-lg shadow-blue-600/30"
+                                                            : "text-slate-400 hover:text-white hover:bg-slate-800/70"
+                                                            }`}
                                                     >
                                                         <i className={`${item.icon} text-base`}></i>
                                                     </button>
@@ -1986,15 +1867,13 @@ export default function Sidebar({
                                         <button
                                             onClick={() => handleNav("/admin/report")}
                                             title={isCollapsed ? "Activity Report" : ""}
-                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                                location.pathname === "/admin/report"
-                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname === "/admin/report"
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
                                         >
-                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                                location.pathname === "/admin/report" ? "text-white" : "text-slate-400 group-hover:text-blue-400"
-                                            }`}>
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname === "/admin/report" ? "text-white" : "text-slate-400 group-hover:text-blue-400"
+                                                }`}>
                                                 <i className="fa-solid fa-clock-rotate-left"></i>
                                             </span>
                                             {!isCollapsed && (
@@ -2053,14 +1932,20 @@ export default function Sidebar({
 
 // ─── Self-Contained Layout Wrapper (Header spans entire width, Sidebar sits under it) ──
 export function DashboardLayout() {
+    const location = useLocation();
+    const isChatRoute = location.pathname.startsWith("/chat");
+    const contentScrollRef = useRef(null);
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [isCollapsed, setIsCollapsed] = useState(false);
 
+    useEffect(() => {
+        if (isChatRoute && contentScrollRef.current) {
+            contentScrollRef.current.scrollTop = 0;
+        }
+    }, [isChatRoute, location.pathname]);
+
     return (
         <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-50 font-sans text-slate-800">
-            {/* Global Sticky Top Announcement Banner */}
-            <GlobalAnnouncementBanner />
-
             {/* 1. Header sits across the very top (full width) */}
             <TopBar onMenuClick={() => setSidebarOpen(prev => !prev)} />
 
@@ -2075,11 +1960,14 @@ export function DashboardLayout() {
                 />
 
                 {/* Content View */}
-                <div className="flex-1 flex flex-col min-w-0 h-full overflow-y-auto">
-                    <main className="flex-1 w-full">
+                <div
+                    ref={contentScrollRef}
+                    className={`flex-1 flex flex-col min-w-0 h-full ${isChatRoute ? "overflow-hidden" : "overflow-y-auto"}`}
+                >
+                    <main className={`flex-1 w-full ${isChatRoute ? "min-h-0 flex flex-col overflow-hidden" : ""}`}>
                         <Outlet />
                     </main>
-                    <Footer />
+                    {!isChatRoute && <Footer />}
                 </div>
             </div>
         </div>

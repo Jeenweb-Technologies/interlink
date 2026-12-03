@@ -38,6 +38,14 @@ export const createChannel = async (channelData) => {
     return apiClient.post("/chat/channels", channelData);
 };
 
+export const updateChannelSettings = async (conversationId, data) => {
+    return apiClient.put(`/chat/conversations/${conversationId}/settings`, data);
+};
+
+export const updateConversationPreferences = async (conversationId, data) => {
+    return apiClient.post(`/chat/conversations/${conversationId}/preferences`, data);
+};
+
 export const markConversationRead = async (conversationId, messageId = null) => {
     return apiClient.post(`/chat/conversations/${conversationId}/read`, { messageId });
 };
@@ -50,7 +58,11 @@ export const getAvailableUsersForChat = async () => {
     return apiClient.get("/chat/users");
 };
 
-// Chat Settings Master (Company Governance)
+export const getOnlineUsers = async () => {
+    return apiClient.get("/chat/online-users");
+};
+
+// Chat Settings Master (Company Governance & Moderation)
 export const getChatSettings = async () => {
     return apiClient.get("/chat/settings");
 };
@@ -65,6 +77,14 @@ export const getChatUserTypePermissions = async () => {
 
 export const saveChatUserTypePermission = async (userTypeId, perms) => {
     return apiClient.put(`/chat/permissions/${userTypeId}`, perms);
+};
+
+export const getChatReports = async (status = "ALL") => {
+    return apiClient.get(`/chat/reports?status=${encodeURIComponent(status)}`);
+};
+
+export const moderateChatReport = async (reportId, action, resolutionNote = "") => {
+    return apiClient.put(`/chat/reports/${reportId}`, { action, resolutionNote });
 };
 
 // User Chat Scope & Department Cross-Communication Permissions
@@ -93,6 +113,10 @@ export const acknowledgeAnnouncement = async (messageId) => {
     return apiClient.post(`/chat/messages/${messageId}/acknowledge`);
 };
 
+export const getAnnouncementAcks = async (messageId) => {
+    return apiClient.get(`/chat/messages/${messageId}/acknowledgements`);
+};
+
 export const reportChatMessage = async (messageId, reason) => {
     return apiClient.post(`/chat/messages/${messageId}/report`, { reason });
 };
@@ -105,10 +129,39 @@ export const addChannelParticipant = async (conversationId, userId, role = "MEMB
     return apiClient.post(`/chat/conversations/${conversationId}/participants`, { userId, role });
 };
 
+export const updateChannelParticipantRole = async (conversationId, userId, role) => {
+    return apiClient.put(`/chat/conversations/${conversationId}/participants/${userId}/role`, { role });
+};
+
 export const removeChannelParticipant = async (conversationId, userId) => {
     return apiClient.delete(`/chat/conversations/${conversationId}/participants/${userId}`);
 };
 
 export const getMyChatPermissions = async () => {
     return apiClient.get("/chat/my-permissions");
+};
+
+export const fetchProtectedAttachmentBlobUrl = async (messageId, mode = "preview") => {
+    const res = await apiClient.get(`/chat/attachments/${messageId}?mode=${mode}`, {
+        responseType: "blob"
+    });
+    return URL.createObjectURL(res.data);
+};
+
+export const searchChatMessages = async (query, limit = 30) => {
+    return apiClient.get(`/chat/search?q=${encodeURIComponent(query)}&limit=${limit}`);
+};
+
+export const toggleBookmarkChatMessage = async (messageId) => {
+    return apiClient.post(`/chat/messages/${messageId}/bookmark`);
+};
+
+export const getBookmarkedChatMessages = async (limit = 100) => {
+    return apiClient.get(`/chat/bookmarks?limit=${limit}`);
+};
+
+export const exportChatConversation = async (conversationId, format = "json") => {
+    return apiClient.get(`/chat/conversations/${conversationId}/export?format=${format}`, {
+        responseType: "blob"
+    });
 };

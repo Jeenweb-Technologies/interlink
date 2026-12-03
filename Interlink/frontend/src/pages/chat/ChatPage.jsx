@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { io } from "socket.io-client";
 import toast from "react-hot-toast";
 import {
@@ -8,29 +8,158 @@ import {
     postChatMessage,
     startDirectChat,
     createChannel,
+    updateChannelSettings,
+    updateConversationPreferences,
     markConversationRead,
     toggleReaction,
     getAvailableUsersForChat,
+    getOnlineUsers,
     editChatMessage,
     deleteChatMessage,
     togglePinChatMessage,
     acknowledgeAnnouncement,
+    getAnnouncementAcks,
     reportChatMessage,
     getChannelParticipants,
     addChannelParticipant,
+    updateChannelParticipantRole,
     removeChannelParticipant,
-    getMyChatPermissions
+    getMyChatPermissions,
+    fetchProtectedAttachmentBlobUrl,
+    searchChatMessages,
+    toggleBookmarkChatMessage,
+    getBookmarkedChatMessages,
+    exportChatConversation
 } from "../../api/chatApi";
 import { getDepartments } from "../../api/departmentApi";
+import { getProjects } from "../../api/projectApi";
+import { createTask } from "../../api/taskApi";
 import { getKbArticleCard } from "../../api/knowledgeBaseApi";
+import { getDeviceId } from "../../utils/device";
 import FilePreviewModal from "../../components/FilePreviewModal";
 import KbSearchSuggestPanel from "../../components/knowledge/KbSearchSuggestPanel";
+import DiagonalWatermarkOverlay from "../../components/chat/DiagonalWatermarkOverlay";
+
+/**
+ * Renders inline images or voice notes via permission-checked blob streaming
+ */
+function ProtectedChatMedia({ messageId, fileUrl, fileName, fileMime, isImage, isAudio, fallbackUrl, onOpenPreview }) {
+    const [mediaUrl, setMediaUrl] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(false);
+
+    useEffect(() => {
+        let active = true;
+        let objectUrl = null;
+        setLoading(true);
+        setError(false);
+
+        if (fileUrl && (fileUrl.startsWith("http://") || fileUrl.startsWith("https://"))) {
+            setMediaUrl(fileUrl);
+            setLoading(false);
+            return () => {};
+        }
+
+        fetchProtectedAttachmentBlobUrl(messageId, "preview")
+            .then((url) => {
+                if (!active) {
+                    URL.revokeObjectURL(url);
+                    return;
+                }
+                objectUrl = url;
+                setMediaUrl(url);
+            })
+            .catch(() => {
+                if (active) setError(true);
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+
+        return () => {
+            active = false;
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [messageId, fileUrl]);
+
+    if (loading) {
+        return (
+            <div className="p-4 rounded-xl bg-black/5 flex items-center justify-center text-xs text-slate-400">
+                <i className="fa-solid fa-spinner fa-spin mr-1.5"></i> Loading media...
+            </div>
+        );
+    }
+
+    if (error || !mediaUrl) {
+        if (isImage && fallbackUrl && !String(fileUrl || "").startsWith("private://")) {
+            return (
+                <img
+                    src={fallbackUrl}
+                    alt={fileName || "Attachment"}
+                    className="max-h-60 max-w-full rounded-xl object-cover cursor-pointer"
+                    onClick={onOpenPreview}
+                />
+            );
+        }
+        return (
+            <div
+                onClick={onOpenPreview}
+                className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-600 cursor-pointer flex items-center gap-2"
+            >
+                <i className="fa-solid fa-lock text-slate-400"></i>
+                <span className="truncate">{fileName || "Protected media"}</span>
+            </div>
+        );
+    }
+
+    if (isAudio) {
+        return (
+            <div className="p-2.5 rounded-xl bg-black/10 border border-black/10 space-y-1.5 min-w-[220px]">
+                <div className="flex items-center justify-between text-[10px] font-bold opacity-85">
+                    <span className="flex items-center gap-1.5">
+                        <i className="fa-solid fa-microphone-lines"></i>
+                        <span>{fileName || "Voice Note"}</span>
+                    </span>
+                    <button type="button" onClick={onOpenPreview} className="underline cursor-pointer">
+                        Open
+                    </button>
+                </div>
+                <audio controls src={mediaUrl} className="w-full h-8" preload="metadata" />
+            </div>
+        );
+    }
+
+    return (
+        <div className="rounded-xl overflow-hidden border border-black/10 group/img relative cursor-pointer" onClick={onOpenPreview}>
+            <img
+                src={mediaUrl}
+                alt={fileName || "Attachment"}
+                className="max-h-60 max-w-full rounded-xl object-cover hover:opacity-95 transition-opacity"
+            />
+            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center gap-2 text-white">
+                <span className="px-3 py-1.5 rounded-lg bg-black/60 text-xs font-semibold backdrop-blur-xs flex items-center gap-1.5">
+                    <i className="fa-solid fa-expand"></i> In-App View
+                </span>
+            </div>
+        </div>
+    );
+}
 
 export default function ChatPage() {
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
     const user = useMemo(() => JSON.parse(localStorage.getItem("user") || "{}"), []);
     const activeCompanyId = localStorage.getItem("active_company_id") || user.company_id || "1";
-    const isAdmin = user.role === "admin" || user.role === "super admin";
+    const activeCompanyName = useMemo(() => {
+        return user.companies?.find(c => String(c.id) === String(activeCompanyId))?.name || user.organization_name || "Interlink";
+    }, [user, activeCompanyId]);
+    const isAdmin = user.role === "admin" || user.role === "super admin" || user.role === "super_admin";
+
+    // Hardware Device ID for anti-leak watermark
+    const [deviceId, setDeviceId] = useState("...");
+    useEffect(() => {
+        getDeviceId().then(id => setDeviceId(id)).catch(() => setDeviceId("Web-Browser"));
+    }, []);
 
     // Conversations & Active Thread State
     const [conversations, setConversations] = useState([]);
@@ -41,20 +170,30 @@ export default function ChatPage() {
     const [searchQuery, setSearchQuery] = useState("");
     const [filterCategory, setFilterCategory] = useState("ALL"); // ALL | DIRECT | GROUP | BROADCAST | UNREAD
 
+    // Live Presence State
+    const [onlineUserIds, setOnlineUserIds] = useState([]);
+
     // Composer State
     const [messageText, setMessageText] = useState("");
     const [sending, setSending] = useState(false);
     const [selectedFile, setSelectedFile] = useState(null);
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
     const [typingUser, setTypingUser] = useState(null);
+    const [replyingToMsg, setReplyingToMsg] = useState(null);
+
+    // Side Panels
     const [showDetailsPanel, setShowDetailsPanel] = useState(false);
+    const [detailsTab, setDetailsTab] = useState("INFO"); // INFO | MEMBERS | FILES
+    const [filesFilter, setFilesFilter] = useState("ALL"); // ALL | MEDIA | DOCS
+    const [filesSearchQuery, setFilesSearchQuery] = useState("");
     const [showKbPanel, setShowKbPanel] = useState(false);
+    const [showPinnedStrip, setShowPinnedStrip] = useState(false);
 
     // In-App File & Media Preview State
-    const [previewFile, setPreviewFile] = useState(null); // { url, name, size, type, isImage, isPdf }
+    const [previewFile, setPreviewFile] = useState(null);
     const [myChatPermissions, setMyChatPermissions] = useState(null);
     const canDownloadFiles = useMemo(() => {
-        if (isAdmin) return true;
+        if (isAdmin) return myChatPermissions?.allow_file_downloads !== false;
         if (!myChatPermissions) return true;
         return myChatPermissions.can_download_files !== false && myChatPermissions.allow_file_downloads !== false;
     }, [isAdmin, myChatPermissions]);
@@ -65,35 +204,66 @@ export default function ChatPage() {
     const [isAddMemberOpen, setIsAddMemberOpen] = useState(false);
     const [selectedNewMemberId, setSelectedNewMemberId] = useState("");
 
-    // In-Chat Message Search
+    // In-Chat & Cross-Conversation Search + Bookmarks
     const [showSearchInChat, setShowSearchInChat] = useState(false);
     const [chatMessageSearch, setChatMessageSearch] = useState("");
+    const [crossSearchResults, setCrossSearchResults] = useState([]);
+    const [crossSearching, setCrossSearching] = useState(false);
+    const [bookmarks, setBookmarks] = useState([]);
+    const [loadingBookmarks, setLoadingBookmarks] = useState(false);
+    const [targetHighlightMsgId, setTargetHighlightMsgId] = useState(null);
+
+    // Voice Note Recording State
+    const [isRecordingAudio, setIsRecordingAudio] = useState(false);
+    const [recordingSeconds, setRecordingSeconds] = useState(0);
+
+    // Convert Message to Task Modal State
+    const [taskModal, setTaskModal] = useState({
+        open: false,
+        title: "",
+        description: "",
+        project_id: "",
+        priority: "medium",
+        assignee_id: "",
+        submitting: false
+    });
+    const [exportingChat, setExportingChat] = useState(false);
 
     // Announcement Composer State
     const [isAnnouncementMode, setIsAnnouncementMode] = useState(false);
     const [announcementTitle, setAnnouncementTitle] = useState("");
+    const [announcementPriority, setAnnouncementPriority] = useState("COMPANY_UPDATE");
+    const [announcementPublishAt, setAnnouncementPublishAt] = useState("");
     const [announcementExpiry, setAnnouncementExpiry] = useState("");
+
+    // Announcement Audit Modal State
+    const [ackAuditModal, setAckAuditModal] = useState({ open: false, title: "", list: [], loading: false });
 
     // @Mention System State
     const [mentionQuery, setMentionQuery] = useState("");
     const [showMentionDropdown, setShowMentionDropdown] = useState(false);
     const [mentionedUserIds, setMentionedUserIds] = useState([]);
+    const [mentionSelectedIndex, setMentionSelectedIndex] = useState(0);
 
     // Modals
     const [isDirectModalOpen, setIsDirectModalOpen] = useState(false);
     const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
     const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
 
-    // Available Users for Direct/Group
+    // Directory, Departments & Projects
     const [availableUsers, setAvailableUsers] = useState([]);
     const [loadingUsers, setLoadingUsers] = useState(false);
     const [departments, setDepartments] = useState([]);
+    const [projects, setProjects] = useState([]);
 
     // Forms
     const [groupForm, setGroupForm] = useState({
         title: "",
         description: "",
         isAdminOnly: false,
+        targetDepartmentId: "",
+        projectId: "",
+        historicAccessOnRemove: "VISIBLE",
         memberIds: []
     });
     const [memberSearchQuery, setMemberSearchQuery] = useState("");
@@ -106,42 +276,45 @@ export default function ChatPage() {
     const [creatingChannel, setCreatingChannel] = useState(false);
 
     const textareaRef = useRef(null);
-    const messagesEndRef = useRef(null);
+    const messagesContainerRef = useRef(null);
     const fileInputRef = useRef(null);
     const socketRef = useRef(null);
     const selectedConvIdRef = useRef(selectedConvId);
+    const msgRefs = useRef({});
+    const mediaRecorderRef = useRef(null);
+    const audioChunksRef = useRef([]);
+    const recordTimerRef = useRef(null);
+    const audioStreamRef = useRef(null);
 
     useEffect(() => {
         selectedConvIdRef.current = selectedConvId;
     }, [selectedConvId]);
 
-    // Audio chime synthesized via Web Audio API (zero external assets, crisp & instant)
+    // Synthesized Web Audio chime
     const playNotificationChime = useCallback(() => {
         try {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (!AudioCtx) return;
             const ctx = new AudioCtx();
-            if (ctx.state === "suspended") {
-                ctx.resume();
-            }
+            if (ctx.state === "suspended") ctx.resume();
             const now = ctx.currentTime;
-            
+
             const osc1 = ctx.createOscillator();
             const gain1 = ctx.createGain();
             osc1.type = "sine";
-            osc1.frequency.setValueAtTime(784, now); // G5
-            gain1.gain.setValueAtTime(0.12, now);
-            gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+            osc1.frequency.setValueAtTime(587.33, now);
+            gain1.gain.setValueAtTime(0.08, now);
+            gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
             osc1.connect(gain1);
             gain1.connect(ctx.destination);
             osc1.start(now);
-            osc1.stop(now + 0.15);
+            osc1.stop(now + 0.25);
 
             const osc2 = ctx.createOscillator();
             const gain2 = ctx.createGain();
             osc2.type = "sine";
-            osc2.frequency.setValueAtTime(1046.5, now + 0.08); // C6
-            gain2.gain.setValueAtTime(0.15, now + 0.08);
+            osc2.frequency.setValueAtTime(880, now + 0.08);
+            gain2.gain.setValueAtTime(0.08, now + 0.08);
             gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
             osc2.connect(gain2);
             gain2.connect(ctx.destination);
@@ -150,7 +323,7 @@ export default function ChatPage() {
         } catch (_) {}
     }, []);
 
-    // Auto-expanding textarea height adjustment up to 160px
+    // Auto-expanding textarea up to 160px
     const adjustTextareaHeight = useCallback(() => {
         if (textareaRef.current) {
             textareaRef.current.style.height = "auto";
@@ -159,40 +332,89 @@ export default function ChatPage() {
         }
     }, []);
 
-    // Request browser notification permissions on mount
     useEffect(() => {
         if ("Notification" in window && Notification.permission === "default") {
             Notification.requestPermission().catch(() => {});
         }
     }, []);
 
-    // Candidates for @mention autocomplete
+    // Active conversation object
+    const activeConv = useMemo(() => {
+        return conversations.find(c => c.id === selectedConvId) || null;
+    }, [conversations, selectedConvId]);
+
+    // Unified @mention candidate pool (channel members + directory + @all for groups/broadcasts)
     const mentionCandidates = useMemo(() => {
-        const pool = (channelParticipants.length > 0) ? channelParticipants : availableUsers;
-        if (!mentionQuery) return pool.slice(0, 8);
+        const candidatesMap = new Map();
+
+        if (Array.isArray(channelParticipants) && channelParticipants.length > 0) {
+            channelParticipants.forEach(p => {
+                const uid = p.user_id || p.id;
+                if (uid && uid !== user.id) {
+                    candidatesMap.set(uid, {
+                        id: uid,
+                        user_id: uid,
+                        name: p.name || p.username || "Colleague",
+                        username: p.username || (p.name ? p.name.toLowerCase().replace(/\s+/g, "") : ""),
+                        department_name: p.department_name
+                    });
+                }
+            });
+        }
+
+        if (Array.isArray(availableUsers) && availableUsers.length > 0) {
+            availableUsers.forEach(u => {
+                const uid = u.id || u.user_id;
+                if (uid && uid !== user.id && !candidatesMap.has(uid)) {
+                    candidatesMap.set(uid, {
+                        id: uid,
+                        user_id: uid,
+                        name: u.name || u.username || "Colleague",
+                        username: u.username || (u.name ? u.name.toLowerCase().replace(/\s+/g, "") : ""),
+                        department_name: u.department_name
+                    });
+                }
+            });
+        }
+
+        const pool = Array.from(candidatesMap.values());
+
+        if (activeConv && (activeConv.type === "GROUP" || activeConv.type === "BROADCAST")) {
+            pool.unshift({
+                id: "all",
+                user_id: "all",
+                name: "all",
+                username: "all",
+                department_name: "Notify everyone in this channel",
+                isSpecial: true
+            });
+        }
+
+        if (!mentionQuery) return pool.slice(0, 10);
         const q = mentionQuery.toLowerCase();
         return pool.filter(u =>
             (u.name && u.name.toLowerCase().includes(q)) ||
             (u.username && u.username.toLowerCase().includes(q)) ||
             (u.department_name && u.department_name.toLowerCase().includes(q))
-        ).slice(0, 8);
-    }, [channelParticipants, availableUsers, mentionQuery]);
+        ).slice(0, 10);
+    }, [channelParticipants, availableUsers, mentionQuery, activeConv, user.id]);
 
-    // Parse and render formatted message text with @mention pills
-    const renderMessageContent = useCallback((text, isMine) => {
-        if (!text) return null;
-        // Split text by @mentions: @word or @two words
-        const parts = text.split(/(@[A-Za-z0-9_]+(?:\s[A-Za-z0-9_]+)?)/g);
+    // Parse inline Markdown (`code`, [label](url), **bold**, *italic*) + @mention pills safely in JSX
+    const renderMentionText = useCallback((chunkText, isMine, keyPrefix) => {
+        const parts = chunkText.split(/(@[A-Za-z0-9_]+(?:\s[A-Za-z0-9_]+)?)/g);
         return parts.map((part, idx) => {
             if (part && part.startsWith("@")) {
                 const tagContent = part.slice(1).trim().toLowerCase();
                 const myName = (user.name || "").toLowerCase();
                 const myUsername = (user.username || "").toLowerCase();
-                const isMe = (myName && tagContent.includes(myName)) || (myUsername && tagContent.includes(myUsername));
+                const isMe =
+                    tagContent === "all" ||
+                    (myName && tagContent.includes(myName)) ||
+                    (myUsername && tagContent.includes(myUsername));
 
                 return (
                     <span
-                        key={idx}
+                        key={`${keyPrefix}-m-${idx}`}
                         className={`inline-flex items-center gap-0.5 font-bold px-1.5 py-0.5 rounded-md text-[11px] mx-0.5 transition-colors ${
                             isMine
                                 ? "bg-white/25 text-white border border-white/30"
@@ -209,6 +431,78 @@ export default function ChatPage() {
             return part;
         });
     }, [user.name, user.username]);
+
+    const renderMessageContent = useCallback((text, isMine) => {
+        if (!text) return null;
+        // Tokenize code spans, safe https/http links, **bold**, and *italic*
+        const tokenRegex = /(`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
+        const segments = text.split(tokenRegex);
+        return segments.map((seg, idx) => {
+            if (!seg) return null;
+            if (seg.startsWith("`") && seg.endsWith("`") && seg.length > 2) {
+                return (
+                    <code
+                        key={`c-${idx}`}
+                        className={`px-1.5 py-0.5 rounded font-mono text-[11px] ${
+                            isMine ? "bg-white/20 text-white" : "bg-slate-100 text-rose-700 border border-slate-200"
+                        }`}
+                    >
+                        {seg.slice(1, -1)}
+                    </code>
+                );
+            }
+            if (seg.startsWith("[")) {
+                const linkMatch = seg.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+                if (linkMatch) {
+                    return (
+                        <a
+                            key={`l-${idx}`}
+                            href={linkMatch[2]}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`underline font-semibold ${isMine ? "text-sky-100 hover:text-white" : "text-[#0056cf] hover:text-blue-800"}`}
+                        >
+                            {linkMatch[1]}
+                        </a>
+                    );
+                }
+            }
+            if (seg.startsWith("**") && seg.endsWith("**") && seg.length > 4) {
+                return (
+                    <strong key={`b-${idx}`} className="font-bold">
+                        {renderMentionText(seg.slice(2, -2), isMine, `b-${idx}`)}
+                    </strong>
+                );
+            }
+            if (seg.startsWith("*") && seg.endsWith("*") && seg.length > 2) {
+                return (
+                    <em key={`i-${idx}`} className="italic">
+                        {renderMentionText(seg.slice(1, -1), isMine, `i-${idx}`)}
+                    </em>
+                );
+            }
+            return <React.Fragment key={`t-${idx}`}>{renderMentionText(seg, isMine, `t-${idx}`)}</React.Fragment>;
+        });
+    }, [renderMentionText]);
+
+    // Load Conversations List
+    const fetchConversationsList = useCallback(async () => {
+        try {
+            setLoadingConversations(true);
+            const res = await getConversations();
+            if (res.data?.success && Array.isArray(res.data.conversations)) {
+                setConversations(res.data.conversations);
+                if (!selectedConvIdRef.current && res.data.conversations.length > 0) {
+                    setSelectedConvId(res.data.conversations[0].id);
+                }
+            }
+        } catch (err) {
+            console.error("Error loading conversations:", err);
+            toast.error("Failed to load conversations");
+        } finally {
+            setLoadingConversations(false);
+        }
+    }, []);
 
     // Connect Socket.IO once on mount
     useEffect(() => {
@@ -230,10 +524,21 @@ export default function ChatPage() {
         socketRef.current = socket;
 
         socket.on("connect", () => {
-            console.log("[Socket.IO] Connected successfully");
             if (selectedConvIdRef.current) {
                 socket.emit("join_conversation", selectedConvIdRef.current);
             }
+            socket.emit("get_online_users");
+        });
+
+        socket.on("online_users_list", ({ userIds }) => {
+            if (Array.isArray(userIds)) setOnlineUserIds(userIds);
+        });
+
+        socket.on("presence_update", ({ userId: uid, online }) => {
+            setOnlineUserIds(prev => {
+                if (online) return [...new Set([...prev, uid])];
+                return prev.filter(id => Number(id) !== Number(uid));
+            });
         });
 
         socket.on("new_message", async (newMsg) => {
@@ -261,7 +566,6 @@ export default function ChatPage() {
             const isCurrentActive = String(resolvedMsg.conversation_id) === String(selectedConvIdRef.current);
             const isFromMe = String(resolvedMsg.sender_id) === String(user.id);
 
-            // 1. Only append if message belongs to current open conversation
             if (isCurrentActive) {
                 setMessages(prev => {
                     if (prev.some(m => String(m.id) === String(resolvedMsg.id))) return prev;
@@ -270,33 +574,29 @@ export default function ChatPage() {
                 markConversationRead(resolvedMsg.conversation_id).catch(() => {});
             }
 
-            // 2. Play chime & show interactive notification toast if message is from another user
             if (!isFromMe) {
                 playNotificationChime();
-
                 if (!isCurrentActive || document.hidden) {
                     toast.custom((t) => (
                         <div
                             onClick={() => {
-                                setSelectedConvId(Number(newMsg.conversation_id));
+                                setSelectedConvId(Number(resolvedMsg.conversation_id));
                                 toast.dismiss(t.id);
                             }}
-                            className={`max-w-md w-full bg-white shadow-xl rounded-2xl pointer-events-auto flex ring-1 ring-black/5 p-3.5 gap-3 cursor-pointer hover:bg-slate-50 transition-all border border-slate-200 ${
-                                t.visible ? 'animate-enter' : 'animate-leave'
-                            }`}
+                            className={`max-w-md w-full bg-white shadow-xl rounded-2xl pointer-events-auto flex ring-1 ring-black/5 p-3.5 gap-3 cursor-pointer hover:bg-slate-50 transition-all border border-slate-200 ${t.visible ? "animate-enter" : "animate-leave"}`}
                         >
                             <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center font-bold text-sm shrink-0">
-                                {(newMsg.sender_name || "U").charAt(0).toUpperCase()}
+                                {(resolvedMsg.sender_name || "U").charAt(0).toUpperCase()}
                             </div>
                             <div className="flex-1 min-w-0">
                                 <div className="flex items-center justify-between">
                                     <p className="text-xs font-bold text-slate-900 truncate">
-                                        {newMsg.sender_name || "New Message"}
+                                        {resolvedMsg.sender_name || "New Message"}
                                     </p>
                                     <span className="text-[10px] text-blue-600 font-semibold">Just now</span>
                                 </div>
                                 <p className="text-xs text-slate-500 truncate mt-0.5">
-                                    {newMsg.message_text || (newMsg.file_name ? `📎 ${newMsg.file_name}` : "Sent an attachment")}
+                                    {resolvedMsg.message_text || (resolvedMsg.file_name ? `📎 ${resolvedMsg.file_name}` : "Sent an attachment")}
                                 </p>
                             </div>
                         </div>
@@ -304,31 +604,30 @@ export default function ChatPage() {
 
                     if (window.Notification && Notification.permission === "granted") {
                         try {
-                            new Notification(newMsg.sender_name || "New Message", {
-                                body: newMsg.message_text || "Sent an attachment"
+                            new Notification(resolvedMsg.sender_name || "New Message", {
+                                body: resolvedMsg.message_text || "Sent an attachment"
                             });
                         } catch (_) {}
                     }
                 }
             }
 
-            // 3. Update conversations list preview, unread counts & re-order to top
             setConversations(prev => {
-                const exists = prev.some(c => String(c.id) === String(newMsg.conversation_id));
+                const exists = prev.some(c => String(c.id) === String(resolvedMsg.conversation_id));
                 if (!exists) {
                     fetchConversationsList();
                     return prev;
                 }
 
                 const updated = prev.map(c => {
-                    if (String(c.id) === String(newMsg.conversation_id)) {
+                    if (String(c.id) === String(resolvedMsg.conversation_id)) {
                         return {
                             ...c,
-                            last_message_id: newMsg.id,
-                            last_message_text: newMsg.message_text,
-                            last_message_type: newMsg.message_type,
-                            last_message_time: newMsg.created_at,
-                            last_message_sender_name: newMsg.sender_name,
+                            last_message_id: resolvedMsg.id,
+                            last_message_text: resolvedMsg.message_text,
+                            last_message_type: resolvedMsg.message_type,
+                            last_message_time: resolvedMsg.created_at,
+                            last_message_sender_name: resolvedMsg.sender_name,
                             unread_count: isCurrentActive ? 0 : (Number(c.unread_count || 0) + 1)
                         };
                     }
@@ -337,13 +636,42 @@ export default function ChatPage() {
 
                 return [...updated].sort((a, b) => {
                     if (a.is_pinned !== b.is_pinned) return b.is_pinned ? 1 : -1;
-                    if (String(a.id) === String(newMsg.conversation_id)) return -1;
-                    if (String(b.id) === String(newMsg.conversation_id)) return 1;
+                    if (String(a.id) === String(resolvedMsg.conversation_id)) return -1;
+                    if (String(b.id) === String(resolvedMsg.conversation_id)) return 1;
                     const timeA = a.last_message_time ? new Date(a.last_message_time).getTime() : 0;
                     const timeB = b.last_message_time ? new Date(b.last_message_time).getTime() : 0;
                     return timeB - timeA;
                 });
             });
+        });
+
+        socket.on("conversation_read", ({ conversationId, userId: readerId, lastReadMessageId }) => {
+            if (Number(readerId) === Number(user.id)) return;
+            setConversations(prev => prev.map(c => {
+                if (String(c.id) === String(conversationId)) {
+                    return {
+                        ...c,
+                        other_last_read_message_id: Math.max(Number(c.other_last_read_message_id || 0), Number(lastReadMessageId || 0)),
+                        max_other_read_message_id: Math.max(Number(c.max_other_read_message_id || 0), Number(lastReadMessageId || 0))
+                    };
+                }
+                return c;
+            }));
+        });
+
+        socket.on("channel_settings_updated", (updatedChan) => {
+            setConversations(prev => prev.map(c => {
+                if (String(c.id) === String(updatedChan.id)) {
+                    return {
+                        ...c,
+                        title: updatedChan.title ?? c.title,
+                        description: updatedChan.description ?? c.description,
+                        is_admin_only: Boolean(updatedChan.is_admin_only),
+                        historic_access_on_remove: updatedChan.historic_access_on_remove || c.historic_access_on_remove
+                    };
+                }
+                return c;
+            }));
         });
 
         socket.on("user_typing", ({ conversationId, userName }) => {
@@ -359,90 +687,142 @@ export default function ChatPage() {
         });
 
         socket.on("reaction_updated", ({ messageId, reactions }) => {
-            setMessages(prev => prev.map(m => {
-                if (String(m.id) === String(messageId)) {
-                    return { ...m, reactions };
-                }
-                return m;
-            }));
+            setMessages(prev => prev.map(m => String(m.id) === String(messageId) ? { ...m, reactions } : m));
         });
 
         socket.on("message_edited", ({ messageId, messageText, isEdited }) => {
-            setMessages(prev => prev.map(m => {
-                if (String(m.id) === String(messageId)) {
-                    return { ...m, message_text: messageText, is_edited: isEdited };
-                }
-                return m;
-            }));
+            setMessages(prev => prev.map(m => String(m.id) === String(messageId) ? { ...m, message_text: messageText, is_edited: isEdited } : m));
         });
 
         socket.on("message_deleted", ({ messageId }) => {
-            setMessages(prev => prev.map(m => {
-                if (String(m.id) === String(messageId)) {
-                    return { ...m, is_deleted: true, message_text: "This message was deleted", file_url: null, file_name: null };
-                }
-                return m;
-            }));
+            setMessages(prev => prev.map(m => String(m.id) === String(messageId)
+                ? { ...m, is_deleted: true, message_text: "This message was deleted", file_url: null, file_name: null }
+                : m));
         });
 
         socket.on("message_pin_toggled", ({ messageId, isPinned }) => {
-            setMessages(prev => prev.map(m => {
-                if (String(m.id) === String(messageId)) {
-                    return { ...m, is_pinned: isPinned };
-                }
-                return m;
-            }));
+            setMessages(prev => prev.map(m => String(m.id) === String(messageId) ? { ...m, is_pinned: isPinned } : m));
         });
 
         socket.on("announcement_acknowledged", ({ messageId, ackCount }) => {
-            setMessages(prev => prev.map(m => {
-                if (String(m.id) === String(messageId)) {
-                    return { ...m, ack_count: ackCount };
-                }
-                return m;
-            }));
+            setMessages(prev => prev.map(m => String(m.id) === String(messageId) ? { ...m, ack_count: ackCount } : m));
         });
 
         return () => {
             socket.disconnect();
         };
-    }, []);
+    }, [fetchConversationsList, playNotificationChime, user.id]);
 
-    // Load Conversations List
-    const fetchConversationsList = useCallback(async () => {
+    // Load Directory Users, Departments, Projects & My Effective Permissions
+    const loadDirectoryUsers = useCallback(async () => {
         try {
-            setLoadingConversations(true);
-            const res = await getConversations();
-            if (res.data?.success && Array.isArray(res.data.conversations)) {
-                setConversations(res.data.conversations);
-                // Select first conversation if none selected
-                if (!selectedConvId && res.data.conversations.length > 0) {
-                    setSelectedConvId(res.data.conversations[0].id);
-                }
+            setLoadingUsers(true);
+            const [usersRes, deptRes, projRes, permRes, onlineRes] = await Promise.all([
+                getAvailableUsersForChat(),
+                getDepartments(false, activeCompanyId),
+                getProjects().catch(() => null),
+                getMyChatPermissions().catch(() => null),
+                getOnlineUsers().catch(() => null)
+            ]);
+            if (usersRes.data?.success) setAvailableUsers(usersRes.data.users || []);
+            if (deptRes.data?.success) setDepartments(deptRes.data.departments || []);
+            if (projRes?.data?.success && Array.isArray(projRes.data.projects)) {
+                setProjects(projRes.data.projects);
+            }
+            if (permRes?.data?.success && permRes.data.permissions) {
+                setMyChatPermissions(permRes.data.permissions);
+            }
+            if (onlineRes?.data?.success && Array.isArray(onlineRes.data.userIds)) {
+                setOnlineUserIds(onlineRes.data.userIds);
             }
         } catch (err) {
-            console.error("Error loading conversations:", err);
-            toast.error("Failed to load conversations");
+            console.error("Error loading chat directory:", err);
         } finally {
-            setLoadingConversations(false);
+            setLoadingUsers(false);
         }
-    }, [selectedConvId]);
+    }, [activeCompanyId]);
+
+    // Handle ?convId=...&msgId=... navigation from global TopBar search
+    useEffect(() => {
+        const cid = searchParams.get("convId");
+        const mid = searchParams.get("msgId");
+        if (cid) {
+            const parsedCid = parseInt(cid, 10);
+            if (!isNaN(parsedCid)) {
+                setSelectedConvId(parsedCid);
+            }
+            if (mid) {
+                setTargetHighlightMsgId(parseInt(mid, 10));
+            }
+            setSearchParams({}, { replace: true });
+        }
+    }, [searchParams, setSearchParams]);
+
+    // Fetch personal bookmarks
+    const loadBookmarks = useCallback(async () => {
+        try {
+            setLoadingBookmarks(true);
+            const res = await getBookmarkedChatMessages(100);
+            if (res.data?.success && Array.isArray(res.data.bookmarks)) {
+                setBookmarks(res.data.bookmarks);
+            }
+        } catch (err) {
+            console.error("Failed to fetch bookmarks:", err);
+        } finally {
+            setLoadingBookmarks(false);
+        }
+    }, []);
+
+    // Debounced cross-conversation search when typing in left sidebar search bar
+    useEffect(() => {
+        const q = searchQuery.trim();
+        if (q.length < 2) {
+            setCrossSearchResults([]);
+            setCrossSearching(false);
+            return;
+        }
+        let active = true;
+        setCrossSearching(true);
+        const timer = setTimeout(async () => {
+            try {
+                const res = await searchChatMessages(q, 20);
+                if (active && res.data?.success && Array.isArray(res.data.messages)) {
+                    setCrossSearchResults(res.data.messages);
+                }
+            } catch (_) {
+                if (active) setCrossSearchResults([]);
+            } finally {
+                if (active) setCrossSearching(false);
+            }
+        }, 280);
+        return () => {
+            active = false;
+            clearTimeout(timer);
+        };
+    }, [searchQuery]);
+
+    // Load bookmark list on mount
+    useEffect(() => {
+        loadBookmarks();
+    }, [loadBookmarks]);
 
     useEffect(() => {
         fetchConversationsList();
         loadDirectoryUsers();
-    }, [activeCompanyId]);
+    }, [activeCompanyId, fetchConversationsList, loadDirectoryUsers]);
 
     // Load Messages when active conversation changes
     useEffect(() => {
         if (!selectedConvId) return;
 
-        // Join socket room
+        setReplyingToMsg(null);
+        setShowSearchInChat(false);
+        setChatMessageSearch("");
+
         if (socketRef.current) {
             socketRef.current.emit("join_conversation", selectedConvId);
         }
 
-        // Fetch channel participants for @mentions immediately
         getChannelParticipants(selectedConvId)
             .then(res => {
                 if (res.data?.success && Array.isArray(res.data.participants)) {
@@ -458,14 +838,12 @@ export default function ChatPage() {
                 if (res.data?.success && Array.isArray(res.data.messages)) {
                     setMessages(res.data.messages);
                 }
-                // Mark conversation as read
                 await markConversationRead(selectedConvId);
-                setConversations(prev => prev.map(c => {
-                    if (c.id === selectedConvId) return { ...c, unread_count: 0 };
-                    return c;
-                }));
+                setConversations(prev => prev.map(c => c.id === selectedConvId ? { ...c, unread_count: 0 } : c));
             } catch (err) {
                 console.error("Error loading messages:", err);
+                toast.error(err.response?.data?.message || "Unable to load messages");
+                setMessages([]);
             } finally {
                 setLoadingMessages(false);
             }
@@ -480,33 +858,37 @@ export default function ChatPage() {
         };
     }, [selectedConvId]);
 
-    // Scroll to bottom on new messages
+    // Keep outer page pinned at top; ONLY scroll the internal messages container cleanly
     useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }, [messages]);
+        window.scrollTo(0, 0);
+    }, []);
 
-    // Load Available Users and Departments for modals & My Effective Permissions
-    const loadDirectoryUsers = async () => {
-        try {
-            setLoadingUsers(true);
-            const [usersRes, deptRes, permRes] = await Promise.all([
-                getAvailableUsersForChat(),
-                getDepartments(false, activeCompanyId),
-                getMyChatPermissions().catch(() => null)
-            ]);
-            if (usersRes.data?.success) setAvailableUsers(usersRes.data.users || []);
-            if (deptRes.data?.success) setDepartments(deptRes.data.departments || []);
-            if (permRes?.data?.success && permRes.data.permissions) {
-                setMyChatPermissions(permRes.data.permissions);
-            }
-        } catch (err) {
-            console.error("Error loading chat directory:", err);
-        } finally {
-            setLoadingUsers(false);
+    // Scroll to specific message by ID (for Reply quote click, Search hit, Bookmark, or Pinned bar click)
+    const scrollToMessage = useCallback((targetId) => {
+        const el = msgRefs.current[targetId];
+        const container = messagesContainerRef.current;
+        if (el && container) {
+            const topOffset = el.offsetTop - container.offsetTop - 24;
+            container.scrollTo({ top: Math.max(0, topOffset), behavior: "smooth" });
+            el.classList.add("ring-2", "ring-[#2878C7]", "rounded-2xl");
+            setTimeout(() => {
+                el.classList.remove("ring-2", "ring-[#2878C7]", "rounded-2xl");
+            }, 1600);
         }
-    };
+    }, []);
 
-    // Helper to format full file URL
+    useEffect(() => {
+        if (messagesContainerRef.current && !loadingMessages) {
+            if (targetHighlightMsgId && msgRefs.current[targetHighlightMsgId]) {
+                scrollToMessage(targetHighlightMsgId);
+                setTargetHighlightMsgId(null);
+            } else {
+                messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
+            }
+        }
+    }, [messages, selectedConvId, loadingMessages, targetHighlightMsgId, scrollToMessage]);
+
+    // File helpers
     const getFullFileUrl = (url) => {
         if (!url) return "";
         if (url.startsWith("http://") || url.startsWith("https://")) return url;
@@ -516,21 +898,192 @@ export default function ChatPage() {
         return `${apiBase}${url.startsWith("/") ? "" : "/"}${url}`;
     };
 
-    // Helper to check if file is an image
     const isImageFile = (fileName, mime) => {
         if (mime && mime.startsWith("image/")) return true;
         if (!fileName) return false;
         return /\.(jpg|jpeg|png|gif|webp|svg|bmp)$/i.test(fileName);
     };
 
-    // Helper to check if file is a PDF
     const isPdfFile = (fileName, mime) => {
         if (mime === "application/pdf") return true;
         if (!fileName) return false;
         return /\.pdf$/i.test(fileName);
     };
 
-    // Helper to get specialized file type icon
+    const isAudioFile = (fileName, mime) => {
+        if (mime && mime.startsWith("audio/")) return true;
+        if (!fileName) return false;
+        return /\.(webm|ogg|mp3|wav|m4a)$/i.test(fileName) && fileName.toLowerCase().includes("voice-note") || /\.(mp3|wav|ogg|m4a)$/i.test(fileName);
+    };
+
+    const handleToggleBookmark = async (msg) => {
+        try {
+            const res = await toggleBookmarkChatMessage(msg.id);
+            if (res.data?.success) {
+                const isNowBookmarked = Boolean(res.data.bookmarked);
+                setMessages(prev => prev.map(m => String(m.id) === String(msg.id) ? { ...m, bookmarked_by_me: isNowBookmarked } : m));
+                toast.success(isNowBookmarked ? "Message saved to bookmarks" : "Bookmark removed");
+                loadBookmarks();
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Unable to bookmark message");
+        }
+    };
+
+    const handleExportConversation = async (format = "json") => {
+        if (!selectedConvId) return;
+        try {
+            setExportingChat(true);
+            const res = await exportChatConversation(selectedConvId, format);
+            const blobUrl = URL.createObjectURL(res.data);
+            const a = document.createElement("a");
+            a.href = blobUrl;
+            a.download = `chat-export-${selectedConvId}.${format}`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(blobUrl);
+            toast.success(`Exported conversation as ${format.toUpperCase()}`);
+        } catch (err) {
+            let errMsg = "Export failed or disabled by policy";
+            if (err.response?.data instanceof Blob) {
+                try {
+                    const txt = await err.response.data.text();
+                    const parsed = JSON.parse(txt);
+                    if (parsed?.message) errMsg = parsed.message;
+                } catch (_) {}
+            } else if (err.response?.data?.message) {
+                errMsg = err.response.data.message;
+            }
+            toast.error(errMsg);
+        } finally {
+            setExportingChat(false);
+        }
+    };
+
+    const handleOpenConvertToTask = (msg) => {
+        const rawText = (msg.announcement_title || msg.message_text || msg.file_name || "").trim();
+        const defaultTitle = rawText.length > 80 ? `${rawText.slice(0, 77)}...` : (rawText || "Follow up from Chat");
+        const convLabel = activeConv?.title || activeConv?.other_user_name || "Chat";
+        setTaskModal({
+            open: true,
+            title: defaultTitle,
+            description: `Created from ${convLabel} (${msg.sender_name || "Colleague"}):\n\n${msg.message_text || msg.file_name || ""}`,
+            project_id: activeConv?.project_id ? String(activeConv.project_id) : "",
+            priority: "medium",
+            assignee_id: msg.sender_id ? String(msg.sender_id) : "",
+            submitting: false
+        });
+    };
+
+    const handleSubmitConvertToTask = async (e) => {
+        e.preventDefault();
+        if (!taskModal.title.trim()) {
+            toast.error("Task title is required");
+            return;
+        }
+        try {
+            setTaskModal(prev => ({ ...prev, submitting: true }));
+            const payload = {
+                title: taskModal.title.trim(),
+                description: taskModal.description.trim(),
+                priority: taskModal.priority || "medium",
+                status: "todo",
+                project_id: taskModal.project_id ? parseInt(taskModal.project_id, 10) : null,
+                assignees: taskModal.assignee_id ? [parseInt(taskModal.assignee_id, 10)] : []
+            };
+            const res = await createTask(payload);
+            if (res.data?.success || res.status === 200 || res.status === 201) {
+                toast.success("Task created from chat message!");
+                setTaskModal(prev => ({ ...prev, open: false, submitting: false }));
+            } else {
+                toast.error("Could not create task");
+                setTaskModal(prev => ({ ...prev, submitting: false }));
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to create task");
+            setTaskModal(prev => ({ ...prev, submitting: false }));
+        }
+    };
+
+    const applyMarkdownFormat = (wrapStart, wrapEnd = wrapStart, placeholder = "text") => {
+        const el = textareaRef.current;
+        if (!el) return;
+        const start = el.selectionStart || 0;
+        const end = el.selectionEnd || 0;
+        const selected = messageText.slice(start, end) || placeholder;
+        const nextText = messageText.slice(0, start) + wrapStart + selected + wrapEnd + messageText.slice(end);
+        setMessageText(nextText);
+        setTimeout(() => {
+            el.focus();
+            const selStart = start + wrapStart.length;
+            el.setSelectionRange(selStart, selStart + selected.length);
+            adjustTextareaHeight();
+        }, 0);
+    };
+
+    const handleStopVoiceRecording = useCallback(() => {
+        if (recordTimerRef.current) {
+            clearInterval(recordTimerRef.current);
+            recordTimerRef.current = null;
+        }
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+            mediaRecorderRef.current.stop();
+        }
+        setIsRecordingAudio(false);
+    }, []);
+
+    const handleStartVoiceRecording = async () => {
+        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+            toast.error("Voice recording is not supported in this browser");
+            return;
+        }
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            audioStreamRef.current = stream;
+            const mimeType = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+            const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+            audioChunksRef.current = [];
+
+            recorder.ondataavailable = (ev) => {
+                if (ev.data && ev.data.size > 0) {
+                    audioChunksRef.current.push(ev.data);
+                }
+            };
+
+            recorder.onstop = () => {
+                const finalMime = recorder.mimeType || "audio/webm";
+                const blob = new Blob(audioChunksRef.current, { type: finalMime });
+                const ext = finalMime.includes("ogg") ? "ogg" : "webm";
+                const voiceFile = new File([blob], `voice-note-${Date.now()}.${ext}`, { type: finalMime });
+                setSelectedFile(voiceFile);
+                if (audioStreamRef.current) {
+                    audioStreamRef.current.getTracks().forEach(t => t.stop());
+                    audioStreamRef.current = null;
+                }
+            };
+
+            mediaRecorderRef.current = recorder;
+            recorder.start();
+            setRecordingSeconds(0);
+            setIsRecordingAudio(true);
+            recordTimerRef.current = setInterval(() => {
+                setRecordingSeconds(s => s + 1);
+            }, 1000);
+        } catch (err) {
+            toast.error("Microphone permission denied or unavailable");
+        }
+    };
+
+    useEffect(() => {
+        return () => {
+            if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+            if (audioStreamRef.current) {
+                audioStreamRef.current.getTracks().forEach(t => t.stop());
+            }
+        };
+    }, []);
+
     const getFileIcon = (fileName) => {
         if (!fileName) return "fa-solid fa-file-lines text-slate-400";
         const ext = fileName.split(".").pop().toLowerCase();
@@ -545,11 +1098,10 @@ export default function ChatPage() {
         return "fa-solid fa-file-lines text-slate-500";
     };
 
-    // Open file in in-app preview
     const handleOpenFilePreview = (msg) => {
-        const fullUrl = getFullFileUrl(msg.file_url);
         setPreviewFile({
-            url: fullUrl,
+            messageId: msg.id,
+            url: getFullFileUrl(msg.file_url),
             name: msg.file_name || "Attachment",
             size: msg.file_size,
             mime: msg.file_mime,
@@ -558,12 +1110,6 @@ export default function ChatPage() {
         });
     };
 
-    // Active conversation object
-    const activeConv = useMemo(() => {
-        return conversations.find(c => c.id === selectedConvId) || null;
-    }, [conversations, selectedConvId]);
-
-    // Display title & avatar for current conversation
     const getConvDisplay = (conv) => {
         if (!conv) return { name: "Chat", subtitle: "", initial: "C", isDirect: false };
         if (conv.type === "DIRECT") {
@@ -574,20 +1120,22 @@ export default function ChatPage() {
                 isDirect: true
             };
         }
+        const projectSuffix = conv.project_name ? ` • 📁 ${conv.project_name}` : "";
         return {
             name: conv.title || "Group Channel",
-            subtitle: conv.type === "BROADCAST" ? (conv.target_department_name ? `${conv.target_department_name} Broadcast` : "Company Announcement") : `${conv.member_count} members`,
+            subtitle: conv.type === "BROADCAST"
+                ? (conv.target_department_name ? `${conv.target_department_name} Broadcast` : "Company Announcement")
+                : `${conv.member_count} members${projectSuffix}`,
             initial: (conv.title || "G").charAt(0).toUpperCase(),
             isDirect: false
         };
     };
 
-    // Total Unread Messages Count across all conversations
+    const activeDisplay = getConvDisplay(activeConv);
     const totalUnreadCount = useMemo(() => {
         return conversations.reduce((acc, c) => acc + (Number(c.unread_count) || 0), 0);
     }, [conversations]);
 
-    // Keep page title in sync with total unread messages
     useEffect(() => {
         if (totalUnreadCount > 0) {
             document.title = `(${totalUnreadCount}) Messages - Interlink`;
@@ -596,7 +1144,10 @@ export default function ChatPage() {
         }
     }, [totalUnreadCount]);
 
-    // Filter conversations
+    const pinnedMessages = useMemo(() => {
+        return messages.filter(m => m.is_pinned && !m.is_deleted);
+    }, [messages]);
+
     const filteredConversations = useMemo(() => {
         return conversations.filter(c => {
             const display = getConvDisplay(c);
@@ -613,7 +1164,6 @@ export default function ChatPage() {
         });
     }, [conversations, searchQuery, filterCategory, selectedConvId]);
 
-    // Handle Tab Filter Selection & Sync Active Conversation
     const handleSelectFilter = (category) => {
         setFilterCategory(category);
         const matches = conversations.filter(c => {
@@ -644,34 +1194,35 @@ export default function ChatPage() {
             const isAnnouncement = Boolean(isAnnouncementMode && announcementTitle.trim());
             const res = await postChatMessage(selectedConvId, {
                 messageText: trimmed,
+                parentMessageId: replyingToMsg?.id || null,
                 isAnnouncement,
                 announcementTitle: isAnnouncement ? announcementTitle.trim() : null,
+                announcementPriority: isAnnouncement ? announcementPriority : "COMPANY_UPDATE",
+                publishAt: (isAnnouncement && announcementPublishAt) ? announcementPublishAt : null,
                 announcementExpiry: (isAnnouncement && announcementExpiry) ? announcementExpiry : null,
                 mentions: mentionedUserIds.length > 0 ? mentionedUserIds : null
             }, selectedFile);
 
             if (res.data?.success && res.data.message) {
                 const newMsg = res.data.message;
-                // Ensure no duplicate addition if socket also broadcasts to sender
-                setMessages(prev => {
-                    if (prev.some(m => String(m.id) === String(newMsg.id))) return prev;
-                    return [...prev, newMsg];
-                });
-                setMessageText("");
-                if (textareaRef.current) {
-                    textareaRef.current.style.height = "42px";
+                const isScheduledFuture = isAnnouncement && announcementPublishAt && new Date(announcementPublishAt).getTime() > Date.now();
+                if (isScheduledFuture) {
+                    toast.success("Announcement scheduled for future delivery");
                 }
+                setMessages(prev => prev.some(m => String(m.id) === String(newMsg.id)) ? prev : [...prev, newMsg]);
+                setMessageText("");
+                setReplyingToMsg(null);
+                if (textareaRef.current) textareaRef.current.style.height = "42px";
                 setSelectedFile(null);
                 setAnnouncementTitle("");
+                setAnnouncementPublishAt("");
                 setAnnouncementExpiry("");
                 setIsAnnouncementMode(false);
                 setMentionedUserIds([]);
                 setShowMentionDropdown(false);
                 if (fileInputRef.current) fileInputRef.current.value = "";
-                // Stop typing emission
                 socketRef.current?.emit("stop_typing", { conversationId: selectedConvId });
 
-                // Update conversations roster and bump active conversation to top
                 setConversations(prev => {
                     const updated = prev.map(c => {
                         if (String(c.id) === String(selectedConvId)) {
@@ -705,6 +1256,7 @@ export default function ChatPage() {
         }
     };
 
+    // Share Knowledge Article Card into Active Chat
     const handleSendKbCard = async (article) => {
         if (!selectedConvId || !article?.id) return;
         try {
@@ -720,7 +1272,7 @@ export default function ChatPage() {
                 toast.success("Article card shared in chat");
             }
         } catch (err) {
-            toast.error(err.response?.data?.message || "Could not share article in chat.");
+            toast.error(err.response?.data?.message || "Failed to share Knowledge Base article");
         } finally {
             setSending(false);
         }
@@ -734,13 +1286,12 @@ export default function ChatPage() {
     };
 
     const kbContextText = useMemo(() => {
-        const recentText = messages
+        return messages
             .slice(-4)
             .filter(m => !m.is_deleted && m.message_text)
             .map(m => m.message_text)
             .join(" ");
-        return `${messageText} ${recentText}`.trim();
-    }, [messageText, messages]);
+    }, [messages]);
 
     // Fetch Channel Participants
     const fetchParticipants = useCallback(async () => {
@@ -784,6 +1335,19 @@ export default function ChatPage() {
         }
     };
 
+    const handleToggleParticipantRole = async (member) => {
+        const nextRole = member.role === "ADMIN" ? "MEMBER" : "ADMIN";
+        try {
+            const res = await updateChannelParticipantRole(selectedConvId, member.user_id, nextRole);
+            if (res.data?.success) {
+                toast.success(`${member.name} is now ${nextRole}`);
+                fetchParticipants();
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to update role");
+        }
+    };
+
     const handleRemoveMember = async (memberUserId, memberName) => {
         if (!window.confirm(`Are you sure you want to remove ${memberName || "this user"} from this channel?`)) return;
         try {
@@ -798,13 +1362,43 @@ export default function ChatPage() {
         }
     };
 
-    // Typing Event & Mention Detection Trigger
+    const handleUpdateChannelGovernance = async (patch) => {
+        if (!activeConv) return;
+        try {
+            const res = await updateChannelSettings(activeConv.id, patch);
+            if (res.data?.success) {
+                toast.success("Channel governance updated");
+                fetchConversationsList();
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to update channel settings");
+        }
+    };
+
+    const handleToggleConvPreference = async (conv, field) => {
+        const nextVal = !conv[field];
+        try {
+            await updateConversationPreferences(conv.id, { [field]: nextVal });
+            setConversations(prev => {
+                const updated = prev.map(c => c.id === conv.id ? { ...c, [field]: nextVal } : c);
+                return [...updated].sort((a, b) => {
+                    if (a.is_pinned !== b.is_pinned) return b.is_pinned ? 1 : -1;
+                    const tA = a.last_message_time ? new Date(a.last_message_time).getTime() : 0;
+                    const tB = b.last_message_time ? new Date(b.last_message_time).getTime() : 0;
+                    return tB - tA;
+                });
+            });
+        } catch (err) {
+            toast.error("Failed to update conversation preference");
+        }
+    };
+
+    // Typing Event & Cursor-Aware Mention Detection
     const handleTextChange = (e) => {
         const val = e.target.value;
         setMessageText(val);
         adjustTextareaHeight();
 
-        // Detect mention trigger '@'
         const cursor = e.target.selectionStart ?? val.length;
         const textBeforeCursor = val.slice(0, cursor);
         const match = textBeforeCursor.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/);
@@ -812,11 +1406,13 @@ export default function ChatPage() {
         if (match) {
             setMentionQuery(match[1]);
             setShowMentionDropdown(true);
+            setMentionSelectedIndex(0);
         } else {
             setShowMentionDropdown(false);
+            setMentionQuery("");
         }
 
-        if (socketRef.current && selectedConvId) {
+        if (socketRef.current && selectedConvId && myChatPermissions?.typing_indicators_enabled !== false) {
             socketRef.current.emit("typing", {
                 conversationId: selectedConvId,
                 userName: user.name || "Colleague"
@@ -824,36 +1420,49 @@ export default function ChatPage() {
         }
     };
 
-    // Select candidate from @mention dropdown
+    // Insert @mention at exact cursor position
     const handleSelectMention = (candidate) => {
-        const textBefore = messageText;
-        const updated = textBefore.replace(/(?:^|\s)@([a-zA-Z0-9_]*)$/, (match) => {
+        const val = messageText;
+        const cursor = textareaRef.current?.selectionStart ?? val.length;
+        const textBeforeCursor = val.slice(0, cursor);
+        const textAfterCursor = val.slice(cursor);
+
+        const updatedBefore = textBeforeCursor.replace(/(?:^|\s)@([a-zA-Z0-9_]*)$/, (match) => {
             const prefix = match.startsWith(" ") ? " " : "";
-            return `${prefix}@${candidate.name} `;
+            const displayName = candidate.name || candidate.username;
+            return `${prefix}@${displayName} `;
         });
-        setMessageText(updated);
-        setMentionedUserIds(prev => [...new Set([...prev, candidate.user_id || candidate.id])]);
+
+        setMessageText(updatedBefore + textAfterCursor);
+        if (candidate.id !== "all") {
+            const uid = candidate.user_id || candidate.id;
+            if (uid) setMentionedUserIds(prev => [...new Set([...prev, uid])]);
+        }
         setShowMentionDropdown(false);
-        setTimeout(adjustTextareaHeight, 0);
+        setMentionQuery("");
+
+        setTimeout(() => {
+            if (textareaRef.current) {
+                textareaRef.current.focus();
+                const pos = updatedBefore.length;
+                textareaRef.current.setSelectionRange(pos, pos);
+                adjustTextareaHeight();
+            }
+        }, 0);
     };
 
-    // Reaction Toggle
+    // Reactions, Edits, Deletes, Pins, Announcements, Reports
     const handleReaction = async (messageId, emoji) => {
         try {
             const res = await toggleReaction(messageId, emoji, selectedConvId);
             if (res.data?.success) {
-                const reactions = res.data.reactions;
-                setMessages(prev => prev.map(m => {
-                    if (String(m.id) === String(messageId)) return { ...m, reactions };
-                    return m;
-                }));
+                setMessages(prev => prev.map(m => String(m.id) === String(messageId) ? { ...m, reactions: res.data.reactions } : m));
             }
         } catch (err) {
             console.error("Reaction error:", err);
         }
     };
 
-    // Edit Message Handler
     const handleEditMessage = async (msg) => {
         const newText = window.prompt("Edit message:", msg.message_text);
         if (newText === null || !newText.trim() || newText.trim() === msg.message_text) return;
@@ -868,21 +1477,21 @@ export default function ChatPage() {
         }
     };
 
-    // Delete Message Handler
     const handleDeleteMessage = async (msg) => {
         if (!window.confirm("Are you sure you want to delete this message?")) return;
         try {
             const res = await deleteChatMessage(msg.id);
             if (res.data?.success) {
                 toast.success("Message deleted");
-                setMessages(prev => prev.map(m => String(m.id) === String(msg.id) ? { ...m, is_deleted: true, message_text: "This message was deleted", file_url: null, file_name: null } : m));
+                setMessages(prev => prev.map(m => String(m.id) === String(msg.id)
+                    ? { ...m, is_deleted: true, message_text: "This message was deleted", file_url: null, file_name: null }
+                    : m));
             }
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to delete message");
         }
     };
 
-    // Toggle Pin Message Handler
     const handleTogglePinMessage = async (msg) => {
         try {
             const res = await togglePinChatMessage(msg.id);
@@ -896,35 +1505,47 @@ export default function ChatPage() {
         }
     };
 
-    // Acknowledge Announcement Handler
     const handleAcknowledge = async (msg) => {
         try {
             const res = await acknowledgeAnnouncement(msg.id);
             if (res.data?.success) {
                 toast.success("Announcement acknowledged");
                 const ackCount = res.data.result?.ackCount ?? ((msg.ack_count || 0) + 1);
-                setMessages(prev => prev.map(m => String(m.id) === String(msg.id) ? { ...m, ack_count: ackCount } : m));
+                setMessages(prev => prev.map(m => String(m.id) === String(msg.id)
+                    ? { ...m, ack_count: ackCount, acknowledged_by_me: true }
+                    : m));
             }
         } catch (err) {
             toast.error("Failed to acknowledge announcement");
         }
     };
 
-    // Report Message Handler
+    const handleOpenAckAudit = async (msg) => {
+        setAckAuditModal({ open: true, title: msg.announcement_title || "Announcement Acknowledgements", list: [], loading: true });
+        try {
+            const res = await getAnnouncementAcks(msg.id);
+            if (res.data?.success) {
+                setAckAuditModal({ open: true, title: msg.announcement_title || "Announcement Acknowledgements", list: res.data.acknowledgements || [], loading: false });
+            }
+        } catch (_) {
+            setAckAuditModal(prev => ({ ...prev, loading: false }));
+        }
+    };
+
     const handleReportMessage = async (msg) => {
         const reason = window.prompt("Reason for reporting this message:");
         if (!reason || !reason.trim()) return;
         try {
             const res = await reportChatMessage(msg.id, reason.trim());
             if (res.data?.success) {
-                toast.success("Report submitted to administrators for review");
+                toast.success("Report submitted to administrators for moderation review");
             }
         } catch (err) {
             toast.error("Failed to submit report");
         }
     };
 
-    // Start Direct Chat with User
+    // Start Direct Chat / Create Group / Create Broadcast
     const handleStartDirectChat = async (targetUser) => {
         try {
             const res = await startDirectChat(targetUser.id);
@@ -939,14 +1560,12 @@ export default function ChatPage() {
         }
     };
 
-    // Create Group Channel
     const handleCreateGroup = async (e) => {
         e.preventDefault();
         if (!groupForm.title.trim()) {
             toast.error("Group title is required");
             return;
         }
-
         setCreatingChannel(true);
         try {
             const res = await createChannel({
@@ -954,12 +1573,15 @@ export default function ChatPage() {
                 title: groupForm.title.trim(),
                 description: groupForm.description.trim() || null,
                 isAdminOnly: groupForm.isAdminOnly,
+                targetDepartmentId: groupForm.targetDepartmentId || null,
+                projectId: groupForm.projectId || null,
+                historicAccessOnRemove: groupForm.historicAccessOnRemove || "VISIBLE",
                 memberIds: groupForm.memberIds
             });
             if (res.data?.success) {
                 toast.success("Group channel created!");
                 setIsGroupModalOpen(false);
-                setGroupForm({ title: "", description: "", isAdminOnly: false, memberIds: [] });
+                setGroupForm({ title: "", description: "", isAdminOnly: false, targetDepartmentId: "", projectId: "", historicAccessOnRemove: "VISIBLE", memberIds: [] });
                 await fetchConversationsList();
                 setSelectedConvId(res.data.conversationId);
             }
@@ -970,21 +1592,19 @@ export default function ChatPage() {
         }
     };
 
-    // Create Broadcast Channel
     const handleCreateBroadcast = async (e) => {
         e.preventDefault();
         if (!broadcastForm.title.trim()) {
             toast.error("Broadcast channel name is required");
             return;
         }
-
         setCreatingChannel(true);
         try {
             const res = await createChannel({
                 type: "BROADCAST",
                 title: broadcastForm.title.trim(),
                 description: broadcastForm.description.trim() || null,
-                isAdminOnly: true, // Server-enforced rule
+                isAdminOnly: true,
                 broadcastPriority: broadcastForm.broadcastPriority,
                 targetDepartmentId: broadcastForm.targetDepartmentId || null
             });
@@ -1002,24 +1622,62 @@ export default function ChatPage() {
         }
     };
 
-    // Check if user is locked from sending in this channel
+    // Access checks for composer & channel governance
+    const isRemovedParticipant = activeConv?.participant_status === "REMOVED";
     const isLockedFromPosting = useMemo(() => {
         if (!activeConv) return false;
-        if (activeConv.is_admin_only && !isAdmin && activeConv.user_role !== "ADMIN") {
-            return true;
-        }
+        if (activeConv.is_admin_only && !isAdmin && activeConv.user_role !== "ADMIN") return true;
         return false;
     }, [activeConv, isAdmin]);
 
-    // Active Display Info
-    const activeDisplay = getConvDisplay(activeConv);
+    const canSendFiles = isAdmin || (myChatPermissions?.can_send_files !== false);
+    const canCreateDirect = isAdmin || (myChatPermissions?.can_direct_chat !== false);
+    const canCreateGroup = isAdmin ? (myChatPermissions?.can_create_group !== false) : (myChatPermissions?.can_create_group !== false);
+    const canCreateBroadcast = isAdmin ? (myChatPermissions?.can_create_broadcast !== false) : Boolean(myChatPermissions?.can_create_broadcast);
+    const watermarkEnabled = myChatPermissions?.chat_watermark_enabled !== false;
+    const presenceEnabled = myChatPermissions?.presence_enabled !== false;
+    const readReceiptsEnabled = myChatPermissions?.read_receipts_enabled !== false;
+
+    const filteredSharedFiles = useMemo(() => {
+        return messages.filter(m => {
+            if (!m.file_url || m.is_deleted) return false;
+            const img = isImageFile(m.file_name, m.file_mime);
+            if (filesFilter === "MEDIA" && !img) return false;
+            if (filesFilter === "DOCS" && img) return false;
+            if (filesSearchQuery.trim() && !(m.file_name || "").toLowerCase().includes(filesSearchQuery.toLowerCase())) return false;
+            return true;
+        });
+    }, [messages, filesFilter, filesSearchQuery]);
+
+    const watermarkProps = useMemo(() => ({
+        userName: user.name || "Authorized User",
+        userHandle: user.username || "",
+        userId: user.id || "",
+        userEmail: user.email || "",
+        deviceId,
+        companyName: activeCompanyName,
+        contextRef: activeConv ? `Conv #${activeConv.id} • ${activeDisplay.name}` : "Interlink Chat"
+    }), [user, deviceId, activeCompanyName, activeConv, activeDisplay.name]);
+
+    const renderPriorityBadge = (priority) => {
+        if (priority === "URGENT") {
+            return <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200 text-[9px] font-black uppercase">Urgent</span>;
+        }
+        if (priority === "POLICY_CHANGE") {
+            return <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 border border-purple-200 text-[9px] font-black uppercase">Policy</span>;
+        }
+        if (priority === "COMPANY_UPDATE") {
+            return <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[9px] font-black uppercase">Update</span>;
+        }
+        return null;
+    };
 
     return (
-        <div className="h-[calc(100vh-64px)] flex bg-[#F6F8FB] overflow-hidden">
-            {/* ── Left Column: Conversations List ─────────────────────── */}
-            <div className="w-80 sm:w-88 md:w-96 flex flex-col bg-white border-r border-slate-200 shrink-0">
+        <div className="h-full flex-1 min-h-0 flex bg-[#F6F8FB] overflow-hidden">
+            {/* ── Left Column: Conversations Inbox (NO watermark here) ─────── */}
+            <div className="w-80 sm:w-88 md:w-96 flex flex-col bg-white border-r border-slate-200 shrink-0 min-h-0">
                 {/* Header */}
-                <div className="p-4 border-b border-slate-100 space-y-3">
+                <div className="p-4 border-b border-slate-100 space-y-3 shrink-0">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                             <h2 className="text-lg font-black text-[#17365D] tracking-tight">Messages</h2>
@@ -1028,53 +1686,62 @@ export default function ChatPage() {
                             </span>
                         </div>
 
-                        {/* Action buttons */}
                         <div className="flex items-center gap-1.5">
                             {filterCategory === "GROUP" ? (
-                                <button
-                                    onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
-                                    className="px-3 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
-                                    title="Create Group Channel"
-                                >
-                                    <i className="fa-solid fa-users text-xs"></i>
-                                    <span>Create Group</span>
-                                </button>
-                            ) : filterCategory === "BROADCAST" ? (
-                                <button
-                                    onClick={() => { loadDirectoryUsers(); setIsBroadcastModalOpen(true); }}
-                                    className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
-                                    title="Create Broadcast Announcement"
-                                >
-                                    <i className="fa-solid fa-bullhorn text-xs"></i>
-                                    <span>New Broadcast</span>
-                                </button>
-                            ) : filterCategory === "DIRECT" ? (
-                                <button
-                                    onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
-                                    className="px-3 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
-                                    title="Direct Message with User from User Master"
-                                >
-                                    <i className="fa-solid fa-user-plus text-xs"></i>
-                                    <span>New Direct</span>
-                                </button>
-                            ) : (
-                                <div className="flex items-center gap-1.5">
-                                    <button
-                                        onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
-                                        className="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2878C7] border border-blue-200 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
-                                        title="Direct Message"
-                                    >
-                                        <i className="fa-solid fa-user-plus text-[10px]"></i>
-                                        <span>Direct</span>
-                                    </button>
+                                canCreateGroup && (
                                     <button
                                         onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
-                                        className="px-2.5 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
-                                        title="Create Group"
+                                        className="px-3 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                                        title="Create Group Channel"
                                     >
-                                        <i className="fa-solid fa-users text-[10px]"></i>
+                                        <i className="fa-solid fa-users text-xs"></i>
                                         <span>Create Group</span>
                                     </button>
+                                )
+                            ) : filterCategory === "BROADCAST" ? (
+                                canCreateBroadcast && (
+                                    <button
+                                        onClick={() => { loadDirectoryUsers(); setIsBroadcastModalOpen(true); }}
+                                        className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                                        title="Create Broadcast Announcement"
+                                    >
+                                        <i className="fa-solid fa-bullhorn text-xs"></i>
+                                        <span>New Broadcast</span>
+                                    </button>
+                                )
+                            ) : filterCategory === "DIRECT" ? (
+                                canCreateDirect && (
+                                    <button
+                                        onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
+                                        className="px-3 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                                        title="Direct Message"
+                                    >
+                                        <i className="fa-solid fa-user-plus text-xs"></i>
+                                        <span>New Direct</span>
+                                    </button>
+                                )
+                            ) : (
+                                <div className="flex items-center gap-1.5">
+                                    {canCreateDirect && (
+                                        <button
+                                            onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
+                                            className="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2878C7] border border-blue-200 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                                            title="Direct Message"
+                                        >
+                                            <i className="fa-solid fa-user-plus text-[10px]"></i>
+                                            <span>Direct</span>
+                                        </button>
+                                    )}
+                                    {canCreateGroup && (
+                                        <button
+                                            onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
+                                            className="px-2.5 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                                            title="Create Group"
+                                        >
+                                            <i className="fa-solid fa-users text-[10px]"></i>
+                                            <span>Create Group</span>
+                                        </button>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -1099,11 +1766,19 @@ export default function ChatPage() {
                             { key: "DIRECT", label: "Direct" },
                             { key: "GROUP", label: "Groups" },
                             { key: "BROADCAST", label: "Broadcasts" },
-                            { key: "UNREAD", label: "Unread", count: totalUnreadCount }
+                            { key: "UNREAD", label: "Unread", count: totalUnreadCount },
+                            { key: "BOOKMARKS", label: "Saved", count: bookmarks.length }
                         ].map(tab => (
                             <button
                                 key={tab.key}
-                                onClick={() => handleSelectFilter(tab.key)}
+                                onClick={() => {
+                                    if (tab.key === "BOOKMARKS") {
+                                        setFilterCategory("BOOKMARKS");
+                                        loadBookmarks();
+                                    } else {
+                                        handleSelectFilter(tab.key);
+                                    }
+                                }}
                                 className={`px-2.5 py-1 rounded-lg transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
                                     filterCategory === tab.key
                                         ? "bg-[#17365D] text-white shadow-xs"
@@ -1112,8 +1787,10 @@ export default function ChatPage() {
                             >
                                 <span>{tab.label}</span>
                                 {tab.count > 0 && (
-                                    <span className={`px-1.5 py-0.2 text-[9px] font-extrabold rounded-full ${
-                                        filterCategory === tab.key ? "bg-rose-500 text-white" : "bg-rose-500 text-white"
+                                    <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
+                                        filterCategory === tab.key
+                                            ? "bg-white text-[#17365D]"
+                                            : "bg-blue-600 text-white"
                                     }`}>
                                         {tab.count}
                                     </span>
@@ -1123,138 +1800,79 @@ export default function ChatPage() {
                     </div>
                 </div>
 
-                {/* Conversations Roster */}
-                <div className="flex-1 overflow-y-auto divide-y divide-slate-100 flex flex-col">
-                    {loadingConversations ? (
-                        <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400 my-auto">
-                            <i className="fa-solid fa-spinner fa-spin text-xl text-[#2878C7]"></i>
-                            <span className="text-xs font-semibold">Loading conversations...</span>
+                {/* Conversations / Bookmarks / Search List */}
+                <div className="flex-1 overflow-y-auto divide-y divide-slate-50">
+                    {filterCategory === "BOOKMARKS" ? (
+                        loadingBookmarks ? (
+                            <div className="p-8 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
+                                <i className="fa-solid fa-spinner fa-spin text-lg text-[#2878C7]"></i>
+                                <span>Loading saved bookmarks...</span>
+                            </div>
+                        ) : bookmarks.length === 0 ? (
+                            <div className="p-8 text-center text-slate-400 space-y-2">
+                                <div className="w-12 h-12 rounded-2xl bg-slate-50 flex items-center justify-center text-slate-300 text-xl mx-auto">
+                                    <i className="fa-regular fa-bookmark"></i>
+                                </div>
+                                <p className="text-xs font-semibold text-slate-600">No saved bookmarks yet</p>
+                                <p className="text-[11px] text-slate-400">Hover any message in chat and click the bookmark icon to save it here.</p>
+                            </div>
+                        ) : (
+                            bookmarks.map((bm) => (
+                                <div
+                                    key={`bm-${bm.id}`}
+                                    onClick={() => {
+                                        setTargetHighlightMsgId(bm.id);
+                                        setSelectedConvId(bm.conversation_id);
+                                    }}
+                                    className="p-3.5 hover:bg-blue-50/60 cursor-pointer transition-colors space-y-1"
+                                >
+                                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                                        <span className="font-bold text-[#0056cf] truncate">
+                                            {bm.conversation_title || bm.other_user_name || (bm.conversation_type === "DIRECT" ? "Direct Message" : "Channel")}
+                                        </span>
+                                        <span className="text-slate-400 shrink-0">
+                                            {new Date(bm.created_at).toLocaleDateString()}
+                                        </span>
+                                    </div>
+                                    <p className="text-xs text-slate-800 font-semibold truncate">
+                                        {bm.sender_name}: <span className="font-normal text-slate-600">{bm.announcement_title || bm.message_text || bm.file_name}</span>
+                                    </p>
+                                </div>
+                            ))
+                        )
+                    ) : loadingConversations ? (
+                        <div className="p-8 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
+                            <i className="fa-solid fa-spinner fa-spin text-lg text-[#2878C7]"></i>
+                            <span>Loading conversations...</span>
                         </div>
-                    ) : filteredConversations.length === 0 ? (
-                        <div className="p-6 text-center text-slate-400 flex flex-col items-center justify-center gap-3 my-auto">
-                            {filterCategory === "UNREAD" ? (
-                                <>
-                                    <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center text-xl shadow-xs">
-                                        <i className="fa-solid fa-check-double"></i>
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-bold text-slate-700">You're All Caught Up!</p>
-                                        <p className="text-xs text-slate-400 max-w-xs mt-1 leading-relaxed">
-                                            No unread messages across your direct chats, groups, or announcements.
-                                        </p>
-                                    </div>
-                                    <button
-                                        onClick={() => handleSelectFilter("ALL")}
-                                        className="mt-1 px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-all cursor-pointer"
-                                    >
-                                        View All Conversations
-                                    </button>
-                                </>
-                            ) : filterCategory === "GROUP" ? (
-                                <>
-                                    <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center text-xl shadow-xs">
-                                        <i className="fa-solid fa-users"></i>
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-bold text-slate-700">No Group Channels Yet</p>
-                                        <p className="text-xs text-slate-400 max-w-xs mt-1 leading-relaxed">
-                                            Create a group channel with colleagues from User Master to collaborate on projects.
-                                        </p>
-                                    </div>
-                                    <button
-                                        onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
-                                        className="mt-1 px-4 py-2 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center gap-2"
-                                    >
-                                        <i className="fa-solid fa-plus text-xs"></i>
-                                        <span>Create Group Channel</span>
-                                    </button>
-                                </>
-                            ) : filterCategory === "BROADCAST" ? (
-                                <>
-                                    <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 border border-purple-100 flex items-center justify-center text-xl shadow-xs">
-                                        <i className="fa-solid fa-bullhorn"></i>
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-bold text-slate-700">No Broadcast Channels</p>
-                                        <p className="text-xs text-slate-400 max-w-xs mt-1 leading-relaxed">
-                                            Launch official broadcast channels for company or department announcements.
-                                        </p>
-                                    </div>
-                                    <button
-                                        onClick={() => { loadDirectoryUsers(); setIsBroadcastModalOpen(true); }}
-                                        className="mt-1 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md shadow-purple-500/20 transition-all cursor-pointer flex items-center gap-2"
-                                    >
-                                        <i className="fa-solid fa-bullhorn text-xs"></i>
-                                        <span>Create Broadcast</span>
-                                    </button>
-                                </>
-                            ) : filterCategory === "DIRECT" ? (
-                                <>
-                                    <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#2878C7] border border-blue-100 flex items-center justify-center text-xl shadow-xs">
-                                        <i className="fa-solid fa-user-plus"></i>
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-bold text-slate-700">No Direct Messages Yet</p>
-                                        <p className="text-xs text-slate-400 max-w-xs mt-1 leading-relaxed">
-                                            Start a 1-to-1 conversation with any colleague created in User Master.
-                                        </p>
-                                    </div>
-                                    <button
-                                        onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
-                                        className="mt-1 px-4 py-2 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center gap-2"
-                                    >
-                                        <i className="fa-solid fa-user-plus text-xs"></i>
-                                        <span>Start Direct Chat</span>
-                                    </button>
-                                </>
-                            ) : (
-                                <>
-                                    <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center text-xl shadow-xs">
-                                        <i className="fa-regular fa-comments"></i>
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-bold text-slate-700">No Conversations Found</p>
-                                        <p className="text-xs text-slate-400 max-w-xs mt-1 leading-relaxed">
-                                            Start a 1-to-1 direct chat with a colleague or create a team group channel.
-                                        </p>
-                                    </div>
-                                    <div className="flex items-center gap-2 mt-1">
-                                        <button
-                                            onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
-                                            className="px-3 py-1.5 rounded-xl bg-[#2878C7] text-white font-bold text-xs hover:bg-[#1e63a8] transition-all cursor-pointer"
-                                        >
-                                            <i className="fa-solid fa-user-plus mr-1"></i> Direct Chat
-                                        </button>
-                                        <button
-                                            onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
-                                            className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs hover:bg-slate-200 transition-all cursor-pointer border border-slate-200"
-                                        >
-                                            <i className="fa-solid fa-users mr-1"></i> Create Group
-                                        </button>
-                                    </div>
-                                </>
-                            )}
+                    ) : filteredConversations.length === 0 && crossSearchResults.length === 0 ? (
+                        <div className="p-8 text-center text-slate-400 space-y-2">
+                            <div className="w-12 h-12 rounded-2xl bg-slate-50 flex items-center justify-center text-slate-300 text-xl mx-auto">
+                                <i className="fa-regular fa-comments"></i>
+                            </div>
+                            <p className="text-xs font-semibold text-slate-600">No conversations found</p>
+                            <p className="text-[11px] text-slate-400">Click Direct or Create Group above to begin chatting.</p>
                         </div>
                     ) : (
-                        filteredConversations.map(conv => {
-                            const isSelected = conv.id === selectedConvId;
+                        <>
+                        {filteredConversations.map(conv => {
                             const display = getConvDisplay(conv);
+                            const isSelected = conv.id === selectedConvId;
                             const isBroadcast = conv.type === "BROADCAST";
                             const isGroup = conv.type === "GROUP";
+                            const isDirectOnline = display.isDirect && presenceEnabled && onlineUserIds.includes(Number(conv.other_user_id));
 
                             return (
                                 <div
                                     key={conv.id}
                                     onClick={() => setSelectedConvId(conv.id)}
-                                    className={`p-3.5 flex items-start gap-3 transition-colors cursor-pointer select-none ${
-                                        isSelected
-                                            ? "bg-blue-50/80 border-r-4 border-r-[#2878C7]"
-                                            : "hover:bg-slate-50/80"
+                                    className={`p-3.5 flex items-center gap-3 cursor-pointer transition-all hover:bg-slate-50 relative group/conv ${
+                                        isSelected ? "bg-blue-50/70 border-r-2 border-r-[#2878C7]" : ""
                                     }`}
                                 >
                                     {/* Avatar */}
                                     <div className="relative shrink-0">
-                                        <div className={`w-11 h-11 rounded-2xl flex items-center justify-center font-bold text-sm shadow-xs ${
+                                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm shadow-xs ${
                                             isBroadcast
                                                 ? "bg-purple-100 text-purple-700 border border-purple-200"
                                                 : isGroup
@@ -1269,51 +1887,116 @@ export default function ChatPage() {
                                                 display.initial
                                             )}
                                         </div>
-                                        {/* Status Dot */}
-                                        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white"></span>
+                                        {display.isDirect && presenceEnabled && (
+                                            <span
+                                                title={isDirectOnline ? "Online" : "Offline"}
+                                                className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${
+                                                    isDirectOnline ? "bg-emerald-500" : "bg-slate-300"
+                                                }`}
+                                            />
+                                        )}
                                     </div>
 
                                     {/* Info */}
                                     <div className="flex-1 min-w-0">
                                         <div className="flex items-center justify-between gap-1">
                                             <div className="flex items-center gap-1.5 min-w-0">
+                                                {conv.is_pinned && <i className="fa-solid fa-thumbtack text-[9px] text-amber-500 shrink-0"></i>}
                                                 <span className={`text-xs font-bold truncate ${isSelected ? "text-[#17365D]" : "text-slate-800"}`}>
                                                     {display.name}
                                                 </span>
+                                                {conv.is_muted && <i className="fa-solid fa-bell-slash text-[9px] text-slate-400 shrink-0"></i>}
                                                 {isBroadcast && (
-                                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-purple-100 text-purple-700">
+                                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-purple-100 text-purple-700 shrink-0">
                                                         Broadcast
                                                     </span>
                                                 )}
                                             </div>
                                             {conv.last_message_time && (
                                                 <span className="text-[10px] text-slate-400 shrink-0">
-                                                    {new Date(conv.last_message_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                    {new Date(conv.last_message_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                                                 </span>
                                             )}
                                         </div>
 
                                         <p className="text-[11px] text-slate-500 truncate mt-0.5 font-medium">
-                                            {conv.last_message_sender_name && <strong className="text-slate-700">{conv.last_message_sender_name}: </strong>}
-                                            {conv.last_message_text || (conv.last_message_type === 'FILE' ? "📎 Shared attachment" : display.subtitle)}
+                                            {conv.participant_status === "REMOVED" ? (
+                                                <span className="text-amber-600 font-semibold">Removed (Read-only history)</span>
+                                            ) : (
+                                                <>
+                                                    {conv.last_message_sender_name && <strong className="text-slate-700">{conv.last_message_sender_name}: </strong>}
+                                                    {conv.last_message_text || (conv.last_message_type === "FILE" ? "📎 Shared attachment" : display.subtitle)}
+                                                </>
+                                            )}
                                         </p>
                                     </div>
 
-                                    {/* Unread Badge */}
-                                    {conv.unread_count > 0 && (
-                                        <span className="px-1.5 py-0.5 rounded-full bg-[#2878C7] text-white text-[10px] font-extrabold min-w-4 text-center">
-                                            {conv.unread_count}
-                                        </span>
-                                    )}
+                                    {/* Pin/Mute Hover Actions & Unread Badge */}
+                                    <div className="flex items-center gap-1 shrink-0">
+                                        <div className="hidden group-hover/conv:flex items-center gap-0.5">
+                                            <button
+                                                type="button"
+                                                onClick={(e) => { e.stopPropagation(); handleToggleConvPreference(conv, "is_pinned"); }}
+                                                className={`p-1 rounded hover:bg-slate-200 text-[10px] cursor-pointer ${conv.is_pinned ? "text-amber-600" : "text-slate-400"}`}
+                                                title={conv.is_pinned ? "Unpin chat" : "Pin chat"}
+                                            >
+                                                <i className="fa-solid fa-thumbtack"></i>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => { e.stopPropagation(); handleToggleConvPreference(conv, "is_muted"); }}
+                                                className={`p-1 rounded hover:bg-slate-200 text-[10px] cursor-pointer ${conv.is_muted ? "text-slate-700" : "text-slate-400"}`}
+                                                title={conv.is_muted ? "Unmute notifications" : "Mute notifications"}
+                                            >
+                                                <i className={`fa-solid ${conv.is_muted ? "fa-bell-slash" : "fa-bell"}`}></i>
+                                            </button>
+                                        </div>
+
+                                        {conv.unread_count > 0 && !conv.is_muted && (
+                                            <span className="px-1.5 py-0.5 rounded-full bg-[#2878C7] text-white text-[10px] font-extrabold min-w-4 text-center">
+                                                {conv.unread_count}
+                                            </span>
+                                        )}
+                                    </div>
                                 </div>
                             );
-                        })
+                        })}
+
+                        {searchQuery.trim().length >= 2 && (crossSearching || crossSearchResults.length > 0) && (
+                            <div className="p-2 bg-slate-50/80 border-t border-slate-200 space-y-1">
+                                <div className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                                    <span>Messages Matching &ldquo;{searchQuery.trim()}&rdquo;</span>
+                                    {crossSearching && <i className="fa-solid fa-spinner fa-spin text-[#0056cf]"></i>}
+                                </div>
+                                {crossSearchResults.map((hit) => (
+                                    <div
+                                        key={`hit-${hit.id}`}
+                                        onClick={() => {
+                                            setTargetHighlightMsgId(hit.id);
+                                            setSelectedConvId(hit.conversation_id);
+                                        }}
+                                        className="p-2.5 rounded-xl bg-white border border-slate-200/80 hover:border-[#2878C7] cursor-pointer transition-all space-y-0.5"
+                                    >
+                                        <div className="flex items-center justify-between gap-2 text-[10px]">
+                                            <span className="font-bold text-[#17365D] truncate">
+                                                {hit.conversation_title || hit.other_user_name || (hit.conversation_type === "DIRECT" ? "Direct Message" : "Channel")}
+                                            </span>
+                                            <span className="text-slate-400 shrink-0">{new Date(hit.created_at).toLocaleDateString()}</span>
+                                        </div>
+                                        <p className="text-[11px] text-slate-600 truncate">
+                                            <strong className="text-slate-800">{hit.sender_name}:</strong> {hit.announcement_title || hit.message_text || hit.file_name}
+                                        </p>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                        </>
                     )}
                 </div>
             </div>
 
             {/* ── Center Column: Active Chat Thread ────────────────────── */}
-            <div className="flex-1 flex flex-col bg-[#F6F8FB] min-w-0">
+            <div className="flex-1 flex flex-col bg-[#F6F8FB] min-w-0 min-h-0">
                 {activeConv ? (
                     <>
                         {/* Chat Header */}
@@ -1347,9 +2030,14 @@ export default function ChatPage() {
                                         )}
                                     </div>
                                     <span className="text-[11px] text-slate-400 block truncate">
-                                        {typingUser ? (
+                                        {typingUser && myChatPermissions?.typing_indicators_enabled !== false ? (
                                             <span className="text-[#2878C7] font-semibold flex items-center gap-1">
                                                 <i className="fa-solid fa-ellipsis fa-fade"></i> {typingUser} is typing...
+                                            </span>
+                                        ) : activeDisplay.isDirect && presenceEnabled ? (
+                                            <span className="flex items-center gap-1.5">
+                                                <span className={`w-1.5 h-1.5 rounded-full ${onlineUserIds.includes(Number(activeConv.other_user_id)) ? "bg-emerald-500" : "bg-slate-300"}`}></span>
+                                                <span>{onlineUserIds.includes(Number(activeConv.other_user_id)) ? "Online" : "Offline"} • {activeDisplay.subtitle}</span>
                                             </span>
                                         ) : (
                                             activeDisplay.subtitle
@@ -1360,6 +2048,18 @@ export default function ChatPage() {
 
                             {/* Header Actions */}
                             <div className="flex items-center gap-2">
+                                {pinnedMessages.length > 0 && (
+                                    <button
+                                        onClick={() => setShowPinnedStrip(!showPinnedStrip)}
+                                        className={`px-2.5 py-2 rounded-xl border transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold ${
+                                            showPinnedStrip ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                        }`}
+                                        title="Pinned Messages"
+                                    >
+                                        <i className="fa-solid fa-thumbtack text-xs text-amber-500"></i>
+                                        <span className="hidden sm:inline">{pinnedMessages.length} Pinned</span>
+                                    </button>
+                                )}
                                 <button
                                     onClick={() => {
                                         setShowSearchInChat(!showSearchInChat);
@@ -1393,16 +2093,42 @@ export default function ChatPage() {
                                     className={`p-2 rounded-xl border transition-colors cursor-pointer ${
                                         showDetailsPanel ? "bg-blue-50 text-[#2878C7] border-blue-200" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                                     }`}
-                                    title="Channel Info & Members"
+                                    title="Channel Info, Members & Files"
                                 >
                                     <i className="fa-solid fa-circle-info text-sm"></i>
                                 </button>
                             </div>
                         </div>
 
+                        {/* Pinned Messages Strip */}
+                        {showPinnedStrip && pinnedMessages.length > 0 && (
+                            <div className="bg-amber-50/90 border-b border-amber-200 px-6 py-2.5 space-y-1.5 max-h-32 overflow-y-auto shrink-0">
+                                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                                    <span>Pinned Messages ({pinnedMessages.length})</span>
+                                    <button onClick={() => setShowPinnedStrip(false)} className="text-amber-600 hover:text-amber-900 cursor-pointer">
+                                        Hide
+                                    </button>
+                                </div>
+                                {pinnedMessages.map(pm => (
+                                    <button
+                                        key={pm.id}
+                                        type="button"
+                                        onClick={() => scrollToMessage(pm.id)}
+                                        className="w-full text-left px-2.5 py-1.5 rounded-lg bg-white/80 hover:bg-white border border-amber-200/70 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
+                                    >
+                                        <span className="truncate text-slate-700">
+                                            <strong className="text-amber-900 mr-1.5">{pm.sender_name}:</strong>
+                                            {pm.announcement_title ? `[${pm.announcement_title}] ` : ""}{pm.message_text || pm.file_name}
+                                        </span>
+                                        <span className="text-[10px] text-[#2878C7] font-bold shrink-0">Jump</span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
                         {/* In-Chat Message Search Bar */}
                         {showSearchInChat && (
-                            <div className="bg-white border-b border-slate-200 px-6 py-2.5 flex items-center gap-3">
+                            <div className="bg-white border-b border-slate-200 px-6 py-2.5 flex items-center gap-3 shrink-0">
                                 <i className="fa-solid fa-magnifying-glass text-slate-400 text-xs"></i>
                                 <input
                                     type="text"
@@ -1419,7 +2145,7 @@ export default function ChatPage() {
                                 )}
                                 <button
                                     onClick={() => { setShowSearchInChat(false); setChatMessageSearch(""); }}
-                                    className="text-slate-400 hover:text-slate-600 text-xs p-1"
+                                    className="text-slate-400 hover:text-slate-600 text-xs p-1 cursor-pointer"
                                     title="Close Search"
                                 >
                                     <i className="fa-solid fa-xmark"></i>
@@ -1427,300 +2153,425 @@ export default function ChatPage() {
                             </div>
                         )}
 
-                        {/* Broadcast Notice Banner (if admin-only) */}
+                        {/* Broadcast Notice Banner */}
                         {activeConv.is_admin_only && (
-                            <div className="bg-amber-50/80 border-b border-amber-200/80 px-4 py-2 flex items-center justify-between text-xs text-amber-900">
+                            <div className="bg-amber-50/80 border-b border-amber-200/80 px-4 py-2 flex items-center justify-between text-xs text-amber-900 shrink-0">
                                 <div className="flex items-center gap-2 font-medium">
                                     <i className="fa-solid fa-bullhorn text-amber-600"></i>
                                     <span>
-                                        Official Broadcast Channel: Only administrators can post announcements.
+                                        {activeConv.type === "BROADCAST"
+                                            ? "Official Broadcast Channel: Only administrators can post announcements."
+                                            : "Admin-Only Mode Enabled: Only group admins can send messages."}
                                     </span>
                                 </div>
                                 <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider">
-                                    Broadcast Mode
+                                    Protected Channel
                                 </span>
                             </div>
                         )}
 
-                        {/* Messages Timeline */}
-                        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-                            {loadingMessages ? (
-                                <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
-                                    <i className="fa-solid fa-spinner fa-spin text-xl text-[#2878C7]"></i>
-                                    <span className="text-xs font-semibold">Loading messages...</span>
-                                </div>
-                            ) : messages.length === 0 ? (
-                                <div className="py-16 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
-                                    <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-[#2878C7] text-xl shadow-xs">
-                                        <i className="fa-regular fa-paper-plane"></i>
+                        {/* Watermarked Messages Viewport Wrapper (Watermark strictly ONLY in chat canvas) */}
+                        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-[#F6F8FB]">
+                            <DiagonalWatermarkOverlay
+                                enabled={watermarkEnabled}
+                                {...watermarkProps}
+                            />
+
+                            {/* Messages Timeline */}
+                            <div
+                                ref={messagesContainerRef}
+                                className="relative z-[2] flex-1 overflow-y-auto p-4 sm:p-6 space-y-4"
+                            >
+                                {loadingMessages ? (
+                                    <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
+                                        <i className="fa-solid fa-spinner fa-spin text-xl text-[#2878C7]"></i>
+                                        <span className="text-xs font-semibold">Loading messages...</span>
                                     </div>
-                                    <p className="text-sm font-bold text-slate-700">No messages in this conversation yet</p>
-                                    <p className="text-xs text-slate-400 max-w-xs">
-                                        Type a message below or share a file to start collaborating.
-                                    </p>
-                                </div>
-                            ) : (
-                                (chatMessageSearch
-                                    ? messages.filter(m => (m.message_text || "").toLowerCase().includes(chatMessageSearch.toLowerCase()) || (m.file_name || "").toLowerCase().includes(chatMessageSearch.toLowerCase()))
-                                    : messages
-                                ).map((msg) => {
-                                    const isMine = msg.sender_id === user.id;
-                                    const reactions = typeof msg.reactions === "string" ? JSON.parse(msg.reactions || "{}") : (msg.reactions || {});
+                                ) : messages.length === 0 ? (
+                                    <div className="py-16 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
+                                        <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-[#2878C7] text-xl shadow-xs">
+                                            <i className="fa-regular fa-paper-plane"></i>
+                                        </div>
+                                        <p className="text-sm font-bold text-slate-700">No messages in this conversation yet</p>
+                                        <p className="text-xs text-slate-400 max-w-xs">
+                                            Type a message below or share a file to start collaborating.
+                                        </p>
+                                    </div>
+                                ) : (
+                                    (chatMessageSearch
+                                        ? messages.filter(m => (m.message_text || "").toLowerCase().includes(chatMessageSearch.toLowerCase()) || (m.file_name || "").toLowerCase().includes(chatMessageSearch.toLowerCase()))
+                                        : messages
+                                    ).map((msg) => {
+                                        const isMine = msg.sender_id === user.id;
+                                        const reactions = typeof msg.reactions === "string" ? JSON.parse(msg.reactions || "{}") : (msg.reactions || {});
+                                        const isExpiredAnnouncement = Boolean(msg.announcement_expiry && new Date(msg.announcement_expiry).getTime() < Date.now());
+                                        const isReadByRecipient = isMine && readReceiptsEnabled && (Number(activeConv.max_other_read_message_id || activeConv.other_last_read_message_id || 0) >= Number(msg.id));
 
-                                    return (
-                                        <div
-                                            key={msg.id}
-                                            className={`flex items-end gap-2.5 group/msg ${isMine ? "justify-end" : "justify-start"}`}
-                                        >
-                                            {/* Incoming Avatar */}
-                                            {!isMine && (
-                                                <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-700 flex items-center justify-center font-bold text-xs shrink-0 shadow-xs mb-1">
-                                                    {msg.sender_name ? msg.sender_name.charAt(0).toUpperCase() : "U"}
-                                                </div>
-                                            )}
-
-                                            {/* Message Bubble Container */}
-                                            <div className={`max-w-[75%] sm:max-w-[65%] space-y-1 ${isMine ? "items-end" : "items-start"}`}>
-                                                {/* Sender Header for Incoming in Groups */}
-                                                {!isMine && activeConv.type !== "DIRECT" && (
-                                                    <div className="flex items-center gap-1.5 px-1">
-                                                        <span className="text-[11px] font-bold text-slate-700">{msg.sender_name}</span>
-                                                        {msg.sender_department && (
-                                                            <span className="text-[10px] text-slate-400">({msg.sender_department})</span>
-                                                        )}
+                                        return (
+                                            <div
+                                                key={msg.id}
+                                                ref={(el) => { if (el) msgRefs.current[msg.id] = el; }}
+                                                className={`flex items-end gap-2.5 group/msg transition-all ${isMine ? "justify-end" : "justify-start"}`}
+                                            >
+                                                {!isMine && (
+                                                    <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-700 flex items-center justify-center font-bold text-xs shrink-0 shadow-xs mb-1">
+                                                        {msg.sender_name ? msg.sender_name.charAt(0).toUpperCase() : "U"}
                                                     </div>
                                                 )}
 
-                                                {/* Bubble */}
-                                                <div
-                                                    className={`p-3.5 rounded-2xl shadow-xs relative text-xs sm:text-sm leading-relaxed ${
-                                                        isMine
-                                                            ? "bg-[#2878C7] text-white rounded-br-xs"
-                                                            : "bg-white text-slate-800 border border-slate-200/90 rounded-bl-xs"
-                                                    }`}
-                                                >
-                                                    {/* File Attachment Card */}
-                                                    {msg.file_url && (
-                                                        <div className="mb-2">
-                                                            {isImageFile(msg.file_name, msg.file_mime) ? (
-                                                                <div className="rounded-xl overflow-hidden border border-black/10 group/img relative cursor-pointer" onClick={() => handleOpenFilePreview(msg)}>
-                                                                    <img
-                                                                        src={getFullFileUrl(msg.file_url)}
-                                                                        alt={msg.file_name || "Attachment"}
-                                                                        className="max-h-60 max-w-full rounded-xl object-cover hover:opacity-95 transition-opacity"
-                                                                        loading="lazy"
-                                                                    />
-                                                                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center gap-2 text-white">
-                                                                        <span className="px-3 py-1.5 rounded-lg bg-black/60 text-xs font-semibold backdrop-blur-xs flex items-center gap-1.5">
-                                                                            <i className="fa-solid fa-expand"></i> In-App View
-                                                                        </span>
-                                                                    </div>
-                                                                </div>
-                                                            ) : (
-                                                                <div
-                                                                    onClick={() => handleOpenFilePreview(msg)}
-                                                                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all ${
-                                                                        isMine
-                                                                            ? "bg-white/10 border-white/20 text-white hover:bg-white/20"
-                                                                            : "bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100"
-                                                                    }`}
-                                                                >
-                                                                    <div className="flex items-center gap-2.5 min-w-0">
-                                                                        <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center text-sm shrink-0">
-                                                                            <i className={getFileIcon(msg.file_name)}></i>
-                                                                        </div>
-                                                                        <div className="min-w-0">
-                                                                            <span className="font-bold truncate block text-xs">
-                                                                                {msg.file_name || "Attachment"}
-                                                                            </span>
-                                                                            {msg.file_size && (
-                                                                                <span className="text-[10px] opacity-75">
-                                                                                    {(msg.file_size / 1024).toFixed(1)} KB
-                                                                                </span>
-                                                                            )}
-                                                                        </div>
-                                                                    </div>
-
-                                                                    <span className={`text-[10px] font-bold px-2 py-1 rounded-md shrink-0 flex items-center gap-1 ${
-                                                                        isMine ? "bg-white/20 text-white" : "bg-blue-50 text-[#0056cf]"
-                                                                    }`}>
-                                                                        <i className="fa-solid fa-eye text-[9px]"></i> View
-                                                                    </span>
-                                                                </div>
+                                                <div className={`max-w-[75%] sm:max-w-[65%] space-y-1 ${isMine ? "items-end" : "items-start"}`}>
+                                                    {!isMine && activeConv.type !== "DIRECT" && (
+                                                        <div className="flex items-center gap-1.5 px-1">
+                                                            <span className="text-[11px] font-bold text-slate-700">{msg.sender_name}</span>
+                                                            {msg.sender_department && (
+                                                                <span className="text-[10px] text-slate-400">({msg.sender_department})</span>
                                                             )}
                                                         </div>
                                                     )}
 
-                                                    {/* Announcement Title & Priority Banner (Only when explicit announcement) */}
-                                                    {Boolean(msg.is_announcement) && Boolean(msg.announcement_title) && (
-                                                        <div className="mb-2 pb-1.5 border-b border-amber-200/70 flex items-center justify-between gap-2 text-xs">
-                                                            <div className="flex items-center gap-1.5 font-bold text-amber-800">
-                                                                <i className="fa-solid fa-bullhorn text-amber-600 text-[11px]"></i>
-                                                                <span>{msg.announcement_title}</span>
-                                                            </div>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleAcknowledge(msg)}
-                                                                className="px-2 py-0.5 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[10px] transition-colors cursor-pointer shrink-0 flex items-center gap-1"
-                                                                title="Acknowledge announcement"
+                                                    {/* Message Bubble */}
+                                                    <div
+                                                        className={`p-3.5 rounded-2xl shadow-xs relative text-xs sm:text-sm leading-relaxed ${
+                                                            isMine
+                                                                ? "bg-[#2878C7] text-white rounded-br-xs"
+                                                                : "bg-white/95 text-slate-800 border border-slate-200/90 rounded-bl-xs"
+                                                        }`}
+                                                    >
+                                                        {/* Quoted Reply Preview */}
+                                                        {msg.parent_message_id && (
+                                                            <div
+                                                                onClick={() => scrollToMessage(msg.parent_message_id)}
+                                                                className={`mb-2 p-2 rounded-xl border-l-4 text-xs cursor-pointer transition-colors ${
+                                                                    isMine
+                                                                        ? "bg-white/15 border-white/70 text-white hover:bg-white/20"
+                                                                        : "bg-slate-50 border-[#2878C7] text-slate-700 hover:bg-slate-100"
+                                                                }`}
                                                             >
-                                                                <span>✓ Acknowledge</span>
-                                                                {msg.ack_count > 0 && <span>({msg.ack_count})</span>}
-                                                            </button>
+                                                                <div className="font-bold text-[10px] opacity-90 flex items-center gap-1">
+                                                                    <i className="fa-solid fa-reply text-[9px]"></i>
+                                                                    <span>{msg.parent_sender_name || "Colleague"}</span>
+                                                                </div>
+                                                                <p className="truncate text-[11px] opacity-85 mt-0.5">
+                                                                    {msg.parent_is_deleted
+                                                                        ? "Original message was deleted"
+                                                                        : (msg.parent_message_text || (msg.parent_file_name ? `📎 ${msg.parent_file_name}` : "Message"))}
+                                                                </p>
+                                                            </div>
+                                                        )}
+
+                                                        {/* File Attachment Card */}
+                                                        {msg.file_url && (
+                                                            <div className="mb-2">
+                                                                {isImageFile(msg.file_name, msg.file_mime) ? (
+                                                                    <ProtectedChatMedia
+                                                                        messageId={msg.id}
+                                                                        fileUrl={msg.file_url}
+                                                                        fileName={msg.file_name}
+                                                                        fileMime={msg.file_mime}
+                                                                        isImage={true}
+                                                                        isAudio={false}
+                                                                        fallbackUrl={getFullFileUrl(msg.file_url)}
+                                                                        onOpenPreview={() => handleOpenFilePreview(msg)}
+                                                                    />
+                                                                ) : isAudioFile(msg.file_name, msg.file_mime) ? (
+                                                                    <ProtectedChatMedia
+                                                                        messageId={msg.id}
+                                                                        fileUrl={msg.file_url}
+                                                                        fileName={msg.file_name}
+                                                                        fileMime={msg.file_mime}
+                                                                        isImage={false}
+                                                                        isAudio={true}
+                                                                        fallbackUrl={getFullFileUrl(msg.file_url)}
+                                                                        onOpenPreview={() => handleOpenFilePreview(msg)}
+                                                                    />
+                                                                ) : (
+                                                                    <div
+                                                                        onClick={() => handleOpenFilePreview(msg)}
+                                                                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all ${
+                                                                            isMine
+                                                                                ? "bg-white/10 border-white/20 text-white hover:bg-white/20"
+                                                                                : "bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100"
+                                                                        }`}
+                                                                    >
+                                                                        <div className="flex items-center gap-2.5 min-w-0">
+                                                                            <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center text-sm shrink-0">
+                                                                                <i className={getFileIcon(msg.file_name)}></i>
+                                                                            </div>
+                                                                            <div className="min-w-0">
+                                                                                <span className="font-bold truncate block text-xs">
+                                                                                    {msg.file_name || "Attachment"}
+                                                                                </span>
+                                                                                {msg.file_size && (
+                                                                                    <span className="text-[10px] opacity-75">
+                                                                                        {(msg.file_size / 1024).toFixed(1)} KB
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                        </div>
+
+                                                                        <span className={`text-[10px] font-bold px-2 py-1 rounded-md shrink-0 flex items-center gap-1 ${
+                                                                            isMine ? "bg-white/20 text-white" : "bg-blue-50 text-[#0056cf]"
+                                                                        }`}>
+                                                                            <i className="fa-solid fa-eye text-[9px]"></i> View
+                                                                        </span>
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        )}
+
+                                                        {/* Permission-Aware Knowledge Base Article Card */}
+                                                        {msg.kb_card && !msg.is_deleted && (
+                                                            <div className="mb-2">
+                                                                {msg.kb_card.restricted ? (
+                                                                    <div className="p-3 rounded-xl border border-amber-300/80 bg-amber-50 text-amber-900 text-xs flex items-center gap-2.5">
+                                                                        <i className="fa-solid fa-lock text-amber-600 shrink-0"></i>
+                                                                        <div>
+                                                                            <p className="font-bold">Restricted Knowledge Article</p>
+                                                                            <p className="text-[11px] opacity-80">You do not have permission to view this article.</p>
+                                                                        </div>
+                                                                    </div>
+                                                                ) : (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => navigate(`/knowledge/articles/${msg.kb_card.id}`)}
+                                                                        className="w-full text-left p-3 rounded-xl border border-[#E2E8F0] bg-white text-[#17212F] hover:border-[#2878C7] transition-all space-y-1.5 cursor-pointer shadow-2xs"
+                                                                    >
+                                                                        <div className="flex items-center justify-between gap-2">
+                                                                            <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#2878C7]">
+                                                                                <i className="fa-solid fa-book-open"></i>
+                                                                                {msg.kb_card.article_type === "faq" ? "FAQ" : "Knowledge Article"} • {msg.kb_card.category_name || "General"}
+                                                                            </span>
+                                                                            <i className="fa-solid fa-arrow-up-right-from-square text-[10px] text-slate-400"></i>
+                                                                        </div>
+                                                                        <p className="text-xs font-bold text-[#17365D] line-clamp-2">{msg.kb_card.title}</p>
+                                                                        {msg.kb_card.summary && (
+                                                                            <p className="text-[11px] text-[#5B6573] line-clamp-2">{msg.kb_card.summary}</p>
+                                                                        )}
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        )}
+
+                                                        {/* Announcement Banner */}
+                                                        {Boolean(msg.is_announcement) && Boolean(msg.announcement_title) && (
+                                                            <div className={`mb-2 pb-2 border-b space-y-1.5 text-xs ${isMine ? "border-white/25" : "border-amber-200/70"}`}>
+                                                                <div className="flex items-center justify-between gap-2">
+                                                                    <div className={`flex items-center gap-1.5 font-bold ${isMine ? "text-amber-100" : "text-amber-900"}`}>
+                                                                        <i className="fa-solid fa-bullhorn text-amber-400 text-[11px]"></i>
+                                                                        <span>{msg.announcement_title}</span>
+                                                                        {renderPriorityBadge(msg.announcement_priority)}
+                                                                    </div>
+                                                                    {isExpiredAnnouncement && (
+                                                                        <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9px] font-bold">Expired</span>
+                                                                    )}
+                                                                </div>
+                                                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                                    <div className="flex items-center gap-1.5">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleAcknowledge(msg)}
+                                                                            className={`px-2 py-0.5 rounded-md font-bold text-[10px] transition-colors cursor-pointer flex items-center gap-1 ${
+                                                                                msg.acknowledged_by_me
+                                                                                    ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                                                                    : "bg-amber-100 hover:bg-amber-200 text-amber-900"
+                                                                            }`}
+                                                                            title="Acknowledge announcement"
+                                                                        >
+                                                                            <span>{msg.acknowledged_by_me ? "✓ Acknowledged" : "✓ Acknowledge"}</span>
+                                                                            {msg.ack_count > 0 && <span>({msg.ack_count})</span>}
+                                                                        </button>
+                                                                        {(isAdmin || activeConv.user_role === "ADMIN") && msg.ack_count > 0 && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleOpenAckAudit(msg)}
+                                                                                className={`text-[10px] underline cursor-pointer ${isMine ? "text-white/80 hover:text-white" : "text-slate-500 hover:text-slate-700"}`}
+                                                                            >
+                                                                                View Audit
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                    {msg.announcement_expiry && (
+                                                                        <span className={`text-[10px] ${isMine ? "text-white/75" : "text-slate-400"}`}>
+                                                                            Expires {new Date(msg.announcement_expiry).toLocaleDateString()}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        )}
+
+                                                        {/* Message Text */}
+                                                        {msg.message_text && (
+                                                            <p className={`whitespace-pre-wrap select-text ${msg.is_deleted ? "italic opacity-70" : ""}`}>
+                                                                {msg.is_deleted ? msg.message_text : renderMessageContent(msg.message_text, isMine)}
+                                                                {msg.is_edited && !msg.is_deleted && (
+                                                                    <span className="ml-1.5 text-[9px] opacity-75">(edited)</span>
+                                                                )}
+                                                            </p>
+                                                        )}
+
+                                                        {/* Timestamp & Read Status */}
+                                                        <div className={`flex items-center justify-end gap-1.5 mt-1 text-[10px] ${isMine ? "text-white/80" : "text-slate-400"}`}>
+                                                            {msg.is_pinned && <i className="fa-solid fa-thumbtack text-[9px] text-amber-400"></i>}
+                                                            <span>{new Date(msg.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                                                            {isMine && readReceiptsEnabled && (
+                                                                <i
+                                                                    title={isReadByRecipient ? "Read" : "Delivered"}
+                                                                    className={`fa-solid ${isReadByRecipient ? "fa-check-double text-sky-200" : "fa-check text-white/70"} text-[9px]`}
+                                                                />
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Reaction Pill List */}
+                                                    {Object.keys(reactions).length > 0 && (
+                                                        <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                                                            {Object.entries(reactions).map(([emoji, userIds]) => (
+                                                                <button
+                                                                    key={emoji}
+                                                                    onClick={() => handleReaction(msg.id, emoji)}
+                                                                    className={`px-2 py-0.5 rounded-full text-xs border flex items-center gap-1 transition-all cursor-pointer ${
+                                                                        userIds.includes(user.id)
+                                                                            ? "bg-blue-50 border-blue-200 text-[#2878C7]"
+                                                                            : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                                                                    }`}
+                                                                >
+                                                                    <span>{emoji}</span>
+                                                                    <span className="text-[10px] font-bold">{userIds.length}</span>
+                                                                </button>
+                                                            ))}
                                                         </div>
                                                     )}
 
-                                                    {/* Permission-Aware Knowledge Base Article Card */}
-                                                    {msg.kb_card && !msg.is_deleted && (
-                                                        <div className="mb-2">
-                                                            {msg.kb_card.restricted ? (
-                                                                <div className="p-3 rounded-xl border border-amber-300/80 bg-amber-50 text-amber-900 text-xs flex items-center gap-2.5">
-                                                                    <i className="fa-solid fa-lock text-amber-600 shrink-0"></i>
-                                                                    <div>
-                                                                        <p className="font-bold">Restricted Knowledge Article</p>
-                                                                        <p className="text-[11px] opacity-80">You do not have permission to view this article.</p>
-                                                                    </div>
-                                                                </div>
-                                                            ) : (
+                                                    {/* Hover Quick Actions */}
+                                                    {!msg.is_deleted && !isRemovedParticipant && (
+                                                        <div className="flex items-center gap-1.5 opacity-0 group-hover/msg:opacity-100 transition-opacity text-slate-400 text-xs px-1">
+                                                            {["👍", "❤️", "👏", "🎉"].map(em => (
                                                                 <button
-                                                                    type="button"
-                                                                    onClick={() => navigate(`/knowledge/articles/${msg.kb_card.id}`)}
-                                                                    className="w-full text-left p-3 rounded-xl border border-[#E2E8F0] bg-white text-[#17212F] hover:border-[#2878C7] transition-all space-y-1.5 cursor-pointer shadow-2xs"
+                                                                    key={em}
+                                                                    onClick={() => handleReaction(msg.id, em)}
+                                                                    className="hover:scale-125 transition-transform cursor-pointer"
                                                                 >
-                                                                    <div className="flex items-center justify-between gap-2">
-                                                                        <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#2878C7]">
-                                                                            <i className="fa-solid fa-book-open"></i>
-                                                                            {msg.kb_card.article_type === "faq" ? "FAQ" : "Knowledge Article"} • {msg.kb_card.category_name || "General"}
-                                                                        </span>
-                                                                        <i className="fa-solid fa-arrow-up-right-from-square text-[10px] text-slate-400"></i>
-                                                                    </div>
-                                                                    <p className="text-xs font-bold text-[#17365D] line-clamp-2">{msg.kb_card.title}</p>
-                                                                    {msg.kb_card.summary && (
-                                                                        <p className="text-[11px] text-[#5B6573] line-clamp-2">{msg.kb_card.summary}</p>
-                                                                    )}
+                                                                    {em}
+                                                                </button>
+                                                            ))}
+
+                                                            <span className="text-slate-200">|</span>
+
+                                                            <button
+                                                                onClick={() => {
+                                                                    setReplyingToMsg(msg);
+                                                                    setTimeout(() => textareaRef.current?.focus(), 0);
+                                                                }}
+                                                                className="hover:text-[#2878C7] transition-colors cursor-pointer"
+                                                                title="Reply in thread"
+                                                            >
+                                                                <i className="fa-solid fa-reply text-[10px]"></i>
+                                                            </button>
+
+                                                            <button
+                                                                onClick={() => handleTogglePinMessage(msg)}
+                                                                className="hover:text-amber-500 transition-colors cursor-pointer"
+                                                                title={msg.is_pinned ? "Unpin message" : "Pin message"}
+                                                            >
+                                                                <i className={`fa-solid fa-thumbtack ${msg.is_pinned ? "text-amber-500" : ""}`}></i>
+                                                            </button>
+
+                                                            <button
+                                                                onClick={() => handleToggleBookmark(msg)}
+                                                                className="hover:text-[#2878C7] transition-colors cursor-pointer"
+                                                                title={msg.bookmarked_by_me ? "Remove bookmark" : "Bookmark message"}
+                                                            >
+                                                                <i className={`${msg.bookmarked_by_me ? "fa-solid text-[#2878C7]" : "fa-regular"} fa-bookmark text-[10px]`}></i>
+                                                            </button>
+
+                                                            <button
+                                                                onClick={() => handleOpenConvertToTask(msg)}
+                                                                className="hover:text-emerald-600 transition-colors cursor-pointer"
+                                                                title="Convert message to Task"
+                                                            >
+                                                                <i className="fa-solid fa-list-check text-[10px]"></i>
+                                                            </button>
+
+                                                            {isMine && myChatPermissions?.allow_message_editing !== false && !myChatPermissions?.legal_hold_enabled && (
+                                                                <button
+                                                                    onClick={() => handleEditMessage(msg)}
+                                                                    className="hover:text-blue-500 transition-colors cursor-pointer"
+                                                                    title="Edit message"
+                                                                >
+                                                                    <i className="fa-solid fa-pencil text-[10px]"></i>
+                                                                </button>
+                                                            )}
+
+                                                            {(isMine || isAdmin) && (myChatPermissions?.allow_message_deletion !== false || isAdmin) && (!myChatPermissions?.legal_hold_enabled || isAdmin) && (
+                                                                <button
+                                                                    onClick={() => handleDeleteMessage(msg)}
+                                                                    className="hover:text-red-500 transition-colors cursor-pointer"
+                                                                    title="Delete message"
+                                                                >
+                                                                    <i className="fa-solid fa-trash-can text-[10px]"></i>
+                                                                </button>
+                                                            )}
+
+                                                            {!isMine && (
+                                                                <button
+                                                                    onClick={() => handleReportMessage(msg)}
+                                                                    className="hover:text-amber-600 transition-colors cursor-pointer"
+                                                                    title="Report message"
+                                                                >
+                                                                    <i className="fa-solid fa-flag text-[10px]"></i>
                                                                 </button>
                                                             )}
                                                         </div>
                                                     )}
-
-                                                    {/* Message Text */}
-                                                    {msg.message_text && (
-                                                        <p className={`whitespace-pre-wrap select-text ${msg.is_deleted ? "italic opacity-70" : ""}`}>
-                                                            {msg.is_deleted ? msg.message_text : renderMessageContent(msg.message_text, isMine)}
-                                                            {msg.is_edited && !msg.is_deleted && (
-                                                                <span className="ml-1.5 text-[9px] opacity-75">(edited)</span>
-                                                            )}
-                                                        </p>
-                                                    )}
-
-                                                    {/* Timestamp & Status */}
-                                                    <div className={`flex items-center justify-end gap-1.5 mt-1 text-[10px] ${
-                                                        isMine ? "text-white/80" : "text-slate-400"
-                                                    }`}>
-                                                        {msg.is_pinned && <i className="fa-solid fa-thumbtack text-[9px] text-amber-400"></i>}
-                                                        <span>{new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                                                        {isMine && <i className="fa-solid fa-check-double text-[9px]"></i>}
-                                                    </div>
                                                 </div>
-
-                                                {/* Reaction Pill List */}
-                                                {Object.keys(reactions).length > 0 && (
-                                                    <div className="flex items-center gap-1 flex-wrap pt-0.5">
-                                                        {Object.entries(reactions).map(([emoji, userIds]) => (
-                                                            <button
-                                                                key={emoji}
-                                                                onClick={() => handleReaction(msg.id, emoji)}
-                                                                className={`px-2 py-0.5 rounded-full text-xs border flex items-center gap-1 transition-all cursor-pointer ${
-                                                                    userIds.includes(user.id)
-                                                                        ? "bg-blue-50 border-blue-200 text-[#2878C7]"
-                                                                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                                                                }`}
-                                                            >
-                                                                <span>{emoji}</span>
-                                                                <span className="text-[10px] font-bold">{userIds.length}</span>
-                                                            </button>
-                                                        ))}
-                                                    </div>
-                                                )}
-
-                                                {/* Quick Emoji Reaction Buttons on Hover & Message Actions */}
-                                                {!msg.is_deleted && (
-                                                    <div className="flex items-center gap-1.5 opacity-0 group-hover/msg:opacity-100 transition-opacity text-slate-400 text-xs px-1">
-                                                        {["👍", "❤️", "👏", "🎉"].map(em => (
-                                                            <button
-                                                                key={em}
-                                                                onClick={() => handleReaction(msg.id, em)}
-                                                                className="hover:scale-125 transition-transform cursor-pointer"
-                                                            >
-                                                                {em}
-                                                            </button>
-                                                        ))}
-
-                                                        <span className="text-slate-200">|</span>
-
-                                                        {/* Pin Message */}
-                                                        <button
-                                                            onClick={() => handleTogglePinMessage(msg)}
-                                                            className="hover:text-amber-500 transition-colors cursor-pointer"
-                                                            title={msg.is_pinned ? "Unpin message" : "Pin message"}
-                                                        >
-                                                            <i className={`fa-solid fa-thumbtack ${msg.is_pinned ? "text-amber-500" : ""}`}></i>
-                                                        </button>
-
-                                                        {/* Edit Message (if author) */}
-                                                        {isMine && (
-                                                            <button
-                                                                onClick={() => handleEditMessage(msg)}
-                                                                className="hover:text-blue-500 transition-colors cursor-pointer"
-                                                                title="Edit message"
-                                                            >
-                                                                <i className="fa-solid fa-pencil text-[10px]"></i>
-                                                            </button>
-                                                        )}
-
-                                                        {/* Delete Message (if author or admin) */}
-                                                        {(isMine || isAdmin) && (
-                                                            <button
-                                                                onClick={() => handleDeleteMessage(msg)}
-                                                                className="hover:text-red-500 transition-colors cursor-pointer"
-                                                                title="Delete message"
-                                                            >
-                                                                <i className="fa-solid fa-trash-can text-[10px]"></i>
-                                                            </button>
-                                                        )}
-
-                                                        {/* Report Message */}
-                                                        {!isMine && (
-                                                            <button
-                                                                onClick={() => handleReportMessage(msg)}
-                                                                className="hover:text-amber-600 transition-colors cursor-pointer"
-                                                                title="Report message"
-                                                            >
-                                                                <i className="fa-solid fa-flag text-[10px]"></i>
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                )}
                                             </div>
-                                        </div>
-                                    );
-                                })
-                            )}
-                            <div ref={messagesEndRef} />
+                                        );
+                                    })
+                                )}
+                            </div>
                         </div>
 
                         {/* Composer / Input Area */}
                         <div className="p-4 bg-white border-t border-slate-200 shrink-0">
-                            {isLockedFromPosting ? (
+                            {isRemovedParticipant ? (
+                                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200/80 text-center text-xs text-amber-800 font-semibold flex items-center justify-center gap-2">
+                                    <i className="fa-solid fa-user-slash text-amber-600"></i>
+                                    <span>You were removed from this channel. Only historic messages prior to removal are visible.</span>
+                                </div>
+                            ) : isLockedFromPosting ? (
                                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-center text-xs text-slate-500 font-semibold flex items-center justify-center gap-2">
                                     <i className="fa-solid fa-lock text-slate-400"></i>
-                                    <span>Only administrators can send messages in this broadcast channel.</span>
+                                    <span>Only administrators can send messages in this channel.</span>
                                 </div>
                             ) : (
                                 <form onSubmit={handleSendMessage} className="space-y-2">
-                                    {/* Announcement Details (Title & Expiry) - Only shown when user toggles announcement */}
+                                    {/* Replying To Preview Bar */}
+                                    {replyingToMsg && (
+                                        <div className="px-3 py-2 bg-blue-50/70 rounded-xl border border-blue-200 flex items-center justify-between gap-2 text-xs">
+                                            <div className="min-w-0 flex items-center gap-2">
+                                                <i className="fa-solid fa-reply text-[#2878C7]"></i>
+                                                <div className="min-w-0">
+                                                    <span className="font-bold text-[#17365D] block text-[11px]">
+                                                        Replying to {replyingToMsg.sender_name || "Colleague"}
+                                                    </span>
+                                                    <span className="text-slate-500 truncate block max-w-md text-[11px]">
+                                                        {replyingToMsg.message_text || (replyingToMsg.file_name ? `📎 ${replyingToMsg.file_name}` : "Message")}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => setReplyingToMsg(null)}
+                                                className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+                                            >
+                                                <i className="fa-solid fa-xmark"></i>
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {/* Official Announcement Composer */}
                                     {isAnnouncementMode && (
-                                        <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200/80 space-y-2 animate-in fade-in">
+                                        <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200/80 space-y-2">
                                             <div className="flex items-center justify-between text-xs font-bold text-amber-900">
                                                 <span className="flex items-center gap-1.5">
                                                     <i className="fa-solid fa-bullhorn text-amber-600"></i>
@@ -1728,27 +2579,52 @@ export default function ChatPage() {
                                                 </span>
                                                 <button
                                                     type="button"
-                                                    onClick={() => { setIsAnnouncementMode(false); setAnnouncementTitle(""); setAnnouncementExpiry(""); }}
+                                                    onClick={() => {
+                                                        setIsAnnouncementMode(false);
+                                                        setAnnouncementTitle("");
+                                                        setAnnouncementPublishAt("");
+                                                        setAnnouncementExpiry("");
+                                                    }}
                                                     className="text-amber-600 hover:text-amber-800 text-[10px] cursor-pointer"
                                                 >
                                                     Cancel
                                                 </button>
                                             </div>
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                                                 <input
                                                     type="text"
                                                     value={announcementTitle}
                                                     onChange={(e) => setAnnouncementTitle(e.target.value)}
-                                                    placeholder="Announcement Headline / Title (required)..."
+                                                    placeholder="Headline / Title (required)..."
                                                     className="w-full px-3 py-1.5 rounded-lg border border-amber-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-amber-500"
                                                 />
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className="text-[10px] font-bold text-amber-800 shrink-0">Expiry Date:</span>
+                                                <select
+                                                    value={announcementPriority}
+                                                    onChange={(e) => setAnnouncementPriority(e.target.value)}
+                                                    className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                                                >
+                                                    <option value="COMPANY_UPDATE">Priority: Company Update</option>
+                                                    <option value="URGENT">Priority: Urgent</option>
+                                                    <option value="POLICY_CHANGE">Priority: Policy Change</option>
+                                                    <option value="NORMAL">Priority: Normal</option>
+                                                </select>
+                                                <div className="flex items-center gap-1">
+                                                    <span className="text-[10px] font-bold text-amber-800 shrink-0">Publish:</span>
+                                                    <input
+                                                        type="datetime-local"
+                                                        value={announcementPublishAt}
+                                                        onChange={(e) => setAnnouncementPublishAt(e.target.value)}
+                                                        className="w-full px-2 py-1 rounded-lg border border-amber-200 bg-white text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                                                        title="Optional scheduled publish time"
+                                                    />
+                                                </div>
+                                                <div className="flex items-center gap-1">
+                                                    <span className="text-[10px] font-bold text-amber-800 shrink-0">Expiry:</span>
                                                     <input
                                                         type="date"
                                                         value={announcementExpiry}
                                                         onChange={(e) => setAnnouncementExpiry(e.target.value)}
-                                                        className="w-full px-2.5 py-1 rounded-lg border border-amber-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                                                        className="w-full px-2 py-1 rounded-lg border border-amber-200 bg-white text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
                                                     />
                                                 </div>
                                             </div>
@@ -1770,6 +2646,28 @@ export default function ChatPage() {
                                         </div>
                                     )}
 
+                                    {/* Compact Markdown Formatting Mini-Bar */}
+                                    <div className="flex items-center justify-between gap-2 px-1">
+                                        <div className="flex items-center gap-1 text-[11px] text-slate-500">
+                                            <button type="button" onClick={() => applyMarkdownFormat("**", "**", "bold")} className="px-2 py-0.5 rounded hover:bg-slate-100 font-bold cursor-pointer" title="Bold (**text**)">B</button>
+                                            <button type="button" onClick={() => applyMarkdownFormat("*", "*", "italic")} className="px-2 py-0.5 rounded hover:bg-slate-100 italic font-serif cursor-pointer" title="Italic (*text*)">I</button>
+                                            <button type="button" onClick={() => applyMarkdownFormat("`", "`", "code")} className="px-2 py-0.5 rounded hover:bg-slate-100 font-mono cursor-pointer" title="Inline Code (`code`)">&lt;/&gt;</button>
+                                            <button type="button" onClick={() => applyMarkdownFormat("[", "](https://)", "link label")} className="px-2 py-0.5 rounded hover:bg-slate-100 cursor-pointer" title="Insert Link ([label](url))">
+                                                <i className="fa-solid fa-link text-[10px]"></i>
+                                            </button>
+                                        </div>
+                                        {isRecordingAudio && (
+                                            <button
+                                                type="button"
+                                                onClick={handleStopVoiceRecording}
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold animate-pulse cursor-pointer"
+                                            >
+                                                <span className="w-2 h-2 rounded-full bg-rose-600"></span>
+                                                <span>Recording 0:{String(recordingSeconds).padStart(2, "0")} &bull; Stop &amp; Attach</span>
+                                            </button>
+                                        )}
+                                    </div>
+
                                     {/* Text Input Row */}
                                     <div className="flex items-center gap-2">
                                         <input
@@ -1779,14 +2677,42 @@ export default function ChatPage() {
                                             className="hidden"
                                         />
 
-                                        <button
-                                            type="button"
-                                            onClick={() => fileInputRef.current?.click()}
-                                            className="p-2.5 rounded-xl text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 transition-colors cursor-pointer"
-                                            title="Attach File / Document"
-                                        >
-                                            <i className="fa-solid fa-paperclip text-sm"></i>
-                                        </button>
+                                        {canSendFiles && (
+                                            <button
+                                                type="button"
+                                                onClick={() => fileInputRef.current?.click()}
+                                                className="p-2.5 rounded-xl text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 transition-colors cursor-pointer"
+                                                title="Attach File / Document"
+                                            >
+                                                <i className="fa-solid fa-paperclip text-sm"></i>
+                                            </button>
+                                        )}
+
+                                        {canSendFiles && (
+                                            <button
+                                                type="button"
+                                                onClick={isRecordingAudio ? handleStopVoiceRecording : handleStartVoiceRecording}
+                                                className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
+                                                    isRecordingAudio ? "bg-rose-100 text-rose-700" : "text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                                }`}
+                                                title={isRecordingAudio ? "Stop voice note recording" : "Record voice note"}
+                                            >
+                                                <i className={`fa-solid ${isRecordingAudio ? "fa-stop" : "fa-microphone"} text-sm`}></i>
+                                            </button>
+                                        )}
+
+                                        {(isAdmin || activeConv?.user_role === "ADMIN" || activeConv?.type === "BROADCAST") && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsAnnouncementMode(!isAnnouncementMode)}
+                                                className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
+                                                    isAnnouncementMode ? "bg-amber-100 text-amber-700" : "text-slate-400 hover:text-amber-600 hover:bg-amber-50"
+                                                }`}
+                                                title="Make this an official announcement"
+                                            >
+                                                <i className="fa-solid fa-bullhorn text-sm"></i>
+                                            </button>
+                                        )}
 
                                         <button
                                             type="button"
@@ -1802,19 +2728,6 @@ export default function ChatPage() {
                                             <i className="fa-solid fa-book-open text-sm"></i>
                                         </button>
 
-                                        {(isAdmin || activeConv?.user_role === "ADMIN" || activeConv?.type === "BROADCAST") && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setIsAnnouncementMode(!isAnnouncementMode)}
-                                                className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
-                                                    isAnnouncementMode ? "bg-amber-100 text-amber-700" : "text-slate-400 hover:text-amber-600 hover:bg-amber-50"
-                                                }`}
-                                                title="Make this an official announcement with headline & acknowledgement"
-                                            >
-                                                <i className="fa-solid fa-bullhorn text-sm"></i>
-                                            </button>
-                                        )}
-
                                         {/* @Mention Trigger Button */}
                                         <button
                                             type="button"
@@ -1822,6 +2735,15 @@ export default function ChatPage() {
                                                 setMessageText(prev => prev + (prev.endsWith(" ") || prev === "" ? "@" : " @"));
                                                 setShowMentionDropdown(true);
                                                 setMentionQuery("");
+                                                setMentionSelectedIndex(0);
+                                                setTimeout(() => {
+                                                    if (textareaRef.current) {
+                                                        textareaRef.current.focus();
+                                                        const len = textareaRef.current.value.length;
+                                                        textareaRef.current.setSelectionRange(len, len);
+                                                        adjustTextareaHeight();
+                                                    }
+                                                }, 0);
                                             }}
                                             className="p-2.5 rounded-xl text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 transition-colors cursor-pointer"
                                             title="Mention a colleague (@)"
@@ -1856,28 +2778,39 @@ export default function ChatPage() {
                                         </div>
 
                                         <div className="relative flex-1">
-                                            {/* @Mention Autocomplete Dropdown */}
+                                            {/* @Mention Autocomplete Dropdown with Full Keyboard Navigation */}
                                             {showMentionDropdown && mentionCandidates.length > 0 && (
-                                                <div className="absolute bottom-full mb-2 left-0 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 animate-in fade-in zoom-in-95">
+                                                <div className="absolute bottom-full mb-2 left-0 w-80 bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 animate-in fade-in zoom-in-95">
                                                     <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 flex items-center justify-between">
-                                                        <span>Mention Colleague</span>
-                                                        <span className="text-slate-300">Click to tag</span>
+                                                        <span>Mention Colleague (↑↓ Enter/Tab)</span>
+                                                        <span className="text-slate-300">@{mentionQuery || "all"}</span>
                                                     </div>
-                                                    <div className="max-h-44 overflow-y-auto divide-y divide-slate-50">
-                                                        {mentionCandidates.map(c => (
+                                                    <div className="max-h-52 overflow-y-auto divide-y divide-slate-50">
+                                                        {mentionCandidates.map((c, idx) => (
                                                             <button
                                                                 key={c.id || c.user_id}
                                                                 type="button"
                                                                 onClick={() => handleSelectMention(c)}
-                                                                className="w-full px-2.5 py-1.5 text-left flex items-center gap-2.5 hover:bg-blue-50/70 rounded-xl transition-colors cursor-pointer"
+                                                                onMouseEnter={() => setMentionSelectedIndex(idx)}
+                                                                className={`w-full px-2.5 py-2 text-left flex items-center gap-2.5 rounded-xl transition-colors cursor-pointer ${
+                                                                    mentionSelectedIndex === idx
+                                                                        ? "bg-blue-50 border border-blue-200 text-[#0056cf]"
+                                                                        : "hover:bg-slate-50 text-slate-700"
+                                                                }`}
                                                             >
-                                                                <div className="w-7 h-7 rounded-lg bg-blue-50 text-[#2878C7] flex items-center justify-center font-bold text-xs shrink-0">
-                                                                    {(c.name || "U").charAt(0).toUpperCase()}
+                                                                <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
+                                                                    c.isSpecial ? "bg-purple-100 text-purple-700" : "bg-blue-50 text-[#2878C7]"
+                                                                }`}>
+                                                                    {c.isSpecial ? "@" : (c.name || "U").charAt(0).toUpperCase()}
                                                                 </div>
                                                                 <div className="min-w-0">
-                                                                    <span className="font-bold text-xs text-slate-800 block truncate">{c.name}</span>
+                                                                    <span className="font-bold text-xs text-slate-800 block truncate">
+                                                                        {c.isSpecial ? "@all" : c.name}
+                                                                    </span>
                                                                     <span className="text-[10px] text-slate-400 block truncate">
-                                                                        @{c.username || c.name.toLowerCase().replace(/\s+/g, '')} {c.department_name ? `• ${c.department_name}` : ""}
+                                                                        {c.isSpecial
+                                                                            ? "Notify everyone in this channel"
+                                                                            : `@${c.username || (c.name ? c.name.toLowerCase().replace(/\s+/g, "") : "")} ${c.department_name ? `• ${c.department_name}` : ""}`}
                                                                     </span>
                                                                 </div>
                                                             </button>
@@ -1892,6 +2825,29 @@ export default function ChatPage() {
                                                 value={messageText}
                                                 onChange={handleTextChange}
                                                 onKeyDown={(e) => {
+                                                    if (showMentionDropdown && mentionCandidates.length > 0) {
+                                                        if (e.key === "ArrowDown") {
+                                                            e.preventDefault();
+                                                            setMentionSelectedIndex(prev => (prev + 1) % mentionCandidates.length);
+                                                            return;
+                                                        }
+                                                        if (e.key === "ArrowUp") {
+                                                            e.preventDefault();
+                                                            setMentionSelectedIndex(prev => (prev - 1 + mentionCandidates.length) % mentionCandidates.length);
+                                                            return;
+                                                        }
+                                                        if (e.key === "Enter" || e.key === "Tab") {
+                                                            e.preventDefault();
+                                                            const sel = mentionCandidates[mentionSelectedIndex] || mentionCandidates[0];
+                                                            if (sel) handleSelectMention(sel);
+                                                            return;
+                                                        }
+                                                        if (e.key === "Escape") {
+                                                            e.preventDefault();
+                                                            setShowMentionDropdown(false);
+                                                            return;
+                                                        }
+                                                    }
                                                     if (e.key === "Enter" && !e.shiftKey) {
                                                         e.preventDefault();
                                                         handleSendMessage();
@@ -1944,42 +2900,50 @@ export default function ChatPage() {
                                     ? "Select an existing group channel on the left or create a new group channel to collaborate with team members."
                                     : filterCategory === "BROADCAST"
                                     ? "Select an announcement channel to view executive notices and department broadcasts."
-                                    : "Select a colleague or group channel from the left sidebar, or start a new direct conversation with staff from User Master."}
+                                    : "Select a colleague or group channel from the left sidebar, or start a new direct conversation."}
                             </p>
                         </div>
                         <div className="flex items-center gap-2 pt-1">
                             {filterCategory === "GROUP" ? (
-                                <button
-                                    onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
-                                    className="px-4 py-2.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center gap-2"
-                                >
-                                    <i className="fa-solid fa-plus text-xs"></i>
-                                    <span>Create Group Channel</span>
-                                </button>
-                            ) : filterCategory === "BROADCAST" ? (
-                                <button
-                                    onClick={() => { loadDirectoryUsers(); setIsBroadcastModalOpen(true); }}
-                                    className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md shadow-purple-500/20 transition-all cursor-pointer flex items-center gap-2"
-                                >
-                                    <i className="fa-solid fa-bullhorn text-xs"></i>
-                                    <span>New Broadcast</span>
-                                </button>
-                            ) : (
-                                <>
-                                    <button
-                                        onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
-                                        className="px-4 py-2.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center gap-2"
-                                    >
-                                        <i className="fa-solid fa-user-plus text-xs"></i>
-                                        <span>New Direct Chat</span>
-                                    </button>
+                                canCreateGroup && (
                                     <button
                                         onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
-                                        className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-200 transition-all cursor-pointer flex items-center gap-2"
+                                        className="px-4 py-2.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center gap-2"
                                     >
-                                        <i className="fa-solid fa-users text-xs"></i>
-                                        <span>Create Group</span>
+                                        <i className="fa-solid fa-plus text-xs"></i>
+                                        <span>Create Group Channel</span>
                                     </button>
+                                )
+                            ) : filterCategory === "BROADCAST" ? (
+                                canCreateBroadcast && (
+                                    <button
+                                        onClick={() => { loadDirectoryUsers(); setIsBroadcastModalOpen(true); }}
+                                        className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md shadow-purple-500/20 transition-all cursor-pointer flex items-center gap-2"
+                                    >
+                                        <i className="fa-solid fa-bullhorn text-xs"></i>
+                                        <span>New Broadcast</span>
+                                    </button>
+                                )
+                            ) : (
+                                <>
+                                    {canCreateDirect && (
+                                        <button
+                                            onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
+                                            className="px-4 py-2.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center gap-2"
+                                        >
+                                            <i className="fa-solid fa-user-plus text-xs"></i>
+                                            <span>New Direct Chat</span>
+                                        </button>
+                                    )}
+                                    {canCreateGroup && (
+                                        <button
+                                            onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
+                                            className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-200 transition-all cursor-pointer flex items-center gap-2"
+                                        >
+                                            <i className="fa-solid fa-users text-xs"></i>
+                                            <span>Create Group</span>
+                                        </button>
+                                    )}
                                 </>
                             )}
                         </div>
@@ -1987,86 +2951,177 @@ export default function ChatPage() {
                 )}
             </div>
 
-            {/* ── Right Collapsible Column: Channel Details & Shared Media ──── */}
+            {/* ── Right Collapsible Column: Channel Details, Members & Shared Files (CHAT-04 / CHAT-07) ── */}
             {showDetailsPanel && activeConv && (
-                <div className="w-80 bg-white border-l border-slate-200 flex flex-col shrink-0 animate-in slide-in-from-right-4 duration-200">
-                    <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-                        <h4 className="text-sm font-bold text-slate-800">Details & Shared Files</h4>
+                <div className="w-80 bg-white border-l border-slate-200 flex flex-col shrink-0 min-h-0 animate-in slide-in-from-right-4 duration-200">
+                    <div className="p-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+                        <h4 className="text-sm font-bold text-slate-800">Channel Details</h4>
                         <button
                             onClick={() => setShowDetailsPanel(false)}
-                            className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+                            className="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer"
                         >
                             <i className="fa-solid fa-xmark text-sm"></i>
                         </button>
                     </div>
 
-                    <div className="p-5 overflow-y-auto space-y-6 text-xs">
-                        {/* Summary Card */}
-                        <div className="text-center space-y-2">
-                            <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#2878C7] flex items-center justify-center font-bold text-xl mx-auto border border-blue-100">
-                                {activeDisplay.initial}
-                            </div>
-                            <h5 className="font-bold text-sm text-slate-900">{activeDisplay.name}</h5>
-                            <p className="text-slate-400">{activeConv.description || activeDisplay.subtitle}</p>
-                        </div>
+                    {/* Drawer Tabs */}
+                    <div className="px-4 pt-2 border-b border-slate-100 flex gap-3 text-[11px] font-bold shrink-0">
+                        {[
+                            { id: "INFO", label: "Overview" },
+                            ...(activeConv.type !== "DIRECT" ? [{ id: "MEMBERS", label: `Members (${channelParticipants.length})` }] : []),
+                            { id: "FILES", label: `Files (${messages.filter(m => m.file_url && !m.is_deleted).length})` }
+                        ].map(t => (
+                            <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => setDetailsTab(t.id)}
+                                className={`pb-2 border-b-2 transition-colors cursor-pointer ${
+                                    detailsTab === t.id
+                                        ? "border-[#2878C7] text-[#2878C7]"
+                                        : "border-transparent text-slate-400 hover:text-slate-600"
+                                }`}
+                            >
+                                {t.label}
+                            </button>
+                        ))}
+                    </div>
 
-                        {/* Channel Attributes */}
-                        <div className="space-y-2 pt-2 border-t border-slate-100">
-                            <div className="flex justify-between text-slate-600">
-                                <span>Channel Type:</span>
-                                <strong className="capitalize text-slate-800">{activeConv.type.toLowerCase()}</strong>
-                            </div>
-                            {activeConv.is_admin_only && (
-                                <div className="flex justify-between text-slate-600">
-                                    <span>Permissions:</span>
-                                    <strong className="text-amber-600">Admin-Only Posting</strong>
+                    <div className="p-5 overflow-y-auto space-y-5 text-xs flex-1">
+                        {/* TAB: OVERVIEW */}
+                        {detailsTab === "INFO" && (
+                            <>
+                                <div className="text-center space-y-2">
+                                    <div className="w-14 h-14 rounded-2xl bg-blue-50 text-[#2878C7] flex items-center justify-center font-bold text-xl mx-auto border border-blue-100">
+                                        {activeDisplay.initial}
+                                    </div>
+                                    <h5 className="font-bold text-sm text-slate-900">{activeDisplay.name}</h5>
+                                    <p className="text-slate-400">{activeConv.description || activeDisplay.subtitle}</p>
                                 </div>
-                            )}
-                            <div className="flex justify-between text-slate-600">
-                                <span>Created:</span>
-                                <strong className="text-slate-800">{new Date(activeConv.created_at).toLocaleDateString()}</strong>
-                            </div>
-                        </div>
 
-                        {/* Shared Files List */}
-                        <div className="pt-2 border-t border-slate-100 space-y-2">
-                            <h6 className="font-bold text-slate-700 uppercase tracking-wider text-[10px]">
-                                Shared Media & Files
-                            </h6>
-                            {messages.filter(m => m.file_url).length === 0 ? (
-                                <p className="text-slate-400 italic text-[11px]">No files shared in this channel yet.</p>
-                            ) : (
-                                <div className="space-y-2">
-                                    {messages.filter(m => m.file_url).map(f => (
-                                        <button
-                                            key={f.id}
-                                            type="button"
-                                            onClick={() => handleOpenFilePreview(f)}
-                                            className="w-full text-left p-2 rounded-xl border border-slate-200/80 hover:bg-slate-50 flex items-center justify-between gap-2.5 transition-colors cursor-pointer"
-                                        >
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                {isImageFile(f.file_name, f.file_mime) ? (
-                                                    <i className="fa-solid fa-image text-emerald-600 shrink-0"></i>
-                                                ) : isPdfFile(f.file_name, f.file_mime) ? (
-                                                    <i className="fa-solid fa-file-pdf text-rose-500 shrink-0"></i>
-                                                ) : (
-                                                    <i className="fa-solid fa-file-lines text-[#2878C7] shrink-0"></i>
-                                                )}
-                                                <span className="truncate font-semibold text-slate-700 text-xs">{f.file_name || "Document"}</span>
+                                <div className="space-y-2 pt-3 border-t border-slate-100">
+                                    <div className="flex justify-between text-slate-600">
+                                        <span>Channel Type:</span>
+                                        <strong className="capitalize text-slate-800">{activeConv.type.toLowerCase()}</strong>
+                                    </div>
+                                    {activeConv.target_department_name && (
+                                        <div className="flex justify-between text-slate-600">
+                                            <span>Department:</span>
+                                            <strong className="text-slate-800">{activeConv.target_department_name}</strong>
+                                        </div>
+                                    )}
+                                    {activeConv.project_name && (
+                                        <div className="flex justify-between text-slate-600">
+                                            <span>Linked Project:</span>
+                                            <strong className="text-[#2878C7]">{activeConv.project_name}</strong>
+                                        </div>
+                                    )}
+                                    <div className="flex justify-between text-slate-600">
+                                        <span>Created:</span>
+                                        <strong className="text-slate-800">{new Date(activeConv.created_at).toLocaleDateString()}</strong>
+                                    </div>
+                                </div>
+
+                                {/* User Conversation Controls (Pin & Mute) */}
+                                <div className="space-y-2 pt-3 border-t border-slate-100">
+                                    <h6 className="font-bold text-slate-700 uppercase tracking-wider text-[10px]">My Preferences</h6>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleToggleConvPreference(activeConv, "is_pinned")}
+                                        className="w-full p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 flex items-center justify-between cursor-pointer"
+                                    >
+                                        <span className="font-semibold text-slate-700 flex items-center gap-2">
+                                            <i className="fa-solid fa-thumbtack text-amber-500"></i> Pin Conversation
+                                        </span>
+                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${activeConv.is_pinned ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-500"}`}>
+                                            {activeConv.is_pinned ? "Pinned" : "Off"}
+                                        </span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleToggleConvPreference(activeConv, "is_muted")}
+                                        className="w-full p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 flex items-center justify-between cursor-pointer"
+                                    >
+                                        <span className="font-semibold text-slate-700 flex items-center gap-2">
+                                            <i className="fa-solid fa-bell-slash text-slate-500"></i> Mute Notifications
+                                        </span>
+                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${activeConv.is_muted ? "bg-slate-800 text-white" : "bg-slate-100 text-slate-500"}`}>
+                                            {activeConv.is_muted ? "Muted" : "Off"}
+                                        </span>
+                                    </button>
+                                </div>
+
+                                {/* Admin Channel Governance Settings (CHAT-04) */}
+                                {activeConv.type !== "DIRECT" && (isAdmin || activeConv.user_role === "ADMIN" || activeConv.created_by === user.id) && (
+                                    <div className="space-y-2.5 pt-3 border-t border-slate-100">
+                                        <h6 className="font-bold text-slate-700 uppercase tracking-wider text-[10px]">
+                                            Channel Governance (Admin)
+                                        </h6>
+
+                                        <label className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+                                            <div>
+                                                <span className="font-bold text-slate-800 block text-xs">Admin-Only Posting</span>
+                                                <span className="text-[10px] text-slate-400">Only group admins can send messages</span>
                                             </div>
-                                            <span className="text-[10px] text-blue-600 font-bold shrink-0">Preview</span>
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
+                                            <input
+                                                type="checkbox"
+                                                checked={Boolean(activeConv.is_admin_only)}
+                                                disabled={activeConv.type === "BROADCAST"}
+                                                onChange={(e) => handleUpdateChannelGovernance({ is_admin_only: e.target.checked })}
+                                                className="w-4 h-4 rounded text-[#2878C7] border-slate-300"
+                                            />
+                                        </label>
 
-                        {/* Channel Members Section (for Group & Broadcast Channels) */}
-                        {activeConv.type !== "DIRECT" && (
-                            <div className="pt-2 border-t border-slate-100 space-y-3">
+                                        <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1">
+                                            <span className="font-bold text-slate-800 block text-xs">Removed Member History</span>
+                                            <select
+                                                value={activeConv.historic_access_on_remove || "VISIBLE"}
+                                                onChange={(e) => handleUpdateChannelGovernance({ historic_access_on_remove: e.target.value })}
+                                                className="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-medium"
+                                            >
+                                                <option value="VISIBLE">Keep pre-removal history readable</option>
+                                                <option value="HIDDEN">Hide all historic messages on removal</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Compliance History Export (Enabled via allow_chat_export policy) */}
+                                {myChatPermissions?.allow_chat_export && (
+                                    <div className="space-y-2 pt-3 border-t border-slate-100">
+                                        <h6 className="font-bold text-slate-700 uppercase tracking-wider text-[10px]">
+                                            Compliance Export
+                                        </h6>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <button
+                                                type="button"
+                                                disabled={exportingChat}
+                                                onClick={() => handleExportConversation("csv")}
+                                                className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                            >
+                                                <i className="fa-solid fa-file-csv text-emerald-600"></i>
+                                                <span>Export CSV</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={exportingChat}
+                                                onClick={() => handleExportConversation("json")}
+                                                className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                            >
+                                                <i className="fa-solid fa-file-code text-[#0056cf]"></i>
+                                                <span>Export JSON</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            </>
+                        )}
+
+                        {/* TAB: MEMBERS */}
+                        {detailsTab === "MEMBERS" && activeConv.type !== "DIRECT" && (
+                            <div className="space-y-3">
                                 <div className="flex items-center justify-between">
                                     <h6 className="font-bold text-slate-700 uppercase tracking-wider text-[10px]">
-                                        Channel Members ({channelParticipants.length})
+                                        Participants ({channelParticipants.length})
                                     </h6>
                                     {(isAdmin || activeConv.user_role === "ADMIN" || activeConv.created_by === user.id) && (
                                         <button
@@ -2080,12 +3135,8 @@ export default function ChatPage() {
                                     )}
                                 </div>
 
-                                {/* Add Member Drawer */}
                                 {isAddMemberOpen && (
                                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                                        <label className="text-[10px] font-bold text-slate-600 block">
-                                            Select Colleague to Add
-                                        </label>
                                         <select
                                             value={selectedNewMemberId}
                                             onChange={(e) => setSelectedNewMemberId(e.target.value)}
@@ -2101,7 +3152,7 @@ export default function ChatPage() {
                                                 ))
                                             }
                                         </select>
-                                        <div className="flex justify-end gap-1.5 pt-1">
+                                        <div className="flex justify-end gap-1.5">
                                             <button
                                                 type="button"
                                                 onClick={() => { setIsAddMemberOpen(false); setSelectedNewMemberId(""); }}
@@ -2113,7 +3164,7 @@ export default function ChatPage() {
                                                 type="button"
                                                 onClick={handleAddMember}
                                                 disabled={!selectedNewMemberId}
-                                                className="px-3 py-1 rounded-lg bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-[10px] transition-all disabled:opacity-50 cursor-pointer"
+                                                className="px-3 py-1 rounded-lg bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-[10px] disabled:opacity-50 cursor-pointer"
                                             >
                                                 Add Member
                                             </button>
@@ -2121,35 +3172,27 @@ export default function ChatPage() {
                                     </div>
                                 )}
 
-                                {/* Participants List */}
                                 {loadingParticipants ? (
                                     <div className="py-4 text-center text-slate-400 text-xs">
                                         <i className="fa-solid fa-spinner fa-spin mr-1"></i> Loading members...
                                     </div>
-                                ) : channelParticipants.length === 0 ? (
-                                    <p className="text-slate-400 italic text-[11px]">No participants found.</p>
                                 ) : (
-                                    <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                                    <div className="space-y-1.5">
                                         {channelParticipants.map(p => {
-                                            const canRemove = (isAdmin || activeConv.user_role === "ADMIN" || activeConv.created_by === user.id) && p.user_id !== user.id;
+                                            const canManageMembers = (isAdmin || activeConv.user_role === "ADMIN" || activeConv.created_by === user.id) && p.user_id !== user.id;
                                             return (
                                                 <div
                                                     key={p.user_id}
-                                                    className="flex items-center justify-between p-1.5 rounded-xl hover:bg-slate-50 border border-transparent hover:border-slate-100 transition-colors"
+                                                    className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 border border-slate-100 transition-colors"
                                                 >
                                                     <div className="flex items-center gap-2 min-w-0">
                                                         <div className="w-7 h-7 rounded-lg bg-blue-50 text-[#2878C7] flex items-center justify-center font-bold text-[11px] shrink-0">
                                                             {p.name ? p.name.charAt(0).toUpperCase() : "U"}
                                                         </div>
                                                         <div className="min-w-0">
-                                                            <div className="flex items-center gap-1.5">
-                                                                <span className="font-semibold text-slate-800 text-xs truncate max-w-[120px]">
-                                                                    {p.name}
-                                                                </span>
-                                                                {p.user_id === user.id && (
-                                                                    <span className="text-[9px] font-bold text-slate-400">(You)</span>
-                                                                )}
-                                                            </div>
+                                                            <span className="font-semibold text-slate-800 text-xs block truncate max-w-[110px]">
+                                                                {p.name} {p.user_id === user.id ? "(You)" : ""}
+                                                            </span>
                                                             <span className="text-[10px] text-slate-400 block truncate">
                                                                 {p.department_name || p.role}
                                                             </span>
@@ -2157,14 +3200,28 @@ export default function ChatPage() {
                                                     </div>
 
                                                     <div className="flex items-center gap-1 shrink-0">
-                                                        <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                                                            p.role === "ADMIN"
-                                                                ? "bg-amber-50 text-amber-700 border border-amber-200"
-                                                                : "bg-slate-100 text-slate-600"
-                                                        }`}>
-                                                            {p.role}
-                                                        </span>
-                                                        {canRemove && (
+                                                        {canManageMembers ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleToggleParticipantRole(p)}
+                                                                className={`px-1.5 py-0.5 rounded text-[9px] font-bold cursor-pointer ${
+                                                                    p.role === "ADMIN"
+                                                                        ? "bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100"
+                                                                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                                                }`}
+                                                                title="Click to toggle Admin/Member role"
+                                                            >
+                                                                {p.role}
+                                                            </button>
+                                                        ) : (
+                                                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                                                p.role === "ADMIN" ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-slate-100 text-slate-600"
+                                                            }`}>
+                                                                {p.role}
+                                                            </span>
+                                                        )}
+
+                                                        {canManageMembers && (
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleRemoveMember(p.user_id, p.name)}
@@ -2182,13 +3239,71 @@ export default function ChatPage() {
                                 )}
                             </div>
                         )}
+
+                        {/* TAB: SHARED FILES & MEDIA (CHAT-07) */}
+                        {detailsTab === "FILES" && (
+                            <div className="space-y-3">
+                                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-[11px] font-bold">
+                                    {[
+                                        { id: "ALL", label: "All" },
+                                        { id: "MEDIA", label: "Media" },
+                                        { id: "DOCS", label: "Documents" }
+                                    ].map(ft => (
+                                        <button
+                                            key={ft.id}
+                                            type="button"
+                                            onClick={() => setFilesFilter(ft.id)}
+                                            className={`flex-1 py-1 rounded-lg cursor-pointer transition-colors ${
+                                                filesFilter === ft.id ? "bg-white text-[#17365D] shadow-2xs" : "text-slate-500"
+                                            }`}
+                                        >
+                                            {ft.label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <input
+                                    type="text"
+                                    value={filesSearchQuery}
+                                    onChange={(e) => setFilesSearchQuery(e.target.value)}
+                                    placeholder="Search shared files..."
+                                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs focus:outline-none focus:ring-1 focus:ring-[#2878C7]"
+                                />
+
+                                {filteredSharedFiles.length === 0 ? (
+                                    <p className="text-slate-400 italic text-[11px] py-4 text-center">No matching files shared in this channel.</p>
+                                ) : (
+                                    <div className="space-y-2">
+                                        {filteredSharedFiles.map(f => (
+                                            <button
+                                                key={f.id}
+                                                type="button"
+                                                onClick={() => handleOpenFilePreview(f)}
+                                                className="w-full text-left p-2.5 rounded-xl border border-slate-200/80 hover:bg-slate-50 flex items-center justify-between gap-2.5 transition-colors cursor-pointer"
+                                            >
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <i className={`${getFileIcon(f.file_name)} shrink-0`}></i>
+                                                    <div className="min-w-0">
+                                                        <span className="truncate font-semibold text-slate-700 text-xs block">{f.file_name || "Document"}</span>
+                                                        <span className="text-[10px] text-slate-400">
+                                                            {f.sender_name} • {new Date(f.created_at).toLocaleDateString()}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                <span className="text-[10px] text-blue-600 font-bold shrink-0">Preview</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
 
             {/* ── Right Collapsible Column: Knowledge Base Search & Suggestions ── */}
             {showKbPanel && activeConv && (
-                <div className="w-88 border-l border-slate-200 shrink-0 animate-in slide-in-from-right-4 duration-200">
+                <div className="w-88 border-l border-slate-200 shrink-0 min-h-0 animate-in slide-in-from-right-4 duration-200">
                     <KbSearchSuggestPanel
                         mode="chat"
                         contextText={kbContextText}
@@ -2199,7 +3314,43 @@ export default function ChatPage() {
                 </div>
             )}
 
-            {/* ── Modal: New Direct Message (User Master Directory) ─────────── */}
+            {/* ── Modal: Announcement Acknowledgements Audit ─────────────── */}
+            {ackAuditModal.open && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+                        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-amber-50/60">
+                            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                                <i className="fa-solid fa-clipboard-check text-amber-600"></i>
+                                <span>{ackAuditModal.title}</span>
+                            </h3>
+                            <button onClick={() => setAckAuditModal({ open: false, title: "", list: [], loading: false })} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                                <i className="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+                        <div className="p-4 max-h-80 overflow-y-auto divide-y divide-slate-100 text-xs">
+                            {ackAuditModal.loading ? (
+                                <div className="py-8 text-center text-slate-400">Loading acknowledgements...</div>
+                            ) : ackAuditModal.list.length === 0 ? (
+                                <div className="py-8 text-center text-slate-400">No acknowledgements recorded yet.</div>
+                            ) : (
+                                ackAuditModal.list.map(a => (
+                                    <div key={a.user_id} className="py-2 flex items-center justify-between">
+                                        <div>
+                                            <span className="font-bold text-slate-800 block">{a.name}</span>
+                                            <span className="text-[10px] text-slate-400">{a.department_name || a.email}</span>
+                                        </div>
+                                        <span className="text-[10px] text-emerald-700 font-semibold">
+                                            ✓ {new Date(a.acknowledged_at).toLocaleString()}
+                                        </span>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ── Modal: New Direct Message ─────────── */}
             {isDirectModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95">
@@ -2208,14 +3359,14 @@ export default function ChatPage() {
                                 <i className="fa-solid fa-user-plus text-[#2878C7]"></i>
                                 <h3 className="text-sm font-bold text-slate-900">Direct Chat with Colleague</h3>
                             </div>
-                            <button onClick={() => setIsDirectModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                            <button onClick={() => setIsDirectModalOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
                                 <i className="fa-solid fa-xmark"></i>
                             </button>
                         </div>
 
                         <div className="p-4 max-h-96 overflow-y-auto space-y-2">
                             <p className="text-xs text-slate-500 mb-3">
-                                Select any colleague created in <strong>User Master</strong> to start a real-time conversation:
+                                Select any authorized colleague from <strong>User Master</strong> to start a real-time conversation:
                             </p>
 
                             {loadingUsers ? (
@@ -2223,7 +3374,7 @@ export default function ChatPage() {
                                     <i className="fa-solid fa-spinner fa-spin mr-1"></i> Loading users...
                                 </div>
                             ) : availableUsers.length === 0 ? (
-                                <p className="text-xs text-slate-400 italic text-center py-4">No other active users found.</p>
+                                <p className="text-xs text-slate-400 italic text-center py-4">No authorized colleagues available.</p>
                             ) : (
                                 availableUsers.map(u => (
                                     <div
@@ -2232,8 +3383,11 @@ export default function ChatPage() {
                                         className="p-3 rounded-xl border border-slate-200/70 hover:border-blue-300 hover:bg-blue-50/50 flex items-center justify-between cursor-pointer transition-all"
                                     >
                                         <div className="flex items-center gap-2.5">
-                                            <div className="w-9 h-9 rounded-xl bg-blue-100 text-[#2878C7] flex items-center justify-center font-bold text-xs">
+                                            <div className="w-9 h-9 rounded-xl bg-blue-100 text-[#2878C7] flex items-center justify-center font-bold text-xs relative">
                                                 {u.name ? u.name.charAt(0).toUpperCase() : "U"}
+                                                {presenceEnabled && onlineUserIds.includes(Number(u.id)) && (
+                                                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white"></span>
+                                                )}
                                             </div>
                                             <div>
                                                 <span className="text-xs font-bold text-slate-800 block">{u.name}</span>
@@ -2254,21 +3408,21 @@ export default function ChatPage() {
                 </div>
             )}
 
-            {/* ── Modal: New Group Channel ───────────────────────────────────── */}
+            {/* ── Modal: New Group / Department / Project Channel (CHAT-03) ───────────────────────────────────── */}
             {isGroupModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-                    <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 my-6">
                         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-emerald-50/50">
                             <div className="flex items-center gap-2">
                                 <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-sm font-bold">
                                     <i className="fa-solid fa-users"></i>
                                 </div>
                                 <div>
-                                    <h3 className="text-sm font-bold text-slate-900">Create New Group Channel</h3>
-                                    <p className="text-[11px] text-slate-400">Collaborate with multiple colleagues from User Master</p>
+                                    <h3 className="text-sm font-bold text-slate-900">Create Group / Team Channel</h3>
+                                    <p className="text-[11px] text-slate-400">Link to departments or projects and configure posting rules</p>
                                 </div>
                             </div>
-                            <button onClick={() => setIsGroupModalOpen(false)} className="text-slate-400 hover:text-slate-600 p-1">
+                            <button onClick={() => setIsGroupModalOpen(false)} className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer">
                                 <i className="fa-solid fa-xmark text-lg"></i>
                             </button>
                         </div>
@@ -2276,16 +3430,49 @@ export default function ChatPage() {
                         <form onSubmit={handleCreateGroup} className="p-6 space-y-4">
                             <div>
                                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                                    Group Channel Name <span className="text-red-500">*</span>
+                                    Channel Name <span className="text-red-500">*</span>
                                 </label>
                                 <input
                                     type="text"
                                     required
                                     value={groupForm.title}
                                     onChange={(e) => setGroupForm({ ...groupForm, title: e.target.value })}
-                                    placeholder="e.g. Frontend Engineering, Product Strategy, Marketing"
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                    placeholder="e.g. Frontend Engineering, Q4 Launch Project"
+                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
                                 />
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                                        Department Channel (Optional)
+                                    </label>
+                                    <select
+                                        value={groupForm.targetDepartmentId}
+                                        onChange={(e) => setGroupForm({ ...groupForm, targetDepartmentId: e.target.value })}
+                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                    >
+                                        <option value="">General Group</option>
+                                        {departments.map(d => (
+                                            <option key={d.id} value={d.id}>{d.department_name}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                                        Link to Project (Optional)
+                                    </label>
+                                    <select
+                                        value={groupForm.projectId}
+                                        onChange={(e) => setGroupForm({ ...groupForm, projectId: e.target.value })}
+                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                    >
+                                        <option value="">None</option>
+                                        {projects.map(p => (
+                                            <option key={p.id} value={p.id}>{p.name || p.title}</option>
+                                        ))}
+                                    </select>
+                                </div>
                             </div>
 
                             <div>
@@ -2296,15 +3483,42 @@ export default function ChatPage() {
                                     rows={2}
                                     value={groupForm.description}
                                     onChange={(e) => setGroupForm({ ...groupForm, description: e.target.value })}
-                                    placeholder="Brief outline of this group's goals or work..."
-                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:ring-2 focus:ring-[#2878C7] focus:outline-none resize-none"
+                                    placeholder="Brief outline of this group's goals..."
+                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#2878C7] focus:outline-none resize-none"
                                 />
+                            </div>
+
+                            {/* Admin-Only Posting Rule + Historic Access */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <label className="flex items-center justify-between p-2.5 rounded-xl border border-amber-200 bg-amber-50/50 text-xs cursor-pointer">
+                                    <div>
+                                        <span className="font-bold text-amber-900 block">Only Admins Can Send</span>
+                                        <span className="text-[10px] text-amber-700">Members can read & react only</span>
+                                    </div>
+                                    <input
+                                        type="checkbox"
+                                        checked={groupForm.isAdminOnly}
+                                        onChange={(e) => setGroupForm({ ...groupForm, isAdminOnly: e.target.checked })}
+                                        className="w-4 h-4 rounded text-[#2878C7] border-amber-300"
+                                    />
+                                </label>
+                                <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/60">
+                                    <span className="font-bold text-slate-700 block text-[11px] mb-0.5">Removed Member History</span>
+                                    <select
+                                        value={groupForm.historicAccessOnRemove}
+                                        onChange={(e) => setGroupForm({ ...groupForm, historicAccessOnRemove: e.target.value })}
+                                        className="w-full text-[11px] bg-white border border-slate-300 rounded-lg px-2 py-1"
+                                    >
+                                        <option value="VISIBLE">Keep pre-removal visible</option>
+                                        <option value="HIDDEN">Hide all on removal</option>
+                                    </select>
+                                </div>
                             </div>
 
                             <div>
                                 <div className="flex items-center justify-between mb-1.5">
                                     <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                                        Select Members from User Master
+                                        Select Members
                                     </label>
                                     <span className="text-[11px] font-bold text-[#2878C7] bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200">
                                         {groupForm.memberIds.length} Selected
@@ -2322,7 +3536,7 @@ export default function ChatPage() {
                                     />
                                 </div>
 
-                                <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl p-2 space-y-1 divide-y divide-slate-100">
+                                <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-xl p-2 space-y-1 divide-y divide-slate-100">
                                     {availableUsers
                                         .filter(u => !memberSearchQuery || u.name.toLowerCase().includes(memberSearchQuery.toLowerCase()) || (u.department_name && u.department_name.toLowerCase().includes(memberSearchQuery.toLowerCase())))
                                         .map(u => (
@@ -2358,20 +3572,16 @@ export default function ChatPage() {
                                 <button
                                     type="button"
                                     onClick={() => setIsGroupModalOpen(false)}
-                                    className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer"
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={creatingChannel || !groupForm.title.trim()}
-                                    className="px-5 py-2.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                                    className="px-5 py-2 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
                                 >
-                                    {creatingChannel ? (
-                                        <i className="fa-solid fa-spinner fa-spin text-xs"></i>
-                                    ) : (
-                                        <i className="fa-solid fa-check text-xs"></i>
-                                    )}
+                                    {creatingChannel ? <i className="fa-solid fa-spinner fa-spin text-xs"></i> : <i className="fa-solid fa-check text-xs"></i>}
                                     <span>Create Group Channel</span>
                                 </button>
                             </div>
@@ -2389,7 +3599,7 @@ export default function ChatPage() {
                                 <i className="fa-solid fa-bullhorn text-purple-600"></i>
                                 <h3 className="text-sm font-bold text-slate-900">New Broadcast Announcement Channel</h3>
                             </div>
-                            <button onClick={() => setIsBroadcastModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                            <button onClick={() => setIsBroadcastModalOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
                                 <i className="fa-solid fa-xmark"></i>
                             </button>
                         </div>
@@ -2449,7 +3659,7 @@ export default function ChatPage() {
                                     <span>Server-Enforced Broadcast Rule:</span>
                                 </div>
                                 <p className="text-[11px] text-purple-800 leading-relaxed">
-                                    All targeted employees will receive messages, but only designated administrators can broadcast.
+                                    All targeted employees receive announcements, while only designated administrators can publish.
                                 </p>
                             </div>
 
@@ -2457,14 +3667,14 @@ export default function ChatPage() {
                                 <button
                                     type="button"
                                     onClick={() => setIsBroadcastModalOpen(false)}
-                                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold"
+                                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={creatingChannel}
-                                    className="px-5 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold shadow-md hover:bg-purple-700"
+                                    className="px-5 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold shadow-md hover:bg-purple-700 cursor-pointer"
                                 >
                                     {creatingChannel ? "Launching..." : "Launch Broadcast Channel"}
                                 </button>
@@ -2474,11 +3684,117 @@ export default function ChatPage() {
                 </div>
             )}
 
-            {/* ── Modal: In-App Full Feature Document & Media Viewer ───────────── */}
+            {/* ── Modal: Convert Chat Message to Task ─────────────────────── */}
+            {taskModal.open && (
+                <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95">
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                            <h3 className="font-extrabold text-[#17365D] flex items-center gap-2 text-sm">
+                                <i className="fa-solid fa-list-check text-emerald-600"></i>
+                                <span>Convert Message to Task</span>
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={() => setTaskModal(prev => ({ ...prev, open: false }))}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                                <i className="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSubmitConvertToTask} className="p-6 space-y-4">
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1">Task Title *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={taskModal.title}
+                                    onChange={(e) => setTaskModal(prev => ({ ...prev, title: e.target.value }))}
+                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1">Description</label>
+                                <textarea
+                                    rows="3"
+                                    value={taskModal.description}
+                                    onChange={(e) => setTaskModal(prev => ({ ...prev, description: e.target.value }))}
+                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#2878C7] focus:outline-none resize-none"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1">Priority</label>
+                                    <select
+                                        value={taskModal.priority}
+                                        onChange={(e) => setTaskModal(prev => ({ ...prev, priority: e.target.value }))}
+                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                    >
+                                        <option value="low">Low</option>
+                                        <option value="medium">Medium</option>
+                                        <option value="high">High</option>
+                                        <option value="urgent">Urgent</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1">Project</label>
+                                    <select
+                                        value={taskModal.project_id}
+                                        onChange={(e) => setTaskModal(prev => ({ ...prev, project_id: e.target.value }))}
+                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                    >
+                                        <option value="">Standalone Task</option>
+                                        {projects.map(p => (
+                                            <option key={p.id} value={p.id}>{p.name}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1">Assignee</label>
+                                <select
+                                    value={taskModal.assignee_id}
+                                    onChange={(e) => setTaskModal(prev => ({ ...prev, assignee_id: e.target.value }))}
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                >
+                                    <option value="">Unassigned</option>
+                                    {availableUsers.map(u => (
+                                        <option key={u.id} value={u.id}>{u.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div className="pt-3 flex justify-end gap-2 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => setTaskModal(prev => ({ ...prev, open: false }))}
+                                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={taskModal.submitting}
+                                    className="px-5 py-2 rounded-xl bg-[#0056cf] text-white text-xs font-bold shadow-md hover:bg-blue-700 cursor-pointer disabled:opacity-50"
+                                >
+                                    {taskModal.submitting ? "Creating..." : "Create Task"}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* ── Modal: In-App Secure Document & Media Viewer ───────────── */}
             {previewFile && (
                 <FilePreviewModal
                     file={previewFile}
                     canDownload={canDownloadFiles}
+                    watermarkEnabled={watermarkEnabled}
+                    watermarkProps={watermarkProps}
                     onClose={() => setPreviewFile(null)}
                 />
             )}
