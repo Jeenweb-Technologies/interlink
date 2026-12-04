@@ -1,5 +1,4 @@
 const crypto = require("crypto");
-const bcrypt = require("bcryptjs");
 const db = require("../config/db.js");
 const { createAuditLog } = require("../models/auditLogModel.js");
 const { notifyUser } = require("../models/notificationModel.js");
@@ -14,6 +13,7 @@ const {
 } = require("../services/docPermissionService.js");
 const { recordDocAuditEvent } = require("../services/docAuditService.js");
 const { evaluateDlpForAction } = require("../services/docDlpService.js");
+const { syncModuleSubmissionToWorkflow } = require("../services/workflowAdapters.js");
 
 const getCtx = async (req) => {
     const organizationId = Number(req.user?.organization_id || req.user?.tenant_id || 1);
@@ -461,8 +461,7 @@ exports.getDocumentShareLinksHandler = async (req, res) => {
 
         const [links] = await db.execute(
             `SELECT id, document_id, link_type, is_public_enabled, recipient_email, require_otp_mfa,
-                    (password_hash IS NOT NULL) AS has_password, allow_download, expires_at,
-                    max_views, view_count, revoked_at, created_at
+                    allow_download, expires_at, view_count, revoked_at, created_at
              FROM doc_share_links
              WHERE organization_id = ? AND company_id = ? AND document_id = ?
              ORDER BY created_at DESC`,
@@ -572,7 +571,6 @@ exports.createDocumentShareLinkHandler = async (req, res) => {
         const expiresAt =
             req.body.expiresAt ||
             new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19).replace("T", " ");
-        const passwordHash = req.body.password ? await bcrypt.hash(String(req.body.password), 10) : null;
 
         const rawToken = crypto.randomBytes(24).toString("hex");
         const tokenHash = hashToken(rawToken);
@@ -580,8 +578,8 @@ exports.createDocumentShareLinkHandler = async (req, res) => {
         const [resIns] = await db.execute(
             `INSERT INTO doc_share_links
                 (organization_id, company_id, document_id, token_hash, link_type, is_public_enabled,
-                 recipient_email, require_otp_mfa, password_hash, allow_download, expires_at, max_views, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 recipient_email, require_otp_mfa, allow_download, expires_at, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 ctx.organizationId,
                 ctx.companyId,
@@ -591,10 +589,8 @@ exports.createDocumentShareLinkHandler = async (req, res) => {
                 requestedPublic ? 1 : 0,
                 req.body.recipientEmail ? String(req.body.recipientEmail).trim() : null,
                 requireOtpMfa ? 1 : 0,
-                passwordHash,
                 allowDownload ? 1 : 0,
                 expiresAt,
-                req.body.maxViews ? Number(req.body.maxViews) : null,
                 ctx.userId
             ]
         );
@@ -697,21 +693,11 @@ exports.accessSharedLinkHandler = async (req, res) => {
         if (link.expires_at && new Date(link.expires_at) < new Date()) {
             return res.status(403).json({ success: false, message: "This share link has expired." });
         }
-        if (link.max_views && link.view_count >= link.max_views) {
-            return res.status(403).json({ success: false, message: "This share link reached its maximum view limit." });
-        }
         if (Number(link.organization_id) !== ctx.organizationId) {
             return res.status(403).json({ success: false, message: "Cross-tenant link access denied." });
         }
         if (link.recipient_email && ctx.email && link.recipient_email.toLowerCase() !== ctx.email.toLowerCase() && !ctx.isPrivileged) {
             return res.status(403).json({ success: false, message: "This share link is restricted to the designated recipient email." });
-        }
-        if (link.password_hash) {
-            const pass = String(req.body?.password || "");
-            const ok = pass ? await bcrypt.compare(pass, link.password_hash) : false;
-            if (!ok) {
-                return res.status(401).json({ success: false, code: "SHARE_PASSWORD_REQUIRED", message: "Share link password required." });
-            }
         }
         if (link.require_otp_mfa && !ctx.isPrivileged) {
             const verified = await hasVerifiedMfaForDocument({
@@ -797,6 +783,16 @@ exports.submitAccessRequestHandler = async (req, res) => {
             source_id: documentId,
             deep_link: "/documents/access-requests"
         }).catch(() => {});
+
+        await syncModuleSubmissionToWorkflow({
+            organizationId: ctx.organizationId,
+            companyId: ctx.companyId,
+            processType: "ACCESS_REQUEST",
+            sourceEntityId: resIns.insertId,
+            triggerEvent: "ON_SUBMIT",
+            io,
+            deviceId: ctx.deviceId
+        });
 
         return res.status(201).json({
             success: true,

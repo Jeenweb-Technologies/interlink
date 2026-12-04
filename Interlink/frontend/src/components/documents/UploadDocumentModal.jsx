@@ -114,7 +114,7 @@ export default function UploadDocumentModal({
                 setRejectedFiles(data.rejected);
             }
             if (data.uploaded?.length) {
-                toast.success(`${data.uploaded.length} document(s) encrypted into private vault.`);
+                toast.success(`${data.uploaded.length} document(s) uploaded into private vault.`);
                 onUploaded?.(data);
                 if (!data.rejected?.length) {
                     setFiles([]);

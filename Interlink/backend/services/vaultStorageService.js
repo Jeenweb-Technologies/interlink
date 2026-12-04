@@ -24,16 +24,6 @@ ensureDirSync(vaultRoot);
 ensureDirSync(tempUploadDir);
 
 /**
- * Derive a 32-byte AES-256 key if EDMS_ENCRYPTION_KEY is configured.
- * If absent in local dev, files are still isolated in the private vault with SHA-256 verification.
- */
-const getEncryptionKey = () => {
-    const raw = process.env.EDMS_ENCRYPTION_KEY;
-    if (!raw) return null;
-    return crypto.createHash("sha256").update(String(raw)).digest();
-};
-
-/**
  * Compute SHA-256 checksum of a file on disk.
  */
 const computeFileSha256 = (filePath) => {
@@ -63,7 +53,6 @@ const resolveVaultPath = (storageKey) => {
 
 /**
  * Move a temporary uploaded file into the isolated tenant/company vault.
- * Encrypts with AES-256-GCM when EDMS_ENCRYPTION_KEY is configured.
  */
 const storeTempFileInVault = async ({ tempFilePath, organizationId, companyId }) => {
     const orgSeg = String(Number(organizationId) || 1);
@@ -76,69 +65,20 @@ const storeTempFileInVault = async ({ tempFilePath, organizationId, companyId })
 
     const sha256Hash = await computeFileSha256(tempFilePath);
     const stat = await fsp.stat(tempFilePath);
-    const encKey = getEncryptionKey();
-
-    if (encKey) {
-        const iv = crypto.randomBytes(12);
-        const cipher = crypto.createCipheriv("aes-256-gcm", encKey, iv);
-        await new Promise((resolve, reject) => {
-            const input = fs.createReadStream(tempFilePath);
-            const output = fs.createWriteStream(destPath);
-            input.on("error", reject);
-            output.on("error", reject);
-            output.on("finish", resolve);
-            input.pipe(cipher).pipe(output);
-        });
-        const authTag = cipher.getAuthTag();
-        const metaPath = `${destPath}.meta.json`;
-        await fsp.writeFile(
-            metaPath,
-            JSON.stringify({
-                alg: "aes-256-gcm",
-                iv: iv.toString("hex"),
-                tag: authTag.toString("hex")
-            })
-        );
-        await fsp.unlink(tempFilePath).catch(() => {});
-        return {
-            storageKey: relKey,
-            sha256Hash,
-            sizeBytes: stat.size,
-            isEncrypted: true
-        };
-    }
 
     await fsp.rename(tempFilePath, destPath);
     return {
         storageKey: relKey,
         sha256Hash,
-        sizeBytes: stat.size,
-        isEncrypted: false
+        sizeBytes: stat.size
     };
 };
 
 /**
- * Create a readable stream from the vault (decrypting on the fly if encrypted).
+ * Create a readable stream from the private vault.
  */
 const openVaultReadStream = async (storageKey) => {
     const filePath = resolveVaultPath(storageKey);
-    const metaPath = `${filePath}.meta.json`;
-
-    if (fs.existsSync(metaPath)) {
-        const encKey = getEncryptionKey();
-        if (!encKey) {
-            throw new Error("Missing EDMS_ENCRYPTION_KEY to decrypt vault object");
-        }
-        const meta = JSON.parse(await fsp.readFile(metaPath, "utf8"));
-        const decipher = crypto.createDecipheriv(
-            "aes-256-gcm",
-            encKey,
-            Buffer.from(meta.iv, "hex")
-        );
-        decipher.setAuthTag(Buffer.from(meta.tag, "hex"));
-        return fs.createReadStream(filePath).pipe(decipher);
-    }
-
     return fs.createReadStream(filePath);
 };
 
@@ -179,10 +119,6 @@ const secureDeleteVaultObject = async (storageKey) => {
                 }
             }
             await fsp.unlink(filePath);
-        }
-        const metaPath = `${filePath}.meta.json`;
-        if (fs.existsSync(metaPath)) {
-            await fsp.unlink(metaPath);
         }
     } catch (err) {
         console.warn("[VaultStorage] secureDelete warning:", err.message);

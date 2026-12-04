@@ -207,7 +207,12 @@ export default function SecureViewerPage() {
 
         const token = localStorage.getItem("token");
         const sock = token
-            ? socketIoClient(getSocketBaseUrl(), { auth: { token }, transports: ["polling", "websocket"] })
+            ? socketIoClient(getSocketBaseUrl(), {
+                  path: import.meta.env.VITE_SOCKET_PATH || "/api/socket.io",
+                  auth: { token },
+                  withCredentials: true,
+                  transports: ["polling", "websocket"]
+              })
             : null;
         if (sock) {
             sock.on("doc_access_revoked", (payload) => {

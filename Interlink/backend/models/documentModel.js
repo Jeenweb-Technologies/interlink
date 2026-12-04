@@ -767,7 +767,7 @@ const createDocumentWithInitialVersion = async ({
             (organization_id, company_id, space_id, folder_id, doc_code, title, description,
              classification_key, priority, labels_json, custom_metadata_json, owner_id,
              department_id, team_id, project_id, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scanning')`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
         [
             organizationId,
             companyId,
@@ -793,7 +793,7 @@ const createDocumentWithInitialVersion = async ({
             (organization_id, company_id, document_id, version_number, storage_key, original_filename,
              mime_type, extension, size_bytes, sha256_hash, is_encrypted, is_preview_supported,
              scan_status, revision_notes, uploaded_by)
-         VALUES (?, ?, ?, '1.0', ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+         VALUES (?, ?, ?, '1.0', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
             organizationId,
             companyId,
@@ -806,6 +806,7 @@ const createDocumentWithInitialVersion = async ({
             sha256Hash,
             isEncrypted ? 1 : 0,
             isPreviewSupported ? 1 : 0,
+            isPreviewSupported ? "clean" : "unsupported",
             revisionNotes,
             ownerId
         ]

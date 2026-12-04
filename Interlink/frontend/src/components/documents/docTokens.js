@@ -51,13 +51,6 @@ export const PRIORITY_CONFIG = {
     urgent: { label: "Urgent", bg: "bg-rose-50", text: "text-rose-700", border: "border-rose-200" }
 };
 
-export const SCAN_STATUS_CONFIG = {
-    pending: { label: "Scanning...", bg: "bg-sky-50", text: "text-sky-700", border: "border-sky-200" },
-    clean: { label: "Verified Clean", bg: "bg-emerald-50", text: "text-emerald-700", border: "border-emerald-200" },
-    unsupported: { label: "No Preview", bg: "bg-slate-100", text: "text-slate-700", border: "border-slate-200" },
-    infected: { label: "Quarantined", bg: "bg-rose-50", text: "text-rose-700", border: "border-rose-200" }
-};
-
 export function formatBytes(bytes = 0) {
     const val = Number(bytes) || 0;
     if (val === 0) return "0 B";

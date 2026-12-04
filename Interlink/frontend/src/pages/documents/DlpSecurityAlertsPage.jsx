@@ -118,8 +118,10 @@ export default function DlpSecurityAlertsPage() {
         const token = localStorage.getItem("token");
         if (!token) return undefined;
         const socket = socketIoClient(getSocketBaseUrl(), {
+            path: import.meta.env.VITE_SOCKET_PATH || "/api/socket.io",
             auth: { token },
-            transports: ["websocket", "polling"]
+            withCredentials: true,
+            transports: ["polling", "websocket"]
         });
         socket.on("doc_security_alert", (payload) => {
             toast.error(`DLP Security Alert: ${payload?.summary || payload?.ruleType || "Policy violation"}`);

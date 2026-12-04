@@ -63,6 +63,12 @@ import RetentionGovernancePage from "./pages/documents/RetentionGovernancePage";
 import DocumentAuditCenterPage from "./pages/documents/DocumentAuditCenterPage";
 import DlpSecurityAlertsPage from "./pages/documents/DlpSecurityAlertsPage";
 import DocumentReportsPage from "./pages/documents/DocumentReportsPage";
+import WorkflowInboxPage from "./pages/workflows/WorkflowInboxPage";
+import WorkflowDesignerPage from "./pages/workflows/WorkflowDesignerPage";
+import WorkflowRequestDetailPage from "./pages/workflows/WorkflowRequestDetailPage";
+import WorkflowTemplatesPage from "./pages/workflows/WorkflowTemplatesPage";
+import WorkflowDelegationsPage from "./pages/workflows/WorkflowDelegationsPage";
+import WorkflowReportsPage from "./pages/workflows/WorkflowReportsPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
 
@@ -235,6 +241,18 @@ export default function AppRoutes() {
 
                     <Route element={<ProtectedRoute requiredMasters={["expense_reports", "expense_finance"]} requiredAction="read" />}>
                         <Route path="/expenses/reports" element={<ExpenseReportsPage />} />
+                    </Route>
+
+                    {/* Workflow & Approval Management (WF-01 to WF-06) */}
+                    <Route path="/workflows/inbox" element={<WorkflowInboxPage />} />
+                    <Route path="/workflows/requests/:id" element={<WorkflowRequestDetailPage />} />
+                    <Route path="/workflows/delegations" element={<WorkflowDelegationsPage />} />
+
+                    <Route element={<ProtectedRoute allowedRole="admin" />}>
+                        <Route path="/workflows/templates" element={<WorkflowTemplatesPage />} />
+                        <Route path="/workflows/designer" element={<WorkflowDesignerPage />} />
+                        <Route path="/workflows/designer/:id" element={<WorkflowDesignerPage />} />
+                        <Route path="/workflows/reports" element={<WorkflowReportsPage />} />
                     </Route>
 
                     <Route

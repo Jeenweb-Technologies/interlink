@@ -1,5 +1,6 @@
 const path = require("path");
 const db = require("../config/db.js");
+const { syncModuleSubmissionToWorkflow } = require("../services/workflowAdapters.js");
 const {
     ensureCompanyExpenseDefaults,
     safeJsonParse,
@@ -555,6 +556,16 @@ const executeClaimSubmission = async ({ req, claimId, isResubmit = false, replyC
 
     if (routing.initialStatus === "APPROVED") {
         await syncProjectExpenseCosts(claimId, organizationId, companyId);
+    } else {
+        await syncModuleSubmissionToWorkflow({
+            organizationId,
+            companyId,
+            processType: "EXPENSE_CLAIM",
+            sourceEntityId: claimId,
+            triggerEvent: isResubmit ? "ON_RESUBMIT" : "ON_SUBMIT",
+            io: req.app?.get("io") || null,
+            deviceId: getDeviceId(req)
+        });
     }
 
     if (routing.firstActiveStep?.assigned_user_id) {

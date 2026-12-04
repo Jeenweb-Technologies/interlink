@@ -58,8 +58,8 @@
 - [x] Wire `initDocumentTables()` into `backend/index.js` startup.
 
 #### 1.2 Backend Services & APIs
-- [x] Create `backend/services/vaultStorageService.js` (isolated `backend/private_vault/{orgId}/{companyId}/{uuid}`, SHA-256 hashing, AES-256-GCM at-rest encryption adapter, S3/MinIO-ready interface).
-- [x] Create `backend/services/malwareScanService.js` (MIME magic-byte validation, dangerous extension blocking, pluggable AV scanner hook, Socket.IO status updates).
+- [x] Create `backend/services/vaultStorageService.js` (isolated `backend/private_vault/{orgId}/{companyId}/{uuid}`, SHA-256 hashing, path traversal guard).
+- [x] Create `backend/services/docUploadPolicyService.js` (file-type/extension allow/blocklists, max file size limits, and previewable/unsupported format policy validation).
 - [x] Create `backend/middleware/docUploadMiddleware.js` (Multer temp staging, file-size limit, extension/MIME policy, atomic quota verification).
 - [x] Create `backend/controllers/documentController.js` & `backend/routes/documentRoutes.js` and mount at `/api/documents` in `backend/index.js`:
   - [x] Spaces CRUD & auto-provisioning for personal/department/team/project spaces.
@@ -92,7 +92,7 @@
 - [x] `document_permissions` & `folder_permissions`: Principals (`user`, `department`, `team`, `project`, `user_type`) × 13 permissions:
   - `can_view`, `can_download_original`, `can_print`, `can_copy_text`, `can_edit`, `can_comment`, `can_share_internal`, `can_share_external`, `can_upload_version`, `can_delete`, `can_restore`, `can_manage_permissions`, `can_approve`
   - Plus `expires_at`, `granted_by`, `revoked_at`, `revoked_by`.
-- [x] `doc_share_links`: `token_hash`, `link_type` (`internal`, `external_authenticated`), `is_public_enabled` (`DEFAULT FALSE`), `recipient_email`, `require_otp_mfa`, `password_hash`, `allow_download`, `expires_at`, `max_views`, `view_count`, `revoked_at`.
+- [x] `doc_share_links`: `token_hash`, `link_type` (`internal`, `external_authenticated`), `is_public_enabled` (`DEFAULT FALSE`), `recipient_email`, `require_otp_mfa`, `allow_download`, `expires_at`, `view_count`, `revoked_at`.
 - [x] `doc_mfa_challenges`: Short-lived OTP challenges for step-up authentication.
 - [x] `doc_access_requests`: `document_id`, `requester_id`, `requested_permissions_json`, `justification`, `status`, `approver_id`, `grant_expires_at`, `decided_at`.
 - [x] `doc_access_reviews` & `doc_access_review_items`: Periodic access review campaigns and reviewer decisions (`keep` / `revoke`).
@@ -206,7 +206,7 @@
 - [x] Register `document_audit` master in `userTypeModel.js` & `CreateUserType.jsx` (role-limited access).
 
 #### 5.3 Frontend Screens
-- [x] **`DOC-13` Document Audit Log** (`/documents/audit`): Filterable forensic log, role-limited access guard, transparent monitoring & retention period notice banner, CSV/JSON export.
+- [x] **`DOC-13` Document Audit Log** (`/documents/audit`): Filterable forensic log, role-limited access guard, transparent monitoring & retention period notice banner.
 - [x] **`DOC-14` DLP & Security Alerts** (`/documents/security/dlp`): Alert triage queue, rule configurator, MDM posture dashboard, one-click session/share revocation.
 - [x] **Document Reports Hub** (`/documents/reports`): Interactive dashboard for all 8 enterprise reports.
 
@@ -267,3 +267,7 @@
 | 2026-12-02 | Phase 4 | Implemented lifecycle tables (`docLifecycleModel.js`), version upload/compare/restore, threaded comments, multi-stage approvals, retention & legal hold APIs (`docLifecycleController.js`), daemon expiry/archival sweep (`docGovernanceSweepService.js`), `document_approvals`/`document_retention` RBAC masters, and `DOC-09`, `DOC-10`, `DOC-15` UI screens. | Antigravity |
 | 2026-12-02 | Phase 5 | Implemented content-free `doc_audit_logs`, DLP rule engine, security alerts, and MDM endpoint posture (`docAuditDlpModel.js`, `docAuditService.js`, `docDlpService.js`, `mdmIntegrationService.js`), wired real-time audit/DLP hooks across document controllers, exposed 8 enterprise reports & `document_audit` RBAC master (`docAuditDlpController.js`), and built `DOC-13`, `DOC-14`, and Document Reports UI screens. | Antigravity |
 | 2026-12-02 | Phase 6 | Skipped / deferred Phase 6 (`DOC-16` Mobile Secure Viewer and Phase 6 hardening script) per user decision because mobile functionality is not needed for now. | Antigravity |
+| 2026-12-02 | Cleanup | Removed malware/ClamAV/magic-byte scanning and quarantine flow (`malwareScanService.js`, `ScanBadge`, `doc_scan_updated`), keeping file-type, extension, max-size, and unsupported-format policy checks in `docUploadPolicyService.js`. | Antigravity |
+| 2026-12-02 | Cleanup | Removed optional AES-256-GCM at-rest vault encryption layer (`vaultStorageService.js` `.meta.json` ciphering/deciphering and UI encryption badge), retaining isolated `private_vault` storage. | Antigravity |
+| 2026-12-02 | Cleanup | Removed extra share-link password protection and max-views limit from `docGovernanceController.js`, `docAuditDlpController.js`, `DocumentShareDialog.jsx`, and `SharedDocumentPage.jsx`. | Antigravity |
+| 2026-12-02 | Cleanup | Removed extra CSV & JSON export buttons from `DocumentAuditCenterPage.jsx` (`DOC-13`) and `DocumentReportsPage.jsx`. | Antigravity |

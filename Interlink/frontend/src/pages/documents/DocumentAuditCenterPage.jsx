@@ -1,9 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import toast from "react-hot-toast";
 import {
     ArrowLeft,
-    Download,
     Filter,
     Info,
     RotateCw,
@@ -150,47 +148,6 @@ export default function DocumentAuditCenterPage() {
         setDateTo("");
     };
 
-    const handleExportCsv = () => {
-        if (!logs.length) {
-            toast.error("No audit records to export.");
-            return;
-        }
-        const headers = [
-            "Timestamp",
-            "Actor",
-            "Action",
-            "Outcome",
-            "Doc Code",
-            "Document Title",
-            "Classification",
-            "Device Trust",
-            "IP Address",
-            "Context Summary"
-        ];
-        const escapeCell = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
-        const rows = logs.map((l) => [
-            l.created_at ? new Date(l.created_at).toISOString() : "",
-            l.actor_name || "",
-            l.action || "",
-            l.outcome || "",
-            l.doc_code || "",
-            l.document_title || "",
-            l.classification_key || "",
-            l.device_trust_status || "",
-            l.ip_address || "",
-            parseMetadata(l.metadata_json)
-        ]);
-        const csv = [headers.map(escapeCell).join(","), ...rows.map((r) => r.map(escapeCell).join(","))].join("\n");
-        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `edms-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`;
-        link.click();
-        URL.revokeObjectURL(url);
-        toast.success("Content-free audit ledger exported.");
-    };
-
     if (permissionDenied) {
         return (
             <div className="min-h-screen bg-[#F6F8FB] p-6">
@@ -242,14 +199,6 @@ export default function DocumentAuditCenterPage() {
                         className="px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer"
                     >
                         Enterprise Reports
-                    </button>
-                    <button
-                        type="button"
-                        onClick={handleExportCsv}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2878C7] hover:bg-[#17365D] text-white text-xs font-bold cursor-pointer"
-                    >
-                        <Download className="w-3.5 h-3.5" />
-                        Export CSV
                     </button>
                 </div>
             </div>
