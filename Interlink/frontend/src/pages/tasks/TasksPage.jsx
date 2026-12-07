@@ -86,14 +86,16 @@ export default function TasksPage() {
 
     const handleStartTaskMeeting = async () => {
         try {
+            const projId = selectedProject ? parseInt(selectedProject, 10) : null;
             const res = await createInstantMeeting({
                 title: selectedProject
                     ? `Task Review - Project ${selectedProject}`
                     : "Task Standup & Review Meeting",
-                project_id: selectedProject ? parseInt(selectedProject, 10) : null
+                project_id: projId,
+                ...(projId ? { is_private: true, invite_project_members: true } : {})
             });
             if (res.data?.success && res.data.meeting) {
-                toast.success("Task meeting started!");
+                toast.success(projId ? "Private project task meeting started!" : "Task meeting started!");
                 navigate(`/meetings/join/${res.data.meeting.room_code}`);
             }
         } catch (err) {

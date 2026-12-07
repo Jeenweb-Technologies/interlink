@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getMeetings } from "../../api/meetingApi";
 import { getProjects } from "../../api/projectApi";
@@ -8,6 +8,7 @@ import InstantMeetingModal from "../../components/meetings/InstantMeetingModal";
 
 export default function MeetingsPage() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const user = useMemo(() => {
         try {
             return JSON.parse(localStorage.getItem("user") || "{}");
@@ -15,15 +16,17 @@ export default function MeetingsPage() {
             return {};
         }
     }, []);
+    const userRole = (user.role || "").toLowerCase();
+    const isAdmin = userRole === "admin" || userRole === "super_admin" || userRole === "super admin" || userRole === "developer";
 
     const [meetings, setMeetings] = useState([]);
     const [projects, setProjects] = useState([]);
     const [loading, setLoading] = useState(true);
 
-    // Filters
+    // Filters (default to "my" so employees see only their own/invited meetings like Teams & Google Workspace)
     const [filterTab, setFilterTab] = useState("all"); // all, live, scheduled, ended
-    const [scope, setScope] = useState("all"); // "my" or "all"
-    const [selectedProject, setSelectedProject] = useState("all");
+    const [scope, setScope] = useState("my"); // "my" or "all"
+    const [selectedProject, setSelectedProject] = useState(() => searchParams.get("projectId") || "all");
     const [searchQuery, setSearchQuery] = useState("");
 
     // Display & Pagination
@@ -192,19 +195,8 @@ export default function MeetingsPage() {
                 <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-3.5">
                     {/* Top Row: Tabs + Scope Toggle */}
                     <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-                        {/* Scope Toggle: My Meetings vs All Company */}
+                        {/* Scope Toggle: My Meetings vs All Company (Admins) / Open Town Halls (Employees) */}
                         <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl self-start sm:self-auto">
-                            <button
-                                onClick={() => setScope("all")}
-                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                                    scope === "all"
-                                        ? "bg-white text-blue-600 shadow-xs"
-                                        : "text-slate-600 hover:text-slate-900"
-                                }`}
-                            >
-                                <i className="fa-solid fa-building text-[11px]"></i>
-                                <span>All Company</span>
-                            </button>
                             <button
                                 onClick={() => setScope("my")}
                                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
@@ -215,6 +207,17 @@ export default function MeetingsPage() {
                             >
                                 <i className="fa-solid fa-user-tie text-[11px]"></i>
                                 <span>My Meetings</span>
+                            </button>
+                            <button
+                                onClick={() => setScope("all")}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                    scope === "all"
+                                        ? "bg-white text-blue-600 shadow-xs"
+                                        : "text-slate-600 hover:text-slate-900"
+                                }`}
+                            >
+                                <i className={`fa-solid ${isAdmin ? "fa-building" : "fa-bullhorn"} text-[11px]`}></i>
+                                <span>{isAdmin ? "All Company" : "My + Open Town Halls"}</span>
                             </button>
                         </div>
 
@@ -318,18 +321,18 @@ export default function MeetingsPage() {
                         <div>
                             <h3 className="text-lg font-bold text-slate-900">No meetings found</h3>
                             <p className="text-xs text-slate-500 mt-1">
-                                {searchQuery || selectedProject !== "all" || scope === "my"
-                                    ? "No meetings match your current filters. Try resetting search or switching to All Company."
-                                    : "Start an instant video conference or schedule one for your team."}
+                                {searchQuery || selectedProject !== "all" || filterTab !== "all"
+                                    ? "No meetings match your current filters. Try resetting filters or switching scope."
+                                    : "No meetings found in your history. Start an instant meeting or schedule one for your team."}
                             </p>
                         </div>
                         <div className="flex items-center justify-center gap-2">
-                            {(searchQuery || selectedProject !== "all" || scope === "my" || filterTab !== "all") && (
+                            {(searchQuery || selectedProject !== "all" || scope !== "my" || filterTab !== "all") && (
                                 <button
                                     onClick={() => {
                                         setSearchQuery("");
                                         setSelectedProject("all");
-                                        setScope("all");
+                                        setScope("my");
                                         setFilterTab("all");
                                     }}
                                     className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all cursor-pointer"
@@ -353,6 +356,16 @@ export default function MeetingsPage() {
                             const isLive = m.status === "live";
                             const isScheduled = m.status === "scheduled";
                             const isEnded = m.status === "ended";
+                            const isHost = (user.id && Number(m.host_id) === Number(user.id)) || (user.email && m.host_email === user.email);
+                            const relationLabel = isHost
+                                ? "Host"
+                                : m.my_participant_status === "admitted"
+                                ? "Attended"
+                                : m.is_invited_or_participant
+                                ? "Invited"
+                                : !m.is_private
+                                ? "Open"
+                                : null;
 
                             return (
                                 <div
@@ -389,6 +402,21 @@ export default function MeetingsPage() {
                                                     >
                                                         <i className="fa-solid fa-lock text-[9px]"></i>
                                                         Private
+                                                    </span>
+                                                )}
+                                                {relationLabel && (
+                                                    <span
+                                                        className={`inline-flex items-center px-2 py-1 rounded-full text-[10px] font-bold border ${
+                                                            relationLabel === "Host"
+                                                                ? "bg-indigo-50 text-indigo-700 border-indigo-200/80"
+                                                                : relationLabel === "Attended"
+                                                                ? "bg-emerald-50 text-emerald-700 border-emerald-200/80"
+                                                                : relationLabel === "Invited"
+                                                                ? "bg-sky-50 text-sky-700 border-sky-200/80"
+                                                                : "bg-teal-50 text-teal-700 border-teal-200/80"
+                                                        }`}
+                                                    >
+                                                        {relationLabel}
                                                     </span>
                                                 )}
                                             </div>
@@ -510,6 +538,16 @@ export default function MeetingsPage() {
                                         const isLive = m.status === "live";
                                         const isScheduled = m.status === "scheduled";
                                         const isEnded = m.status === "ended";
+                                        const isHost = (user.id && Number(m.host_id) === Number(user.id)) || (user.email && m.host_email === user.email);
+                                        const relationLabel = isHost
+                                            ? "Host"
+                                            : m.my_participant_status === "admitted"
+                                            ? "Attended"
+                                            : m.is_invited_or_participant
+                                            ? "Invited"
+                                            : !m.is_private
+                                            ? "Open"
+                                            : null;
 
                                         return (
                                             <tr
@@ -548,6 +586,21 @@ export default function MeetingsPage() {
                                                             ></i>
                                                         )}
                                                         <span className="truncate">{m.title}</span>
+                                                        {relationLabel && (
+                                                            <span
+                                                                className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                                                    relationLabel === "Host"
+                                                                        ? "bg-indigo-50 text-indigo-700"
+                                                                        : relationLabel === "Attended"
+                                                                        ? "bg-emerald-50 text-emerald-700"
+                                                                        : relationLabel === "Invited"
+                                                                        ? "bg-sky-50 text-sky-700"
+                                                                        : "bg-teal-50 text-teal-700"
+                                                                }`}
+                                                            >
+                                                                {relationLabel}
+                                                            </span>
+                                                        )}
                                                     </div>
                                                     {m.description && (
                                                         <div className="text-[11px] text-slate-400 truncate mt-0.5">

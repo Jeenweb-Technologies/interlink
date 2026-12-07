@@ -9,9 +9,11 @@ export default function MeetingSummaryPage() {
 
     const [summary, setSummary] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [isAccessRestricted, setIsAccessRestricted] = useState(false);
 
     useEffect(() => {
         setLoading(true);
+        setIsAccessRestricted(false);
         getMeetingSummary(id)
             .then((res) => {
                 if (res.data?.success && res.data.summary) {
@@ -21,8 +23,12 @@ export default function MeetingSummaryPage() {
                 }
             })
             .catch((err) => {
+                if (err.response?.status === 403 || err.response?.data?.isPrivateRestricted) {
+                    setIsAccessRestricted(true);
+                    return;
+                }
                 console.error("Failed to load summary:", err);
-                toast.error("Failed to load meeting summary");
+                toast.error(err.response?.data?.message || "Failed to load meeting summary");
             })
             .finally(() => setLoading(false));
     }, [id]);
@@ -32,6 +38,34 @@ export default function MeetingSummaryPage() {
             <div className="flex-1 min-h-screen bg-slate-50 flex flex-col items-center justify-center text-slate-500 gap-3">
                 <i className="fa-solid fa-circle-notch fa-spin text-3xl text-blue-600"></i>
                 <span className="text-sm font-medium">Loading meeting artifacts &amp; summary...</span>
+            </div>
+        );
+    }
+
+    if (isAccessRestricted) {
+        return (
+            <div className="flex-1 min-h-screen bg-slate-50 p-8 flex flex-col items-center justify-center text-center">
+                <div className="max-w-md w-full bg-white border border-amber-200 rounded-2xl p-8 shadow-sm space-y-4">
+                    <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center text-2xl mx-auto">
+                        <i className="fa-solid fa-lock"></i>
+                    </div>
+                    <div className="space-y-1.5">
+                        <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold uppercase tracking-wider">
+                            Private Meeting Recap
+                        </span>
+                        <h2 className="text-lg font-bold text-slate-900">Access Restricted</h2>
+                        <p className="text-xs text-slate-500 leading-relaxed">
+                            Only invited participants, the host, and administrators can view this meeting summary, notes, whiteboard, and recordings.
+                        </p>
+                    </div>
+                    <button
+                        onClick={() => navigate("/meetings")}
+                        className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-2"
+                    >
+                        <i className="fa-solid fa-arrow-left"></i>
+                        <span>Back to Meetings Hub</span>
+                    </button>
+                </div>
             </div>
         );
     }

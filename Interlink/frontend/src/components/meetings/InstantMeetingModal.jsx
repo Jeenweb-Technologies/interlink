@@ -25,7 +25,7 @@ export default function InstantMeetingModal({
     const [attendees, setAttendees] = useState([]);
     const [projectId, setProjectId] = useState("");
     const [isLobbyEnabled, setIsLobbyEnabled] = useState(true);
-    const [isPrivate, setIsPrivate] = useState(false);
+    const [isPrivate, setIsPrivate] = useState(true);
 
     const [meta, setMeta] = useState({ users: [], companies: [], departments: [], projects: [] });
     const [loadingMeta, setLoadingMeta] = useState(false);
@@ -36,7 +36,7 @@ export default function InstantMeetingModal({
 
         setTitle(defaultTitle || `${user.name || "User"}'s Instant Meeting`);
         setProjectId(defaultProjectId ? String(defaultProjectId) : "");
-        setIsPrivate(false);
+        setIsPrivate(true);
         setAttendees(
             user.id
                 ? [
@@ -175,22 +175,6 @@ export default function InstantMeetingModal({
                         <div className="grid grid-cols-2 gap-2">
                             <button
                                 type="button"
-                                onClick={() => setIsPrivate(false)}
-                                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                                    !isPrivate
-                                        ? "bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20"
-                                        : "bg-white border-slate-200 hover:bg-slate-50"
-                                }`}
-                            >
-                                <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                                    <i className={`fa-solid fa-building ${!isPrivate ? "text-emerald-600" : "text-slate-400"}`}></i>
-                                    <span>Company-Wide</span>
-                                </div>
-                                <p className="text-[10px] text-slate-500 mt-0.5">Visible in all company meetings</p>
-                            </button>
-
-                            <button
-                                type="button"
                                 onClick={() => setIsPrivate(true)}
                                 className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                                     isPrivate
@@ -202,7 +186,23 @@ export default function InstantMeetingModal({
                                     <i className={`fa-solid fa-lock ${isPrivate ? "text-amber-600" : "text-slate-400"}`}></i>
                                     <span>Private (Invite-Only)</span>
                                 </div>
-                                <p className="text-[10px] text-slate-500 mt-0.5">Only invited &amp; Admins can see</p>
+                                <p className="text-[10px] text-slate-500 mt-0.5">Only invited attendees &amp; Admins see</p>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setIsPrivate(false)}
+                                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                                    !isPrivate
+                                        ? "bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20"
+                                        : "bg-white border-slate-200 hover:bg-slate-50"
+                                }`}
+                            >
+                                <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                                    <i className={`fa-solid fa-bullhorn ${!isPrivate ? "text-emerald-600" : "text-slate-400"}`}></i>
+                                    <span>Company-Wide (Town Hall)</span>
+                                </div>
+                                <p className="text-[10px] text-slate-500 mt-0.5">Open broadcast visible across company</p>
                             </button>
                         </div>
                     </div>

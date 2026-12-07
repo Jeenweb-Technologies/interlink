@@ -464,6 +464,7 @@ exports.updateProject = async (req, res) => {
     try {
         const { id } = req.params;
         const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        const companyId = req.user?.company_id || 1;
 
         const {
             name,

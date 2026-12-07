@@ -34,8 +34,8 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
 
     const [isLobbyEnabled, setIsLobbyEnabled] = useState(true);
     const [isRecordingAllowed, setIsRecordingAllowed] = useState(false);
-    const [isGuestAllowed, setIsGuestAllowed] = useState(true);
-    const [isPrivate, setIsPrivate] = useState(false);
+    const [isGuestAllowed, setIsGuestAllowed] = useState(false);
+    const [isPrivate, setIsPrivate] = useState(true);
     const [requiresPasscode, setRequiresPasscode] = useState(false);
     const [passcode, setPasscode] = useState("");
 
@@ -44,7 +44,8 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
     useEffect(() => {
         if (!isOpen) return;
 
-        setIsPrivate(false);
+        setIsPrivate(true);
+        setIsGuestAllowed(false);
 
         setAttendees(
             user.id
@@ -320,10 +321,10 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                             <div>
                                 <div className="font-bold flex items-center gap-1.5">
                                     <i className="fa-solid fa-lock text-amber-600 text-[11px]"></i>
-                                    Private Meeting (Invited &amp; Admins Only)
+                                    Private Meeting (Invite-Only — Recommended)
                                 </div>
                                 <div className="text-[11px] opacity-80 mt-0.5">
-                                    Hidden from the company meetings list for uninvited employees. Only selected attendees, host, and admins can see or join.
+                                    Matches Teams &amp; Google Calendar: hidden from uninvited employees. Only selected attendees, host, and admins can see or view its recap. Uncheck only for Company-Wide Town Halls.
                                 </div>
                             </div>
                         </label>
