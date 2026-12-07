@@ -5,14 +5,13 @@ import {
     getPerformanceDashboard,
     getPerformanceMeta,
     createOneOnOneCheckin,
-    updateOneOnOneCheckin,
-    syncOperationalKpis
+    updateOneOnOneCheckin
 } from "../../api/performanceApi";
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
 import StateContainer from "../../components/performance/StateContainer";
 import GoalProgressSlider from "../../components/performance/GoalProgressSlider";
 import AnonymityBadge from "../../components/performance/AnonymityBadge";
-import { Calendar, CheckCircle2, Clock, Plus, RefreshCw, Target, MessageSquare, ArrowRight, Users } from "lucide-react";
+import { Calendar, CheckCircle2, Clock, Plus, Target, MessageSquare, ArrowRight, Users } from "lucide-react";
 
 export default function PerformanceDashboardPage() {
     const navigate = useNavigate();
@@ -21,15 +20,13 @@ export default function PerformanceDashboardPage() {
     const [permissionDenied, setPermissionDenied] = useState(false);
     const [dashboard, setDashboard] = useState(null);
     const [meta, setMeta] = useState(null);
-    const [syncing, setSyncing] = useState(false);
 
     // 1:1 Check-in Modal
     const [showCheckinModal, setShowCheckinModal] = useState(false);
     const [checkinForm, setCheckinForm] = useState({
         employee_id: "",
         scheduled_at: "",
-        talking_point: "",
-        mood_score: 4
+        talking_point: ""
     });
 
     const loadAll = useCallback(async () => {
@@ -59,19 +56,6 @@ export default function PerformanceDashboardPage() {
         return () => clearTimeout(timer);
     }, [loadAll]);
 
-    const handleSyncKpis = async () => {
-        setSyncing(true);
-        try {
-            const res = await syncOperationalKpis();
-            toast.success(res.data?.message || "Operational KPIs synced.");
-            loadAll();
-        } catch (err) {
-            toast.error(err.response?.data?.message || "Failed to sync operational KPIs.");
-        } finally {
-            setSyncing(false);
-        }
-    };
-
     const handleCreateCheckin = async (e) => {
         e.preventDefault();
         if (!checkinForm.scheduled_at) {
@@ -82,12 +66,11 @@ export default function PerformanceDashboardPage() {
             await createOneOnOneCheckin({
                 employee_id: checkinForm.employee_id ? Number(checkinForm.employee_id) : meta?.currentUserId,
                 scheduled_at: checkinForm.scheduled_at,
-                employee_talking_points_json: checkinForm.talking_point ? [checkinForm.talking_point] : [],
-                mood_score: Number(checkinForm.mood_score)
+                employee_talking_points_json: checkinForm.talking_point ? [checkinForm.talking_point] : []
             });
             toast.success("1:1 check-in scheduled.");
             setShowCheckinModal(false);
-            setCheckinForm({ employee_id: "", scheduled_at: "", talking_point: "", mood_score: 4 });
+            setCheckinForm({ employee_id: "", scheduled_at: "", talking_point: "" });
             loadAll();
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to schedule 1:1 check-in.");
@@ -117,14 +100,6 @@ export default function PerformanceDashboardPage() {
                         <h1 className="text-xl font-bold text-[#17212F]">Performance Dashboard</h1>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                        <button
-                            onClick={handleSyncKpis}
-                            disabled={syncing}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-[#17212F] text-xs font-semibold hover:bg-slate-50 cursor-pointer disabled:opacity-60"
-                        >
-                            <RefreshCw className={`w-3.5 h-3.5 text-[#2878C7] ${syncing ? "animate-spin" : ""}`} />
-                            Sync Operational KPIs
-                        </button>
                         <button
                             onClick={() => setShowCheckinModal(true)}
                             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#2878C7] text-white text-xs font-semibold hover:bg-[#2268ae] cursor-pointer"
@@ -396,17 +371,6 @@ export default function PerformanceDashboardPage() {
                                 value={checkinForm.talking_point}
                                 onChange={(e) => setCheckinForm({ ...checkinForm, talking_point: e.target.value })}
                                 placeholder="Key blockers, OKR wins, or coaching topic..."
-                                className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-xs font-semibold text-[#17212F] mb-1">Confidence / Mood (1–5)</label>
-                            <input
-                                type="number"
-                                min="1"
-                                max="5"
-                                value={checkinForm.mood_score}
-                                onChange={(e) => setCheckinForm({ ...checkinForm, mood_score: e.target.value })}
                                 className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                             />
                         </div>

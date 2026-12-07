@@ -4,16 +4,14 @@ import toast from "react-hot-toast";
 import {
     listTeamReviews,
     getReviewDetail,
-    saveManagerReview,
-    calibrateReview,
-    getPerformanceMeta
+    saveManagerReview
 } from "../../api/performanceApi";
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
 import StateContainer from "../../components/performance/StateContainer";
 import RatingScaleInput from "../../components/performance/RatingScaleInput";
 import GoalProgressSlider from "../../components/performance/GoalProgressSlider";
 import AnonymityBadge from "../../components/performance/AnonymityBadge";
-import { Lock, Save, Send, ShieldAlert } from "lucide-react";
+import { Lock, Save, Send } from "lucide-react";
 
 export default function ManagerReviewPage() {
     const { reviewId } = useParams();
@@ -26,16 +24,10 @@ export default function ManagerReviewPage() {
     const [teamReviews, setTeamReviews] = useState([]);
     const [selectedId, setSelectedId] = useState(reviewId || "");
     const [detail, setDetail] = useState(null);
-    const [meta, setMeta] = useState(null);
 
     const [mgrRatings, setMgrRatings] = useState({ sections: {}, competencies: [] });
     const [mgrSummary, setMgrSummary] = useState("");
     const [privateNotes, setPrivateNotes] = useState("");
-    const [calibration, setCalibration] = useState({
-        calibrated_score: "",
-        hr_confidential_notes: "",
-        legal_hold: false
-    });
     const [saving, setSaving] = useState(false);
 
     const loadQueue = useCallback(async () => {
@@ -43,10 +35,9 @@ export default function ManagerReviewPage() {
         setError(null);
         setPermissionDenied(false);
         try {
-            const [qRes, mRes] = await Promise.all([listTeamReviews(), getPerformanceMeta()]);
+            const qRes = await listTeamReviews();
             const list = qRes.data?.data || [];
             setTeamReviews(list);
-            if (mRes.data?.success) setMeta(mRes.data.data);
             if (!reviewId && list.length > 0) setSelectedId(String(list[0].id));
             else if (reviewId) setSelectedId(String(reviewId));
         } catch (err) {
@@ -68,11 +59,6 @@ export default function ManagerReviewPage() {
                 setMgrRatings({ sections: mr.sections || {}, competencies: mr.competencies || [] });
                 setMgrSummary(d.review?.manager_summary || "");
                 setPrivateNotes(d.review?.private_manager_notes || "");
-                setCalibration({
-                    calibrated_score: d.review?.calibrated_score ?? "",
-                    hr_confidential_notes: d.review?.hr_confidential_notes || "",
-                    legal_hold: Boolean(d.review?.legal_hold)
-                });
             }
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to load review.");
@@ -111,14 +97,13 @@ export default function ManagerReviewPage() {
         });
     };
 
-    const handleSave = async ({ submitToCalibration = false, releaseNow = false }) => {
+    const handleSave = async ({ releaseNow = false }) => {
         setSaving(true);
         try {
             const res = await saveManagerReview(selectedId, {
                 manager_ratings_json: mgrRatings,
                 manager_summary: mgrSummary,
                 private_manager_notes: privateNotes,
-                submitToCalibration,
                 releaseNow
             });
             toast.success(res.data?.message || "Manager evaluation saved.");
@@ -131,19 +116,7 @@ export default function ManagerReviewPage() {
         }
     };
 
-    const handleCalibrate = async () => {
-        try {
-            await calibrateReview(selectedId, calibration);
-            toast.success("Calibration & legal hold updated.");
-            loadQueue();
-            loadDetail(selectedId);
-        } catch (err) {
-            toast.error(err.response?.data?.message || "Failed to update calibration.");
-        }
-    };
-
     const rev = detail?.review;
-    const isHrAdmin = meta?.permissions?.isAdmin || meta?.permissions?.performance_admin?.update;
     const scale = detail?.template?.rating_scale_json || [];
     const sections = detail?.template?.sections_json || [];
 
@@ -326,7 +299,7 @@ export default function ManagerReviewPage() {
                                             rows={2}
                                             value={privateNotes}
                                             onChange={(e) => setPrivateNotes(e.target.value)}
-                                            placeholder="Calibration context or succession notes..."
+                                            placeholder="Sensitive manager notes..."
                                             className="w-full px-3 py-2 border border-amber-200 rounded-lg text-xs bg-white"
                                         />
                                     </div>
@@ -341,13 +314,6 @@ export default function ManagerReviewPage() {
                                         </button>
                                         <button
                                             disabled={saving}
-                                            onClick={() => handleSave({ submitToCalibration: true })}
-                                            className="px-4 py-2 rounded-lg bg-[#2878C7] text-white text-xs font-semibold cursor-pointer"
-                                        >
-                                            Submit for Calibration
-                                        </button>
-                                        <button
-                                            disabled={saving}
                                             onClick={() => handleSave({ releaseNow: true })}
                                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer"
                                         >
@@ -355,56 +321,6 @@ export default function ManagerReviewPage() {
                                         </button>
                                     </div>
                                 </div>
-
-                                {isHrAdmin && (
-                                    <div className="bg-white border border-indigo-200 rounded-xl p-5 space-y-3">
-                                        <div className="flex items-center gap-2 text-xs font-bold text-indigo-900">
-                                            <ShieldAlert className="w-4 h-4 text-indigo-600" />
-                                            HR Calibration & Retention Legal Hold (Admin Only)
-                                        </div>
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                            <div>
-                                                <label className="block text-xs font-semibold mb-1">Calibrated Score (1.0–5.0)</label>
-                                                <input
-                                                    type="number"
-                                                    step="0.01"
-                                                    min="1"
-                                                    max="5"
-                                                    value={calibration.calibrated_score}
-                                                    onChange={(e) => setCalibration({ ...calibration, calibrated_score: e.target.value })}
-                                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                                />
-                                            </div>
-                                            <div className="flex items-end pb-2">
-                                                <label className="flex items-center gap-2 text-xs font-semibold text-[#17212F]">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={calibration.legal_hold}
-                                                        onChange={(e) => setCalibration({ ...calibration, legal_hold: e.target.checked })}
-                                                    />
-                                                    Apply Retention Legal Hold (blocks automated archive/purge)
-                                                </label>
-                                            </div>
-                                            <div className="sm:col-span-2">
-                                                <label className="block text-xs font-semibold mb-1">HR Confidential Notes</label>
-                                                <textarea
-                                                    rows={2}
-                                                    value={calibration.hr_confidential_notes}
-                                                    onChange={(e) => setCalibration({ ...calibration, hr_confidential_notes: e.target.value })}
-                                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-xs"
-                                                />
-                                            </div>
-                                        </div>
-                                        <div className="flex justify-end">
-                                            <button
-                                                onClick={handleCalibrate}
-                                                className="px-4 py-2 rounded-lg bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
-                                            >
-                                                Save Calibration Override
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
                             </div>
                         )}
                     </div>

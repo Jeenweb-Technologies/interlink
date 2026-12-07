@@ -14,12 +14,11 @@ router.get("/checkins", verifyPermission("performance", "read"), ctrl.listChecki
 router.post("/checkins", verifyPermission("performance", "write"), ctrl.createCheckin);
 router.put("/checkins/:id", verifyPermission("performance", "update"), ctrl.updateCheckin);
 
-// KPI Library & Operational Sync
+// KPI Library
 router.get("/kpis", verifyPermission("performance", "read"), ctrl.listKpis);
 router.post("/kpis", verifyPermission("performance_admin", "write"), ctrl.createKpi);
 router.put("/kpis/:id", verifyPermission("performance_admin", "update"), ctrl.updateKpi);
 router.delete("/kpis/:id", verifyPermission("performance_admin", "delete"), ctrl.deleteKpi);
-router.post("/kpis/sync", verifyPermission("performance", "update"), ctrl.syncKpiGoals);
 
 // Goals & OKRs
 router.get("/goals", verifyPermission("performance", "read"), ctrl.listGoals);
@@ -29,10 +28,9 @@ router.delete("/goals/:id", verifyPermission("performance", "update"), ctrl.dele
 router.get("/goals/:id/checkins", verifyPermission("performance", "read"), ctrl.getGoalCheckins);
 router.post("/goals/:id/checkins", verifyPermission("performance", "write"), ctrl.addGoalCheckin);
 
-// Policies, Templates & Review Cycles (Governance & Setup)
+// Policies, Templates & Review Cycles
 router.get("/policies", verifyPermission("performance", "read"), ctrl.getPolicy);
 router.put("/policies", verifyPermission("performance_admin", "update"), ctrl.updatePolicy);
-router.post("/policies/retention-sweep", verifyPermission("performance_admin", "update"), ctrl.runRetentionNow);
 
 router.get("/templates", verifyPermission("performance", "read"), ctrl.listTemplates);
 router.post("/templates", verifyPermission("performance_admin", "write"), ctrl.createTemplate);
@@ -44,21 +42,18 @@ router.put("/cycles/:id", verifyPermission("performance_admin", "update"), ctrl.
 router.post("/cycles/:id/launch", verifyPermission("performance_admin", "update"), ctrl.launchCycle);
 router.post("/cycles/:id/release", verifyPermission("performance_admin", "update"), ctrl.releaseCycle);
 
-// Reviews: Self-Assessment, Manager Review, Calibration & Acknowledgement
+// Reviews: Self-Assessment & Manager Review
 router.get("/reviews/my", verifyPermission("performance", "read"), ctrl.listMyReviews);
 router.get("/reviews/team", verifyPermission("performance_reviews", "read"), ctrl.listTeamReviews);
 router.get("/reviews/:id", verifyPermission("performance", "read"), ctrl.getReviewDetail);
 router.put("/reviews/:id/self", verifyPermission("performance", "update"), ctrl.saveSelfAssessment);
 router.put("/reviews/:id/manager", verifyPermission("performance_reviews", "update"), ctrl.saveManagerReview);
-router.put("/reviews/:id/calibrate", verifyPermission("performance_admin", "update"), ctrl.calibrateReview);
-router.post("/reviews/:id/acknowledge", verifyPermission("performance", "update"), ctrl.acknowledgeReview);
 
-// Peer & Continuous Feedback
+// Peer Feedback (360° Requests & History)
 router.get("/feedback/requests", verifyPermission("performance", "read"), ctrl.listFeedbackRequests);
 router.post("/feedback/requests", verifyPermission("performance", "write"), ctrl.createFeedbackRequest);
 router.post("/feedback/requests/:id/submit", verifyPermission("performance", "write"), ctrl.submitFeedbackRequest);
 router.post("/feedback/requests/:id/decline", verifyPermission("performance", "update"), ctrl.declineFeedbackRequest);
-router.post("/feedback/continuous", verifyPermission("performance", "write"), ctrl.createContinuousFeedback);
 router.get("/feedback/history", verifyPermission("performance", "read"), ctrl.getFeedbackHistory);
 
 // Competencies, Skills Profile & Development Plans
@@ -77,8 +72,7 @@ router.post("/development-plans/:id/learning-goals", verifyPermission("performan
 router.put("/learning-goals/:goalId", verifyPermission("performance", "update"), ctrl.updateLearningGoal);
 router.delete("/learning-goals/:goalId", verifyPermission("performance", "update"), ctrl.deleteLearningGoal);
 
-// Reports & Exports
+// Reports
 router.get("/reports/summary", verifyPermission("performance_reports", "read"), ctrl.getReportsSummary);
-router.get("/reports/export", verifyPermission("performance_reports", "read"), ctrl.exportReport);
 
 module.exports = router;

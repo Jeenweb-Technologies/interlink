@@ -32,8 +32,7 @@ export default function KpiLibraryPage() {
         unit_type: "PERCENT",
         direction: "HIGHER_IS_BETTER",
         default_target: 100,
-        calculation_formula: "",
-        data_source: "MANUAL"
+        calculation_formula: ""
     });
 
     const loadData = useCallback(async () => {
@@ -90,8 +89,7 @@ export default function KpiLibraryPage() {
                       unit_type: kpi.unit_type || "PERCENT",
                       direction: kpi.direction || "HIGHER_IS_BETTER",
                       default_target: Number(kpi.default_target || 100),
-                      calculation_formula: kpi.calculation_formula || "",
-                      data_source: kpi.data_source || "MANUAL"
+                      calculation_formula: kpi.calculation_formula || ""
                   }
                 : {
                       code: "",
@@ -102,8 +100,7 @@ export default function KpiLibraryPage() {
                       unit_type: "PERCENT",
                       direction: "HIGHER_IS_BETTER",
                       default_target: 100,
-                      calculation_formula: "",
-                      data_source: "MANUAL"
+                      calculation_formula: ""
                   }
         );
         setShowModal(true);
@@ -205,7 +202,7 @@ export default function KpiLibraryPage() {
                                             {k.code}
                                         </span>
                                         <span className="px-2 py-0.5 rounded bg-sky-50 text-[#2878C7] text-[10px] font-semibold">
-                                            {k.data_source}
+                                            {k.category}
                                         </span>
                                     </div>
                                     <h3 className="text-sm font-bold text-[#17212F] flex items-center gap-1.5">
@@ -329,7 +326,7 @@ export default function KpiLibraryPage() {
                                     <option value="TARGET_RANGE">Target Range</option>
                                 </select>
                             </div>
-                            <div>
+                            <div className="col-span-2">
                                 <label className="block text-xs font-semibold mb-1">Default Target</label>
                                 <input
                                     type="number"
@@ -338,19 +335,6 @@ export default function KpiLibraryPage() {
                                     onChange={(e) => setForm({ ...form, default_target: e.target.value })}
                                     className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                                 />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold mb-1">Data Source</label>
-                                <select
-                                    value={form.data_source}
-                                    onChange={(e) => setForm({ ...form, data_source: e.target.value })}
-                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                >
-                                    <option value="MANUAL">Manual Check-ins</option>
-                                    <option value="TASKS">Tasks Module</option>
-                                    <option value="TIMESHEETS">Timesheets Module</option>
-                                    <option value="TICKETS">Tickets SLA Module</option>
-                                </select>
                             </div>
                             <div className="col-span-2">
                                 <label className="block text-xs font-semibold mb-1">Department (Optional)</label>

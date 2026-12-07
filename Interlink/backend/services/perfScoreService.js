@@ -60,12 +60,10 @@ const rollupParentGoalProgress = async (goalId) => {
         }
 
         const clamped = clampPct(rolledUp);
-        const nextStatus = clamped >= 100 ? "COMPLETED" : undefined;
-
-        if (nextStatus) {
+        if (clamped >= 100) {
             await db.execute(
-                "UPDATE perf_goals SET progress_pct = ?, status = ? WHERE id = ?",
-                [clamped, nextStatus, parentId]
+                "UPDATE perf_goals SET progress_pct = ?, status = 'COMPLETED' WHERE id = ?",
+                [clamped, parentId]
             );
         } else {
             await db.execute(
@@ -78,8 +76,22 @@ const rollupParentGoalProgress = async (goalId) => {
     await rollupParentGoalProgress(parentId);
 };
 
+const mapScoreToLabel = (score, ratingScale = []) => {
+    if (score === null || score === undefined || isNaN(Number(score))) return null;
+    const rounded = Math.round(Number(score));
+    if (Array.isArray(ratingScale) && ratingScale.length > 0) {
+        const exact = ratingScale.find((r) => Number(r.score) === rounded);
+        if (exact?.label) return exact.label;
+    }
+    if (rounded >= 5) return "Outstanding / Role Model";
+    if (rounded >= 4) return "Exceeds Expectations";
+    if (rounded >= 3) return "Meets Expectations";
+    if (rounded >= 2) return "Developing / Below Expectations";
+    return "Needs Significant Improvement";
+};
+
 /**
- * Compute weighted overall review score (1.00 - 5.00 scale) from template sections and manager ratings.
+ * Compute weighted overall review score from template sections and manager ratings.
  */
 const computeReviewScore = (templateRow, managerRatings = {}) => {
     const sections = safeJsonParse(templateRow?.sections_json, []);
@@ -129,121 +141,9 @@ const computeReviewScore = (templateRow, managerRatings = {}) => {
     };
 };
 
-const mapScoreToLabel = (score, ratingScale = []) => {
-    if (score === null || score === undefined || isNaN(Number(score))) return null;
-    const rounded = Math.round(Number(score));
-    if (Array.isArray(ratingScale) && ratingScale.length > 0) {
-        const exact = ratingScale.find((r) => Number(r.score) === rounded);
-        if (exact?.label) return exact.label;
-    }
-    if (rounded >= 5) return "Outstanding / Role Model";
-    if (rounded >= 4) return "Exceeds Expectations";
-    if (rounded >= 3) return "Meets Expectations";
-    if (rounded >= 2) return "Developing / Below Expectations";
-    return "Needs Significant Improvement";
-};
-
-/**
- * Sync KPI-backed goals whose KPI data_source is TASKS, TIMESHEETS, or TICKETS.
- */
-const syncOperationalKpiGoals = async ({ organizationId, companyId, ownerUserId = null }) => {
-    const where = [
-        "g.organization_id = ?",
-        "g.company_id = ?",
-        "g.status NOT IN ('CANCELLED', 'COMPLETED')",
-        "k.data_source IN ('TASKS', 'TIMESHEETS', 'TICKETS')"
-    ];
-    const params = [organizationId, companyId];
-    if (ownerUserId) {
-        where.push("g.owner_user_id = ?");
-        params.push(ownerUserId);
-    }
-
-    const [goals] = await db.execute(
-        `SELECT g.id, g.owner_user_id, g.start_date, g.end_date, g.baseline_value, g.target_value,
-                k.data_source, k.direction
-         FROM perf_goals g
-         JOIN perf_kpi_library k ON k.id = g.kpi_id
-         WHERE ${where.join(" AND ")}`,
-        params
-    );
-
-    let updatedCount = 0;
-
-    for (const g of goals) {
-        let measured = null;
-        const start = g.start_date || "2000-01-01";
-        const end = g.end_date || "2099-12-31";
-
-        if (g.data_source === "TASKS") {
-            const [rows] = await db.execute(
-                `SELECT
-                    COUNT(*) AS total_due,
-                    SUM(CASE WHEN status = 'done' AND (due_date IS NULL OR updated_at <= due_date) THEN 1 ELSE 0 END) AS on_time
-                 FROM tasks
-                 WHERE tenant_id = ? AND company_id = ? AND owner_id = ?
-                   AND (due_date IS NULL OR (DATE(due_date) BETWEEN ? AND ?))`,
-                [organizationId, companyId, g.owner_user_id, start, end]
-            );
-            const total = Number(rows[0]?.total_due || 0);
-            if (total > 0) {
-                measured = Number(((Number(rows[0].on_time || 0) / total) * 100).toFixed(2));
-            }
-        } else if (g.data_source === "TICKETS") {
-            const [rows] = await db.execute(
-                `SELECT
-                    COUNT(*) AS total_resolved,
-                    SUM(CASE WHEN first_response_breached = 0 AND (resolution_due_at IS NULL OR resolved_at <= resolution_due_at) THEN 1 ELSE 0 END) AS sla_met
-                 FROM tickets
-                 WHERE tenant_id = ? AND company_id = ? AND assignee_id = ?
-                   AND status IN ('resolved', 'closed')
-                   AND DATE(COALESCE(resolved_at, updated_at)) BETWEEN ? AND ?`,
-                [organizationId, companyId, g.owner_user_id, start, end]
-            );
-            const total = Number(rows[0]?.total_resolved || 0);
-            if (total > 0) {
-                measured = Number(((Number(rows[0].sla_met || 0) / total) * 100).toFixed(2));
-            }
-        } else if (g.data_source === "TIMESHEETS") {
-            const [rows] = await db.execute(
-                `SELECT
-                    SUM(total_hours) AS total_hrs,
-                    SUM(billable_hours) AS bill_hrs
-                 FROM timesheets
-                 WHERE organization_id = ? AND company_id = ? AND user_id = ?
-                   AND status = 'APPROVED'
-                   AND period_start_date >= ? AND period_end_date <= ?`,
-                [organizationId, companyId, g.owner_user_id, start, end]
-            );
-            const total = Number(rows[0]?.total_hrs || 0);
-            if (total > 0) {
-                measured = Number(((Number(rows[0].bill_hrs || 0) / total) * 100).toFixed(2));
-            }
-        }
-
-        if (measured !== null) {
-            const progressPct = computeMetricProgress({
-                baselineValue: g.baseline_value,
-                targetValue: g.target_value,
-                currentValue: measured,
-                direction: g.direction
-            });
-            await db.execute(
-                "UPDATE perf_goals SET current_value = ?, progress_pct = ? WHERE id = ?",
-                [measured, progressPct, g.id]
-            );
-            await rollupParentGoalProgress(g.id);
-            updatedCount++;
-        }
-    }
-
-    return updatedCount;
-};
-
 module.exports = {
     computeMetricProgress,
     rollupParentGoalProgress,
     computeReviewScore,
-    mapScoreToLabel,
-    syncOperationalKpiGoals
+    mapScoreToLabel
 };

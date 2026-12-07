@@ -8,8 +8,7 @@ import {
     listReviewTemplates,
     createReviewTemplate,
     getPerformancePolicy,
-    updatePerformancePolicy,
-    runRetentionSweep
+    updatePerformancePolicy
 } from "../../api/performanceApi";
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
 import StateContainer from "../../components/performance/StateContainer";
@@ -152,15 +151,6 @@ export default function ReviewCycleSetupPage() {
         }
     };
 
-    const handleRunRetentionSweep = async () => {
-        try {
-            const res = await runRetentionSweep();
-            toast.success(res.data?.message || "Retention sweep completed.");
-        } catch (err) {
-            toast.error(err.response?.data?.message || "Retention sweep failed.");
-        }
-    };
-
     return (
         <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
             <div className="max-w-7xl mx-auto">
@@ -253,7 +243,7 @@ export default function ReviewCycleSetupPage() {
                                                     <Play className="w-3.5 h-3.5" /> Launch Cycle
                                                 </button>
                                             )}
-                                            {["ACTIVE", "CALIBRATION"].includes(c.status) && (
+                                            {c.status === "ACTIVE" && (
                                                 <button
                                                     onClick={() => handleReleaseCycle(c)}
                                                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
@@ -294,18 +284,9 @@ export default function ReviewCycleSetupPage() {
 
                     {activeTab === "POLICY" && policy && (
                         <form onSubmit={handleSavePolicy} className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-5 max-w-3xl">
-                            <div className="flex items-center justify-between">
-                                <div>
-                                    <h2 className="text-base font-bold text-[#17212F]">Retention, Anonymity & Employee Access Policy</h2>
-                                    <p className="text-xs text-[#5B6573]">Changes are logged to the immutable system audit trail.</p>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={handleRunRetentionSweep}
-                                    className="px-3 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-semibold text-[#17365D] hover:bg-slate-50 cursor-pointer"
-                                >
-                                    Run Retention Sweep Now
-                                </button>
+                            <div>
+                                <h2 className="text-base font-bold text-[#17212F]">Retention, Anonymity & Employee Access Policy</h2>
+                                <p className="text-xs text-[#5B6573]">Configure how long review records are retained and when employees can access feedback and results.</p>
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -386,15 +367,7 @@ export default function ReviewCycleSetupPage() {
                                         checked={Boolean(policy.allow_employee_export)}
                                         onChange={(e) => setPolicy({ ...policy, allow_employee_export: e.target.checked })}
                                     />
-                                    Allow employees to export their released appraisal summary
-                                </label>
-                                <label className="flex items-center gap-2 text-xs font-semibold text-[#17212F]">
-                                    <input
-                                        type="checkbox"
-                                        checked={Boolean(policy.require_employee_acknowledgement)}
-                                        onChange={(e) => setPolicy({ ...policy, require_employee_acknowledgement: e.target.checked })}
-                                    />
-                                    Require formal employee acknowledgement sign-off after release
+                                    Allow employees to view/export their released appraisal summary
                                 </label>
                             </div>
 
