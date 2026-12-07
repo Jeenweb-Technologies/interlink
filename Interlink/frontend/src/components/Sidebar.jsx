@@ -1234,11 +1234,17 @@ export default function Sidebar({
     const isMasterRoute = location.pathname.startsWith("/admin/") && location.pathname !== "/admin/report";
     const [mastersOpen, setMastersOpen] = useState(isMasterRoute);
 
+    const isReportRoute = location.pathname.startsWith("/reports/") || location.pathname === "/admin/report" || location.pathname.startsWith("/analytics");
+    const [reportsOpen, setReportsOpen] = useState(isReportRoute);
+
     useEffect(() => {
         if (isMasterRoute) {
             setMastersOpen(true);
         }
-    }, [location.pathname, isMasterRoute]);
+        if (isReportRoute) {
+            setReportsOpen(true);
+        }
+    }, [location.pathname, isMasterRoute, isReportRoute]);
 
     const handleLogout = async () => {
         try {
@@ -1264,6 +1270,8 @@ export default function Sidebar({
     const canReadChatSettings = isAdmin || hasPermission("chat_settings_master", "read");
     const canReadRoles = isAdmin || hasPermission("user_type", "read");
     const canViewReport = isAdmin || hasPermission("activity_report", "read");
+    const canReadAnalytics = isAdmin || hasPermission("analytics_reports", "read");
+    const canReadScheduledReports = isAdmin || hasPermission("scheduled_reports", "read");
 
     const canReadProjects = isAdmin || hasPermission("projects", "read");
     const canReadTasks = isAdmin || hasPermission("tasks", "read");
@@ -1271,6 +1279,7 @@ export default function Sidebar({
     const canReadNotes = isAdmin || hasPermission("notes", "read");
     const canReadKb = isAdmin || hasPermission("knowledge_base", "read");
     const canReadDocuments = isAdmin || hasPermission("documents", "read");
+    const canReadDocAudit = isAdmin || hasPermission("document_audit", "read");
     const canReadChat = isAdmin || hasPermission("chat", "read");
     const canReadMeetings = isAdmin || hasPermission("meetings", "read");
     const canReadAttendance = isAdmin || hasPermission("attendance", "read");
@@ -1324,6 +1333,88 @@ export default function Sidebar({
     ].filter(m => m.visible);
 
     const hasAnyMaster = masterItems.length > 0;
+
+    const canAccessWorkReport = canReadAnalytics && (
+        canReadProjects || canReadTasks || canReadTickets || canReadDocuments || canReadDocAudit ||
+        canReadAttendance || canReadTimesheets || canReadExpenses || canReadExpenseApprovals ||
+        canReadExpenseFinance || canReadExpenseReports || canReadPerformance || canReadPerfReviews ||
+        canReadPerfAdmin || canReadPerfReports
+    );
+
+    const reportItems = [
+        {
+            name: "Work Report",
+            path: "/reports/work",
+            matchPaths: ["/reports/work", "/analytics"],
+            icon: "fa-solid fa-briefcase",
+            visible: canAccessWorkReport
+        },
+        {
+            name: "Project Report",
+            path: "/reports/projects",
+            matchPaths: ["/reports/projects"],
+            icon: "fa-solid fa-diagram-project",
+            visible: canReadAnalytics && canReadProjects
+        },
+        {
+            name: "Task Report",
+            path: "/reports/tasks",
+            matchPaths: ["/reports/tasks"],
+            icon: "fa-solid fa-list-check",
+            visible: canReadAnalytics && canReadTasks
+        },
+        {
+            name: "Ticket Report",
+            path: "/reports/tickets",
+            matchPaths: ["/reports/tickets"],
+            icon: "fa-solid fa-ticket",
+            visible: canReadAnalytics && canReadTickets
+        },
+        {
+            name: "Document Report",
+            path: "/reports/documents",
+            matchPaths: ["/reports/documents"],
+            icon: "fa-solid fa-folder-open",
+            visible: canReadAnalytics && (canReadDocuments || canReadDocAudit)
+        },
+        {
+            name: "Time Report",
+            path: "/reports/time",
+            matchPaths: ["/reports/time"],
+            icon: "fa-solid fa-clock",
+            visible: canReadAnalytics && (canReadAttendance || canReadTimesheets)
+        },
+        {
+            name: "Expense Report",
+            path: "/reports/expenses",
+            matchPaths: ["/reports/expenses"],
+            icon: "fa-solid fa-receipt",
+            visible: canReadAnalytics && (canReadExpenses || canReadExpenseApprovals || canReadExpenseFinance || canReadExpenseReports)
+        },
+        {
+            name: "Performance Report",
+            path: "/reports/performance",
+            matchPaths: ["/reports/performance"],
+            icon: "fa-solid fa-chart-line",
+            visible: canReadAnalytics && (canReadPerformance || canReadPerfReviews || canReadPerfAdmin || canReadPerfReports)
+        },
+        {
+            name: "Scheduled Reports",
+            path: "/reports/schedules",
+            matchPaths: ["/reports/schedules", "/analytics/schedules"],
+            icon: "fa-solid fa-calendar-check",
+            visible: canReadScheduledReports
+        },
+        {
+            name: "Activity Report",
+            path: "/admin/report",
+            matchPaths: ["/admin/report"],
+            icon: "fa-solid fa-clock-rotate-left",
+            visible: canViewReport
+        }
+    ].filter(r => r.visible);
+
+    const hasAnyReport = reportItems.length > 0;
 
     return (
         <>
@@ -1901,7 +1992,7 @@ export default function Sidebar({
                                 </div>
                             )}
 
-                            {canViewReport && (
+                            {hasAnyReport && (
                                 <div>
                                     {!isCollapsed && (
                                         <p className="px-3 mb-2 text-[10px] font-bold tracking-wider uppercase text-slate-500">
@@ -1909,22 +2000,65 @@ export default function Sidebar({
                                         </p>
                                     )}
                                     <div className="space-y-1">
-                                        <button
-                                            onClick={() => handleNav("/admin/report")}
-                                            title={isCollapsed ? "Activity Report" : ""}
-                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname === "/admin/report"
-                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                                } ${isCollapsed ? "justify-center" : ""}`}
-                                        >
-                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname === "/admin/report" ? "text-white" : "text-slate-400 group-hover:text-blue-400"
-                                                }`}>
-                                                <i className="fa-solid fa-clock-rotate-left"></i>
-                                            </span>
-                                            {!isCollapsed && (
-                                                <span className="truncate">Activity Report</span>
-                                            )}
-                                        </button>
+                                        {!isCollapsed ? (
+                                            <>
+                                                <button
+                                                    onClick={() => setReportsOpen(!reportsOpen)}
+                                                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group ${isReportRoute
+                                                        ? "text-blue-400 bg-blue-950/40 border border-blue-900/50"
+                                                        : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                        }`}
+                                                >
+                                                    <div className="flex items-center gap-3 truncate">
+                                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${isReportRoute ? "text-blue-400" : "text-slate-400 group-hover:text-blue-400"
+                                                            }`}>
+                                                            <i className="fa-solid fa-chart-pie"></i>
+                                                        </span>
+                                                        <span className="truncate font-semibold">Reports</span>
+                                                    </div>
+                                                    <i className={`fa-solid fa-chevron-down text-xs transition-transform duration-200 text-slate-500 ${reportsOpen ? "rotate-180 text-blue-400" : ""
+                                                        }`}></i>
+                                                </button>
+
+                                                {reportsOpen && (
+                                                    <div className="ml-4 pl-3 border-l border-slate-800 space-y-1 mt-1 animate-in fade-in slide-in-from-top-1 duration-150">
+                                                        {reportItems.map((item, idx) => {
+                                                            const isActive = item.matchPaths.some(p => location.pathname === p);
+                                                            return (
+                                                                <button
+                                                                    key={idx}
+                                                                    onClick={() => handleNav(item.path)}
+                                                                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer text-left ${isActive
+                                                                        ? "bg-blue-600 text-white font-semibold shadow-md shadow-blue-600/20"
+                                                                        : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+                                                                        }`}
+                                                                >
+                                                                    <i className={`${item.icon} text-xs w-4 text-center ${isActive ? "text-white" : "text-slate-400"}`}></i>
+                                                                    <span className="truncate">{item.name}</span>
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
+                                            </>
+                                        ) : (
+                                            reportItems.map((item, idx) => {
+                                                const isActive = item.matchPaths.some(p => location.pathname === p);
+                                                return (
+                                                    <button
+                                                        key={idx}
+                                                        onClick={() => handleNav(item.path)}
+                                                        title={item.name}
+                                                        className={`w-full flex items-center justify-center px-3 py-2.5 rounded-xl text-sm transition-all duration-150 cursor-pointer ${isActive
+                                                            ? "bg-blue-600 text-white font-semibold shadow-lg shadow-blue-600/30"
+                                                            : "text-slate-400 hover:text-white hover:bg-slate-800/70"
+                                                            }`}
+                                                    >
+                                                        <i className={`${item.icon} text-base`}></i>
+                                                    </button>
+                                                );
+                                            })
+                                        )}
                                     </div>
                                 </div>
                             )}

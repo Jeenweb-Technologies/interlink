@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import toast from "react-hot-toast";
+import DataTable from "../../components/DataTable";
 import { getExpenseReportsSummary, getExpenseMetadata, exportFinanceExpenses } from "../../api/expenseApi";
 import { ExpenseSubNav, formatMoney, exportRowsToXlsx } from "../../components/expenses/ExpenseBadges";
 
@@ -26,7 +27,8 @@ export default function ExpenseReportsPage() {
     }, [filters]);
 
     useEffect(() => {
-        loadReport();
+        const timer = setTimeout(() => { loadReport(); }, 0);
+        return () => clearTimeout(timer);
     }, [loadReport]);
 
     const handleDownloadXlsx = async () => {
@@ -43,6 +45,19 @@ export default function ExpenseReportsPage() {
 
     const curr = report?.base_currency || "INR";
     const kpis = report?.kpis || {};
+
+    const projectColumns = useMemo(() => [
+        { key: "name", label: "Project", render: (p) => <span className="font-semibold">{p.code} — {p.name}</span> },
+        { key: "total_amount", label: "Total", render: (p) => <span className="font-bold">{formatMoney(p.total_amount, curr)}</span> },
+        { key: "billable_amount", label: "Billable", render: (p) => <span className="text-emerald-700 font-bold">{formatMoney(p.billable_amount, curr)}</span> }
+    ], [curr]);
+
+    const employeeColumns = useMemo(() => [
+        { key: "name", label: "Employee", render: (e) => <span className="font-semibold">{e.name}</span> },
+        { key: "claim_count", label: "Claims" },
+        { key: "total_amount", label: "Total Claimed", render: (e) => <span className="font-bold">{formatMoney(e.total_amount, curr)}</span> },
+        { key: "paid_amount", label: "Paid", render: (e) => <span className="text-teal-700 font-bold">{formatMoney(e.paid_amount, curr)}</span> }
+    ], [curr]);
 
     return (
         <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
@@ -166,51 +181,21 @@ export default function ExpenseReportsPage() {
 
                     {/* Project & Employee Tables */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs overflow-x-auto">
-                            <h2 className="text-sm font-extrabold text-slate-900 mb-3">Project Expense Attribution</h2>
-                            <table className="w-full text-left text-xs">
-                                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px]">
-                                    <tr>
-                                        <th className="px-3 py-2">Project</th>
-                                        <th className="px-3 py-2">Total</th>
-                                        <th className="px-3 py-2">Billable</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                    {(report.byProject || []).map((p) => (
-                                        <tr key={p.id}>
-                                            <td className="px-3 py-2.5 font-semibold">{p.code} — {p.name}</td>
-                                            <td className="px-3 py-2.5 font-bold">{formatMoney(p.total_amount, curr)}</td>
-                                            <td className="px-3 py-2.5 text-emerald-700 font-bold">{formatMoney(p.billable_amount, curr)}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                        <DataTable
+                            title="Project Expense Attribution"
+                            tableId="expense_reports_projects"
+                            columns={projectColumns}
+                            data={report.byProject || []}
+                            searchPlaceholder="Search projects..."
+                        />
 
-                        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs overflow-x-auto">
-                            <h2 className="text-sm font-extrabold text-slate-900 mb-3">Top Claimants</h2>
-                            <table className="w-full text-left text-xs">
-                                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px]">
-                                    <tr>
-                                        <th className="px-3 py-2">Employee</th>
-                                        <th className="px-3 py-2">Claims</th>
-                                        <th className="px-3 py-2">Total Claimed</th>
-                                        <th className="px-3 py-2">Paid</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                    {(report.byEmployee || []).map((e) => (
-                                        <tr key={e.id}>
-                                            <td className="px-3 py-2.5 font-semibold">{e.name}</td>
-                                            <td className="px-3 py-2.5">{e.claim_count}</td>
-                                            <td className="px-3 py-2.5 font-bold">{formatMoney(e.total_amount, curr)}</td>
-                                            <td className="px-3 py-2.5 text-teal-700 font-bold">{formatMoney(e.paid_amount, curr)}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                        <DataTable
+                            title="Top Claimants"
+                            tableId="expense_reports_claimants"
+                            columns={employeeColumns}
+                            data={report.byEmployee || []}
+                            searchPlaceholder="Search employees..."
+                        />
                     </div>
                 </div>
             )}

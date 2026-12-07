@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
+import DataTable from "../../components/DataTable";
 import { Search, BarChart3, Clock, CheckCircle2, AlertTriangle } from "lucide-react";
 import {
     getWorkflowHistory,
@@ -33,6 +34,45 @@ export default function WorkflowReportsPage() {
 
     const [history, setHistory] = useState([]);
     const [summary, setSummary] = useState({});
+
+    const historyColumns = useMemo(() => [
+        {
+            key: "instance_code",
+            label: "Code",
+            render: (row) => (
+                <button
+                    type="button"
+                    onClick={() => navigate(`/workflows/requests/${row.id}`)}
+                    className="font-mono font-bold text-[#17365D] hover:underline cursor-pointer"
+                >
+                    {row.instance_code}
+                </button>
+            )
+        },
+        { key: "process_type", label: "Process", render: (row) => <ProcessBadge processType={row.process_type} /> },
+        {
+            key: "request_title",
+            label: "Title",
+            render: (row) => (
+                <button
+                    type="button"
+                    onClick={() => navigate(`/workflows/requests/${row.id}`)}
+                    className="font-semibold text-[#17212F] hover:text-[#2878C7] text-left cursor-pointer"
+                >
+                    {row.request_title}
+                </button>
+            )
+        },
+        { key: "requester_name", label: "Requester" },
+        { key: "version_number", label: "Version", render: (row) => `v${row.version_number}` },
+        { key: "status", label: "Status", render: (row) => <WorkflowStatusBadge status={row.status} /> },
+        {
+            key: "duration_minutes",
+            label: "Duration",
+            render: (row) => (row.duration_minutes !== null ? `${Math.round((row.duration_minutes / 60) * 10) / 10}h` : "—")
+        },
+        { key: "started_at", label: "Started", render: (row) => new Date(row.started_at).toLocaleDateString() }
+    ], [navigate]);
     const [byProcess, setByProcess] = useState([]);
     const [bottlenecks, setBottlenecks] = useState([]);
 
@@ -231,42 +271,13 @@ export default function WorkflowReportsPage() {
                             />
                         )
                     ) : (
-                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 overflow-x-auto">
-                            <table className="w-full text-xs text-left">
-                                <thead>
-                                    <tr className="border-b border-[#E2E8F0] text-[#5B6573]">
-                                        <th className="py-2.5 px-3">Code</th>
-                                        <th className="py-2.5 px-3">Process</th>
-                                        <th className="py-2.5 px-3">Title</th>
-                                        <th className="py-2.5 px-3">Requester</th>
-                                        <th className="py-2.5 px-3">Version</th>
-                                        <th className="py-2.5 px-3">Status</th>
-                                        <th className="py-2.5 px-3">Duration</th>
-                                        <th className="py-2.5 px-3">Started</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {history.map((row) => (
-                                        <tr
-                                            key={row.id}
-                                            onClick={() => navigate(`/workflows/requests/${row.id}`)}
-                                            className="border-b border-[#E2E8F0]/60 hover:bg-[#F6F8FB] cursor-pointer"
-                                        >
-                                            <td className="py-2.5 px-3 font-mono font-bold text-[#17365D]">{row.instance_code}</td>
-                                            <td className="py-2.5 px-3"><ProcessBadge processType={row.process_type} /></td>
-                                            <td className="py-2.5 px-3 font-semibold text-[#17212F]">{row.request_title}</td>
-                                            <td className="py-2.5 px-3 text-[#5B6573]">{row.requester_name}</td>
-                                            <td className="py-2.5 px-3">v{row.version_number}</td>
-                                            <td className="py-2.5 px-3"><WorkflowStatusBadge status={row.status} /></td>
-                                            <td className="py-2.5 px-3 text-[#5B6573]">
-                                                {row.duration_minutes !== null ? `${Math.round(row.duration_minutes / 60 * 10) / 10}h` : "—"}
-                                            </td>
-                                            <td className="py-2.5 px-3 text-[#5B6573]">{new Date(row.started_at).toLocaleDateString()}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                        <DataTable
+                            title="Workflow Request History"
+                            tableId="workflow_reports_history"
+                            columns={historyColumns}
+                            data={history}
+                            searchPlaceholder="Search workflow history..."
+                        />
                     )}
                 </>
             )}

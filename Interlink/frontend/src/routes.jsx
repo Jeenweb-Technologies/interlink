@@ -79,6 +79,8 @@ import PeerFeedbackPage from "./pages/performance/PeerFeedbackPage";
 import SkillsProfilePage from "./pages/performance/SkillsProfilePage";
 import DevelopmentPlanPage from "./pages/performance/DevelopmentPlanPage";
 import PerformanceReportsPage from "./pages/performance/PerformanceReportsPage";
+import AnalyticsDashboardPage from "./pages/analytics/AnalyticsDashboardPage";
+import ScheduledReportsPage from "./pages/analytics/ScheduledReportsPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
 
@@ -278,6 +280,38 @@ export default function AppRoutes() {
 
                     <Route element={<ProtectedRoute requiredMaster="performance_reports" requiredAction="read" />}>
                         <Route path="/performance/reports" element={<PerformanceReportsPage />} />
+                    </Route>
+
+                    {/* Reporting & Analytics (Dedicated Screen Per Report) */}
+                    <Route element={<ProtectedRoute requiredMaster="analytics_reports" requiredAction="read" />}>
+                        <Route path="/analytics" element={<AnalyticsDashboardPage key="work-alias" dashboardKey="work" />} />
+                        <Route path="/reports/work" element={<AnalyticsDashboardPage key="work" dashboardKey="work" />} />
+
+                        <Route element={<ProtectedRoute requiredMaster="projects" requiredAction="read" />}>
+                            <Route path="/reports/projects" element={<AnalyticsDashboardPage key="projects" dashboardKey="projects" />} />
+                        </Route>
+                        <Route element={<ProtectedRoute requiredMaster="tasks" requiredAction="read" />}>
+                            <Route path="/reports/tasks" element={<AnalyticsDashboardPage key="tasks" dashboardKey="tasks" />} />
+                        </Route>
+                        <Route element={<ProtectedRoute requiredMaster="tickets" requiredAction="read" />}>
+                            <Route path="/reports/tickets" element={<AnalyticsDashboardPage key="tickets" dashboardKey="tickets" />} />
+                        </Route>
+                        <Route element={<ProtectedRoute requiredMasters={["documents", "document_audit"]} requiredAction="read" />}>
+                            <Route path="/reports/documents" element={<AnalyticsDashboardPage key="documents" dashboardKey="documents" />} />
+                        </Route>
+                        <Route element={<ProtectedRoute requiredMasters={["attendance", "timesheets"]} requiredAction="read" />}>
+                            <Route path="/reports/time" element={<AnalyticsDashboardPage key="time" dashboardKey="time" />} />
+                        </Route>
+                        <Route element={<ProtectedRoute requiredMasters={["expenses", "expense_reports", "expense_finance", "expense_approvals"]} requiredAction="read" />}>
+                            <Route path="/reports/expenses" element={<AnalyticsDashboardPage key="expenses" dashboardKey="expenses" />} />
+                        </Route>
+                        <Route element={<ProtectedRoute requiredMasters={["performance", "performance_reports", "performance_reviews", "performance_admin"]} requiredAction="read" />}>
+                            <Route path="/reports/performance" element={<AnalyticsDashboardPage key="performance" dashboardKey="performance" />} />
+                        </Route>
+                    </Route>
+                    <Route element={<ProtectedRoute requiredMaster="scheduled_reports" requiredAction="read" />}>
+                        <Route path="/reports/schedules" element={<ScheduledReportsPage />} />
+                        <Route path="/analytics/schedules" element={<ScheduledReportsPage />} />
                     </Route>
 
                     {/* Workflow & Approval Management (WF-01 to WF-06) */}

@@ -61,6 +61,13 @@ const PERMISSION_SECTIONS = [
       { key: "expense_settings",      label: "Allowance & Expense Settings" },
       { key: "expense_reports",       label: "Expense Reports" },
     ]
+  },
+  {
+    title: "Reporting & Analytics",
+    masters: [
+      { key: "analytics_reports",     label: "Reporting & Analytics Dashboards" },
+      { key: "scheduled_reports",     label: "Scheduled Reports & Delivery" },
+    ]
   }
 ];
 
@@ -75,7 +82,7 @@ const PERM_COLORS = {
 };
 
 const isApprovalRow = (key) => key.endsWith("_approval");
-const isReportRow = (key) => key === "activity_report" || key === "performance_reports";
+const isReportRow = (key) => key === "activity_report" || key === "performance_reports" || key === "analytics_reports";
 const getApplicablePerms = (key) => {
   if (isApprovalRow(key)) return ["canRead", "canWrite"];
   if (isReportRow(key)) return ["canRead"];

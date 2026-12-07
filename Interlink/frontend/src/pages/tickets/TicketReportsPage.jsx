@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
+import DataTable from "../../components/DataTable";
 import { getTicketReports, getTicketMetadata } from "../../api/ticketApi";
 import { TicketStateWrapper } from "../../components/tickets/TicketBadges";
 import { formatDurationCompact } from "../../components/tickets/ticketConstants";
@@ -77,6 +78,21 @@ export default function TicketReportsPage() {
     };
 
     const kpi = reports?.kpi || {};
+
+    const queueColumns = useMemo(() => [
+        { key: "name", label: "Queue", render: (q) => <span className="font-semibold text-[#17212F]">{q.name}</span> },
+        { key: "total", label: "Total" },
+        { key: "resolved", label: "Resolved", render: (q) => <span className="text-emerald-600 font-semibold">{q.resolved}</span> },
+        { key: "breached", label: "Breached", render: (q) => <span className="text-rose-600 font-semibold">{q.breached}</span> }
+    ], []);
+
+    const agentColumns = useMemo(() => [
+        { key: "name", label: "Agent", render: (ag) => <span className="font-semibold text-[#17212F]">{ag.name}</span> },
+        { key: "assigned_count", label: "Assigned" },
+        { key: "resolved_count", label: "Resolved", render: (ag) => <span className="text-emerald-600 font-semibold">{ag.resolved_count}</span> },
+        { key: "breached_count", label: "SLA Breached", render: (ag) => <span className="text-rose-600 font-semibold">{ag.breached_count}</span> },
+        { key: "avg_resolution_mins", label: "Avg Resolution", render: (ag) => <span className="text-[#5B6573]">{formatDurationCompact(ag.avg_resolution_mins)}</span> }
+    ], []);
 
     return (
         <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 space-y-5">
@@ -193,69 +209,23 @@ export default function TicketReportsPage() {
                             </div>
 
                             {/* By Queue */}
-                            <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs space-y-3">
-                                <h3 className="text-sm font-bold text-[#17212F]">Queue Workload &amp; Resolution</h3>
-                                {reports.byQueue.length === 0 ? (
-                                    <p className="text-xs text-[#94A3B8] py-4">No queue data in selected window.</p>
-                                ) : (
-                                    <div className="overflow-x-auto">
-                                        <table className="w-full text-left text-xs border-collapse">
-                                            <thead>
-                                                <tr className="border-b border-[#E2E8F0] text-[11px] font-bold uppercase text-[#5B6573]">
-                                                    <th className="py-2">Queue</th>
-                                                    <th className="py-2 text-right">Total</th>
-                                                    <th className="py-2 text-right">Resolved</th>
-                                                    <th className="py-2 text-right">Breached</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-[#EDF2F7]">
-                                                {reports.byQueue.map((q) => (
-                                                    <tr key={q.name}>
-                                                        <td className="py-2 font-semibold text-[#17212F]">{q.name}</td>
-                                                        <td className="py-2 text-right">{q.total}</td>
-                                                        <td className="py-2 text-right text-emerald-600 font-semibold">{q.resolved}</td>
-                                                        <td className="py-2 text-right text-rose-600 font-semibold">{q.breached}</td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                )}
-                            </div>
+                            <DataTable
+                                title="Queue Workload & Resolution"
+                                tableId="ticket_reports_queue"
+                                columns={queueColumns}
+                                data={reports.byQueue || []}
+                                searchPlaceholder="Search queues..."
+                            />
                         </div>
 
                         {/* Agent Resolution Leaderboard */}
-                        <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs space-y-3">
-                            <h3 className="text-sm font-bold text-[#17212F]">Agent Performance</h3>
-                            {reports.agentLeaderboard.length === 0 ? (
-                                <p className="text-xs text-[#94A3B8] py-4">No assigned agent activity in selected window.</p>
-                            ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-left text-xs border-collapse">
-                                        <thead>
-                                            <tr className="bg-[#F6F8FB] border-b border-[#E2E8F0] text-[11px] font-bold uppercase text-[#5B6573]">
-                                                <th className="py-2.5 px-3">Agent</th>
-                                                <th className="py-2.5 px-3 text-right">Assigned</th>
-                                                <th className="py-2.5 px-3 text-right">Resolved</th>
-                                                <th className="py-2.5 px-3 text-right">SLA Breached</th>
-                                                <th className="py-2.5 px-3 text-right">Avg Resolution</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-[#EDF2F7]">
-                                            {reports.agentLeaderboard.map((ag) => (
-                                                <tr key={ag.id}>
-                                                    <td className="py-2.5 px-3 font-semibold text-[#17212F]">{ag.name}</td>
-                                                    <td className="py-2.5 px-3 text-right">{ag.assigned_count}</td>
-                                                    <td className="py-2.5 px-3 text-right text-emerald-600 font-semibold">{ag.resolved_count}</td>
-                                                    <td className="py-2.5 px-3 text-right text-rose-600 font-semibold">{ag.breached_count}</td>
-                                                    <td className="py-2.5 px-3 text-right text-[#5B6573]">{formatDurationCompact(ag.avg_resolution_mins)}</td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-                        </div>
+                        <DataTable
+                            title="Agent Performance"
+                            tableId="ticket_reports_agents"
+                            columns={agentColumns}
+                            data={reports.agentLeaderboard || []}
+                            searchPlaceholder="Search agents..."
+                        />
                     </>
                 )}
             </TicketStateWrapper>

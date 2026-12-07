@@ -1,4 +1,5 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
+import DataTable from "../../components/DataTable";
 import {
     getPerformanceReportsSummary,
     getPerformanceMeta,
@@ -54,6 +55,16 @@ export default function PerformanceReportsPage() {
 
     const s = report?.summary || {};
     const hasFilter = Object.values(filters).some(Boolean);
+
+    const employeeColumns = useMemo(() => [
+        { key: "employee_name", label: "Employee", render: (r) => <span className="font-semibold text-[#17212F]">{r.employee_name}</span> },
+        { key: "department_name", label: "Department", render: (r) => r.department_name || "—" },
+        { key: "manager_name", label: "Manager", render: (r) => r.manager_name || "—" },
+        { key: "cycle_name", label: "Cycle" },
+        { key: "status", label: "Review Status", render: (r) => String(r.status || "").replace(/_/g, " ") },
+        { key: "calculated_score", label: "Final Score", render: (r) => <span className="font-bold text-[#2878C7]">{r.calculated_score ?? "—"}</span> },
+        { key: "avg_goal_progress", label: "Goal Progress", render: (r) => <span className="font-semibold">{r.avg_goal_progress ?? 0}%</span> }
+    ], []);
 
     return (
         <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
@@ -194,39 +205,13 @@ export default function PerformanceReportsPage() {
                     </div>
 
                     {/* Employee Drilldown Table */}
-                    <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-x-auto">
-                        <div className="px-4 py-3 border-b border-[#E2E8F0]">
-                            <h2 className="text-sm font-bold text-[#17212F]">Employee Appraisal & Goal Drilldown</h2>
-                        </div>
-                        <table className="w-full text-left border-collapse text-xs">
-                            <thead className="bg-[#F6F8FB] border-b border-[#E2E8F0] text-[#5B6573]">
-                                <tr>
-                                    <th className="p-3 font-semibold">Employee</th>
-                                    <th className="p-3 font-semibold">Department</th>
-                                    <th className="p-3 font-semibold">Manager</th>
-                                    <th className="p-3 font-semibold">Cycle</th>
-                                    <th className="p-3 font-semibold">Review Status</th>
-                                    <th className="p-3 font-semibold">Final Score</th>
-                                    <th className="p-3 font-semibold">Goal Progress</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {(report?.employees || []).map((r) => (
-                                    <tr key={r.id} className="hover:bg-slate-50/70">
-                                        <td className="p-3 font-semibold text-[#17212F]">{r.employee_name}</td>
-                                        <td className="p-3">{r.department_name || "—"}</td>
-                                        <td className="p-3">{r.manager_name || "—"}</td>
-                                        <td className="p-3">{r.cycle_name}</td>
-                                        <td className="p-3">{r.status.replace(/_/g, " ")}</td>
-                                        <td className="p-3 font-bold text-[#2878C7]">
-                                            {r.calculated_score ?? "—"}
-                                        </td>
-                                        <td className="p-3 font-semibold">{r.avg_goal_progress ?? 0}%</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                    <DataTable
+                        title="Employee Appraisal & Goal Drilldown"
+                        tableId="performance_reports_employees"
+                        columns={employeeColumns}
+                        data={report?.employees || []}
+                        searchPlaceholder="Search employees..."
+                    />
                 </StateContainer>
             </div>
         </div>

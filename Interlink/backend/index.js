@@ -36,6 +36,7 @@ const expenseRoutes = require("./routes/expenseRoutes.js");
 const documentRoutes = require("./routes/documentRoutes.js");
 const workflowRoutes = require("./routes/workflowRoutes.js");
 const performanceRoutes = require("./routes/performanceRoutes.js");
+const analyticsRoutes = require("./routes/analyticsRoutes.js");
 
 // Model Initializations
 const { initCompanyModel } = require("./models/companyModel.js");
@@ -65,6 +66,7 @@ const { initDocLifecycleTables } = require("./models/docLifecycleModel.js");
 const { initDocAuditDlpTables } = require("./models/docAuditDlpModel.js");
 const { initWorkflowTables } = require("./models/workflowModel.js");
 const { initPerformanceTables } = require("./models/performanceModel.js");
+const { initAnalyticsTables } = require("./models/analyticsModel.js");
 const { startReminderDaemon } = require("./services/reminderDaemon.js");
 
 
@@ -162,6 +164,7 @@ app.use(["/api/expenses", "/expenses"], expenseRoutes);
 app.use(["/api/documents", "/documents"], documentRoutes);
 app.use(["/api/workflows", "/workflows"], workflowRoutes);
 app.use(["/api/performance", "/performance"], performanceRoutes);
+app.use(["/api/analytics", "/analytics"], analyticsRoutes);
 
 
 // Global 404 handler (must remain after all routes and Socket.IO handler)
@@ -231,6 +234,7 @@ const startServer = () => {
                         await initDocAuditDlpTables();
                         await initWorkflowTables();
                         await initPerformanceTables();
+                        await initAnalyticsTables();
 
                         await db.execute("SET FOREIGN_KEY_CHECKS = 1");
                         console.log("All database tables are initialized and ready.");
