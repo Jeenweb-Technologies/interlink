@@ -77,7 +77,6 @@ export default function DocumentApprovalsPage() {
                         <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#17365D] text-white">DOC-10</span>
                         <h1 className="text-lg font-bold text-[#17212F]">Document Approval Center</h1>
                     </div>
-                    <p className="text-xs text-[#5B6573]">Multi-stage release review queue for controlled documents.</p>
                 </div>
 
                 <div className="flex gap-2">

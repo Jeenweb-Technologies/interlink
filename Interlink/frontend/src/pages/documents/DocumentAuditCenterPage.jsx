@@ -179,9 +179,6 @@ export default function DocumentAuditCenterPage() {
                             </span>
                             <h1 className="text-lg sm:text-xl font-bold text-[#17212F]">Enterprise Audit Center</h1>
                         </div>
-                        <p className="text-xs text-[#5B6573] mt-1">
-                            Immutable, content-free activity ledger covering document views, downloads, shares, permissions, versions, and security denials.
-                        </p>
                     </div>
                 </div>
 

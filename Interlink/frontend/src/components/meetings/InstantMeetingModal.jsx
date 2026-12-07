@@ -205,14 +205,6 @@ export default function InstantMeetingModal({
                                 <p className="text-[10px] text-slate-500 mt-0.5">Only invited &amp; Admins can see</p>
                             </button>
                         </div>
-                        {isPrivate && (
-                            <div className="mt-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200/80 text-[11px] text-amber-900 flex items-start gap-2">
-                                <i className="fa-solid fa-shield-halved text-amber-600 mt-0.5 shrink-0"></i>
-                                <span>
-                                    Hidden from other employees&apos; meeting lists. Tip: Filter by <strong>Department</strong> below and click <strong>Select All Filtered</strong> for a department-only meeting.
-                                </span>
-                            </div>
-                        )}
                     </div>
 
                     {/* Select Participants */}

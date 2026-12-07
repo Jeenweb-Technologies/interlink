@@ -297,9 +297,6 @@ export default function AttendancePage() {
                                 Live
                             </span>
                         </h1>
-                        <p className="text-xs text-slate-400">
-                            Real-time check-in, breaks, shifts, leave tracking, and monthly attendance calendar.
-                        </p>
                     </div>
                 </div>
 

@@ -1001,7 +1001,7 @@ const reviewAttendanceAdjustment = async (requestId, reviewerId, organizationId,
 };
 
 /**
- * Team Attendance Board (Manager View — fixes u.active -> u.is_active bug)
+ * Team Attendance Board (Manager View)
  */
 const getTeamAttendanceBoard = async (organizationId, companyId, departmentId = null) => {
     let query = `
@@ -1050,7 +1050,7 @@ const getTeamAttendanceBoard = async (organizationId, companyId, departmentId = 
                 ORDER BY usa.effective_from DESC LIMIT 1
             )
         )
-        WHERE u.is_active = TRUE
+        WHERE u.active = TRUE
           AND (u.company_id = ? OR ? = 1)
     `;
     const params = [companyId, companyId];
@@ -1264,7 +1264,7 @@ const assignUserSchedule = async (organizationId, companyId, { user_id, departme
         targetUserIds = [parseInt(user_id, 10)];
     } else if (department_id) {
         const [deptUsers] = await db.execute(
-            `SELECT id FROM users WHERE department_id = ? AND is_active = TRUE AND (company_id = ? OR ? = 1)`,
+            `SELECT id FROM users WHERE department_id = ? AND active = TRUE AND (company_id = ? OR ? = 1)`,
             [parseInt(department_id, 10), companyId, companyId]
         );
         targetUserIds = deptUsers.map((u) => u.id);
