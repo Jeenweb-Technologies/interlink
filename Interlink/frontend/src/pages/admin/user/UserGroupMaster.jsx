@@ -46,6 +46,10 @@ const PERMISSION_SECTIONS = [
     masters: [
       { key: "attendance",            label: "Attendance & Shifts" },
       { key: "timesheets",            label: "Timesheets" },
+      { key: "performance",           label: "Performance & Goals" },
+      { key: "performance_reviews",   label: "Performance Manager Reviews" },
+      { key: "performance_admin",     label: "Performance Cycles, KPIs & Policies" },
+      { key: "performance_reports",   label: "Performance Reports" },
     ]
   },
   {
@@ -71,7 +75,7 @@ const PERM_COLORS = {
 };
 
 const isApprovalRow = (key) => key.endsWith("_approval");
-const isReportRow = (key) => key === "activity_report";
+const isReportRow = (key) => key === "activity_report" || key === "performance_reports";
 const getApplicablePerms = (key) => {
   if (isApprovalRow(key)) return ["canRead", "canWrite"];
   if (isReportRow(key)) return ["canRead"];

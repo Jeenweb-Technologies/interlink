@@ -259,14 +259,16 @@ const getMeetings = async (companyId, filters = {}) => {
                p.name AS project_name,
                t.title AS task_name,
                (SELECT COUNT(*) FROM meeting_participants mp WHERE mp.meeting_id = m.id AND mp.status = 'admitted') AS active_participants_count
-               ${userId ? `, (CASE WHEN m.host_id = ? OR EXISTS (SELECT 1 FROM meeting_participants mp_me WHERE mp_me.meeting_id = m.id AND mp_me.user_id = ?) THEN 1 ELSE 0 END) AS is_invited_or_participant` : `, 0 AS is_invited_or_participant`}
+               ${userId ? `, (CASE WHEN m.host_id = ? OR EXISTS (SELECT 1 FROM meeting_participants mp_me WHERE mp_me.meeting_id = m.id AND mp_me.user_id = ?) THEN 1 ELSE 0 END) AS is_invited_or_participant,
+               (SELECT mp_r.role FROM meeting_participants mp_r WHERE mp_r.meeting_id = m.id AND mp_r.user_id = ? ORDER BY mp_r.id DESC LIMIT 1) AS my_participant_role,
+               (SELECT mp_s.status FROM meeting_participants mp_s WHERE mp_s.meeting_id = m.id AND mp_s.user_id = ? ORDER BY mp_s.id DESC LIMIT 1) AS my_participant_status` : `, 0 AS is_invited_or_participant, NULL AS my_participant_role, NULL AS my_participant_status`}
         FROM meetings m
         JOIN users u ON m.host_id = u.id
         LEFT JOIN projects p ON m.project_id = p.id
         LEFT JOIN tasks t ON m.task_id = t.id
         WHERE m.company_id = ?
     `;
-    const params = userId ? [userId, userId, companyId] : [companyId];
+    const params = userId ? [userId, userId, userId, userId, companyId] : [companyId];
 
     // Enforce Private (Invite-Only) Meeting visibility:
     // Only Admins, the Host, or explicitly invited/participating users can see private meetings
@@ -566,6 +568,34 @@ const getRecordings = async (meetingId) => {
     return rows;
 };
 
+// Resolve active user IDs belonging to a project (members, owner, sponsor, and parent project team)
+const getProjectMemberUserIds = async (projectId) => {
+    const pid = parseInt(projectId, 10);
+    if (!pid || isNaN(pid)) return [];
+
+    const [rows] = await db.execute(`
+        SELECT DISTINCT u.id
+        FROM users u
+        JOIN projects p ON p.id = ? AND p.deleted_at IS NULL
+        LEFT JOIN project_members pm ON pm.user_id = u.id AND pm.project_id = p.id
+        WHERE u.active = 1
+          AND u.organization_id = p.tenant_id
+          AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id))
+          AND (
+              pm.project_id = p.id
+              OR p.owner_id = u.id
+              OR p.sponsor_id = u.id
+              OR (p.parent_project_id IS NOT NULL AND (
+                  u.id IN (SELECT user_id FROM project_members WHERE project_id = p.parent_project_id)
+                  OR u.id = (SELECT owner_id FROM projects WHERE id = p.parent_project_id)
+                  OR u.id = (SELECT sponsor_id FROM projects WHERE id = p.parent_project_id)
+              ))
+          )
+    `, [pid]);
+
+    return rows.map((r) => Number(r.id)).filter((id) => !isNaN(id) && id > 0);
+};
+
 module.exports = {
     createMeetingTables,
     createMeeting,
@@ -573,6 +603,7 @@ module.exports = {
     getMeetingById,
     getMeetings,
     isUserAuthorizedForPrivateMeeting,
+    getProjectMemberUserIds,
     updateMeeting,
     addOrUpdateParticipant,
     getMeetingParticipants,

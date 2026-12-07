@@ -7,6 +7,7 @@ const {
     getMeetingById,
     getMeetings,
     isUserAuthorizedForPrivateMeeting,
+    getProjectMemberUserIds,
     updateMeeting,
     addOrUpdateParticipant,
     getMeetingParticipants,
@@ -28,6 +29,20 @@ const uploadConfig = require("../config/uploadConfig.js");
 const isAdminUser = (user) => {
     const role = (user?.role || "").toLowerCase();
     return role === "admin" || role === "super_admin" || role === "super admin" || role === "developer";
+};
+
+const enforcePrivateMeetingAccess = async (meeting, user, res, customMessage) => {
+    if (!meeting?.is_private) return true;
+    const allowed = await isUserAuthorizedForPrivateMeeting(meeting, user);
+    if (!allowed) {
+        res.status(403).json({
+            success: false,
+            isPrivateRestricted: true,
+            message: customMessage || "Access restricted to invited participants and administrators."
+        });
+        return false;
+    }
+    return true;
 };
 
 // Fallback high-entropy room code generator
@@ -173,7 +188,8 @@ const createInstantMeeting = async (req, res) => {
             project_id = null,
             task_id = null,
             is_lobby_enabled = true,
-            is_private = false,
+            is_private = true,
+            invite_project_members = false,
             participant_ids = [],
             participants = []
         } = req.body;
@@ -183,7 +199,13 @@ const createInstantMeeting = async (req, res) => {
             : `${req.user.name || req.user.username || "User"}'s Instant Meeting`;
 
         const roomCode = generateRoomCode();
-        const privateFlag = Boolean(is_private);
+        const privateFlag = Boolean(is_private || invite_project_members);
+
+        let finalParticipantIds = Array.isArray(participant_ids) ? [...participant_ids] : [];
+        if (project_id && invite_project_members) {
+            const projectUserIds = await getProjectMemberUserIds(project_id);
+            finalParticipantIds = Array.from(new Set([...finalParticipantIds, ...projectUserIds]));
+        }
 
         const meetingId = await createMeeting({
             organization_id: organizationId,
@@ -215,7 +237,7 @@ const createInstantMeeting = async (req, res) => {
         const { invitedCount } = await dispatchMeetingInvites({
             meeting,
             inviter: req.user,
-            participantIds: participant_ids,
+            participantIds: finalParticipantIds,
             participants,
             isInstant: true
         });
@@ -261,8 +283,8 @@ const scheduleMeeting = async (req, res) => {
             scheduled_end,
             is_lobby_enabled = true,
             is_recording_allowed = false,
-            is_guest_allowed = true,
-            is_private = false,
+            is_guest_allowed = false,
+            is_private = true,
             passcode = null,
             participant_ids = [],
             participants = []
@@ -951,6 +973,7 @@ const saveMeetingWhiteboard = async (req, res) => {
         if (!meeting) {
             return res.status(404).json({ success: false, message: "Meeting not found" });
         }
+        if (!(await enforcePrivateMeetingAccess(meeting, req.user, res))) return;
 
         const wbId = await saveWhiteboard({
             meeting_id: parseInt(meetingId, 10),
@@ -990,16 +1013,7 @@ const uploadWhiteboardImage = async (req, res) => {
         if (!meeting) {
             return res.status(404).json({ success: false, message: "Meeting not found" });
         }
-        if (meeting.is_private) {
-            const allowed = await isUserAuthorizedForPrivateMeeting(meeting, req.user);
-            if (!allowed) {
-                return res.status(403).json({
-                    success: false,
-                    isPrivateRestricted: true,
-                    message: "Access restricted to private meeting participants and administrators."
-                });
-            }
-        }
+        if (!(await enforcePrivateMeetingAccess(meeting, req.user, res))) return;
         if (!req.file) {
             return res.status(400).json({ success: false, message: "No image file uploaded" });
         }
@@ -1046,6 +1060,7 @@ const saveNotes = async (req, res) => {
         if (!meeting) {
             return res.status(404).json({ success: false, message: "Meeting not found" });
         }
+        if (!(await enforcePrivateMeetingAccess(meeting, req.user, res))) return;
 
         const notesId = await saveMeetingNotes({
             meeting_id: parseInt(meetingId, 10),
@@ -1087,15 +1102,13 @@ const getMeetingSummary = async (req, res) => {
             return res.status(404).json({ success: false, message: "Meeting not found" });
         }
 
-        if (meeting.is_private) {
-            const allowed = await isUserAuthorizedForPrivateMeeting(meeting, req.user);
-            if (!allowed) {
-                return res.status(403).json({
-                    success: false,
-                    isPrivateRestricted: true,
-                    message: "Access restricted: This private meeting summary is visible only to invited participants and administrators."
-                });
-            }
+        if (!(await enforcePrivateMeetingAccess(
+            meeting,
+            req.user,
+            res,
+            "Access restricted: This private meeting summary is visible only to invited participants and administrators."
+        ))) {
+            return;
         }
 
         const participants = await getMeetingParticipants(meeting.id);
@@ -1130,6 +1143,7 @@ const recordMeeting = async (req, res) => {
         if (!meeting) {
             return res.status(404).json({ success: false, message: "Meeting not found" });
         }
+        if (!(await enforcePrivateMeetingAccess(meeting, req.user, res))) return;
 
         const recId = await createRecording({
             meeting_id: parseInt(meetingId, 10),

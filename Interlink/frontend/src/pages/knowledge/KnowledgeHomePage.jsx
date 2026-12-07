@@ -124,26 +124,28 @@ export default function KnowledgeHomePage() {
     const faqs = homeData?.faqs || [];
 
     return (
-        <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 space-y-6" data-screen-id="KB-01">
+        <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 space-y-5" data-screen-id="KB-01">
             {/* Hero Banner & Search */}
-            <div className="rounded-2xl bg-gradient-to-br from-[#17365D] via-[#1d4679] to-[#2878C7] text-white p-6 sm:p-8 shadow-md relative overflow-hidden">
-                <div className="max-w-4xl space-y-4 relative z-10">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-sky-100 text-[11px] font-bold tracking-wide uppercase">
-                                <i className="fa-solid fa-book-open"></i>
-                                Knowledge Base Center
-                            </span>
-                            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight mt-2">
-                                How can we help your team today?
-                            </h1>
-                        </div>
+            <div className="rounded-2xl bg-gradient-to-br from-[#17365D] via-[#1d4679] to-[#2878C7] text-white px-5 py-4 sm:px-6 sm:py-5 shadow-md relative overflow-hidden">
+                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 relative z-10">
+                    {/* Left: Title & Badge */}
+                    <div className="min-w-0">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-sky-100 text-[10px] font-bold tracking-wide uppercase">
+                            <i className="fa-solid fa-book-open"></i>
+                            Knowledge Base Center
+                        </span>
+                        <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight mt-1.5">
+                            How can we help your team today?
+                        </h1>
+                    </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
+                    {/* Right: Actions & Search */}
+                    <div className="flex-1 lg:max-w-xl xl:max-w-2xl space-y-2.5">
+                        <div className="flex flex-wrap items-center lg:justify-end gap-2">
                             <button
                                 type="button"
                                 onClick={() => navigate("/knowledge/browse")}
-                                className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/20 transition-colors cursor-pointer"
+                                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/20 transition-colors cursor-pointer whitespace-nowrap"
                             >
                                 <i className="fa-solid fa-folder-tree mr-1.5"></i>
                                 Browse All
@@ -151,7 +153,7 @@ export default function KnowledgeHomePage() {
                             <button
                                 type="button"
                                 onClick={() => navigate("/knowledge/reviews")}
-                                className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/20 transition-colors cursor-pointer flex items-center gap-1.5"
+                                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/20 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                             >
                                 <i className="fa-solid fa-clipboard-check"></i>
                                 <span>Review &amp; Health</span>
@@ -165,93 +167,93 @@ export default function KnowledgeHomePage() {
                                 <button
                                     type="button"
                                     onClick={() => navigate("/knowledge/editor")}
-                                    className="px-4 py-2 rounded-xl bg-white text-[#17365D] hover:bg-sky-50 text-xs font-extrabold shadow-sm transition-colors cursor-pointer"
+                                    className="px-3.5 py-1.5 rounded-xl bg-white text-[#17365D] hover:bg-sky-50 text-xs font-extrabold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
                                 >
                                     <i className="fa-solid fa-plus mr-1.5"></i>
                                     New Article / FAQ
                                 </button>
                             )}
                         </div>
-                    </div>
 
-                    {/* Hero Search Input */}
-                    <div className="relative max-w-2xl">
-                        <div className="flex items-center bg-white rounded-2xl px-4 py-2.5 shadow-lg text-[#17212F]">
-                            <i className="fa-solid fa-magnifying-glass text-[#2878C7] text-sm mr-3"></i>
-                            <input
-                                type="text"
-                                value={searchQuery}
-                                onChange={(e) => {
-                                    const val = e.target.value;
-                                    setSearchQuery(val);
-                                    if (!val.trim()) setInstantResults(null);
-                                }}
-                                onKeyDown={(e) => {
-                                    if (e.key === "Enter" && searchQuery.trim()) {
-                                        navigate(`/knowledge/browse?q=${encodeURIComponent(searchQuery.trim())}`);
-                                    }
-                                }}
-                                placeholder="Search articles, FAQs, tags, or keywords..."
-                                className="flex-1 bg-transparent text-sm text-[#17212F] placeholder:text-slate-400 focus:outline-none"
-                            />
-                            {searching && <i className="fa-solid fa-spinner fa-spin text-[#2878C7] text-xs mr-2"></i>}
-                            {searchQuery && (
+                        {/* Hero Search Input */}
+                        <div className="relative w-full">
+                            <div className="flex items-center bg-white rounded-xl px-3.5 py-1.5 shadow-lg text-[#17212F]">
+                                <i className="fa-solid fa-magnifying-glass text-[#2878C7] text-sm mr-2.5"></i>
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        setSearchQuery(val);
+                                        if (!val.trim()) setInstantResults(null);
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === "Enter" && searchQuery.trim()) {
+                                            navigate(`/knowledge/browse?q=${encodeURIComponent(searchQuery.trim())}`);
+                                        }
+                                    }}
+                                    placeholder="Search articles, FAQs, tags, or keywords..."
+                                    className="flex-1 bg-transparent text-sm text-[#17212F] placeholder:text-slate-400 focus:outline-none"
+                                />
+                                {searching && <i className="fa-solid fa-spinner fa-spin text-[#2878C7] text-xs mr-2"></i>}
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setSearchQuery("");
+                                            setInstantResults(null);
+                                        }}
+                                        className="text-slate-400 hover:text-slate-600 px-1.5 cursor-pointer"
+                                    >
+                                        <i className="fa-solid fa-xmark"></i>
+                                    </button>
+                                )}
                                 <button
                                     type="button"
-                                    onClick={() => {
-                                        setSearchQuery("");
-                                        setInstantResults(null);
-                                    }}
-                                    className="text-slate-400 hover:text-slate-600 px-1.5 cursor-pointer"
+                                    onClick={() => navigate(`/knowledge/browse?q=${encodeURIComponent(searchQuery.trim())}`)}
+                                    className="ml-2 px-3 py-1 rounded-lg bg-[#2878C7] hover:bg-[#17365D] text-white text-xs font-bold cursor-pointer"
                                 >
-                                    <i className="fa-solid fa-xmark"></i>
+                                    Search
                                 </button>
-                            )}
-                            <button
-                                type="button"
-                                onClick={() => navigate(`/knowledge/browse?q=${encodeURIComponent(searchQuery.trim())}`)}
-                                className="ml-2 px-3.5 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#17365D] text-white text-xs font-bold cursor-pointer"
-                            >
-                                Search
-                            </button>
-                        </div>
-
-                        {/* Instant Search Results Dropdown */}
-                        {instantResults !== null && (
-                            <div className="mt-2 bg-white text-[#17212F] rounded-2xl border border-[#E2E8F0] shadow-2xl overflow-hidden max-h-80 overflow-y-auto">
-                                {instantResults.length === 0 ? (
-                                    <div className="p-5 text-center text-xs text-[#5B6573]">
-                                        No articles matched "{searchQuery}". Press Enter to search drafts or browse categories.
-                                    </div>
-                                ) : (
-                                    <div className="divide-y divide-slate-100">
-                                        {instantResults.map((art) => (
-                                            <button
-                                                key={art.id}
-                                                type="button"
-                                                onClick={() => navigate(`/knowledge/articles/${art.id}`)}
-                                                className="w-full px-4 py-3 text-left hover:bg-[#F6F8FB] flex items-center justify-between gap-3 cursor-pointer"
-                                            >
-                                                <div className="min-w-0">
-                                                    <p className="text-xs font-bold text-[#17212F] truncate">
-                                                        {art.article_type === "faq" && (
-                                                            <span className="mr-1.5 px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 text-[9px] uppercase">
-                                                                FAQ
-                                                            </span>
-                                                        )}
-                                                        {art.title}
-                                                    </p>
-                                                    <p className="text-[11px] text-[#5B6573] truncate mt-0.5">
-                                                        {art.category_name || "General"} • {art.summary || "Click to read article"}
-                                                    </p>
-                                                </div>
-                                                <PriorityBadge priority={art.priority} />
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
                             </div>
-                        )}
+
+                            {/* Instant Search Results Dropdown */}
+                            {instantResults !== null && (
+                                <div className="mt-2 bg-white text-[#17212F] rounded-2xl border border-[#E2E8F0] shadow-2xl overflow-hidden max-h-80 overflow-y-auto">
+                                    {instantResults.length === 0 ? (
+                                        <div className="p-5 text-center text-xs text-[#5B6573]">
+                                            No articles matched "{searchQuery}". Press Enter to search drafts or browse categories.
+                                        </div>
+                                    ) : (
+                                        <div className="divide-y divide-slate-100">
+                                            {instantResults.map((art) => (
+                                                <button
+                                                    key={art.id}
+                                                    type="button"
+                                                    onClick={() => navigate(`/knowledge/articles/${art.id}`)}
+                                                    className="w-full px-4 py-3 text-left hover:bg-[#F6F8FB] flex items-center justify-between gap-3 cursor-pointer"
+                                                >
+                                                    <div className="min-w-0">
+                                                        <p className="text-xs font-bold text-[#17212F] truncate">
+                                                            {art.article_type === "faq" && (
+                                                                <span className="mr-1.5 px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 text-[9px] uppercase">
+                                                                    FAQ
+                                                                </span>
+                                                            )}
+                                                            {art.title}
+                                                        </p>
+                                                        <p className="text-[11px] text-[#5B6573] truncate mt-0.5">
+                                                            {art.category_name || "General"} • {art.summary || "Click to read article"}
+                                                        </p>
+                                                    </div>
+                                                    <PriorityBadge priority={art.priority} />
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
             </div>

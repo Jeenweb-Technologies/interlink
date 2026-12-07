@@ -431,22 +431,21 @@ export default function DocumentCenterPage() {
             onDrop={handleExternalDrop}
         >
             {/* Header */}
-            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                <div>
-                    <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#17365D] text-white">
-                            DOC-01 / DOC-02
-                        </span>
-                        <h1 className="text-lg sm:text-xl font-bold text-[#17212F]">Enterprise Document Center</h1>
-                    </div>
-                    
+            <div className="bg-white rounded-2xl border border-[#E2E8F0] px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded bg-[#17365D] text-white shrink-0 whitespace-nowrap">
+                        DOC-01 / DOC-02
+                    </span>
+                    <h1 className="text-lg sm:text-xl font-bold text-[#17212F] truncate">
+                        Enterprise Document Center
+                    </h1>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 flex-nowrap">
                     <button
                         type="button"
                         onClick={() => navigate("/documents/access-requests")}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
                     >
                         <KeyRound className="w-3.5 h-3.5 text-[#2878C7]" />
                         Access Requests
@@ -454,7 +453,7 @@ export default function DocumentCenterPage() {
                     <button
                         type="button"
                         onClick={() => navigate("/documents/approvals")}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
                     >
                         Approval Center
                     </button>
@@ -462,7 +461,7 @@ export default function DocumentCenterPage() {
                         <button
                             type="button"
                             onClick={() => navigate("/documents/governance/retention")}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
                         >
                             Retention &amp; Legal Hold
                         </button>
@@ -472,21 +471,21 @@ export default function DocumentCenterPage() {
                             <button
                                 type="button"
                                 onClick={() => navigate("/documents/audit")}
-                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
                             >
                                 Audit Center
                             </button>
                             <button
                                 type="button"
                                 onClick={() => navigate("/documents/security/dlp")}
-                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
                             >
                                 DLP Alerts
                             </button>
                             <button
                                 type="button"
                                 onClick={() => navigate("/documents/reports")}
-                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
                             >
                                 Reports
                             </button>
@@ -497,7 +496,7 @@ export default function DocumentCenterPage() {
                             <button
                                 type="button"
                                 onClick={() => navigate("/documents/settings/classifications")}
-                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
                             >
                                 <ShieldCheck className="w-3.5 h-3.5 text-[#2878C7]" />
                                 Classification Policies
@@ -505,7 +504,7 @@ export default function DocumentCenterPage() {
                             <button
                                 type="button"
                                 onClick={() => navigate("/documents/settings/watermark")}
-                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
                             >
                                 Watermark Settings
                             </button>
@@ -515,7 +514,7 @@ export default function DocumentCenterPage() {
                         <button
                             type="button"
                             onClick={openPolicyModal}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
                         >
                             <HardDrive className="w-3.5 h-3.5 text-[#2878C7]" />
                             Quotas &amp; File Policies
@@ -526,7 +525,7 @@ export default function DocumentCenterPage() {
                             <button
                                 type="button"
                                 onClick={() => setShowNewFolderModal(true)}
-                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
                             >
                                 <FolderPlus className="w-3.5 h-3.5 text-[#2878C7]" />
                                 New Folder
@@ -537,7 +536,7 @@ export default function DocumentCenterPage() {
                                     setDroppedFiles([]);
                                     setShowUploadModal(true);
                                 }}
-                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#2878C7] text-white text-xs font-bold transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#17365D] hover:bg-[#2878C7] text-white text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                             >
                                 <Upload className="w-3.5 h-3.5" />
                                 Upload Documents

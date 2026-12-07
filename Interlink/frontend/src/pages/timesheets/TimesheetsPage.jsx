@@ -360,9 +360,6 @@ export default function TimesheetsPage() {
                                     Weekly
                                 </span>
                             </h1>
-                            <p className="text-xs text-slate-400">
-                                Log hourly work mapped against projects and tasks with manager approval workflows.
-                            </p>
                         </div>
                     </div>
                 </div>

@@ -271,6 +271,16 @@ export function TopBar({ onMenuClick = () => { } }) {
         { id: "p-chat", title: "Chat & Communication", category: "Navigation", path: "/chat", icon: "fa-solid fa-comments text-cyan-500", visible: isAdmin || hasPermission("chat", "read") },
         { id: "p-att", title: "Attendance & Shifts", category: "Navigation", path: "/attendance", icon: "fa-solid fa-user-clock text-blue-500", visible: isAdmin || hasPermission("attendance", "read") },
         { id: "p-time", title: "Timesheets", category: "Navigation", path: "/timesheets", icon: "fa-solid fa-business-time text-indigo-500", visible: isAdmin || hasPermission("timesheets", "read") },
+        { id: "p-perf", title: "Performance Dashboard", category: "Performance", path: "/performance", icon: "fa-solid fa-chart-line text-blue-600", visible: isAdmin || hasPermission("performance", "read") },
+        { id: "p-perf-goals", title: "Goals & OKRs", category: "Performance", path: "/performance/goals", icon: "fa-solid fa-bullseye text-emerald-600", visible: isAdmin || hasPermission("performance", "read") },
+        { id: "p-perf-kpis", title: "KPI Library", category: "Performance", path: "/performance/kpis", icon: "fa-solid fa-gauge-high text-sky-600", visible: isAdmin || hasPermission("performance", "read") },
+        { id: "p-perf-cycles", title: "Review Cycle Setup", category: "Performance", path: "/performance/cycles", icon: "fa-solid fa-calendar-check text-indigo-600", visible: isAdmin || hasPermission("performance_admin", "read") },
+        { id: "p-perf-self", title: "Self-Assessment", category: "Performance", path: "/performance/self-assessment", icon: "fa-solid fa-user-check text-blue-500", visible: isAdmin || hasPermission("performance", "read") },
+        { id: "p-perf-mgr", title: "Manager Review", category: "Performance", path: "/performance/manager-review", icon: "fa-solid fa-clipboard-check text-purple-600", visible: isAdmin || hasPermission("performance_reviews", "read") },
+        { id: "p-perf-fb", title: "Peer Feedback", category: "Performance", path: "/performance/feedback", icon: "fa-solid fa-comments text-teal-600", visible: isAdmin || hasPermission("performance", "read") },
+        { id: "p-perf-skills", title: "Skills Profile", category: "Performance", path: "/performance/skills", icon: "fa-solid fa-award text-amber-500", visible: isAdmin || hasPermission("performance", "read") },
+        { id: "p-perf-idp", title: "Development Plan", category: "Performance", path: "/performance/development-plan", icon: "fa-solid fa-graduation-cap text-indigo-500", visible: isAdmin || hasPermission("performance", "read") },
+        { id: "p-perf-rep", title: "Performance Reports", category: "Analytics", path: "/performance/reports", icon: "fa-solid fa-chart-column text-blue-600", visible: isAdmin || hasPermission("performance_reports", "read") },
         { id: "p-exp", title: "My Expenses", category: "Finance & Expenses", path: "/expenses", icon: "fa-solid fa-receipt text-blue-600", visible: isAdmin || hasPermission("expenses", "read") },
         { id: "p-exp-new", title: "New Expense Claim", category: "Finance & Expenses", path: "/expenses/new", icon: "fa-solid fa-file-invoice-dollar text-emerald-600", visible: isAdmin || hasPermission("expenses", "write") },
         { id: "p-exp-app", title: "Expense Approval Queue", category: "Finance & Expenses", path: "/expenses/approvals", icon: "fa-solid fa-stamp text-indigo-600", visible: isAdmin || hasPermission("expense_approvals", "read") },
@@ -347,6 +357,16 @@ export function TopBar({ onMenuClick = () => { } }) {
         if (path.startsWith("/workflows/reports")) return { title: "Workflow History & Reports", category: "Workflows & Approvals" };
         if (path.startsWith("/workflows/requests")) return { title: "Request Detail", category: "Workflows & Approvals" };
         if (path.startsWith("/workflows")) return { title: "Approval Inbox", category: "Workflows & Approvals" };
+        if (path.startsWith("/performance/goals")) return { title: "Goals & OKRs", category: "Performance" };
+        if (path.startsWith("/performance/kpis")) return { title: "KPI Library", category: "Performance" };
+        if (path.startsWith("/performance/cycles")) return { title: "Review Cycle Setup", category: "Performance" };
+        if (path.startsWith("/performance/self-assessment")) return { title: "Self-Assessment", category: "Performance" };
+        if (path.startsWith("/performance/manager-review")) return { title: "Manager Review", category: "Performance" };
+        if (path.startsWith("/performance/feedback")) return { title: "Peer Feedback", category: "Performance" };
+        if (path.startsWith("/performance/skills")) return { title: "Skills Profile", category: "Performance" };
+        if (path.startsWith("/performance/development-plan")) return { title: "Development Plan", category: "Performance" };
+        if (path.startsWith("/performance/reports")) return { title: "Performance Reports", category: "Performance" };
+        if (path.startsWith("/performance")) return { title: "Performance Dashboard", category: "Performance" };
         if (path.startsWith("/notes")) return { title: "Notes & Scratchpad", category: "Productivity" };
         if (path === "/admin/dashboard") return { title: "User Master", category: "Masters" };
         if (path === "/admin/companies") return { title: "Company Master", category: "Masters" };
@@ -1255,6 +1275,10 @@ export default function Sidebar({
     const canReadMeetings = isAdmin || hasPermission("meetings", "read");
     const canReadAttendance = isAdmin || hasPermission("attendance", "read");
     const canReadTimesheets = isAdmin || hasPermission("timesheets", "read");
+    const canReadPerformance = isAdmin || hasPermission("performance", "read");
+    const canReadPerfReviews = isAdmin || hasPermission("performance_reviews", "read");
+    const canReadPerfAdmin = isAdmin || hasPermission("performance_admin", "read");
+    const canReadPerfReports = isAdmin || hasPermission("performance_reports", "read");
     const canReadExpenses = isAdmin || hasPermission("expenses", "read");
     const canReadExpenseApprovals = isAdmin || hasPermission("expense_approvals", "read");
     const canReadExpenseFinance = isAdmin || hasPermission("expense_finance", "read");
@@ -1738,6 +1762,27 @@ export default function Sidebar({
                                             </span>
                                             {!isCollapsed && (
                                                 <span className="truncate">Timesheets</span>
+                                            )}
+                                        </button>
+                                    )}
+
+                                    {(canReadPerformance || canReadPerfReviews || canReadPerfAdmin || canReadPerfReports) && (
+                                        <button
+                                            onClick={() => handleNav(canReadPerformance ? "/performance" : canReadPerfReviews ? "/performance/manager-review" : canReadPerfAdmin ? "/performance/cycles" : "/performance/reports")}
+                                            title={isCollapsed ? "Performance Management" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
+                                                location.pathname.startsWith("/performance")
+                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
+                                                location.pathname.startsWith("/performance") ? "text-white" : "text-slate-400 group-hover:text-sky-400"
+                                            }`}>
+                                                <i className="fa-solid fa-chart-line"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Performance</span>
                                             )}
                                         </button>
                                     )}
