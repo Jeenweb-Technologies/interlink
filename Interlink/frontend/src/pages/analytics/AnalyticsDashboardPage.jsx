@@ -60,6 +60,7 @@ export default function AnalyticsDashboardPage({ dashboardKey = "work" }) {
     const [metaLoading, setMetaLoading] = useState(true);
     const [meta, setMeta] = useState(null);
     const [filters, setFilters] = useState(EMPTY_FILTERS);
+    const [activeDataset, setActiveDataset] = useState("records");
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
@@ -178,8 +179,6 @@ export default function AnalyticsDashboardPage({ dashboardKey = "work" }) {
 
     const permittedFilters = meta?.permittedFiltersByDashboard?.[dashboardKey]?.permitted || [];
     const kpis = data?.summary_kpis || {};
-    const breakdowns = data?.breakdowns || {};
-    const rows = data?.rows || [];
 
     return (
         <div className="min-h-screen bg-[#F6F8FB] p-4 sm:p-6 space-y-5">
@@ -274,11 +273,13 @@ export default function AnalyticsDashboardPage({ dashboardKey = "work" }) {
                     {/* KPI Grid */}
                     <DomainKpiCards dashboard={dashboardKey} kpis={kpis} />
 
-                    {/* Domain Breakdowns */}
-                    <DomainBreakdowns dashboard={dashboardKey} breakdowns={breakdowns} baseCurrency={kpis.base_currency} />
-
-                    {/* Domain Detail Table */}
-                    <DomainDetailTable dashboard={dashboardKey} rows={rows} baseCurrency={kpis.base_currency} />
+                    {/* Single DataTable with Dataset Switcher */}
+                    <SingleReportDataTable
+                        dashboard={dashboardKey}
+                        activeDataset={activeDataset}
+                        onDatasetChange={setActiveDataset}
+                        data={data}
+                    />
                 </div>
             ) : null}
 
@@ -418,248 +419,247 @@ function DomainKpiCards({ dashboard, kpis }) {
     return null;
 }
 
-function ReportDataTable({ title, tableId, columns, rows, searchPlaceholder = "Search..." }) {
-    const dtColumns = useMemo(() => columns, [columns]);
-    return (
-        <DataTable
-            title={title}
-            tableId={tableId}
-            columns={dtColumns}
-            data={rows || []}
-            searchPlaceholder={searchPlaceholder}
-        />
-    );
-}
-
-function DomainBreakdowns({ dashboard, breakdowns, baseCurrency }) {
-    if (dashboard === "projects") {
-        return (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <ReportDataTable
-                    title="Projects by Status"
-                    tableId="report_projects_status"
-                    columns={[
-                        { key: "status", label: "Status" },
-                        { key: "count", label: "Count" }
-                    ]}
-                    rows={breakdowns.byStatus || []}
-                />
-                <ReportDataTable
-                    title="Milestones by Status"
-                    tableId="report_projects_milestones"
-                    columns={[
-                        { key: "status", label: "Milestone Status" },
-                        { key: "count", label: "Count" }
-                    ]}
-                    rows={breakdowns.milestonesByStatus || []}
-                />
-            </div>
-        );
+const buildDynamicColumns = (rows) => {
+    if (!rows || rows.length === 0) {
+        return [{ key: "empty", label: "Details", sortable: false }];
     }
+    return Object.keys(rows[0]).map((col) => ({
+        key: col,
+        label: col.replace(/_/g, " "),
+        render: (row) => {
+            const val = row[col];
+            if (val === null || val === undefined) return "—";
+            if (typeof val === "boolean") return val ? "Yes" : "No";
+            if (col.endsWith("_at") || col.endsWith("_date")) return formatDateVal(val);
+            if (typeof val === "object") return JSON.stringify(val);
+            return String(val);
+        }
+    }));
+};
 
-    if (dashboard === "tasks") {
-        return (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <ReportDataTable
-                    title="Tasks by Status"
-                    tableId="report_tasks_status"
-                    columns={[
-                        { key: "status", label: "Status" },
-                        { key: "count", label: "Count" }
-                    ]}
-                    rows={breakdowns.byStatus || []}
-                />
-                <ReportDataTable
-                    title="Assignee Workload"
-                    tableId="report_tasks_workload"
-                    columns={[
+function SingleReportDataTable({ dashboard, activeDataset, onDatasetChange, data }) {
+    const baseCurrency = data?.summary_kpis?.base_currency || "INR";
+
+    const datasets = useMemo(() => {
+        const breakdowns = data?.breakdowns || {};
+        const rows = data?.rows || [];
+        if (dashboard === "work") {
+            return [{ key: "records", label: "Domain Summary", rows, columns: buildDynamicColumns(rows) }];
+        }
+        if (dashboard === "projects") {
+            return [
+                { key: "records", label: "Projects", rows, columns: buildDynamicColumns(rows) },
+                {
+                    key: "byStatus",
+                    label: "By Status",
+                    rows: breakdowns.byStatus || [],
+                    columns: [{ key: "status", label: "Status" }, { key: "count", label: "Count" }]
+                },
+                {
+                    key: "milestonesByStatus",
+                    label: "Milestones by Status",
+                    rows: breakdowns.milestonesByStatus || [],
+                    columns: [{ key: "status", label: "Milestone Status" }, { key: "count", label: "Count" }]
+                }
+            ];
+        }
+        if (dashboard === "tasks") {
+            return [
+                { key: "records", label: "Tasks", rows, columns: buildDynamicColumns(rows) },
+                {
+                    key: "workload",
+                    label: "Assignee Workload",
+                    rows: breakdowns.workload || [],
+                    columns: [
                         { key: "employee_name", label: "Employee" },
                         { key: "department_name", label: "Department", render: (r) => r.department_name || "—" },
                         { key: "active_tasks", label: "Active Tasks" },
                         { key: "total_estimated_hours", label: "Est. Hours" },
                         { key: "total_actual_hours", label: "Actual Hours" }
-                    ]}
-                    rows={breakdowns.workload || []}
-                />
-            </div>
-        );
-    }
-
-    if (dashboard === "tickets") {
-        return (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <ReportDataTable
-                    title="Tickets by Status"
-                    tableId="report_tickets_status"
-                    columns={[
-                        { key: "status", label: "Status" },
-                        { key: "count", label: "Count" }
-                    ]}
-                    rows={breakdowns.byStatus || []}
-                />
-                <ReportDataTable
-                    title="Tickets by Queue"
-                    tableId="report_tickets_queue"
-                    columns={[
+                    ]
+                },
+                {
+                    key: "byStatus",
+                    label: "By Status",
+                    rows: breakdowns.byStatus || [],
+                    columns: [{ key: "status", label: "Status" }, { key: "count", label: "Count" }]
+                }
+            ];
+        }
+        if (dashboard === "tickets") {
+            return [
+                { key: "records", label: "Tickets", rows, columns: buildDynamicColumns(rows) },
+                {
+                    key: "byQueue",
+                    label: "By Queue",
+                    rows: breakdowns.byQueue || [],
+                    columns: [
                         { key: "queue_name", label: "Queue" },
                         { key: "total", label: "Total" },
                         { key: "resolved", label: "Resolved" },
                         { key: "breached", label: "Breached" }
-                    ]}
-                    rows={breakdowns.byQueue || []}
-                />
-            </div>
-        );
-    }
-
-    if (dashboard === "documents") {
-        return (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                <ReportDataTable
-                    title="Classification Inventory"
-                    tableId="report_documents_classification"
-                    columns={[
+                    ]
+                },
+                {
+                    key: "byStatus",
+                    label: "By Status",
+                    rows: breakdowns.byStatus || [],
+                    columns: [{ key: "status", label: "Status" }, { key: "count", label: "Count" }]
+                }
+            ];
+        }
+        if (dashboard === "documents") {
+            return [
+                { key: "records", label: "Pending Reviews", rows, columns: buildDynamicColumns(rows) },
+                {
+                    key: "byClassification",
+                    label: "Classification Inventory",
+                    rows: breakdowns.byClassification || [],
+                    columns: [
                         { key: "classification_key", label: "Classification" },
                         { key: "doc_count", label: "Documents" },
                         { key: "total_bytes", label: "Size", render: (r) => formatBytes(r.total_bytes) }
-                    ]}
-                    rows={breakdowns.byClassification || []}
-                />
-                <ReportDataTable
-                    title="Access Events"
-                    tableId="report_documents_access_events"
-                    columns={[
+                    ]
+                },
+                {
+                    key: "byAccessEvent",
+                    label: "Access Events",
+                    rows: breakdowns.byAccessEvent || [],
+                    columns: [
                         { key: "action", label: "Action" },
                         { key: "outcome", label: "Outcome" },
                         { key: "event_count", label: "Count" }
-                    ]}
-                    rows={breakdowns.byAccessEvent || []}
-                />
-                <ReportDataTable
-                    title="Storage by Space"
-                    tableId="report_documents_spaces"
-                    columns={[
+                    ]
+                },
+                {
+                    key: "bySpace",
+                    label: "Storage by Space",
+                    rows: breakdowns.bySpace || [],
+                    columns: [
                         { key: "space_name", label: "Space" },
                         { key: "doc_count", label: "Docs" },
                         { key: "used_bytes", label: "Used", render: (r) => formatBytes(r.used_bytes) },
                         { key: "quota_bytes", label: "Quota", render: (r) => formatBytes(r.quota_bytes) }
-                    ]}
-                    rows={breakdowns.bySpace || []}
-                />
-            </div>
-        );
-    }
-
-    if (dashboard === "time") {
-        return (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <ReportDataTable
-                    title="Timesheet Hours by Status"
-                    tableId="report_time_timesheets"
-                    columns={[
+                    ]
+                }
+            ];
+        }
+        if (dashboard === "time") {
+            return [
+                { key: "records", label: "Attendance Exceptions", rows, columns: buildDynamicColumns(rows) },
+                {
+                    key: "timesheetByStatus",
+                    label: "Timesheet Hours",
+                    rows: breakdowns.timesheetByStatus || [],
+                    columns: [
                         { key: "status", label: "Status" },
                         { key: "timesheet_count", label: "Timesheets" },
                         { key: "total_hours", label: "Total Hours" },
                         { key: "billable_hours", label: "Billable Hours" }
-                    ]}
-                    rows={breakdowns.timesheetByStatus || []}
-                />
-                <ReportDataTable
-                    title="Project Time Allocation"
-                    tableId="report_time_project_alloc"
-                    columns={[
+                    ]
+                },
+                {
+                    key: "projectTimeAllocation",
+                    label: "Project Time Allocation",
+                    rows: breakdowns.projectTimeAllocation || [],
+                    columns: [
                         { key: "project_name", label: "Project", render: (r) => `${r.project_code} — ${r.project_name}` },
                         { key: "total_hours", label: "Total Hours" },
                         { key: "billable_hours", label: "Billable" },
                         { key: "non_billable_hours", label: "Non-Billable" }
-                    ]}
-                    rows={breakdowns.projectTimeAllocation || []}
-                />
-            </div>
-        );
-    }
-
-    if (dashboard === "expenses") {
-        const c = baseCurrency || "INR";
-        return (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <ReportDataTable
-                    title="Approval Aging Buckets (Pending Claims)"
-                    tableId="report_expenses_aging"
-                    columns={[
-                        { key: "bucket", label: "Age Bucket" },
-                        { key: "count", label: "Pending Claims" }
-                    ]}
-                    rows={breakdowns.approvalAgingBuckets || []}
-                />
-                <ReportDataTable
-                    title="Reimbursement Status"
-                    tableId="report_expenses_reimbursement"
-                    columns={[
+                    ]
+                }
+            ];
+        }
+        if (dashboard === "expenses") {
+            return [
+                { key: "records", label: "Expense Claims", rows, columns: buildDynamicColumns(rows) },
+                {
+                    key: "approvalAgingBuckets",
+                    label: "Approval Aging",
+                    rows: breakdowns.approvalAgingBuckets || [],
+                    columns: [{ key: "bucket", label: "Age Bucket" }, { key: "count", label: "Pending Claims" }]
+                },
+                {
+                    key: "byReimbursementStatus",
+                    label: "Reimbursement Status",
+                    rows: breakdowns.byReimbursementStatus || [],
+                    columns: [
                         { key: "reimbursement_status", label: "Reimbursement Status" },
                         { key: "claim_count", label: "Claims" },
-                        { key: "total_amount", label: `Amount (${c})`, render: (r) => Number(r.total_amount || 0).toFixed(2) }
-                    ]}
-                    rows={breakdowns.byReimbursementStatus || []}
-                />
-            </div>
-        );
-    }
-
-    if (dashboard === "performance") {
-        return (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <ReportDataTable
-                    title="Review Cycle Status"
-                    tableId="report_performance_reviews"
-                    columns={[
+                        { key: "total_amount", label: `Amount (${baseCurrency})`, render: (r) => Number(r.total_amount || 0).toFixed(2) }
+                    ]
+                }
+            ];
+        }
+        if (dashboard === "performance") {
+            return [
+                { key: "records", label: "Reviews", rows, columns: buildDynamicColumns(rows) },
+                {
+                    key: "reviewsByStatus",
+                    label: "Reviews by Status",
+                    rows: breakdowns.reviewsByStatus || [],
+                    columns: [
                         { key: "status", label: "Review Status", render: (r) => String(r.status || "").replace(/_/g, " ") },
                         { key: "count", label: "Count" }
-                    ]}
-                    rows={breakdowns.reviewsByStatus || []}
-                />
-                <ReportDataTable
-                    title="Goal Progress by Status"
-                    tableId="report_performance_goals"
-                    columns={[
+                    ]
+                },
+                {
+                    key: "goalsByStatus",
+                    label: "Goals by Status",
+                    rows: breakdowns.goalsByStatus || [],
+                    columns: [
                         { key: "status", label: "Goal Status", render: (r) => String(r.status || "").replace(/_/g, " ") },
                         { key: "count", label: "Count" }
-                    ]}
-                    rows={breakdowns.goalsByStatus || []}
-                />
-            </div>
-        );
-    }
-
-    return null;
-}
-
-function DomainDetailTable({ dashboard, rows }) {
-    const columns = useMemo(() => {
-        if (!rows || rows.length === 0) {
-            return [{ key: "empty", label: "Details", sortable: false }];
+                    ]
+                },
+                {
+                    key: "byDepartment",
+                    label: "By Department",
+                    rows: breakdowns.byDepartment || [],
+                    columns: [
+                        { key: "department_name", label: "Department" },
+                        { key: "review_count", label: "Reviews" },
+                        { key: "released_count", label: "Released" },
+                        { key: "avg_score", label: "Avg Score", render: (r) => r.avg_score ?? "—" },
+                        { key: "avg_goal_progress", label: "Avg Goal %", render: (r) => `${r.avg_goal_progress ?? 0}%` }
+                    ]
+                }
+            ];
         }
-        return Object.keys(rows[0]).map((col) => ({
-            key: col,
-            label: col.replace(/_/g, " "),
-            render: (row) => {
-                const val = row[col];
-                if (val === null || val === undefined) return "—";
-                if (typeof val === "boolean") return val ? "Yes" : "No";
-                if (col.endsWith("_at") || col.endsWith("_date")) return formatDateVal(val);
-                if (typeof val === "object") return JSON.stringify(val);
-                return String(val);
-            }
-        }));
-    }, [rows]);
+        return [{ key: "records", label: "Records", rows, columns: buildDynamicColumns(rows) }];
+    }, [dashboard, data, baseCurrency]);
+
+    const current = datasets.find((d) => d.key === activeDataset) || datasets[0];
+
+    const toggleActions = datasets.length > 1 ? (
+        <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg">
+            {datasets.map((ds) => (
+                <button
+                    key={ds.key}
+                    type="button"
+                    onClick={() => onDatasetChange(ds.key)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                        current.key === ds.key
+                            ? "bg-[#2878C7] text-white shadow-xs"
+                            : "text-slate-600 hover:text-slate-900"
+                    }`}
+                >
+                    {ds.label} ({ds.rows.length})
+                </button>
+            ))}
+        </div>
+    ) : null;
 
     return (
         <DataTable
-            title={`${SCREEN_META[dashboard]?.title || dashboard} Records`}
-            tableId={`report_${dashboard}_details`}
-            columns={columns}
-            data={rows || []}
-            searchPlaceholder={`Search ${(SCREEN_META[dashboard]?.title || dashboard).toLowerCase()} records...`}
+            key={`${dashboard}_${current.key}`}
+            title={`${SCREEN_META[dashboard]?.title || dashboard} — ${current.label}`}
+            tableId={`report_${dashboard}_${current.key}`}
+            columns={current.columns}
+            data={current.rows}
+            toggleActions={toggleActions}
+            searchPlaceholder={`Search ${current.label.toLowerCase()}...`}
         />
     );
 }

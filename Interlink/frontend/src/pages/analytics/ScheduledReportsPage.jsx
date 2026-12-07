@@ -25,6 +25,7 @@ export default function ScheduledReportsPage() {
 
     const [selectedRuns, setSelectedRuns] = useState(null);
     const [runsScheduleName, setRunsScheduleName] = useState("");
+    const [activeView, setActiveView] = useState("schedules");
 
     const [formOpen, setFormOpen] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -133,15 +134,16 @@ export default function ScheduledReportsPage() {
         }
     }, [loadAll]);
 
-    const handleViewRuns = async (sched) => {
+    const handleViewRuns = useCallback(async (sched) => {
         try {
             const res = await listScheduleRuns(sched.id);
             setSelectedRuns(res.data?.data || []);
             setRunsScheduleName(sched.name);
+            setActiveView("runs");
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to load run history.");
         }
-    };
+    }, []);
 
     const canWrite = Boolean(meta?.isAdmin || meta?.schedulePermissions?.write);
     const canUpdate = Boolean(meta?.isAdmin || meta?.schedulePermissions?.update);
@@ -203,7 +205,7 @@ export default function ScheduledReportsPage() {
                 </div>
             )
         }
-    ], [canUpdate, canDelete, handleToggleActive, handleDelete]);
+    ], [canUpdate, canDelete, handleToggleActive, handleDelete, handleViewRuns]);
 
     const runColumns = useMemo(() => [
         { key: "started_at", label: "Started", render: (r) => new Date(r.started_at).toLocaleString() },
@@ -402,44 +404,80 @@ export default function ScheduledReportsPage() {
                 </form>
             )}
 
-            {/* Scheduled Reports Table */}
-            <DataTable
-                title="Configured Schedules"
-                tableId="scheduled_reports_table"
-                columns={scheduleColumns}
-                data={schedules}
-                loading={loading}
-                searchPlaceholder="Search scheduled reports..."
-            />
-
-            {selectedRuns && (
-                <DataTable
-                    title={`Run History — ${runsScheduleName}`}
-                    tableId="scheduled_report_runs_table"
-                    columns={runColumns}
-                    data={selectedRuns}
-                    searchPlaceholder="Search run history..."
-                    actionButton={
-                        <button
-                            type="button"
-                            onClick={() => setSelectedRuns(null)}
-                            className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                        >
-                            Close
-                        </button>
+            {/* Single DataTable with View Switcher */}
+            {(() => {
+                const viewConfig = activeView === "runs" && selectedRuns
+                    ? {
+                        key: "runs",
+                        title: `Run History — ${runsScheduleName}`,
+                        tableId: "scheduled_report_runs_table",
+                        columns: runColumns,
+                        data: selectedRuns,
+                        placeholder: "Search run history..."
                     }
-                />
-            )}
+                    : activeView === "export_logs"
+                        ? {
+                            key: "export_logs",
+                            title: "Export Audit Log",
+                            tableId: "report_export_logs_table",
+                            columns: exportLogColumns,
+                            data: exportLogs,
+                            placeholder: "Search export audit logs..."
+                        }
+                        : {
+                            key: "schedules",
+                            title: "Configured Schedules",
+                            tableId: "scheduled_reports_table",
+                            columns: scheduleColumns,
+                            data: schedules,
+                            placeholder: "Search scheduled reports..."
+                        };
 
-            {/* Export Audit Logs */}
-            <DataTable
-                title="Export Audit Log"
-                tableId="report_export_logs_table"
-                columns={exportLogColumns}
-                data={exportLogs}
-                loading={loading}
-                searchPlaceholder="Search export audit logs..."
-            />
+                return (
+                    <DataTable
+                        key={viewConfig.key}
+                        title={viewConfig.title}
+                        tableId={viewConfig.tableId}
+                        columns={viewConfig.columns}
+                        data={viewConfig.data}
+                        loading={loading}
+                        searchPlaceholder={viewConfig.placeholder}
+                        toggleActions={
+                            <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg">
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveView("schedules")}
+                                    className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                                        activeView === "schedules" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
+                                    }`}
+                                >
+                                    Schedules ({schedules.length})
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveView("export_logs")}
+                                    className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                                        activeView === "export_logs" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
+                                    }`}
+                                >
+                                    Export Audit Log ({exportLogs.length})
+                                </button>
+                                {selectedRuns && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setActiveView("runs")}
+                                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                                            activeView === "runs" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
+                                        }`}
+                                    >
+                                        Run History ({selectedRuns.length})
+                                    </button>
+                                )}
+                            </div>
+                        }
+                    />
+                );
+            })()}
         </div>
     );
 }

@@ -9,6 +9,7 @@ export default function ExpenseReportsPage() {
     const [meta, setMeta] = useState({ departments: [], categories: [], projects: [] });
     const [filters, setFilters] = useState({ date_from: "", date_to: "", department_id: "", category_id: "", project_id: "" });
     const [report, setReport] = useState(null);
+    const [activeTable, setActiveTable] = useState("projects");
 
     const loadReport = useCallback(async () => {
         setLoading(true);
@@ -179,24 +180,37 @@ export default function ExpenseReportsPage() {
                         </div>
                     </div>
 
-                    {/* Project & Employee Tables */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                        <DataTable
-                            title="Project Expense Attribution"
-                            tableId="expense_reports_projects"
-                            columns={projectColumns}
-                            data={report.byProject || []}
-                            searchPlaceholder="Search projects..."
-                        />
-
-                        <DataTable
-                            title="Top Claimants"
-                            tableId="expense_reports_claimants"
-                            columns={employeeColumns}
-                            data={report.byEmployee || []}
-                            searchPlaceholder="Search employees..."
-                        />
-                    </div>
+                    {/* Single DataTable with Dataset Switcher */}
+                    <DataTable
+                        key={activeTable}
+                        title={activeTable === "projects" ? "Project Expense Attribution" : "Top Claimants"}
+                        tableId={activeTable === "projects" ? "expense_reports_projects" : "expense_reports_claimants"}
+                        columns={activeTable === "projects" ? projectColumns : employeeColumns}
+                        data={activeTable === "projects" ? (report.byProject || []) : (report.byEmployee || [])}
+                        searchPlaceholder={activeTable === "projects" ? "Search projects..." : "Search employees..."}
+                        toggleActions={
+                            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTable("projects")}
+                                    className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                                        activeTable === "projects" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
+                                    }`}
+                                >
+                                    By Project ({(report.byProject || []).length})
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTable("claimants")}
+                                    className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                                        activeTable === "claimants" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
+                                    }`}
+                                >
+                                    Top Claimants ({(report.byEmployee || []).length})
+                                </button>
+                            </div>
+                        }
+                    />
                 </div>
             )}
         </div>
