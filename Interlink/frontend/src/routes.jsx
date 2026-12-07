@@ -69,6 +69,16 @@ import WorkflowRequestDetailPage from "./pages/workflows/WorkflowRequestDetailPa
 import WorkflowTemplatesPage from "./pages/workflows/WorkflowTemplatesPage";
 import WorkflowDelegationsPage from "./pages/workflows/WorkflowDelegationsPage";
 import WorkflowReportsPage from "./pages/workflows/WorkflowReportsPage";
+import PerformanceDashboardPage from "./pages/performance/PerformanceDashboardPage";
+import GoalsOkrsPage from "./pages/performance/GoalsOkrsPage";
+import KpiLibraryPage from "./pages/performance/KpiLibraryPage";
+import ReviewCycleSetupPage from "./pages/performance/ReviewCycleSetupPage";
+import SelfAssessmentPage from "./pages/performance/SelfAssessmentPage";
+import ManagerReviewPage from "./pages/performance/ManagerReviewPage";
+import PeerFeedbackPage from "./pages/performance/PeerFeedbackPage";
+import SkillsProfilePage from "./pages/performance/SkillsProfilePage";
+import DevelopmentPlanPage from "./pages/performance/DevelopmentPlanPage";
+import PerformanceReportsPage from "./pages/performance/PerformanceReportsPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
 
@@ -241,6 +251,33 @@ export default function AppRoutes() {
 
                     <Route element={<ProtectedRoute requiredMasters={["expense_reports", "expense_finance"]} requiredAction="read" />}>
                         <Route path="/expenses/reports" element={<ExpenseReportsPage />} />
+                    </Route>
+
+                    {/* Employee Performance Management (PERF-01 to PERF-10) */}
+                    <Route element={<ProtectedRoute requiredMaster="performance" requiredAction="read" />}>
+                        <Route path="/performance" element={<PerformanceDashboardPage />} />
+                        <Route path="/performance/goals" element={<GoalsOkrsPage />} />
+                        <Route path="/performance/kpis" element={<KpiLibraryPage />} />
+                        <Route path="/performance/self-assessment" element={<SelfAssessmentPage />} />
+                        <Route path="/performance/self-assessment/:reviewId" element={<SelfAssessmentPage />} />
+                        <Route path="/performance/feedback" element={<PeerFeedbackPage />} />
+                        <Route path="/performance/skills" element={<SkillsProfilePage />} />
+                        <Route path="/performance/skills/:userId" element={<SkillsProfilePage />} />
+                        <Route path="/performance/development-plan" element={<DevelopmentPlanPage />} />
+                        <Route path="/performance/development-plan/:userId" element={<DevelopmentPlanPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="performance_reviews" requiredAction="read" />}>
+                        <Route path="/performance/manager-review" element={<ManagerReviewPage />} />
+                        <Route path="/performance/manager-review/:reviewId" element={<ManagerReviewPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="performance_admin" requiredAction="read" />}>
+                        <Route path="/performance/cycles" element={<ReviewCycleSetupPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute requiredMaster="performance_reports" requiredAction="read" />}>
+                        <Route path="/performance/reports" element={<PerformanceReportsPage />} />
                     </Route>
 
                     {/* Workflow & Approval Management (WF-01 to WF-06) */}
