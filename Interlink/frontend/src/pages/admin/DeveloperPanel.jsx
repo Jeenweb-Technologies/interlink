@@ -47,6 +47,7 @@ export default function DeveloperPanel() {
 
     // Create Organization Modal State
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+    const [createStep, setCreateStep] = useState(1);
     const [createLoading, setCreateLoading] = useState(false);
     const [createdCredentials, setCreatedCredentials] = useState(null);
     const [showPassword, setShowPassword] = useState(false);
@@ -132,6 +133,7 @@ export default function DeveloperPanel() {
 
     const handleOpenCreateModal = () => {
         setCreatedCredentials(null);
+        setCreateStep(1);
         setForm({ ...initialForm, modules: [...allModuleKeys] });
         setIsCreateModalOpen(true);
     };
@@ -181,11 +183,28 @@ export default function DeveloperPanel() {
 
     const handleCloseCreateModal = () => {
         setIsCreateModalOpen(false);
+        setCreateStep(1);
         setCreatedCredentials(null);
         setCopiedState(false);
         if (location.search.includes("createOrg=true")) {
             navigate(location.pathname, { replace: true });
         }
+    };
+
+    const handleNextCreateStep = () => {
+        if (!form.orgName.trim() || !form.name.trim() || !form.email.trim() || !form.password) {
+            toast.error("Please fill in organization name, admin name, email, and password.");
+            return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+            toast.error("Please enter a valid administrator email address.");
+            return;
+        }
+        if (form.password.length < 6) {
+            toast.error("Password must be at least 6 characters long.");
+            return;
+        }
+        setCreateStep(2);
     };
 
     const handleGeneratePassword = () => {
@@ -457,9 +476,6 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                         <i className="fa-solid fa-laptop-code text-blue-600"></i>
                         <span>Developer Panel</span>
                     </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                        Developer-only tenant provisioning, module entitlement governance, and multi-company access control
-                    </p>
                 </div>
 
                 <div className="flex items-center gap-3">
@@ -545,50 +561,44 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                 </div>
             </div>
 
-            {/* Filter Tabs & Main Table */}
-            <div className="bg-white border border-slate-200 rounded-3xl shadow-sm overflow-hidden p-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                    <div>
-                        <h2 className="text-base font-bold text-slate-900">Platform Organization Roster</h2>
-                        <p className="text-xs text-slate-400">Create client tenants, assign module entitlements, and manage tenant lifecycle</p>
+            {/* Organization Roster Table */}
+            <DataTable
+                tableId="superadmin_organizations_list"
+                title="Registered Organizations"
+                data={organizations}
+                columns={columns}
+                loading={loading}
+                searchPlaceholder="Search organizations by name, admin email..."
+                toggleActions={
+                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+                        {["all", "approved", "suspended"].map((st) => (
+                            <button
+                                key={st}
+                                type="button"
+                                onClick={() => setStatusFilter(st)}
+                                className={`px-3 py-1.5 rounded-lg capitalize transition-all cursor-pointer ${
+                                    statusFilter === st
+                                        ? "bg-white text-blue-600 shadow-sm font-bold"
+                                        : "text-slate-600 hover:text-slate-900"
+                                }`}
+                            >
+                                {st === "approved" ? "Active" : st}
+                            </button>
+                        ))}
                     </div>
-
-                    <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
-                        <button
-                            onClick={handleOpenCreateModal}
-                            className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 transition-colors shadow-sm flex items-center gap-1.5 cursor-pointer"
-                            title="Provision a new client organization"
-                        >
-                            <i className="fa-solid fa-plus text-xs"></i>
-                            <span>New Org</span>
-                        </button>
-                        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
-                            {["all", "approved", "suspended"].map((st) => (
-                                <button
-                                    key={st}
-                                    onClick={() => setStatusFilter(st)}
-                                    className={`px-3 py-1.5 rounded-lg capitalize transition-all cursor-pointer ${
-                                        statusFilter === st
-                                            ? "bg-white text-blue-600 shadow-sm font-bold"
-                                            : "text-slate-600 hover:text-slate-900"
-                                    }`}
-                                >
-                                    {st === "approved" ? "Active" : st}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                </div>
-
-                <DataTable
-                    tableId="superadmin_organizations_list"
-                    title="All Registered Organizations"
-                    data={organizations}
-                    columns={columns}
-                    loading={loading}
-                    searchPlaceholder="Search organizations by name, admin email..."
-                />
-            </div>
+                }
+                actionButton={
+                    <button
+                        type="button"
+                        onClick={handleOpenCreateModal}
+                        className="h-10 px-3.5 rounded-lg text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 transition-colors shadow-sm flex items-center gap-1.5 cursor-pointer"
+                        title="Provision a new client organization"
+                    >
+                        <i className="fa-solid fa-plus text-xs"></i>
+                        <span>New Org</span>
+                    </button>
+                }
+            />
 
             {/* Details Modal */}
             {selectedOrg && (
@@ -797,39 +807,86 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                 </div>
             )}
 
-            {/* Create Client Organization Modal */}
+            {/* Create Client Organization Modal (2-Stage Wizard) */}
             {isCreateModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 overflow-y-auto animate-in fade-in duration-200">
-                    <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl w-full max-w-3xl p-6 sm:p-7 relative my-8 animate-in zoom-in-95 duration-150">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-200">
+                    <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
                         {/* Modal Header */}
-                        <div className="flex items-start justify-between border-b border-slate-100 pb-4 mb-5">
-                            <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/25 shrink-0">
-                                    <i className="fa-solid fa-building-circle-plus text-base"></i>
+                        <div className="shrink-0 px-6 pt-5 pb-4 border-b border-slate-100 bg-white">
+                            <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/25 shrink-0">
+                                        <i className="fa-solid fa-building-circle-plus text-base"></i>
+                                    </div>
+                                    <div>
+                                        <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
+                                            {createdCredentials ? "Client Workspace Provisioned!" : "Create Organization for Client"}
+                                        </h3>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            {createdCredentials
+                                                ? "The organization and administrator credentials are ready to share."
+                                                : createStep === 1
+                                                    ? "Step 1 of 2: Enter organization details and primary administrator account."
+                                                    : "Step 2 of 2: Select which modules this tenant, its companies, and its users can access."}
+                                        </p>
+                                    </div>
                                 </div>
-                                <div>
-                                    <h3 className="text-lg font-black text-slate-900 tracking-tight">
-                                        {createdCredentials ? "Client Workspace Provisioned!" : "Create Organization for Client"}
-                                    </h3>
-                                    <p className="text-xs text-slate-500 mt-0.5">
-                                        {createdCredentials 
-                                            ? "The organization and administrator credentials are ready to share." 
-                                            : "Provision a new tenant workspace and active administrator account directly from Developer Panel."}
-                                    </p>
-                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleCloseCreateModal}
+                                    className="w-8 h-8 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                                    title="Close dialog"
+                                >
+                                    <i className="fa-solid fa-xmark text-sm"></i>
+                                </button>
                             </div>
-                            <button
-                                onClick={handleCloseCreateModal}
-                                className="w-8 h-8 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
-                                title="Close dialog"
-                            >
-                                <i className="fa-solid fa-xmark text-sm"></i>
-                            </button>
+
+                            {!createdCredentials && (
+                                <div className="mt-4 flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setCreateStep(1)}
+                                        className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                                            createStep === 1
+                                                ? "bg-indigo-50 border-indigo-300 text-indigo-700"
+                                                : "bg-emerald-50/70 border-emerald-200 text-emerald-700"
+                                        }`}
+                                    >
+                                        <span className={`w-5 h-5 rounded-full text-[11px] font-black flex items-center justify-center shrink-0 ${
+                                            createStep === 1 ? "bg-indigo-600 text-white" : "bg-emerald-600 text-white"
+                                        }`}>
+                                            {createStep > 1 ? <i className="fa-solid fa-check text-[10px]"></i> : "1"}
+                                        </span>
+                                        <span className="truncate">Organization &amp; Admin</span>
+                                    </button>
+                                    <i className="fa-solid fa-chevron-right text-[10px] text-slate-300 shrink-0"></i>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (createStep === 1) {
+                                                handleNextCreateStep();
+                                            }
+                                        }}
+                                        className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                                            createStep === 2
+                                                ? "bg-indigo-50 border-indigo-300 text-indigo-700"
+                                                : "bg-slate-50 border-slate-200 text-slate-500 hover:border-slate-300"
+                                        }`}
+                                    >
+                                        <span className={`w-5 h-5 rounded-full text-[11px] font-black flex items-center justify-center shrink-0 ${
+                                            createStep === 2 ? "bg-indigo-600 text-white" : "bg-slate-200 text-slate-600"
+                                        }`}>
+                                            2
+                                        </span>
+                                        <span className="truncate">Assign Modules ({(form.modules || []).length}/{allModuleKeys.length})</span>
+                                    </button>
+                                </div>
+                            )}
                         </div>
 
                         {createdCredentials ? (
                             /* Success Credentials State */
-                            <div className="space-y-5 animate-in fade-in duration-150">
+                            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 animate-in fade-in duration-150">
                                 <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-3">
                                     <div className="w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0 text-sm shadow-sm mt-0.5">
                                         <i className="fa-solid fa-check"></i>
@@ -842,7 +899,7 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                     </div>
                                 </div>
 
-                                <div className="bg-slate-900 text-slate-200 rounded-2xl p-4 sm:p-5 border border-slate-800 space-y-3 font-mono text-xs">
+                                <div className="bg-slate-900 text-slate-200 rounded-2xl p-4 sm:p-5 border border-slate-800 space-y-2.5 font-mono text-xs">
                                     <div className="flex justify-between items-center py-1 border-b border-slate-800">
                                         <span className="text-slate-400 font-sans text-xs">Organization:</span>
                                         <span className="font-bold text-white">{createdCredentials.orgName}</span>
@@ -903,236 +960,296 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                 </div>
                             </div>
                         ) : (
-                            /* Create Organization Form */
-                            <form onSubmit={handleCreateSubmit} className="space-y-4">
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    {/* Org Name */}
-                                    <div className="sm:col-span-2">
-                                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                                            Organization / Client Name <span className="text-red-500">*</span>
-                                        </label>
-                                        <input
-                                            type="text"
-                                            required
-                                            value={form.orgName}
-                                            onChange={(e) => setForm({ ...form, orgName: e.target.value })}
-                                            placeholder="e.g. Stark Industries"
-                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
-                                        />
-                                    </div>
-
-                                    {/* Primary Company Name */}
-                                    <div className="sm:col-span-2">
-                                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                                            Primary Company / Workspace Name <span className="text-slate-400 font-normal">(optional)</span>
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={form.companyName}
-                                            onChange={(e) => setForm({ ...form, companyName: e.target.value })}
-                                            placeholder={form.orgName ? `${form.orgName} Main` : "e.g. Stark Tech HQ"}
-                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
-                                        />
-                                    </div>
-
-                                    {/* Admin Full Name */}
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                                            Administrator Name <span className="text-red-500">*</span>
-                                        </label>
-                                        <input
-                                            type="text"
-                                            required
-                                            value={form.name}
-                                            onChange={(e) => setForm({ ...form, name: e.target.value })}
-                                            placeholder="e.g. Tony Stark"
-                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
-                                        />
-                                    </div>
-
-                                    {/* Admin Email */}
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                                            Administrator Email <span className="text-red-500">*</span>
-                                        </label>
-                                        <input
-                                            type="email"
-                                            required
-                                            value={form.email}
-                                            onChange={(e) => setForm({ ...form, email: e.target.value })}
-                                            placeholder="e.g. tony@stark.com"
-                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
-                                        />
-                                    </div>
-
-                                    {/* Admin Username */}
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                                            Username <span className="text-slate-400 font-normal">(optional)</span>
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={form.username}
-                                            onChange={(e) => setForm({ ...form, username: e.target.value })}
-                                            placeholder={form.email ? form.email.split("@")[0] : "e.g. tonystark"}
-                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
-                                        />
-                                    </div>
-
-                                    {/* Admin Phone */}
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                                            Phone Number <span className="text-slate-400 font-normal">(optional)</span>
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={form.mob_no}
-                                            onChange={(e) => setForm({ ...form, mob_no: e.target.value })}
-                                            placeholder="e.g. +1 555-0199"
-                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
-                                        />
-                                    </div>
-
-                                    {/* Password + Generator */}
-                                    <div className="sm:col-span-2">
-                                        <div className="flex items-center justify-between mb-1">
-                                            <label className="text-xs font-bold text-slate-700">
-                                                Temporary Password <span className="text-red-500">*</span>
-                                            </label>
-                                            <button
-                                                type="button"
-                                                onClick={handleGeneratePassword}
-                                                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1 cursor-pointer hover:underline"
-                                            >
-                                                <i className="fa-solid fa-wand-magic-sparkles text-[10px]"></i>
-                                                <span>Generate Secure Password</span>
-                                            </button>
-                                        </div>
-                                        <div className="relative">
-                                            <input
-                                                type={showPassword ? "text" : "password"}
-                                                required
-                                                value={form.password}
-                                                onChange={(e) => setForm({ ...form, password: e.target.value })}
-                                                placeholder="At least 6 characters"
-                                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 pr-10 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
-                                            />
-                                            <button
-                                                type="button"
-                                                onClick={() => setShowPassword(!showPassword)}
-                                                className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
-                                            >
-                                                <i className={`fa-solid ${showPassword ? 'fa-eye-slash' : 'fa-eye'} text-xs`}></i>
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {/* Status Selector */}
-                                    <div className="sm:col-span-2">
-                                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                                            Initial Status
-                                        </label>
-                                        <select
-                                            value={form.status}
-                                            onChange={(e) => setForm({ ...form, status: e.target.value })}
-                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all cursor-pointer"
-                                        >
-                                            <option value="approved">Active (Client can log in right away)</option>
-                                            <option value="suspended">Suspended (Provisioned but login disabled until activated)</option>
-                                        </select>
-                                    </div>
-
-                                    {/* Assign Tenant Modules */}
-                                    <div className="sm:col-span-2 pt-2 border-t border-slate-100">
-                                        <div className="flex items-center justify-between mb-2">
+                            /* 2-Stage Create Organization Form */
+                            <form
+                                onSubmit={(e) => {
+                                    if (createStep === 1) {
+                                        e.preventDefault();
+                                        handleNextCreateStep();
+                                        return;
+                                    }
+                                    handleCreateSubmit(e);
+                                }}
+                                className="flex flex-col flex-1 min-h-0"
+                            >
+                                <div className="flex-1 overflow-y-auto px-6 py-4">
+                                    {createStep === 1 ? (
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 animate-in fade-in duration-150">
+                                            {/* Org Name */}
                                             <div>
-                                                <label className="block text-xs font-bold text-slate-800">
-                                                    Assign Modules ({(form.modules || []).length} / {allModuleKeys.length} selected)
+                                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                                    Organization / Client Name <span className="text-red-500">*</span>
                                                 </label>
-                                                <p className="text-[11px] text-slate-400">
-                                                    Unchecked modules will be hidden and blocked across this tenant, all its companies, and all its users.
-                                                </p>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    autoFocus
+                                                    value={form.orgName}
+                                                    onChange={(e) => setForm({ ...form, orgName: e.target.value })}
+                                                    placeholder="e.g. Stark Industries"
+                                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
+                                                />
                                             </div>
-                                            <div className="flex items-center gap-1.5 shrink-0">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setForm((prev) => ({ ...prev, modules: [...allModuleKeys] }))}
-                                                    className="px-2 py-1 rounded-lg text-[10px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 cursor-pointer"
-                                                >
-                                                    All
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setForm((prev) => ({ ...prev, modules: [] }))}
-                                                    className="px-2 py-1 rounded-lg text-[10px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
-                                                >
-                                                    None
-                                                </button>
-                                            </div>
-                                        </div>
 
-                                        <div className="max-h-60 overflow-y-auto pr-1 space-y-3 border border-slate-200 rounded-2xl p-3 bg-slate-50/50">
-                                            {groupedModules.map((group) => (
-                                                <div key={group.category}>
-                                                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1.5">
-                                                        {group.category}
-                                                    </p>
-                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                                                        {group.modules.map((mod) => {
-                                                            const checked = (form.modules || []).includes(mod.key);
-                                                            return (
-                                                                <label
-                                                                    key={mod.key}
-                                                                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs cursor-pointer transition-all ${
-                                                                        checked
-                                                                            ? "bg-white border-indigo-300 text-slate-800 font-semibold shadow-2xs"
-                                                                            : "bg-slate-100/60 border-slate-200/70 text-slate-400"
-                                                                    }`}
-                                                                >
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        checked={checked}
-                                                                        onChange={() => toggleFormModule(mod.key)}
-                                                                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                                                                    />
-                                                                    <i className={`${mod.icon} text-[11px] ${checked ? "text-indigo-600" : "text-slate-400"}`}></i>
-                                                                    <span className="truncate">{mod.label}</span>
-                                                                </label>
-                                                            );
-                                                        })}
-                                                    </div>
+                                            {/* Primary Company Name */}
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                                    Primary Company Name <span className="text-slate-400 font-normal">(optional)</span>
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    value={form.companyName}
+                                                    onChange={(e) => setForm({ ...form, companyName: e.target.value })}
+                                                    placeholder={form.orgName ? `${form.orgName} Main` : "e.g. Stark Tech HQ"}
+                                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
+                                                />
+                                            </div>
+
+                                            {/* Admin Full Name */}
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                                    Administrator Name <span className="text-red-500">*</span>
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    value={form.name}
+                                                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                                                    placeholder="e.g. Tony Stark"
+                                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
+                                                />
+                                            </div>
+
+                                            {/* Admin Email */}
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                                    Administrator Email <span className="text-red-500">*</span>
+                                                </label>
+                                                <input
+                                                    type="email"
+                                                    required
+                                                    value={form.email}
+                                                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                                                    placeholder="e.g. tony@stark.com"
+                                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
+                                                />
+                                            </div>
+
+                                            {/* Admin Username */}
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                                    Username <span className="text-slate-400 font-normal">(optional)</span>
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    value={form.username}
+                                                    onChange={(e) => setForm({ ...form, username: e.target.value })}
+                                                    placeholder={form.email ? form.email.split("@")[0] : "e.g. tonystark"}
+                                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
+                                                />
+                                            </div>
+
+                                            {/* Admin Phone */}
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                                    Phone Number <span className="text-slate-400 font-normal">(optional)</span>
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    value={form.mob_no}
+                                                    onChange={(e) => setForm({ ...form, mob_no: e.target.value })}
+                                                    placeholder="e.g. +1 555-0199"
+                                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
+                                                />
+                                            </div>
+
+                                            {/* Password + Generator */}
+                                            <div>
+                                                <div className="flex items-center justify-between mb-1">
+                                                    <label className="text-xs font-bold text-slate-700">
+                                                        Temporary Password <span className="text-red-500">*</span>
+                                                    </label>
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleGeneratePassword}
+                                                        className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1 cursor-pointer hover:underline"
+                                                    >
+                                                        <i className="fa-solid fa-wand-magic-sparkles text-[10px]"></i>
+                                                        <span>Generate</span>
+                                                    </button>
                                                 </div>
-                                            ))}
+                                                <div className="relative">
+                                                    <input
+                                                        type={showPassword ? "text" : "password"}
+                                                        required
+                                                        value={form.password}
+                                                        onChange={(e) => setForm({ ...form, password: e.target.value })}
+                                                        placeholder="At least 6 characters"
+                                                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 pr-10 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowPassword(!showPassword)}
+                                                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                                                    >
+                                                        <i className={`fa-solid ${showPassword ? 'fa-eye-slash' : 'fa-eye'} text-xs`}></i>
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            {/* Status Selector */}
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                                    Initial Status
+                                                </label>
+                                                <select
+                                                    value={form.status}
+                                                    onChange={(e) => setForm({ ...form, status: e.target.value })}
+                                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all cursor-pointer"
+                                                >
+                                                    <option value="approved">Active (Login enabled right away)</option>
+                                                    <option value="suspended">Suspended (Login disabled until activated)</option>
+                                                </select>
+                                            </div>
                                         </div>
-                                    </div>
+                                    ) : (
+                                        <div className="space-y-3 animate-in fade-in duration-150">
+                                            {/* Compact Org Summary Strip */}
+                                            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <span className="font-bold text-slate-900 truncate">{form.orgName}</span>
+                                                    <span className="text-slate-300">•</span>
+                                                    <span className="text-slate-600 truncate">{form.name}</span>
+                                                    <span className="text-slate-300 hidden sm:inline">•</span>
+                                                    <span className="text-slate-500 font-mono text-[11px] truncate hidden sm:inline">{form.email}</span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setCreateStep(1)}
+                                                    className="text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer shrink-0"
+                                                >
+                                                    Edit Details
+                                                </button>
+                                            </div>
+
+                                            <div className="flex items-center justify-between">
+                                                <div>
+                                                    <p className="text-xs font-bold text-slate-800">
+                                                        Assign Modules ({(form.modules || []).length} / {allModuleKeys.length} selected)
+                                                    </p>
+                                                    <p className="text-[11px] text-slate-400">
+                                                        Unchecked modules are hidden &amp; blocked across this tenant, its companies, and its users.
+                                                    </p>
+                                                </div>
+                                                <div className="flex items-center gap-1.5 shrink-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setForm((prev) => ({ ...prev, modules: [...allModuleKeys] }))}
+                                                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 cursor-pointer"
+                                                    >
+                                                        All
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setForm((prev) => ({ ...prev, modules: [] }))}
+                                                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                                                    >
+                                                        None
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            <div className="space-y-3 border border-slate-200 rounded-2xl p-3 bg-slate-50/50">
+                                                {groupedModules.map((group) => (
+                                                    <div key={group.category}>
+                                                        <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1.5">
+                                                            {group.category}
+                                                        </p>
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                                            {group.modules.map((mod) => {
+                                                                const checked = (form.modules || []).includes(mod.key);
+                                                                return (
+                                                                    <label
+                                                                        key={mod.key}
+                                                                        className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-xs cursor-pointer transition-all ${
+                                                                            checked
+                                                                                ? "bg-white border-indigo-300 text-slate-800 font-semibold shadow-2xs"
+                                                                                : "bg-slate-100/60 border-slate-200/70 text-slate-400"
+                                                                        }`}
+                                                                    >
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            checked={checked}
+                                                                            onChange={() => toggleFormModule(mod.key)}
+                                                                            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                                                                        />
+                                                                        <i className={`${mod.icon} text-[11px] ${checked ? "text-indigo-600" : "text-slate-400"}`}></i>
+                                                                        <span className="truncate">{mod.label}</span>
+                                                                    </label>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
 
-                                <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
-                                    <button
-                                        type="button"
-                                        onClick={handleCloseCreateModal}
-                                        disabled={createLoading}
-                                        className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-                                    >
-                                        Cancel
-                                    </button>
-                                    <button
-                                        type="submit"
-                                        disabled={createLoading}
-                                        className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 transition-all shadow-md shadow-indigo-500/25 flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                                    >
-                                        {createLoading ? (
-                                            <>
-                                                <i className="fa-solid fa-circle-notch fa-spin text-xs"></i>
-                                                <span>Provisioning Workspace...</span>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <i className="fa-solid fa-check text-xs"></i>
-                                                <span>Create Organization</span>
-                                            </>
+                                {/* Sticky Modal Footer */}
+                                <div className="shrink-0 flex items-center justify-between gap-3 px-6 py-4 border-t border-slate-100 bg-white">
+                                    <div>
+                                        {createStep === 2 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setCreateStep(1)}
+                                                disabled={createLoading}
+                                                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer flex items-center gap-1.5"
+                                            >
+                                                <i className="fa-solid fa-arrow-left text-[11px]"></i>
+                                                <span>Back</span>
+                                            </button>
                                         )}
-                                    </button>
+                                    </div>
+
+                                    <div className="flex items-center gap-2.5">
+                                        <button
+                                            type="button"
+                                            onClick={handleCloseCreateModal}
+                                            disabled={createLoading}
+                                            className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+                                        >
+                                            Cancel
+                                        </button>
+
+                                        {createStep === 1 ? (
+                                            <button
+                                                type="submit"
+                                                className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 transition-all shadow-md shadow-indigo-500/25 flex items-center gap-2 cursor-pointer"
+                                            >
+                                                <span>Next: Assign Modules</span>
+                                                <i className="fa-solid fa-arrow-right text-xs"></i>
+                                            </button>
+                                        ) : (
+                                            <button
+                                                type="submit"
+                                                disabled={createLoading}
+                                                className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 transition-all shadow-md shadow-indigo-500/25 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                                            >
+                                                {createLoading ? (
+                                                    <>
+                                                        <i className="fa-solid fa-circle-notch fa-spin text-xs"></i>
+                                                        <span>Provisioning Workspace...</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <i className="fa-solid fa-check text-xs"></i>
+                                                        <span>Create Organization</span>
+                                                    </>
+                                                )}
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                             </form>
                         )}
