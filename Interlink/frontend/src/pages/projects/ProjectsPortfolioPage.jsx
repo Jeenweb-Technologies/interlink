@@ -191,7 +191,11 @@ export default function ProjectsPortfolioPage() {
                                 {row.subprojects_count} Sub-projects
                             </span>
                         )}
-                        <span>{row.tasks_count || 0} Tasks</span>
+                        <span>
+                            {Number(row.tasks_count || 0) > 0
+                                ? `${row.completed_tasks_count || 0}/${row.tasks_count} Tasks`
+                                : "0 Tasks"}
+                        </span>
                         {row.open_risks_count > 0 && (
                             <span className="text-amber-600 font-semibold">
                                 &bull; {row.open_risks_count} Risks
@@ -469,6 +473,11 @@ export default function ProjectsPortfolioPage() {
                         <h3 className="text-2xl font-black text-[#17212F] mt-1">{summary.active_projects || 0}</h3>
                         <p className="text-[11px] text-slate-400 mt-0.5">
                             {summary.total_projects || 0} total initiatives
+                            {Number(summary.planning_projects || 0) > 0 && (
+                                <span className="text-[#5B6573]">
+                                    {" "}({Number(summary.in_progress_projects || 0)} active, {Number(summary.planning_projects || 0)} planning)
+                                </span>
+                            )}
                         </p>
                     </div>
                     <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center text-lg border border-blue-100">
@@ -525,6 +534,11 @@ export default function ProjectsPortfolioPage() {
                         </h3>
                         <p className="text-[11px] text-slate-400 mt-0.5">
                             Targeted next 30 days
+                            {Number(metrics?.overdueMilestonesCount || 0) > 0 && (
+                                <span className="text-rose-600 font-bold ml-1.5">
+                                    &bull; {metrics.overdueMilestonesCount} overdue
+                                </span>
+                            )}
                         </p>
                     </div>
                     <div className="w-11 h-11 rounded-xl bg-amber-50 text-[#F59E0B] flex items-center justify-center text-lg border border-amber-100">

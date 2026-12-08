@@ -323,41 +323,98 @@ const seedProjectTemplatesAndDemos = async () => {
             }
         }
 
-        // Check if demo projects exist; if not, enrich or seed realistic projects
-        const [users] = await db.execute("SELECT id FROM users LIMIT 2");
-        const adminId = users.length > 0 ? users[0].id : 1;
-        const sponsorId = users.length > 1 ? users[1].id : adminId;
+        // 1. Repair any legacy sub-projects whose tenant_id/company_id drifted from their parent project
+        await db.execute(`
+            UPDATE projects sub
+            JOIN projects parent ON sub.parent_project_id = parent.id
+            SET sub.tenant_id = parent.tenant_id,
+                sub.company_id = parent.company_id
+            WHERE sub.parent_project_id IS NOT NULL
+              AND (sub.tenant_id <> parent.tenant_id OR sub.company_id <> parent.company_id)
+        `);
 
-        const [existingProjects] = await db.execute("SELECT id, code FROM projects WHERE parent_project_id IS NULL");
+        // 2. Purge any cross-tenant or platform-developer accounts mistakenly seeded into project_members / owner / sponsor
+        await db.execute(`
+            DELETE pm FROM project_members pm
+            JOIN projects p ON pm.project_id = p.id
+            LEFT JOIN users u ON pm.user_id = u.id
+            WHERE u.id IS NULL
+               OR u.organization_id <> p.tenant_id
+               OR LOWER(u.role) IN ('developer', 'super_admin')
+               OR (u.company_id <> p.company_id AND NOT EXISTS (
+                   SELECT 1 FROM user_companies uc WHERE uc.user_id = u.id AND uc.company_id = p.company_id
+               ))
+        `);
+
+        await db.execute(`
+            UPDATE projects p
+            LEFT JOIN users u ON p.owner_id = u.id
+            SET p.owner_id = NULL
+            WHERE p.owner_id IS NOT NULL
+              AND (
+                  u.id IS NULL
+                  OR u.organization_id <> p.tenant_id
+                  OR LOWER(u.role) IN ('developer', 'super_admin')
+              )
+        `);
+
+        await db.execute(`
+            UPDATE projects p
+            LEFT JOIN users u ON p.sponsor_id = u.id
+            SET p.sponsor_id = NULL
+            WHERE p.sponsor_id IS NOT NULL
+              AND (
+                  u.id IS NULL
+                  OR u.organization_id <> p.tenant_id
+                  OR LOWER(u.role) IN ('developer', 'super_admin')
+              )
+        `);
+
+        // 3. Seed demo data ONLY for default tenant (tenant_id = 1) using users strictly within that tenant & company
+        const [existingProjects] = await db.execute(
+            "SELECT id, code, tenant_id, company_id FROM projects WHERE parent_project_id IS NULL AND tenant_id = 1"
+        );
         if (existingProjects.length > 0) {
-            // Update existing projects with rich attributes
             for (const p of existingProjects) {
-                await db.execute(`
-                    UPDATE projects SET 
-                        owner_id = IFNULL(owner_id, ?),
-                        sponsor_id = IFNULL(sponsor_id, ?),
-                        priority = IFNULL(priority, 'high'),
-                        visibility = IFNULL(visibility, 'public'),
-                        currency = IFNULL(currency, 'USD'),
-                        estimated_budget = IF(estimated_budget > 0, estimated_budget, 75000.00),
-                        approved_budget = IF(approved_budget > 0, approved_budget, 75000.00),
-                        is_budget_approved = TRUE,
-                        actual_cost = IF(actual_cost > 0, actual_cost, 28450.00),
-                        progress_percentage = IF(progress_percentage > 0, progress_percentage, 45.00),
-                        baseline_start_date = IFNULL(baseline_start_date, start_date),
-                        baseline_end_date = IFNULL(baseline_end_date, end_date)
-                    WHERE id = ?
-                `, [adminId, sponsorId, p.id]);
+                const [tenantUsers] = await db.execute(
+                    `SELECT id FROM users
+                     WHERE organization_id = ?
+                       AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?))
+                       AND active = 1
+                       AND LOWER(role) NOT IN ('developer', 'super_admin')
+                     ORDER BY id ASC
+                     LIMIT 2`,
+                    [p.tenant_id || 1, p.company_id || 1, p.company_id || 1]
+                );
+                const adminId = tenantUsers.length > 0 ? tenantUsers[0].id : null;
+                const sponsorId = tenantUsers.length > 1 ? tenantUsers[1].id : adminId;
 
-                // Ensure project member exists
-                await db.execute(`
-                    INSERT IGNORE INTO project_members (project_id, user_id, role, allocation_percentage, hourly_billing_rate)
-                    VALUES (?, ?, 'project_manager', 100, 120.00)
-                `, [p.id, adminId]);
+                if (!adminId) continue;
 
-                // Ensure demo phases exist
                 const [phases] = await db.execute("SELECT id FROM project_phases WHERE project_id = ?", [p.id]);
                 if (phases.length === 0) {
+                    await db.execute(`
+                        UPDATE projects SET 
+                            owner_id = IFNULL(owner_id, ?),
+                            sponsor_id = IFNULL(sponsor_id, ?),
+                            priority = IFNULL(priority, 'high'),
+                            visibility = IFNULL(visibility, 'public'),
+                            currency = IFNULL(currency, 'USD'),
+                            estimated_budget = IF(estimated_budget > 0, estimated_budget, 75000.00),
+                            approved_budget = IF(approved_budget > 0, approved_budget, 75000.00),
+                            is_budget_approved = TRUE,
+                            actual_cost = IF(actual_cost > 0, actual_cost, 28450.00),
+                            progress_percentage = IF(progress_percentage > 0, progress_percentage, 45.00),
+                            baseline_start_date = IFNULL(baseline_start_date, start_date),
+                            baseline_end_date = IFNULL(baseline_end_date, end_date)
+                        WHERE id = ?
+                    `, [adminId, sponsorId, p.id]);
+
+                    await db.execute(`
+                        INSERT IGNORE INTO project_members (project_id, user_id, role, allocation_percentage, hourly_billing_rate)
+                        VALUES (?, ?, 'project_manager', 100, 120.00)
+                    `, [p.id, adminId]);
+
                     const [res1] = await db.execute(`
                         INSERT INTO project_phases (project_id, name, description, sort_order, status, start_date, end_date)
                         VALUES (?, 'Architecture & Specs', 'Foundational technical design', 1, 'completed', DATE_SUB(CURDATE(), INTERVAL 30 DAY), DATE_SUB(CURDATE(), INTERVAL 15 DAY))
@@ -390,9 +447,9 @@ const seedProjectTemplatesAndDemos = async () => {
 
                     // Add Sub-project demo
                     await db.execute(`
-                        INSERT INTO projects (tenant_id, code, name, description, parent_project_id, status, priority, visibility, owner_id, sponsor_id, start_date, end_date, estimated_budget, approved_budget, is_budget_approved, actual_cost, progress_percentage)
-                        VALUES (1, CONCAT(?, '-SUB1'), 'Mobile App SDK Workstream', 'Client SDK and mobile offline caching module', ?, 'active', 'high', 'public', ?, ?, CURDATE(), DATE_ADD(CURDATE(), INTERVAL 30 DAY), 25000.00, 25000.00, TRUE, 8500.00, 35.00)
-                    `, [p.code, p.id, adminId, sponsorId]);
+                        INSERT INTO projects (tenant_id, company_id, code, name, description, parent_project_id, status, priority, visibility, owner_id, sponsor_id, start_date, end_date, estimated_budget, approved_budget, is_budget_approved, actual_cost, progress_percentage)
+                        VALUES (?, ?, CONCAT(?, '-SUB1'), 'Mobile App SDK Workstream', 'Client SDK and mobile offline caching module', ?, 'active', 'high', 'public', ?, ?, CURDATE(), DATE_ADD(CURDATE(), INTERVAL 30 DAY), 25000.00, 25000.00, TRUE, 8500.00, 35.00)
+                    `, [p.tenant_id || 1, p.company_id || 1, p.code, p.id, adminId, sponsorId]);
                 }
             }
         }

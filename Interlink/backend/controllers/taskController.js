@@ -1361,6 +1361,7 @@ exports.getTaskMetadata = async (req, res) => {
                 WHERE u.active = 1
                   AND u.organization_id = ?
                   AND (u.company_id = ? OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = ?))
+                  AND LOWER(u.role) NOT IN ('developer', 'super_admin')
                 ORDER BY u.name ASC
             `, [tenantId, companyId, companyId]);
             users = compUsers;

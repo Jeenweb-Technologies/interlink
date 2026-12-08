@@ -316,6 +316,8 @@ export function TopBar({ onMenuClick = () => { } }) {
         { id: "p-meetings", title: "Meetings & Whiteboard", category: "Navigation", path: "/meetings", icon: "fa-solid fa-video text-teal-400", visible: hasModule("meetings") && (isAdmin || hasPermission("meetings", "read")) },
         { id: "p-cal", title: "Calendar & Schedule", category: "Navigation", path: "/calendar", icon: "fa-solid fa-calendar-days text-indigo-500", visible: hasModule("calendar") },
         { id: "p-rem", title: "Reminder Center", category: "Navigation", path: "/reminders", icon: "fa-solid fa-bell text-rose-500", visible: hasModule("reminders") },
+        { id: "p-ann", title: "Announcements", category: "Navigation", path: "/announcements", icon: "fa-solid fa-bullhorn text-amber-500", visible: hasModule("announcements") },
+        { id: "p-polls", title: "Polls & Surveys", category: "Navigation", path: "/polls", icon: "fa-solid fa-square-poll-vertical text-teal-500", visible: hasModule("polls") },
         { id: "p-comp", title: "Company Master", category: "Masters", path: "/admin/companies", icon: "fa-solid fa-building text-blue-500", visible: isAdmin || hasPermission("company_master", "read") },
         { id: "p-dept", title: "Department Master", category: "Masters", path: "/admin/departments", icon: "fa-solid fa-sitemap text-indigo-500", visible: isAdmin || hasPermission("department_master", "read") },
         { id: "p-chatsettings", title: "Chat Settings Master", category: "Masters", path: "/admin/chat-settings", icon: "fa-solid fa-sliders text-cyan-500", visible: hasModule("chat") && (isAdmin || hasPermission("chat_settings_master", "read")) },
@@ -382,6 +384,10 @@ export function TopBar({ onMenuClick = () => { } }) {
         if (path.startsWith("/workflows/reports")) return { title: "Approval History & Reports", category: "Approvals" };
         if (path.startsWith("/workflows/requests")) return { title: "Request Details", category: "Approvals" };
         if (path.startsWith("/workflows")) return { title: "Approvals", category: "Approvals" };
+        if (path.startsWith("/announcements")) return { title: "Announcements", category: "Engagement" };
+        if (path.startsWith("/polls")) return { title: "Polls & Surveys", category: "Engagement" };
+        if (path.startsWith("/calendar")) return { title: "Calendar & Schedule", category: "Engagement" };
+        if (path.startsWith("/reminders")) return { title: "Reminder Center", category: "Engagement" };
         if (path.startsWith("/performance/goals")) return { title: "Goals & OKRs", category: "Performance" };
         if (path.startsWith("/performance/kpis")) return { title: "KPI Library", category: "Performance" };
         if (path.startsWith("/performance/cycles")) return { title: "Review Cycle Setup", category: "Performance" };
@@ -1344,6 +1350,8 @@ export default function Sidebar({
     const canReadExpenseReports = hasModule("expenses") && (isAdmin || hasPermission("expense_reports", "read") || canReadExpenseFinance);
     const canReadCalendar = hasModule("calendar");
     const canReadReminders = hasModule("reminders");
+    const canReadAnnouncements = hasModule("announcements");
+    const canReadPolls = hasModule("polls");
     const canReadWorkflows = hasModule("workflows");
 
     const masterItems = [
@@ -1878,6 +1886,44 @@ export default function Sidebar({
                                             </span>
                                             {!isCollapsed && (
                                                 <span className="truncate">Reminder Center</span>
+                                            )}
+                                        </button>
+                                    )}
+
+                                    {canReadAnnouncements && (
+                                        <button
+                                            onClick={() => handleNav("/announcements")}
+                                            title={isCollapsed ? "Announcements" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/announcements")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/announcements") ? "text-white" : "text-slate-400 group-hover:text-amber-400"
+                                                }`}>
+                                                <i className="fa-solid fa-bullhorn"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Announcements</span>
+                                            )}
+                                        </button>
+                                    )}
+
+                                    {canReadPolls && (
+                                        <button
+                                            onClick={() => handleNav("/polls")}
+                                            title={isCollapsed ? "Polls & Surveys" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/polls")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/polls") ? "text-white" : "text-slate-400 group-hover:text-teal-400"
+                                                }`}>
+                                                <i className="fa-solid fa-square-poll-vertical"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Polls &amp; Surveys</span>
                                             )}
                                         </button>
                                     )}

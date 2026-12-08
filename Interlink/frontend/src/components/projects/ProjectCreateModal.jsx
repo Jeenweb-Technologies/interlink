@@ -19,6 +19,7 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
     const [notes, setNotes] = useState("");
     const [keyDeliverables, setKeyDeliverables] = useState("");
     const [risksConstraints, setRisksConstraints] = useState("");
+    const [status, setStatus] = useState("planning");
     const [priority, setPriority] = useState("medium");
     const [ownerId, setOwnerId] = useState("");
     const [sponsorId, setSponsorId] = useState("");
@@ -40,6 +41,7 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                 setNotes("");
                 setKeyDeliverables("");
                 setRisksConstraints("");
+                setStatus(parentProject.status || "planning");
                 setPriority(parentProject.priority || "medium");
                 setOwnerId(parentProject.owner_id || "");
                 setSponsorId(parentProject.sponsor_id || "");
@@ -61,6 +63,7 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                 setNotes("");
                 setKeyDeliverables("");
                 setRisksConstraints("");
+                setStatus("planning");
                 setPriority("medium");
                 setOwnerId("");
                 setSponsorId("");
@@ -124,6 +127,7 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                 description: description.trim(),
                 notes: combinedNotes,
                 parent_project_id: parentProject?.id || null,
+                status,
                 priority,
                 visibility: "private",
                 owner_id: ownerId || null,
@@ -250,7 +254,7 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                                 />
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                                 <div>
                                     <label className="block text-xs font-semibold text-[#17212F] mb-1">
                                         Project Code
@@ -263,6 +267,21 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                                         className="w-full text-sm font-mono px-3.5 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7]/20 focus:border-[#2878C7]"
                                     />
                                     <p className="text-[11px] text-slate-400 mt-1">Unique identifier for tasks and reports</p>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-semibold text-[#17212F] mb-1">
+                                        Initial Status
+                                    </label>
+                                    <select
+                                        value={status}
+                                        onChange={(e) => setStatus(e.target.value)}
+                                        className="w-full text-sm px-3.5 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7]/20 focus:border-[#2878C7] capitalize"
+                                    >
+                                        <option value="planning">Planning</option>
+                                        <option value="active">Active</option>
+                                        <option value="on_hold">On Hold</option>
+                                    </select>
                                 </div>
 
                                 <div>
