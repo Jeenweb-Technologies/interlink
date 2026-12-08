@@ -16,6 +16,7 @@ const {
     getPendingDevice,
     createPendingDevice
 } = require("../models/deviceModel.js");
+const { getEnabledModulesForOrg } = require("../services/moduleService.js");
 
 // ================= LOGIN =================
 
@@ -98,6 +99,7 @@ const login = async (req, res) => {
         // ================= ADMIN LOGIN =================
         const userOrgId = user.organization_id || 1;
         const userCompId = user.company_id || 1;
+        const enabledModules = isDeveloper ? [] : await getEnabledModulesForOrg(userOrgId);
         let userCompanies = [];
         try {
             if (user.role === "admin" || user.role === "super_admin" || user.role === "super admin" || user.role === "developer") {
@@ -142,6 +144,7 @@ const login = async (req, res) => {
                     organization_id: userOrgId,
                     company_id: userCompId,
                     companies: userCompanies,
+                    enabledModules,
                     modules: user.modules || []
                 }
             });
@@ -169,6 +172,7 @@ const login = async (req, res) => {
                     organization_id: userOrgId,
                     company_id: userCompId,
                     companies: userCompanies,
+                    enabledModules,
                     modules: user.modules || []
                 }
             });
@@ -209,6 +213,7 @@ const login = async (req, res) => {
                     organization_id: userOrgId,
                     company_id: userCompId,
                     companies: userCompanies,
+                    enabledModules,
                     modules: user.modules || []
                 }
             });
@@ -372,17 +377,23 @@ const updateProfileController = async (req, res) => {
     }
 };
 
-// ================= GET MY PERMISSIONS =================
+        // ================= GET MY PERMISSIONS =================
 const getMyPermissions = async (req, res) => {
     try {
         const userId = req.user.id;
+        const userRole = String(req.user.role || "").toLowerCase();
+        const isDev = userRole === "super_admin" || userRole === "super admin" || userRole === "developer";
+        const orgId = req.user.organization_id || 1;
+        const enabledModules = isDev ? [] : await getEnabledModulesForOrg(orgId);
 
-        // Admin has unrestricted access — return a wildcard flag or full permissions
-        if (req.user.role === 'admin') {
+        // Developer or Tenant Admin: return isAdmin + tenant enabledModules
+        if (isDev || userRole === "admin") {
             return res.status(200).json({
                 success: true,
                 isAdmin: true,
-                permissions: {}
+                isDeveloper: isDev,
+                permissions: {},
+                enabledModules
             });
         }
 
@@ -396,7 +407,9 @@ const getMyPermissions = async (req, res) => {
             return res.status(200).json({
                 success: true,
                 isAdmin: false,
-                permissions: {}
+                isDeveloper: false,
+                permissions: {},
+                enabledModules
             });
         }
 
@@ -424,7 +437,9 @@ const getMyPermissions = async (req, res) => {
         return res.status(200).json({
             success: true,
             isAdmin: false,
-            permissions
+            isDeveloper: false,
+            permissions,
+            enabledModules
         });
 
     } catch (error) {
@@ -459,130 +474,11 @@ const getActiveUsersController = async (req, res) => {
 };
 
 const registerOrganization = async (req, res) => {
-    try {
-        const {
-            orgName,
-            companyName,
-            name,
-            username,
-            email,
-            password,
-            mob_no
-        } = req.body;
-
-        if (!orgName || !name || !email || !password) {
-            return res.status(400).json({
-                success: false,
-                message: "Organization name, admin name, email, and password are required"
-            });
-        }
-
-        const finalUsername = username || email.split("@")[0];
-
-        // Check if user already exists
-        const existingUser = await findUserByUsername(finalUsername);
-        if (existingUser) {
-            return res.status(400).json({
-                success: false,
-                message: "Username or email is already registered"
-            });
-        }
-
-        // 1. Create Organization (Default status: pending)
-        let orgId;
-        try {
-            const [orgResult] = await db.execute(
-                "INSERT INTO organizations (name, email, status) VALUES (?, ?, 'pending')",
-                [orgName.trim(), email.trim()]
-            );
-            orgId = orgResult.insertId;
-        } catch (orgErr) {
-            if (orgErr.code === 'ER_BAD_FIELD_ERROR') {
-                const [orgResult] = await db.execute(
-                    "INSERT INTO organizations (name) VALUES (?)",
-                    [orgName.trim()]
-                );
-                orgId = orgResult.insertId;
-                db.execute("ALTER TABLE organizations ADD COLUMN email VARCHAR(150) DEFAULT NULL").catch(() => {});
-                db.execute("ALTER TABLE organizations ADD COLUMN status VARCHAR(50) DEFAULT 'pending'").catch(() => {});
-            } else {
-                throw orgErr;
-            }
-        }
-
-        // 2. Create First Company under this Organization
-        const compName = (companyName && companyName.trim()) ? companyName.trim() : `${orgName.trim()} Main`;
-        let companyId;
-        try {
-            const [compResult] = await db.execute(
-                "INSERT INTO companies (organization_id, name, email) VALUES (?, ?, ?)",
-                [orgId, compName, email.trim()]
-            );
-            companyId = compResult.insertId;
-        } catch (compErr) {
-            if (compErr.code === 'ER_BAD_FIELD_ERROR') {
-                const [compResult] = await db.execute(
-                    "INSERT INTO companies (organization_id, name) VALUES (?, ?)",
-                    [orgId, compName]
-                );
-                companyId = compResult.insertId;
-                db.execute("ALTER TABLE companies ADD COLUMN email VARCHAR(150) DEFAULT NULL").catch(() => {});
-                db.execute("ALTER TABLE companies ADD COLUMN phone VARCHAR(50) DEFAULT NULL").catch(() => {});
-            } else {
-                throw compErr;
-            }
-        }
-
-        // 3. Create Admin User (Created with active=0 until developer approves org)
-        const hashedPassword = await bcrypt.hash(password, 10);
-        const [userResult] = await db.execute(`
-            INSERT INTO users (
-                name, username, email, password, role,
-                organization_id, company_id,
-                mob_no, device_verification_required, active
-            ) VALUES (?, ?, ?, ?, 'admin', ?, ?, ?, 0, 0)
-        `, [
-            name.trim(),
-            finalUsername,
-            email.trim(),
-            hashedPassword,
-            orgId,
-            companyId,
-            mob_no || null
-        ]);
-
-        const newUserId = userResult.insertId;
-
-        // Create audit log
-        try {
-            await createAuditLog(
-                newUserId,
-                finalUsername,
-                "WEB_REGISTER",
-                "organizations",
-                "PENDING_APPROVAL",
-                null,
-                JSON.stringify({ orgId, orgName, companyId, companyName: compName, status: "pending" })
-            );
-        } catch (logErr) {
-            console.warn("Audit log warning on register:", logErr.message);
-        }
-
-        return res.status(201).json({
-            success: true,
-            status: "PENDING_APPROVAL",
-            message: "Organization registration submitted successfully! Awaiting developer approval before you can log in.",
-            organization: { id: orgId, name: orgName, status: "pending" },
-            company: { id: companyId, name: compName }
-        });
-    } catch (error) {
-        console.error("Register Organization Error:", error);
-        return res.status(500).json({
-            success: false,
-            message: "Failed to register organization",
-            error: error.message
-        });
-    }
+    return res.status(403).json({
+        success: false,
+        code: "SELF_REGISTRATION_DISABLED",
+        message: "Self-registration is disabled. Tenant organizations can only be created by the platform developer."
+    });
 };
 
 module.exports = {

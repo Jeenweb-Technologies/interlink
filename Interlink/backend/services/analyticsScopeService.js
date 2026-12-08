@@ -1,4 +1,6 @@
 const db = require("../config/db.js");
+const { getModuleForMaster } = require("../config/moduleRegistry.js");
+const { getEnabledModulesForOrg } = require("./moduleService.js");
 
 const ALL_DOMAINS = Object.freeze([
     "projects",
@@ -36,6 +38,8 @@ const resolveAnalyticsContext = async (user) => {
     const organizationId = Number(user.organization_id || 1);
     const companyId = Number(user.company_id || 1);
     const isAdmin = isSystemAdminRole(user.role);
+    const enabledModules = await getEnabledModulesForOrg(organizationId);
+    const enabledSet = new Set(enabledModules);
 
     // Fetch user's department & user_type_id
     const [uRows] = await db.execute(
@@ -64,14 +68,19 @@ const resolveAnalyticsContext = async (user) => {
         }
     }
 
-    const hasMasterRead = (masterKey) => isAdmin || Boolean(perms[masterKey]?.read);
-    const canReadAnalytics = isAdmin || hasMasterRead("analytics_reports");
-    const canManageSchedules = isAdmin || Boolean(
+    const hasMasterRead = (masterKey) => {
+        const modKey = getModuleForMaster(masterKey);
+        if (modKey && !enabledSet.has(modKey)) return false;
+        return isAdmin || Boolean(perms[masterKey]?.read);
+    };
+    const isAnalyticsEnabled = enabledSet.has("analytics");
+    const canReadAnalytics = isAnalyticsEnabled && (isAdmin || hasMasterRead("analytics_reports"));
+    const canManageSchedules = isAnalyticsEnabled && (isAdmin || Boolean(
         perms.scheduled_reports?.read ||
         perms.scheduled_reports?.write ||
         perms.scheduled_reports?.update ||
         perms.scheduled_reports?.delete
-    );
+    ));
 
     // Resolve managed departments (dept head OR user_departments ADMIN)
     let managedDepartmentIds = [];
@@ -114,10 +123,21 @@ const resolveAnalyticsContext = async (user) => {
     const isTeamOrDeptManager = isAdmin || managedDepartmentIds.length > 0 || managedUserIds.some((id) => id !== userId);
 
     // Resolve per-domain access and scope tier
+    const DOMAIN_TENANT_MODULES = {
+        projects: ["projects"],
+        tasks: ["tasks"],
+        tickets: ["tickets"],
+        documents: ["documents"],
+        time: ["attendance", "timesheets"],
+        expenses: ["expenses"],
+        performance: ["performance"]
+    };
     const domainAccess = {};
     for (const domain of ALL_DOMAINS) {
+        const reqMods = DOMAIN_TENANT_MODULES[domain] || [];
+        const tenantHasDomain = reqMods.length === 0 || reqMods.some((m) => enabledSet.has(m));
         const masters = DOMAIN_PERMISSIONS_MAP[domain] || [];
-        const allowedByModule = isAdmin || masters.some((m) => hasMasterRead(m));
+        const allowedByModule = tenantHasDomain && (isAdmin || masters.some((m) => hasMasterRead(m)));
         const allowed = canReadAnalytics && allowedByModule;
 
         let scope = "SELF";

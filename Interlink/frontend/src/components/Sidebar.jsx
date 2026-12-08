@@ -8,6 +8,7 @@ import { getProjects } from "../api/projectApi";
 import { getTasks } from "../api/taskApi";
 import { getAnnouncementStats } from "../api/announcementApi";
 import { getPollStats } from "../api/pollApi";
+import { getWorkflowInbox } from "../api/workflowApi";
 import {
     getNotifications,
     markNotificationRead,
@@ -82,7 +83,7 @@ export function TopBar({ onMenuClick = () => { } }) {
     const navigate = useNavigate();
     const location = useLocation();
     const user = JSON.parse(localStorage.getItem("user") || "{}");
-    const { hasPermission } = usePermission();
+    const { hasPermission, hasModule } = usePermission();
     const isDeveloper = user.role === "super_admin" || user.role === "super admin" || user.role === "developer";
     const isAdmin = (user.role === "admin" || user.role === "super admin") && !isDeveloper;
 
@@ -120,6 +121,26 @@ export function TopBar({ onMenuClick = () => { } }) {
     const [activeCompanyId, setActiveCompanyId] = useState(
         localStorage.getItem("active_company_id") || user.company_id || "1"
     );
+    const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+
+    const fetchPendingApprovalsCount = useCallback(() => {
+        if (!localStorage.getItem("token") || isDeveloper || !hasModule("workflows")) return;
+        getWorkflowInbox({ tab: "pending_my_action" })
+            .then((res) => {
+                setPendingApprovalsCount(Number(res.data?.kpis?.pending_my_action || 0));
+            })
+            .catch(() => {});
+    }, [isDeveloper, hasModule]);
+
+    useEffect(() => {
+        fetchPendingApprovalsCount();
+    }, [fetchPendingApprovalsCount, location.pathname]);
+
+    useEffect(() => {
+        const handler = () => fetchPendingApprovalsCount();
+        window.addEventListener("approvals_updated", handler);
+        return () => window.removeEventListener("approvals_updated", handler);
+    }, [fetchPendingApprovalsCount]);
     const [unackAnnouncementsCount, setUnackAnnouncementsCount] = useState(0);
     const [pendingPollsCount, setPendingPollsCount] = useState(0);
 
@@ -204,22 +225,26 @@ export function TopBar({ onMenuClick = () => { } }) {
     };
 
     useEffect(() => {
-        getAnnouncementStats()
-            .then((res) => {
-                if (res.data?.success && res.data.stats) {
-                    setUnackAnnouncementsCount(res.data.stats.unacknowledged_count || 0);
-                }
-            })
-            .catch(() => {});
+        if (!isDeveloper && hasModule("announcements")) {
+            getAnnouncementStats()
+                .then((res) => {
+                    if (res.data?.success && res.data.stats) {
+                        setUnackAnnouncementsCount(res.data.stats.unacknowledged_count || 0);
+                    }
+                })
+                .catch(() => {});
+        }
 
-        getPollStats()
-            .then((res) => {
-                if (res.data?.success && res.data.stats) {
-                    setPendingPollsCount(res.data.stats.pending_my_response || 0);
-                }
-            })
-            .catch(() => {});
-    }, [location.pathname]);
+        if (!isDeveloper && hasModule("polls")) {
+            getPollStats()
+                .then((res) => {
+                    if (res.data?.success && res.data.stats) {
+                        setPendingPollsCount(res.data.stats.pending_my_response || 0);
+                    }
+                })
+                .catch(() => {});
+        }
+    }, [location.pathname, isDeveloper, hasModule]);
 
     useEffect(() => {
         // Always fetch fresh companies list on mount
@@ -262,38 +287,38 @@ export function TopBar({ onMenuClick = () => { } }) {
     // Static Navigation Pages
     const pages = [
         { id: "p-dash", title: "User Dashboard", category: "Navigation", path: "/user/home", icon: "fa-solid fa-gauge-high text-blue-500", visible: true },
-        { id: "p-proj", title: "Projects & Portfolio", category: "Navigation", path: "/projects", icon: "fa-solid fa-diagram-project text-indigo-500", visible: isAdmin || hasPermission("projects", "read") },
-        { id: "p-task", title: "Task Management", category: "Navigation", path: "/tasks", icon: "fa-solid fa-list-check text-emerald-500", visible: isAdmin || hasPermission("tasks", "read") },
-        { id: "p-tickets", title: "Support Tickets & Queues", category: "Navigation", path: "/tickets", icon: "fa-solid fa-ticket text-blue-600", visible: isAdmin || hasPermission("tickets", "read") },
-        { id: "p-tickets-rep", title: "Ticket Reports", category: "Analytics", path: "/tickets/reports", icon: "fa-solid fa-chart-line text-indigo-600", visible: isAdmin || hasPermission("tickets", "read") },
-        { id: "p-tickets-set", title: "Ticket SLA & Routing Settings", category: "Masters", path: "/tickets/settings", icon: "fa-solid fa-sliders text-slate-600", visible: isAdmin || hasPermission("tickets", "update") },
-        { id: "p-notes", title: "Notes & Scratchpad", category: "Navigation", path: "/notes", icon: "fa-solid fa-note-sticky text-amber-500", visible: isAdmin || hasPermission("notes", "read") },
-        { id: "p-chat", title: "Chat & Communication", category: "Navigation", path: "/chat", icon: "fa-solid fa-comments text-cyan-500", visible: isAdmin || hasPermission("chat", "read") },
-        { id: "p-att", title: "Attendance & Shifts", category: "Navigation", path: "/attendance", icon: "fa-solid fa-user-clock text-blue-500", visible: isAdmin || hasPermission("attendance", "read") },
-        { id: "p-time", title: "Timesheets", category: "Navigation", path: "/timesheets", icon: "fa-solid fa-business-time text-indigo-500", visible: isAdmin || hasPermission("timesheets", "read") },
-        { id: "p-perf", title: "Performance Dashboard", category: "Performance", path: "/performance", icon: "fa-solid fa-chart-line text-blue-600", visible: isAdmin || hasPermission("performance", "read") },
-        { id: "p-perf-goals", title: "Goals & OKRs", category: "Performance", path: "/performance/goals", icon: "fa-solid fa-bullseye text-emerald-600", visible: isAdmin || hasPermission("performance", "read") },
-        { id: "p-perf-kpis", title: "KPI Library", category: "Performance", path: "/performance/kpis", icon: "fa-solid fa-gauge-high text-sky-600", visible: isAdmin || hasPermission("performance", "read") },
-        { id: "p-perf-cycles", title: "Review Cycle Setup", category: "Performance", path: "/performance/cycles", icon: "fa-solid fa-calendar-check text-indigo-600", visible: isAdmin || hasPermission("performance_admin", "read") },
-        { id: "p-perf-self", title: "Self-Assessment", category: "Performance", path: "/performance/self-assessment", icon: "fa-solid fa-user-check text-blue-500", visible: isAdmin || hasPermission("performance", "read") },
-        { id: "p-perf-mgr", title: "Manager Review", category: "Performance", path: "/performance/manager-review", icon: "fa-solid fa-clipboard-check text-purple-600", visible: isAdmin || hasPermission("performance_reviews", "read") },
-        { id: "p-perf-fb", title: "Peer Feedback", category: "Performance", path: "/performance/feedback", icon: "fa-solid fa-comments text-teal-600", visible: isAdmin || hasPermission("performance", "read") },
-        { id: "p-perf-skills", title: "Skills Profile", category: "Performance", path: "/performance/skills", icon: "fa-solid fa-award text-amber-500", visible: isAdmin || hasPermission("performance", "read") },
-        { id: "p-perf-idp", title: "Development Plan", category: "Performance", path: "/performance/development-plan", icon: "fa-solid fa-graduation-cap text-indigo-500", visible: isAdmin || hasPermission("performance", "read") },
-        { id: "p-perf-rep", title: "Performance Reports", category: "Analytics", path: "/performance/reports", icon: "fa-solid fa-chart-column text-blue-600", visible: isAdmin || hasPermission("performance_reports", "read") },
-        { id: "p-exp", title: "My Expenses", category: "Finance & Expenses", path: "/expenses", icon: "fa-solid fa-receipt text-blue-600", visible: isAdmin || hasPermission("expenses", "read") },
-        { id: "p-exp-new", title: "New Expense Claim", category: "Finance & Expenses", path: "/expenses/new", icon: "fa-solid fa-file-invoice-dollar text-emerald-600", visible: isAdmin || hasPermission("expenses", "write") },
-        { id: "p-exp-app", title: "Expense Approval Queue", category: "Finance & Expenses", path: "/expenses/approvals", icon: "fa-solid fa-stamp text-indigo-600", visible: isAdmin || hasPermission("expense_approvals", "read") },
-        { id: "p-exp-fin", title: "Finance Expense Review", category: "Finance & Expenses", path: "/expenses/finance", icon: "fa-solid fa-scale-balanced text-purple-600", visible: isAdmin || hasPermission("expense_finance", "read") },
-        { id: "p-exp-reimb", title: "Reimbursement Status", category: "Finance & Expenses", path: "/expenses/reimbursements", icon: "fa-solid fa-money-check-dollar text-teal-600", visible: isAdmin || hasPermission("expenses", "read") },
-        { id: "p-exp-set", title: "Allowance Settings", category: "Finance & Expenses", path: "/expenses/settings", icon: "fa-solid fa-sliders text-slate-600", visible: isAdmin || hasPermission("expense_settings", "read") },
-        { id: "p-exp-rep", title: "Expense Reports", category: "Analytics", path: "/expenses/reports", icon: "fa-solid fa-chart-pie text-blue-600", visible: isAdmin || hasPermission("expense_reports", "read") || hasPermission("expense_finance", "read") },
-        { id: "p-meetings", title: "Meetings & Whiteboard", category: "Navigation", path: "/meetings", icon: "fa-solid fa-video text-teal-400", visible: isAdmin || hasPermission("meetings", "read") },
-        { id: "p-cal", title: "Calendar & Schedule", category: "Navigation", path: "/calendar", icon: "fa-solid fa-calendar-days text-indigo-500", visible: true },
-        { id: "p-rem", title: "Reminder Center", category: "Navigation", path: "/reminders", icon: "fa-solid fa-bell text-rose-500", visible: true },
+        { id: "p-proj", title: "Projects & Portfolio", category: "Navigation", path: "/projects", icon: "fa-solid fa-diagram-project text-indigo-500", visible: hasModule("projects") && (isAdmin || hasPermission("projects", "read")) },
+        { id: "p-task", title: "Task Management", category: "Navigation", path: "/tasks", icon: "fa-solid fa-list-check text-emerald-500", visible: hasModule("tasks") && (isAdmin || hasPermission("tasks", "read")) },
+        { id: "p-tickets", title: "Support Tickets & Queues", category: "Navigation", path: "/tickets", icon: "fa-solid fa-ticket text-blue-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "read")) },
+        { id: "p-tickets-rep", title: "Ticket Reports", category: "Analytics", path: "/tickets/reports", icon: "fa-solid fa-chart-line text-indigo-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "read")) },
+        { id: "p-tickets-set", title: "Ticket SLA & Routing Settings", category: "Masters", path: "/tickets/settings", icon: "fa-solid fa-sliders text-slate-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "update")) },
+        { id: "p-notes", title: "Notes & Scratchpad", category: "Navigation", path: "/notes", icon: "fa-solid fa-note-sticky text-amber-500", visible: hasModule("notes") && (isAdmin || hasPermission("notes", "read")) },
+        { id: "p-chat", title: "Chat & Communication", category: "Navigation", path: "/chat", icon: "fa-solid fa-comments text-cyan-500", visible: hasModule("chat") && (isAdmin || hasPermission("chat", "read")) },
+        { id: "p-att", title: "Attendance & Shifts", category: "Navigation", path: "/attendance", icon: "fa-solid fa-user-clock text-blue-500", visible: hasModule("attendance") && (isAdmin || hasPermission("attendance", "read")) },
+        { id: "p-time", title: "Timesheets", category: "Navigation", path: "/timesheets", icon: "fa-solid fa-business-time text-indigo-500", visible: hasModule("timesheets") && (isAdmin || hasPermission("timesheets", "read")) },
+        { id: "p-perf", title: "Performance Dashboard", category: "Performance", path: "/performance", icon: "fa-solid fa-chart-line text-blue-600", visible: hasModule("performance") && (isAdmin || hasPermission("performance", "read")) },
+        { id: "p-perf-goals", title: "Goals & OKRs", category: "Performance", path: "/performance/goals", icon: "fa-solid fa-bullseye text-emerald-600", visible: hasModule("performance") && (isAdmin || hasPermission("performance", "read")) },
+        { id: "p-perf-kpis", title: "KPI Library", category: "Performance", path: "/performance/kpis", icon: "fa-solid fa-gauge-high text-sky-600", visible: hasModule("performance") && (isAdmin || hasPermission("performance", "read")) },
+        { id: "p-perf-cycles", title: "Review Cycle Setup", category: "Performance", path: "/performance/cycles", icon: "fa-solid fa-calendar-check text-indigo-600", visible: hasModule("performance") && (isAdmin || hasPermission("performance_admin", "read")) },
+        { id: "p-perf-self", title: "Self-Assessment", category: "Performance", path: "/performance/self-assessment", icon: "fa-solid fa-user-check text-blue-500", visible: hasModule("performance") && (isAdmin || hasPermission("performance", "read")) },
+        { id: "p-perf-mgr", title: "Manager Review", category: "Performance", path: "/performance/manager-review", icon: "fa-solid fa-clipboard-check text-purple-600", visible: hasModule("performance") && (isAdmin || hasPermission("performance_reviews", "read")) },
+        { id: "p-perf-fb", title: "Peer Feedback", category: "Performance", path: "/performance/feedback", icon: "fa-solid fa-comments text-teal-600", visible: hasModule("performance") && (isAdmin || hasPermission("performance", "read")) },
+        { id: "p-perf-skills", title: "Skills Profile", category: "Performance", path: "/performance/skills", icon: "fa-solid fa-award text-amber-500", visible: hasModule("performance") && (isAdmin || hasPermission("performance", "read")) },
+        { id: "p-perf-idp", title: "Development Plan", category: "Performance", path: "/performance/development-plan", icon: "fa-solid fa-graduation-cap text-indigo-500", visible: hasModule("performance") && (isAdmin || hasPermission("performance", "read")) },
+        { id: "p-perf-rep", title: "Performance Reports", category: "Analytics", path: "/performance/reports", icon: "fa-solid fa-chart-column text-blue-600", visible: hasModule("performance") && (isAdmin || hasPermission("performance_reports", "read")) },
+        { id: "p-exp", title: "My Expenses", category: "Finance & Expenses", path: "/expenses", icon: "fa-solid fa-receipt text-blue-600", visible: hasModule("expenses") && (isAdmin || hasPermission("expenses", "read")) },
+        { id: "p-exp-new", title: "New Expense Claim", category: "Finance & Expenses", path: "/expenses/new", icon: "fa-solid fa-file-invoice-dollar text-emerald-600", visible: hasModule("expenses") && (isAdmin || hasPermission("expenses", "write")) },
+        { id: "p-exp-app", title: "Expense Approval Queue", category: "Finance & Expenses", path: "/expenses/approvals", icon: "fa-solid fa-stamp text-indigo-600", visible: hasModule("expenses") && (isAdmin || hasPermission("expense_approvals", "read")) },
+        { id: "p-exp-fin", title: "Finance Expense Review", category: "Finance & Expenses", path: "/expenses/finance", icon: "fa-solid fa-scale-balanced text-purple-600", visible: hasModule("expenses") && (isAdmin || hasPermission("expense_finance", "read")) },
+        { id: "p-exp-reimb", title: "Reimbursement Status", category: "Finance & Expenses", path: "/expenses/reimbursements", icon: "fa-solid fa-money-check-dollar text-teal-600", visible: hasModule("expenses") && (isAdmin || hasPermission("expenses", "read")) },
+        { id: "p-exp-set", title: "Allowance Settings", category: "Finance & Expenses", path: "/expenses/settings", icon: "fa-solid fa-sliders text-slate-600", visible: hasModule("expenses") && (isAdmin || hasPermission("expense_settings", "read")) },
+        { id: "p-exp-rep", title: "Expense Reports", category: "Analytics", path: "/expenses/reports", icon: "fa-solid fa-chart-pie text-blue-600", visible: hasModule("expenses") && (isAdmin || hasPermission("expense_reports", "read") || hasPermission("expense_finance", "read")) },
+        { id: "p-meetings", title: "Meetings & Whiteboard", category: "Navigation", path: "/meetings", icon: "fa-solid fa-video text-teal-400", visible: hasModule("meetings") && (isAdmin || hasPermission("meetings", "read")) },
+        { id: "p-cal", title: "Calendar & Schedule", category: "Navigation", path: "/calendar", icon: "fa-solid fa-calendar-days text-indigo-500", visible: hasModule("calendar") },
+        { id: "p-rem", title: "Reminder Center", category: "Navigation", path: "/reminders", icon: "fa-solid fa-bell text-rose-500", visible: hasModule("reminders") },
         { id: "p-comp", title: "Company Master", category: "Masters", path: "/admin/companies", icon: "fa-solid fa-building text-blue-500", visible: isAdmin || hasPermission("company_master", "read") },
         { id: "p-dept", title: "Department Master", category: "Masters", path: "/admin/departments", icon: "fa-solid fa-sitemap text-indigo-500", visible: isAdmin || hasPermission("department_master", "read") },
-        { id: "p-chatsettings", title: "Chat Settings Master", category: "Masters", path: "/admin/chat-settings", icon: "fa-solid fa-sliders text-cyan-500", visible: isAdmin || hasPermission("chat_settings_master", "read") },
+        { id: "p-chatsettings", title: "Chat Settings Master", category: "Masters", path: "/admin/chat-settings", icon: "fa-solid fa-sliders text-cyan-500", visible: hasModule("chat") && (isAdmin || hasPermission("chat_settings_master", "read")) },
         { id: "p-users", title: "User Master Directory", category: "Masters", path: "/admin/dashboard", icon: "fa-solid fa-users-gear text-purple-500", visible: isAdmin || hasPermission("user_master", "read") },
         { id: "p-ucreate", title: "Create New User", category: "Masters", path: "/admin/users/create", icon: "fa-solid fa-user-plus text-sky-500", visible: isAdmin || hasPermission("user_master", "write") },
         { id: "p-utypes", title: "User Types Master", category: "Masters", path: "/admin/user-types", icon: "fa-solid fa-user-shield text-amber-500", visible: isAdmin || hasPermission("user_type", "read") },
@@ -303,14 +328,14 @@ export function TopBar({ onMenuClick = () => { } }) {
 
     // Quick Actions
     const quickActions = [
-        { id: "qa-task", title: "Create New Task", subtitle: "Open task drawer", path: "/tasks?openCreate=true", icon: "fa-solid fa-plus-circle text-blue-500" },
-        { id: "qa-expense", title: "Submit Expense Claim", subtitle: "Attach receipts & claim reimbursement", path: "/expenses/new", icon: "fa-solid fa-receipt text-emerald-600" },
-        { id: "qa-ticket", title: "Raise Support Ticket", subtitle: "Open ticket creation form", path: "/tickets/new", icon: "fa-solid fa-ticket text-blue-600" },
-        { id: "qa-proj", title: "Create New Project", subtitle: "Open project creation modal", path: "/projects?openCreate=true", icon: "fa-solid fa-folder-plus text-sky-500" },
-        { id: "qa-note", title: "Create New Note", subtitle: "Open note editor", path: "/notes", icon: "fa-solid fa-file-circle-plus text-amber-500" },
-        { id: "qa-event", title: "Schedule Event", subtitle: "Open calendar event editor", path: "/calendar", icon: "fa-solid fa-calendar-plus text-indigo-500" },
-        { id: "qa-rem", title: "Set Reminder", subtitle: "Open reminder center", path: "/reminders", icon: "fa-solid fa-bell text-rose-500" }
-    ];
+        { id: "qa-task", title: "Create New Task", subtitle: "Open task drawer", path: "/tasks?openCreate=true", icon: "fa-solid fa-plus-circle text-blue-500", visible: hasModule("tasks") && (isAdmin || hasPermission("tasks", "write")) },
+        { id: "qa-expense", title: "Submit Expense Claim", subtitle: "Attach receipts & claim reimbursement", path: "/expenses/new", icon: "fa-solid fa-receipt text-emerald-600", visible: hasModule("expenses") && (isAdmin || hasPermission("expenses", "write")) },
+        { id: "qa-ticket", title: "Raise Support Ticket", subtitle: "Open ticket creation form", path: "/tickets/new", icon: "fa-solid fa-ticket text-blue-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "write")) },
+        { id: "qa-proj", title: "Create New Project", subtitle: "Open project creation modal", path: "/projects?openCreate=true", icon: "fa-solid fa-folder-plus text-sky-500", visible: hasModule("projects") && (isAdmin || hasPermission("projects", "write")) },
+        { id: "qa-note", title: "Create New Note", subtitle: "Open note editor", path: "/notes", icon: "fa-solid fa-file-circle-plus text-amber-500", visible: hasModule("notes") && (isAdmin || hasPermission("notes", "write")) },
+        { id: "qa-event", title: "Schedule Event", subtitle: "Open calendar event editor", path: "/calendar", icon: "fa-solid fa-calendar-plus text-indigo-500", visible: hasModule("calendar") },
+        { id: "qa-rem", title: "Set Reminder", subtitle: "Open reminder center", path: "/reminders", icon: "fa-solid fa-bell text-rose-500", visible: hasModule("reminders") }
+    ].filter(a => a.visible);
 
     const filteredPages = searchQuery.trim()
         ? pages.filter(p => p.title.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -351,12 +376,12 @@ export function TopBar({ onMenuClick = () => { } }) {
         if (path.startsWith("/expenses/reports")) return { title: "Expense Reports", category: "Expenses & Finance" };
         if (path.startsWith("/expenses/")) return { title: "Claim & Receipt Viewer", category: "Expenses & Finance" };
         if (path.startsWith("/expenses")) return { title: "My Expenses", category: "Expenses & Finance" };
-        if (path.startsWith("/workflows/templates")) return { title: "Workflow Templates", category: "Workflows & Approvals" };
-        if (path.startsWith("/workflows/designer")) return { title: "Workflow Designer", category: "Workflows & Approvals" };
-        if (path.startsWith("/workflows/delegations")) return { title: "Delegation Settings", category: "Workflows & Approvals" };
-        if (path.startsWith("/workflows/reports")) return { title: "Workflow History & Reports", category: "Workflows & Approvals" };
-        if (path.startsWith("/workflows/requests")) return { title: "Request Detail", category: "Workflows & Approvals" };
-        if (path.startsWith("/workflows")) return { title: "Approval Inbox", category: "Workflows & Approvals" };
+        if (path.startsWith("/workflows/templates")) return { title: "Approval Templates", category: "Approvals" };
+        if (path.startsWith("/workflows/designer")) return { title: "Approval Rule Builder", category: "Approvals" };
+        if (path.startsWith("/workflows/delegations")) return { title: "Out-of-Office Backup", category: "Approvals" };
+        if (path.startsWith("/workflows/reports")) return { title: "Approval History & Reports", category: "Approvals" };
+        if (path.startsWith("/workflows/requests")) return { title: "Request Details", category: "Approvals" };
+        if (path.startsWith("/workflows")) return { title: "Approvals", category: "Approvals" };
         if (path.startsWith("/performance/goals")) return { title: "Goals & OKRs", category: "Performance" };
         if (path.startsWith("/performance/kpis")) return { title: "KPI Library", category: "Performance" };
         if (path.startsWith("/performance/cycles")) return { title: "Review Cycle Setup", category: "Performance" };
@@ -1079,26 +1104,30 @@ export function TopBar({ onMenuClick = () => { } }) {
                             </div>
 
                             <div className="pt-2 px-4 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setIsNotificationOpen(false);
-                                        navigate("/calendar");
-                                    }}
-                                    className="font-semibold text-slate-600 hover:text-blue-600 cursor-pointer"
-                                >
-                                    Calendar
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setIsNotificationOpen(false);
-                                        navigate("/reminders");
-                                    }}
-                                    className="font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
-                                >
-                                    Reminder Center &rarr;
-                                </button>
+                                {hasModule("calendar") ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsNotificationOpen(false);
+                                            navigate("/calendar");
+                                        }}
+                                        className="font-semibold text-slate-600 hover:text-blue-600 cursor-pointer"
+                                    >
+                                        Calendar
+                                    </button>
+                                ) : <span />}
+                                {hasModule("reminders") && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsNotificationOpen(false);
+                                            navigate("/reminders");
+                                        }}
+                                        className="font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                                    >
+                                        Reminder Center &rarr;
+                                    </button>
+                                )}
                             </div>
                         </div>
                     )}
@@ -1188,7 +1217,7 @@ export default function Sidebar({
     const navigate = useNavigate();
     const location = useLocation();
     const user = JSON.parse(localStorage.getItem("user") || "{}");
-    const { hasPermission } = usePermission();
+    const { hasPermission, hasModule } = usePermission();
     const isDeveloper = user.role === "super_admin" || user.role === "super admin" || user.role === "developer";
     const isAdmin = (user.role === "admin" || user.role === "super admin" || user.role === "super_admin") && !isDeveloper;
 
@@ -1196,6 +1225,26 @@ export default function Sidebar({
     const [activeCompanyId, setActiveCompanyId] = useState(
         localStorage.getItem("active_company_id") || user.company_id || "1"
     );
+    const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+
+    const fetchPendingApprovalsCount = useCallback(() => {
+        if (!localStorage.getItem("token") || isDeveloper || !hasModule("workflows")) return;
+        getWorkflowInbox({ tab: "pending_my_action" })
+            .then((res) => {
+                setPendingApprovalsCount(Number(res.data?.kpis?.pending_my_action || 0));
+            })
+            .catch(() => {});
+    }, [isDeveloper, hasModule]);
+
+    useEffect(() => {
+        fetchPendingApprovalsCount();
+    }, [fetchPendingApprovalsCount, location.pathname]);
+
+    useEffect(() => {
+        const handler = () => fetchPendingApprovalsCount();
+        window.addEventListener("approvals_updated", handler);
+        return () => window.removeEventListener("approvals_updated", handler);
+    }, [fetchPendingApprovalsCount]);
 
     useEffect(() => {
         getCompanies()
@@ -1267,32 +1316,35 @@ export default function Sidebar({
     const canReadUsers = isAdmin || hasPermission("user_master", "read") || hasPermission("device_approval", "read");
     const canReadCompany = isAdmin || hasPermission("company_master", "read");
     const canReadDepartment = isAdmin || hasPermission("department_master", "read");
-    const canReadChatSettings = isAdmin || hasPermission("chat_settings_master", "read");
+    const canReadChatSettings = hasModule("chat") && (isAdmin || hasPermission("chat_settings_master", "read"));
     const canReadRoles = isAdmin || hasPermission("user_type", "read");
     const canViewReport = isAdmin || hasPermission("activity_report", "read");
-    const canReadAnalytics = isAdmin || hasPermission("analytics_reports", "read");
-    const canReadScheduledReports = isAdmin || hasPermission("scheduled_reports", "read");
+    const canReadAnalytics = hasModule("analytics") && (isAdmin || hasPermission("analytics_reports", "read"));
+    const canReadScheduledReports = hasModule("analytics") && (isAdmin || hasPermission("scheduled_reports", "read"));
 
-    const canReadProjects = isAdmin || hasPermission("projects", "read");
-    const canReadTasks = isAdmin || hasPermission("tasks", "read");
-    const canReadTickets = isAdmin || hasPermission("tickets", "read");
-    const canReadNotes = isAdmin || hasPermission("notes", "read");
-    const canReadKb = isAdmin || hasPermission("knowledge_base", "read");
-    const canReadDocuments = isAdmin || hasPermission("documents", "read");
-    const canReadDocAudit = isAdmin || hasPermission("document_audit", "read");
-    const canReadChat = isAdmin || hasPermission("chat", "read");
-    const canReadMeetings = isAdmin || hasPermission("meetings", "read");
-    const canReadAttendance = isAdmin || hasPermission("attendance", "read");
-    const canReadTimesheets = isAdmin || hasPermission("timesheets", "read");
-    const canReadPerformance = isAdmin || hasPermission("performance", "read");
-    const canReadPerfReviews = isAdmin || hasPermission("performance_reviews", "read");
-    const canReadPerfAdmin = isAdmin || hasPermission("performance_admin", "read");
-    const canReadPerfReports = isAdmin || hasPermission("performance_reports", "read");
-    const canReadExpenses = isAdmin || hasPermission("expenses", "read");
-    const canReadExpenseApprovals = isAdmin || hasPermission("expense_approvals", "read");
-    const canReadExpenseFinance = isAdmin || hasPermission("expense_finance", "read");
-    const canReadExpenseSettings = isAdmin || hasPermission("expense_settings", "read");
-    const canReadExpenseReports = isAdmin || hasPermission("expense_reports", "read") || canReadExpenseFinance;
+    const canReadProjects = hasModule("projects") && (isAdmin || hasPermission("projects", "read"));
+    const canReadTasks = hasModule("tasks") && (isAdmin || hasPermission("tasks", "read"));
+    const canReadTickets = hasModule("tickets") && (isAdmin || hasPermission("tickets", "read"));
+    const canReadNotes = hasModule("notes") && (isAdmin || hasPermission("notes", "read"));
+    const canReadKb = hasModule("knowledge_base") && (isAdmin || hasPermission("knowledge_base", "read"));
+    const canReadDocuments = hasModule("documents") && (isAdmin || hasPermission("documents", "read"));
+    const canReadDocAudit = hasModule("documents") && (isAdmin || hasPermission("document_audit", "read"));
+    const canReadChat = hasModule("chat") && (isAdmin || hasPermission("chat", "read"));
+    const canReadMeetings = hasModule("meetings") && (isAdmin || hasPermission("meetings", "read"));
+    const canReadAttendance = hasModule("attendance") && (isAdmin || hasPermission("attendance", "read"));
+    const canReadTimesheets = hasModule("timesheets") && (isAdmin || hasPermission("timesheets", "read"));
+    const canReadPerformance = hasModule("performance") && (isAdmin || hasPermission("performance", "read"));
+    const canReadPerfReviews = hasModule("performance") && (isAdmin || hasPermission("performance_reviews", "read"));
+    const canReadPerfAdmin = hasModule("performance") && (isAdmin || hasPermission("performance_admin", "read"));
+    const canReadPerfReports = hasModule("performance") && (isAdmin || hasPermission("performance_reports", "read"));
+    const canReadExpenses = hasModule("expenses") && (isAdmin || hasPermission("expenses", "read"));
+    const canReadExpenseApprovals = hasModule("expenses") && (isAdmin || hasPermission("expense_approvals", "read"));
+    const canReadExpenseFinance = hasModule("expenses") && (isAdmin || hasPermission("expense_finance", "read"));
+    const canReadExpenseSettings = hasModule("expenses") && (isAdmin || hasPermission("expense_settings", "read"));
+    const canReadExpenseReports = hasModule("expenses") && (isAdmin || hasPermission("expense_reports", "read") || canReadExpenseFinance);
+    const canReadCalendar = hasModule("calendar");
+    const canReadReminders = hasModule("reminders");
+    const canReadWorkflows = hasModule("workflows");
 
     const masterItems = [
         {
@@ -1329,6 +1381,13 @@ export default function Sidebar({
             matchPaths: ["/admin/user-types", "/admin/user-types/create"],
             icon: "fa-solid fa-user-shield",
             visible: canReadRoles
+        },
+        {
+            name: "Approval Rules",
+            path: "/workflows/designer",
+            matchPaths: ["/workflows/designer", "/workflows/templates", "/workflows/reports"],
+            icon: "fa-solid fa-sliders",
+            visible: isAdmin && canReadWorkflows
         }
     ].filter(m => m.visible);
 
@@ -1785,39 +1844,43 @@ export default function Sidebar({
                                         </button>
                                     )}
 
-                                    <button
-                                        onClick={() => handleNav("/calendar")}
-                                        title={isCollapsed ? "Calendar & Schedule" : ""}
-                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/calendar")
-                                            ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                            : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                            } ${isCollapsed ? "justify-center" : ""}`}
-                                    >
-                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/calendar") ? "text-white" : "text-slate-400 group-hover:text-indigo-400"
-                                            }`}>
-                                            <i className="fa-solid fa-calendar-days"></i>
-                                        </span>
-                                        {!isCollapsed && (
-                                            <span className="truncate">Calendar &amp; Schedule</span>
-                                        )}
-                                    </button>
+                                    {canReadCalendar && (
+                                        <button
+                                            onClick={() => handleNav("/calendar")}
+                                            title={isCollapsed ? "Calendar & Schedule" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/calendar")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/calendar") ? "text-white" : "text-slate-400 group-hover:text-indigo-400"
+                                                }`}>
+                                                <i className="fa-solid fa-calendar-days"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Calendar &amp; Schedule</span>
+                                            )}
+                                        </button>
+                                    )}
 
-                                    <button
-                                        onClick={() => handleNav("/reminders")}
-                                        title={isCollapsed ? "Reminder Center" : ""}
-                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/reminders")
-                                            ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                            : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                            } ${isCollapsed ? "justify-center" : ""}`}
-                                    >
-                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/reminders") ? "text-white" : "text-slate-400 group-hover:text-rose-400"
-                                            }`}>
-                                            <i className="fa-solid fa-bell"></i>
-                                        </span>
-                                        {!isCollapsed && (
-                                            <span className="truncate">Reminder Center</span>
-                                        )}
-                                    </button>
+                                    {canReadReminders && (
+                                        <button
+                                            onClick={() => handleNav("/reminders")}
+                                            title={isCollapsed ? "Reminder Center" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/reminders")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/reminders") ? "text-white" : "text-slate-400 group-hover:text-rose-400"
+                                                }`}>
+                                                <i className="fa-solid fa-bell"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Reminder Center</span>
+                                            )}
+                                        </button>
+                                    )}
 
                                     {canReadAttendance && (
                                         <button
@@ -1899,24 +1962,33 @@ export default function Sidebar({
                                         </button>
                                     )}
 
-                                    <button
-                                        onClick={() => handleNav("/workflows/inbox")}
-                                        title={isCollapsed ? "Workflows & Approvals" : ""}
-                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
-                                            location.pathname.startsWith("/workflows")
-                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
-                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                                        } ${isCollapsed ? "justify-center" : ""}`}
-                                    >
-                                        <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
-                                            location.pathname.startsWith("/workflows") ? "text-white" : "text-slate-400 group-hover:text-sky-400"
-                                        }`}>
-                                            <i className="fa-solid fa-diagram-project"></i>
-                                        </span>
-                                        {!isCollapsed && (
-                                            <span className="truncate">Workflows &amp; Approvals</span>
-                                        )}
-                                    </button>
+                                    {canReadWorkflows && (
+                                        <button
+                                            onClick={() => handleNav("/workflows/inbox")}
+                                            title={isCollapsed ? "Approvals" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${
+                                                location.pathname.startsWith("/workflows")
+                                                    ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                    : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                            } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${
+                                                location.pathname.startsWith("/workflows") ? "text-white" : "text-slate-400 group-hover:text-sky-400"
+                                            }`}>
+                                                <i className="fa-solid fa-clipboard-check"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <div className="flex items-center justify-between flex-1 min-w-0 gap-2">
+                                                    <span className="truncate">Approvals</span>
+                                                    {pendingApprovalsCount > 0 && (
+                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500 text-white shrink-0">
+                                                            {pendingApprovalsCount > 99 ? "99+" : pendingApprovalsCount}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </button>
+                                    )}
                                 </div>
                             </div>
 

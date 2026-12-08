@@ -11,7 +11,9 @@ import {
     ShieldAlert,
     Clock,
     GitBranch,
-    History
+    History,
+    ExternalLink,
+    ChevronDown
 } from "lucide-react";
 import {
     getWorkflowInstanceDetail,
@@ -23,6 +25,10 @@ import {
     resubmitWorkflowInstance
 } from "../../api/workflowApi";
 import {
+    APPROVER_SOURCE_LABEL_MAP,
+    getSourceEntityRoute
+} from "../../components/workflows/workflowTokens";
+import {
     ProcessBadge,
     WorkflowStatusBadge,
     WorkflowLoadingSkeleton,
@@ -31,6 +37,29 @@ import {
     WorkflowSuccessBanner,
     WorkflowNavHeader
 } from "../../components/workflows/workflowUi";
+
+const AUDIT_ACTION_LABELS = {
+    TRIGGERED: "Submitted",
+    STEP_ACTIVATED: "Stage Started",
+    APPROVED: "Approved",
+    REJECTED: "Rejected",
+    CHANGES_REQUESTED: "Changes Requested",
+    RESUBMITTED: "Resubmitted",
+    DELEGATED: "Backed Up",
+    REASSIGNED: "Transferred",
+    ESCALATED: "Escalated",
+    SOD_BLOCKED: "Conflict Blocked",
+    LIMIT_EXCEEDED: "Limit Exceeded",
+    COMPLETED: "Completed",
+    CANCELLED: "Cancelled"
+};
+
+const formatExecutionLabel = (mode, rule) => {
+    if (mode === "PARALLEL") {
+        return rule === "ANY" ? "Parallel · Any 1 approves" : "Parallel · All must approve";
+    }
+    return "In order";
+};
 
 export default function WorkflowRequestDetailPage() {
     const { id } = useParams();
@@ -50,6 +79,7 @@ export default function WorkflowRequestDetailPage() {
     const [comment, setComment] = useState("");
     const [reassignUserId, setReassignUserId] = useState("");
     const [showReassign, setShowReassign] = useState(false);
+    const [showActivity, setShowActivity] = useState(true);
     const [acting, setActing] = useState(false);
 
     const loadDetail = useCallback(async () => {
@@ -126,20 +156,33 @@ export default function WorkflowRequestDetailPage() {
     return (
         <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 space-y-4" data-screen-id="WF-03">
             <WorkflowNavHeader
-                screenId="WF-03"
-                title={instance ? `${instance.instance_code} — ${instance.request_title}` : "Workflow Request Detail"}
-                subtitle="Live execution roadmap, pinned version snapshot, SoD & limit guardrails, and immutable audit trail."
+                title={instance ? `${instance.instance_code} — ${instance.request_title}` : "Request Details"}
+                subtitle="Check where this request stands and take action."
                 activePath={`/workflows/requests/${id}`}
                 onNavigate={navigate}
                 rightSlot={
-                    <button
-                        type="button"
-                        onClick={() => navigate("/workflows/inbox")}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white text-xs font-bold text-[#17212F] hover:bg-slate-50 cursor-pointer"
-                    >
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                        Back to Inbox
-                    </button>
+                    <div className="flex items-center gap-2">
+                        {instance && getSourceEntityRoute(instance.source_entity_type, instance.source_entity_id) && (
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    navigate(getSourceEntityRoute(instance.source_entity_type, instance.source_entity_id).path)
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#2878C7]/30 bg-blue-50/50 text-xs font-bold text-[#17365D] hover:bg-blue-50 cursor-pointer"
+                            >
+                                <ExternalLink className="w-3.5 h-3.5 text-[#2878C7]" />
+                                {getSourceEntityRoute(instance.source_entity_type, instance.source_entity_id).label}
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => navigate("/workflows/inbox")}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white text-xs font-bold text-[#17212F] hover:bg-slate-50 cursor-pointer"
+                        >
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                            Back to Approvals
+                        </button>
+                    </div>
                 }
             />
 
@@ -159,19 +202,15 @@ export default function WorkflowRequestDetailPage() {
                                 <div className="flex items-center gap-2 flex-wrap">
                                     <ProcessBadge processType={instance.process_type} />
                                     <WorkflowStatusBadge status={instance.status} />
-                                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#17365D]/10 text-[#17365D] border border-[#17365D]/20">
-                                        Pinned Version v{instance.version_number} (Frozen at Submission)
-                                    </span>
                                 </div>
+                                <span className="text-[11px] text-[#5B6573]">
+                                    Rule: <strong className="text-[#17212F]">{instance.workflow_name}</strong> (v{instance.version_number})
+                                </span>
                             </div>
 
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#F6F8FB] rounded-xl border border-[#E2E8F0] p-3.5 text-xs">
                                 <div>
-                                    <div className="text-[#5B6573]">Workflow</div>
-                                    <div className="font-bold text-[#17212F] mt-0.5">{instance.workflow_name}</div>
-                                </div>
-                                <div>
-                                    <div className="text-[#5B6573]">Requester</div>
+                                    <div className="text-[#5B6573]">Submitted by</div>
                                     <div className="font-bold text-[#17212F] mt-0.5">{instance.requester_name}</div>
                                 </div>
                                 <div>
@@ -179,7 +218,7 @@ export default function WorkflowRequestDetailPage() {
                                     <div className="font-bold text-[#17212F] mt-0.5">{instance.department_name || "—"}</div>
                                 </div>
                                 <div>
-                                    <div className="text-[#5B6573]">Amount / Quantity</div>
+                                    <div className="text-[#5B6573]">Amount / Hours</div>
                                     <div className="font-bold text-[#17212F] mt-0.5">
                                         {instance.request_amount !== null && instance.request_amount !== undefined
                                             ? `${instance.currency} ${Number(instance.request_amount).toLocaleString()}`
@@ -188,15 +227,48 @@ export default function WorkflowRequestDetailPage() {
                                             : "—"}
                                     </div>
                                 </div>
+                                <div>
+                                    <div className="text-[#5B6573]">Submitted on</div>
+                                    <div className="font-bold text-[#17212F] mt-0.5">
+                                        {instance.started_at ? new Date(instance.started_at).toLocaleDateString() : "—"}
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
-                        {/* Live Visual Execution Flowchart */}
+                        {/* Approval Progress */}
                         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-5 space-y-4">
                             <div className="flex items-center gap-2">
                                 <GitBranch className="w-4 h-4 text-[#2878C7]" />
-                                <h2 className="text-sm font-bold text-[#17212F]">Live Execution Flowchart</h2>
+                                <h2 className="text-sm font-bold text-[#17212F]">Approval Progress</h2>
                             </div>
+
+                            {/* At-a-Glance Horizontal Stepper */}
+                            {steps.length > 0 && (
+                                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                                    {steps.map((st, idx) => (
+                                        <div key={st.id} className="flex items-center gap-2 shrink-0">
+                                            <div
+                                                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+                                                    st.status === "COMPLETED"
+                                                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                                                        : st.status === "ACTIVE"
+                                                        ? "bg-blue-50 border-[#2878C7] text-[#17365D]"
+                                                        : st.status === "REJECTED"
+                                                        ? "bg-rose-50 border-rose-200 text-rose-700"
+                                                        : "bg-[#F6F8FB] border-[#E2E8F0] text-[#5B6573]"
+                                                }`}
+                                            >
+                                                <span className="font-bold">{st.step_order}.</span>
+                                                <span>{st.step_name}</span>
+                                            </div>
+                                            {idx < steps.length - 1 && (
+                                                <span className="text-[#5B6573] text-xs font-bold">→</span>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
 
                             <div className="space-y-4">
                                 {steps.map((step, sIdx) => (
@@ -216,15 +288,15 @@ export default function WorkflowRequestDetailPage() {
                                                         {step.step_order}
                                                     </span>
                                                     <span className="text-sm font-bold text-[#17212F]">{step.step_name}</span>
-                                                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-white border border-[#E2E8F0] text-[#5B6573]">
-                                                        {step.execution_mode} · {step.completion_rule}
+                                                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white border border-[#E2E8F0] text-[#5B6573]">
+                                                        {formatExecutionLabel(step.execution_mode, step.completion_rule)}
                                                     </span>
                                                 </div>
                                                 <div className="flex items-center gap-2">
                                                     {step.sla_hours && (
                                                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5B6573]">
                                                             <Clock className="w-3 h-3" />
-                                                            {step.sla_hours}h SLA
+                                                            {step.sla_hours}h target
                                                         </span>
                                                     )}
                                                     <WorkflowStatusBadge status={step.status} />
@@ -235,7 +307,7 @@ export default function WorkflowRequestDetailPage() {
                                             <div className={`grid gap-2.5 ${step.tasks.length > 1 ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"}`}>
                                                 {step.tasks.length === 0 ? (
                                                     <div className="text-xs text-[#5B6573] italic">
-                                                        Stage queued — assignees will resolve upon activation.
+                                                        Waiting for previous step to finish.
                                                     </div>
                                                 ) : (
                                                     step.tasks.map((task) => (
@@ -246,13 +318,13 @@ export default function WorkflowRequestDetailPage() {
                                                             <div className="flex items-center justify-between gap-2">
                                                                 <div>
                                                                     <div className="text-xs font-bold text-[#17212F]">
-                                                                        {task.assigned_user_name || task.assigned_role_name || task.approver_source_type}
+                                                                        {task.assigned_user_name || task.assigned_role_name || APPROVER_SOURCE_LABEL_MAP[task.approver_source_type] || task.approver_source_type}
                                                                     </div>
                                                                     <div className="text-[11px] text-[#5B6573]">
-                                                                        Source: {task.approver_source_type.replace(/_/g, " ")}
+                                                                        {APPROVER_SOURCE_LABEL_MAP[task.approver_source_type] || task.approver_source_type.replace(/_/g, " ")}
                                                                         {task.delegated_from_name && (
                                                                             <span className="text-indigo-700 font-semibold">
-                                                                                {" "}· On behalf of {task.delegated_from_name}
+                                                                                {" "}· Covering for {task.delegated_from_name}
                                                                             </span>
                                                                         )}
                                                                     </div>
@@ -393,36 +465,45 @@ export default function WorkflowRequestDetailPage() {
                         )}
                     </div>
 
-                    {/* Right Column: Immutable Audit History */}
+                    {/* Right Column: Activity Log */}
                     <div className="bg-white rounded-2xl border border-[#E2E8F0] p-5 space-y-4 h-fit">
-                        <div className="flex items-center gap-2">
-                            <History className="w-4 h-4 text-[#2878C7]" />
-                            <h2 className="text-sm font-bold text-[#17212F]">Immutable Audit History</h2>
-                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setShowActivity((v) => !v)}
+                            className="w-full flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                            <span className="flex items-center gap-2">
+                                <History className="w-4 h-4 text-[#2878C7]" />
+                                <h2 className="text-sm font-bold text-[#17212F]">Activity Log ({auditLogs.length})</h2>
+                            </span>
+                            <ChevronDown className={`w-4 h-4 text-[#5B6573] transition-transform ${showActivity ? "rotate-180" : ""}`} />
+                        </button>
 
-                        <div className="space-y-3">
-                            {auditLogs.map((log) => (
-                                <div key={log.id} className="border-l-2 border-[#2878C7]/40 pl-3 py-0.5 space-y-1">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="text-[11px] font-bold text-[#17365D]">
-                                            {log.action_type.replace(/_/g, " ")}
-                                        </span>
-                                        <span className="text-[10px] text-[#5B6573]">
-                                            {new Date(log.created_at).toLocaleString()}
-                                        </span>
-                                    </div>
-                                    <div className="text-xs text-[#17212F]">
-                                        {log.actor_name || "System"}
-                                        {log.on_behalf_of_name && (
-                                            <span className="text-indigo-700 font-semibold"> (on behalf of {log.on_behalf_of_name})</span>
+                        {showActivity && (
+                            <div className="space-y-3">
+                                {auditLogs.map((log) => (
+                                    <div key={log.id} className="border-l-2 border-[#2878C7]/40 pl-3 py-0.5 space-y-1">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-[11px] font-bold text-[#17365D]">
+                                                {AUDIT_ACTION_LABELS[log.action_type] || log.action_type.replace(/_/g, " ")}
+                                            </span>
+                                            <span className="text-[10px] text-[#5B6573]">
+                                                {new Date(log.created_at).toLocaleString()}
+                                            </span>
+                                        </div>
+                                        <div className="text-xs text-[#17212F]">
+                                            {log.actor_name || "System"}
+                                            {log.on_behalf_of_name && (
+                                                <span className="text-indigo-700 font-semibold"> (covering for {log.on_behalf_of_name})</span>
+                                            )}
+                                        </div>
+                                        {log.comment && (
+                                            <div className="text-[11px] text-[#5B6573]">{log.comment}</div>
                                         )}
                                     </div>
-                                    {log.comment && (
-                                        <div className="text-[11px] text-[#5B6573]">{log.comment}</div>
-                                    )}
-                                </div>
-                            ))}
-                        </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </div>
             )}

@@ -7,10 +7,12 @@ import {
     saveSelfAssessment
 } from "../../api/performanceApi";
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
+import HubSubTabs from "../../components/performance/HubSubTabs";
 import StateContainer from "../../components/performance/StateContainer";
 import RatingScaleInput from "../../components/performance/RatingScaleInput";
 import GoalProgressSlider from "../../components/performance/GoalProgressSlider";
 import AnonymityBadge from "../../components/performance/AnonymityBadge";
+import { REVIEW_STATUS_LABELS, formatLabel } from "../../components/performance/perfLabels";
 import { Save, Send, Award } from "lucide-react";
 
 export default function SelfAssessmentPage() {
@@ -129,6 +131,12 @@ export default function SelfAssessmentPage() {
         <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
             <div className="max-w-7xl mx-auto">
                 <PerformanceSubNav screenId="PERF-03" />
+                <HubSubTabs
+                    items={[
+                        { label: "My Self-Assessment", path: "/performance/self-assessment" },
+                        { label: "360° Peer Feedback", path: "/performance/feedback" }
+                    ]}
+                />
 
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                     <div>
@@ -148,7 +156,7 @@ export default function SelfAssessmentPage() {
                         >
                             {myReviews.map((r) => (
                                 <option key={r.id} value={r.id}>
-                                    {r.cycle_name} ({r.status.replace(/_/g, " ")})
+                                    {r.cycle_name} ({formatLabel(REVIEW_STATUS_LABELS, r.status)})
                                 </option>
                             ))}
                         </select>
@@ -177,7 +185,7 @@ export default function SelfAssessmentPage() {
                                                 ({rev.calculated_score ?? "N/A"} / 5)
                                             </div>
                                             <span className="text-xs font-semibold text-emerald-700">
-                                                Status: {rev.status}
+                                                Status: {formatLabel(REVIEW_STATUS_LABELS, rev.status)}
                                             </span>
                                         </div>
                                         {rev.manager_summary && (
@@ -194,7 +202,7 @@ export default function SelfAssessmentPage() {
                                         <div>
                                             <h2 className="text-sm font-bold text-[#17212F]">{rev.cycle_name}</h2>
                                             <p className="text-xs text-[#5B6573]">
-                                                Manager: {rev.manager_name || "Unassigned"} · Status: {rev.status.replace(/_/g, " ")}
+                                                Manager: {rev.manager_name || "Unassigned"} · Status: {formatLabel(REVIEW_STATUS_LABELS, rev.status)}
                                             </p>
                                         </div>
                                         {rev.self_review_deadline && (

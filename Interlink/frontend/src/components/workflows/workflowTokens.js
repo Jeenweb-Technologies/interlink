@@ -43,6 +43,70 @@ export const STATUS_BADGE_MAP = {
     SKIPPED_SOD: "bg-orange-50 text-orange-700 border-orange-200"
 };
 
+export const STATUS_LABEL_MAP = {
+    IN_PROGRESS: "Pending Review",
+    ACTIVE: "Current Stage",
+    PENDING: "Queued",
+    APPROVED: "Approved",
+    COMPLETED: "Completed",
+    PUBLISHED: "Active",
+    DRAFT: "Draft",
+    DEPRECATED: "Previous Version",
+    CHANGES_REQUESTED: "Needs Changes",
+    ESCALATED: "Overdue",
+    REJECTED: "Rejected",
+    REASSIGNED: "Transferred",
+    CANCELLED: "Cancelled",
+    SKIPPED_SOD: "Skipped (Conflict)"
+};
+
+export const APPROVER_SOURCE_LABEL_MAP = {
+    REPORTING_MANAGER: "Reporting Manager",
+    DEPARTMENT_HEAD: "Department Head",
+    PROJECT_MANAGER: "Project Manager",
+    FINANCE_REVIEWER: "Finance Reviewer",
+    RESOURCE_OWNER: "Owner",
+    USER_TYPE: "Role",
+    ROLE: "Role",
+    SPECIFIC_USER: "Assigned Person",
+    ADMIN_USER: "Company Admin"
+};
+
+export const isWorkflowAdminUser = () => {
+    try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        const role = String(user?.role || "").toLowerCase();
+        return role === "admin" || role === "super admin" || role === "super_admin";
+    } catch {
+        return false;
+    }
+};
+
+export const getCurrentWorkflowUserId = () => {
+    try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        return Number(user?.id || 0);
+    } catch {
+        return 0;
+    }
+};
+
+export const getSourceEntityRoute = (sourceEntityType, sourceEntityId) => {
+    if (!sourceEntityId) return null;
+    switch (sourceEntityType) {
+        case "expense_claim":
+            return { path: `/expenses/${sourceEntityId}`, label: "View Expense" };
+        case "document":
+            return { path: `/documents/${sourceEntityId}/view`, label: "View Document" };
+        case "timesheet":
+            return { path: "/timesheets", label: "Open Timesheets" };
+        case "doc_access_request":
+            return { path: "/documents/access-requests", label: "View Access Request" };
+        default:
+            return null;
+    }
+};
+
 export const APPROVER_TYPE_OPTIONS = [
     { value: "REPORTING_MANAGER", label: "Reporting Manager" },
     { value: "DEPARTMENT_HEAD", label: "Department Head" },

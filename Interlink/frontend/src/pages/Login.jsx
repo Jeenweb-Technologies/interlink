@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { loginUser } from "../api/authApi";
 import { getDeviceId } from "../utils/device";
@@ -281,16 +281,12 @@ export default function Login() {
                             </button>
                         </form>
 
-                        {/* Register Link */}
+                        {/* Provisioning Notice (Developer-only tenant creation) */}
                         <div className="mt-4 text-center">
                             <span className="text-[11px] text-slate-400">
-                                New organization?{" "}
-                                <Link
-                                    to="/register"
-                                    className="text-[#0066e6] hover:underline font-semibold"
-                                >
-                                    Register Workspace
-                                </Link>
+                                Need a workspace? Contact your{" "}
+                                <span className="font-semibold text-slate-600">platform developer</span>{" "}
+                                to provision your organization.
                             </span>
                         </div>
 

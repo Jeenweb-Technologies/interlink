@@ -12,9 +12,11 @@ import {
     getPerformanceMeta
 } from "../../api/performanceApi";
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
+import HubSubTabs from "../../components/performance/HubSubTabs";
 import StateContainer from "../../components/performance/StateContainer";
 import GoalProgressSlider from "../../components/performance/GoalProgressSlider";
-import { Plus, Search, GitBranch, Table2, Trash2, TrendingUp, History } from "lucide-react";
+import { GOAL_TYPE_LABELS, GOAL_STATUS_LABELS, formatLabel } from "../../components/performance/perfLabels";
+import { Plus, Search, GitBranch, Table2, Trash2, TrendingUp, History, ChevronDown, ChevronUp } from "lucide-react";
 
 const STATUS_BADGE = {
     DRAFT: "bg-slate-100 text-slate-700",
@@ -42,6 +44,7 @@ export default function GoalsOkrsPage() {
 
     // Goal Create/Edit Modal
     const [showGoalModal, setShowGoalModal] = useState(false);
+    const [showAdvancedGoalFields, setShowAdvancedGoalFields] = useState(false);
     const [editingGoal, setEditingGoal] = useState(null);
     const [goalForm, setGoalForm] = useState({
         title: "",
@@ -159,6 +162,7 @@ export default function GoalsOkrsPage() {
 
     const openCreateModal = (parentGoalId = "") => {
         setEditingGoal(null);
+        setShowAdvancedGoalFields(Boolean(parentGoalId));
         setGoalForm({
             title: "",
             description: "",
@@ -181,6 +185,7 @@ export default function GoalsOkrsPage() {
 
     const openEditModal = (g) => {
         setEditingGoal(g);
+        setShowAdvancedGoalFields(false);
         setGoalForm({
             title: g.title || "",
             description: g.description || "",
@@ -265,10 +270,10 @@ export default function GoalsOkrsPage() {
                     <div className="space-y-1 flex-1 min-w-[220px]">
                         <div className="flex flex-wrap items-center gap-2">
                             <span className="px-2 py-0.5 rounded bg-[#17365D] text-white text-[10px] font-bold">
-                                {node.goal_type}
+                                {formatLabel(GOAL_TYPE_LABELS, node.goal_type)}
                             </span>
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${STATUS_BADGE[node.status] || "bg-slate-100"}`}>
-                                {node.status.replace(/_/g, " ")}
+                                {formatLabel(GOAL_STATUS_LABELS, node.status)}
                             </span>
                             <span className="text-[11px] font-semibold text-[#5B6573]">{node.period_label}</span>
                             {node.kpi_code && (
@@ -281,7 +286,7 @@ export default function GoalsOkrsPage() {
                         <p className="text-xs text-[#5B6573]">
                             Owner: <span className="font-semibold text-[#17212F]">{node.owner_name}</span>
                             {node.department_name ? ` · ${node.department_name}` : ""}
-                            {` · Weight: ${node.weight_pct}% · ${node.current_value}/${node.target_value} ${node.metric_unit}`}
+                            {` · Importance: ${node.weight_pct}% · ${node.current_value}/${node.target_value} ${node.metric_unit}`}
                         </p>
                     </div>
                     <div className="w-full sm:w-56">
@@ -293,13 +298,13 @@ export default function GoalsOkrsPage() {
                         onClick={() => openCheckin(node)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#2878C7] text-white text-xs font-semibold hover:bg-[#2268ae] cursor-pointer"
                     >
-                        <TrendingUp className="w-3.5 h-3.5" /> Check-in
+                        <TrendingUp className="w-3.5 h-3.5" /> Update Progress
                     </button>
                     <button
                         onClick={() => openCreateModal(node.id)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] text-xs font-semibold text-[#17212F] hover:bg-slate-50 cursor-pointer"
                     >
-                        <Plus className="w-3.5 h-3.5" /> Add Key Result
+                        <Plus className="w-3.5 h-3.5" /> Add Sub-Goal
                     </button>
                     <button
                         onClick={() => openEditModal(node)}
@@ -326,12 +331,18 @@ export default function GoalsOkrsPage() {
         <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
             <div className="max-w-7xl mx-auto">
                 <PerformanceSubNav screenId="PERF-02" />
+                <HubSubTabs
+                    items={[
+                        { label: "My & Team Goals", path: "/performance/goals" },
+                        { label: "Standard KPI Library", path: "/performance/kpis" }
+                    ]}
+                />
 
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                     <div>
-                        <h1 className="text-xl font-bold text-[#17212F]">Goals & OKRs Hub</h1>
+                        <h1 className="text-xl font-bold text-[#17212F]">Goals & OKRs</h1>
                         <p className="text-xs text-[#5B6573] mt-0.5">
-                            Align Company Objectives, Department Goals, and Individual Key Results with weighted rollups.
+                            Set clear goals, connect sub-goals to team priorities, and update your progress regularly.
                         </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -357,7 +368,7 @@ export default function GoalsOkrsPage() {
                             onClick={() => openCreateModal("")}
                             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#17365D] text-white text-xs font-semibold hover:bg-[#1e4678] cursor-pointer"
                         >
-                            <Plus className="w-3.5 h-3.5" /> New Goal / OKR
+                            <Plus className="w-3.5 h-3.5" /> New Goal
                         </button>
                     </div>
                 </div>
@@ -391,7 +402,7 @@ export default function GoalsOkrsPage() {
                     >
                         <option value="">All Statuses</option>
                         {Object.keys(STATUS_BADGE).map((s) => (
-                            <option key={s} value={s}>{s.replace(/_/g, " ")}</option>
+                            <option key={s} value={s}>{formatLabel(GOAL_STATUS_LABELS, s)}</option>
                         ))}
                     </select>
                 </div>
@@ -439,7 +450,7 @@ export default function GoalsOkrsPage() {
                                     {filteredGoals.map((g) => (
                                         <tr key={g.id} className="hover:bg-slate-50/70">
                                             <td className="p-3 font-semibold text-[#17212F]">{g.title}</td>
-                                            <td className="p-3">{g.goal_type}</td>
+                                            <td className="p-3">{formatLabel(GOAL_TYPE_LABELS, g.goal_type)}</td>
                                             <td className="p-3">{g.owner_name}</td>
                                             <td className="p-3">{g.period_label}</td>
                                             <td className="p-3 w-44">
@@ -447,12 +458,12 @@ export default function GoalsOkrsPage() {
                                             </td>
                                             <td className="p-3">
                                                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${STATUS_BADGE[g.status] || ""}`}>
-                                                    {g.status}
+                                                    {formatLabel(GOAL_STATUS_LABELS, g.status)}
                                                 </span>
                                             </td>
                                             <td className="p-3 text-right space-x-2">
                                                 <button onClick={() => openCheckin(g)} className="text-[#2878C7] font-semibold hover:underline cursor-pointer">
-                                                    Check-in
+                                                    Update
                                                 </button>
                                                 <button onClick={() => openEditModal(g)} className="text-[#17212F] font-semibold hover:underline cursor-pointer">
                                                     Edit
@@ -467,77 +478,29 @@ export default function GoalsOkrsPage() {
                 </StateContainer>
             </div>
 
-            {/* Create/Edit Goal Modal */}
+            {/* Create/Edit Goal Modal (Simple Mode + Optional Advanced Fields) */}
             {showGoalModal && (
                 <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 overflow-y-auto">
                     <form onSubmit={handleSaveGoal} className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-xl p-5 space-y-3 my-8">
                         <h3 className="text-base font-bold text-[#17212F]">
-                            {editingGoal ? "Edit Goal / OKR" : "Create Goal / OKR"}
+                            {editingGoal ? "Edit Goal" : "Create a New Goal"}
                         </h3>
+                        <p className="text-xs text-[#5B6573]">
+                            Enter what you want to achieve and the time period. You can optionally link a standard metric or expand advanced settings.
+                        </p>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div className="sm:col-span-2">
-                                <label className="block text-xs font-semibold mb-1">Title *</label>
+                                <label className="block text-xs font-semibold mb-1">What do you want to achieve? *</label>
                                 <input
                                     required
                                     value={goalForm.title}
                                     onChange={(e) => setGoalForm({ ...goalForm, title: e.target.value })}
+                                    placeholder="e.g. Complete Q4 client onboarding milestones on time"
                                     className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                                 />
                             </div>
                             <div>
-                                <label className="block text-xs font-semibold mb-1">Goal Type</label>
-                                <select
-                                    value={goalForm.goal_type}
-                                    onChange={(e) => setGoalForm({ ...goalForm, goal_type: e.target.value })}
-                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                >
-                                    <option value="OBJECTIVE">Objective</option>
-                                    <option value="KEY_RESULT">Key Result</option>
-                                    <option value="KPI_TARGET">KPI Target</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold mb-1">Parent Objective</label>
-                                <select
-                                    value={goalForm.parent_goal_id}
-                                    onChange={(e) => setGoalForm({ ...goalForm, parent_goal_id: e.target.value })}
-                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                >
-                                    <option value="">None (Top-Level)</option>
-                                    {goals
-                                        .filter((x) => !editingGoal || x.id !== editingGoal.id)
-                                        .map((x) => (
-                                            <option key={x.id} value={x.id}>{x.title}</option>
-                                        ))}
-                                </select>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold mb-1">Owner</label>
-                                <select
-                                    value={goalForm.owner_user_id}
-                                    onChange={(e) => setGoalForm({ ...goalForm, owner_user_id: e.target.value })}
-                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                >
-                                    {(meta?.users || []).map((u) => (
-                                        <option key={u.id} value={u.id}>{u.name}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold mb-1">Link KPI (Optional)</label>
-                                <select
-                                    value={goalForm.kpi_id}
-                                    onChange={(e) => setGoalForm({ ...goalForm, kpi_id: e.target.value })}
-                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                >
-                                    <option value="">Manual Measurement</option>
-                                    {kpis.map((k) => (
-                                        <option key={k.id} value={k.id}>{k.code} · {k.name}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold mb-1">Period Label</label>
+                                <label className="block text-xs font-semibold mb-1">Time Period</label>
                                 <input
                                     value={goalForm.period_label}
                                     onChange={(e) => setGoalForm({ ...goalForm, period_label: e.target.value })}
@@ -546,57 +509,134 @@ export default function GoalsOkrsPage() {
                                 />
                             </div>
                             <div>
-                                <label className="block text-xs font-semibold mb-1">Weight %</label>
-                                <input
-                                    type="number"
-                                    min="1"
-                                    max="100"
-                                    value={goalForm.weight_pct}
-                                    onChange={(e) => setGoalForm({ ...goalForm, weight_pct: e.target.value })}
-                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold mb-1">Baseline</label>
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    value={goalForm.baseline_value}
-                                    onChange={(e) => setGoalForm({ ...goalForm, baseline_value: e.target.value })}
-                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold mb-1">Target</label>
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    value={goalForm.target_value}
-                                    onChange={(e) => setGoalForm({ ...goalForm, target_value: e.target.value })}
-                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold mb-1">Unit</label>
-                                <input
-                                    value={goalForm.metric_unit}
-                                    onChange={(e) => setGoalForm({ ...goalForm, metric_unit: e.target.value })}
-                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold mb-1">Visibility</label>
+                                <label className="block text-xs font-semibold mb-1">Standard Metric (Optional)</label>
                                 <select
-                                    value={goalForm.visibility}
-                                    onChange={(e) => setGoalForm({ ...goalForm, visibility: e.target.value })}
+                                    value={goalForm.kpi_id}
+                                    onChange={(e) => {
+                                        const kpiId = e.target.value;
+                                        const found = kpis.find((k) => String(k.id) === String(kpiId));
+                                        setGoalForm((prev) => ({
+                                            ...prev,
+                                            kpi_id: kpiId,
+                                            title: !prev.title.trim() && found ? found.name : prev.title,
+                                            goal_type: found && !prev.parent_goal_id ? "KPI_TARGET" : prev.goal_type,
+                                            target_value: found ? Number(found.default_target || 100) : prev.target_value,
+                                            metric_unit: found ? (found.unit_type === "PERCENT" ? "%" : found.unit_type) : prev.metric_unit
+                                        }));
+                                    }}
                                     className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                                 >
-                                    <option value="PUBLIC">Organization Wide</option>
-                                    <option value="DEPARTMENT">Department Only</option>
-                                    <option value="PRIVATE">Private (Owner & Manager)</option>
+                                    <option value="">Track by % progress</option>
+                                    {kpis.map((k) => (
+                                        <option key={k.id} value={k.id}>{k.code} · {k.name}</option>
+                                    ))}
                                 </select>
                             </div>
                         </div>
+
+                        <button
+                            type="button"
+                            onClick={() => setShowAdvancedGoalFields((v) => !v)}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2878C7] hover:underline cursor-pointer pt-1"
+                        >
+                            {showAdvancedGoalFields ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                            {showAdvancedGoalFields ? "Hide Advanced Options" : "Show Advanced Options (Parent Goal, Targets, Weight, Visibility)"}
+                        </button>
+
+                        {showAdvancedGoalFields && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-[#F6F8FB] border border-[#E2E8F0]">
+                                <div>
+                                    <label className="block text-xs font-semibold mb-1">Goal Type</label>
+                                    <select
+                                        value={goalForm.goal_type}
+                                        onChange={(e) => setGoalForm({ ...goalForm, goal_type: e.target.value })}
+                                        className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm bg-white"
+                                    >
+                                        <option value="OBJECTIVE">Main Goal</option>
+                                        <option value="KEY_RESULT">Sub-Goal</option>
+                                        <option value="KPI_TARGET">Metric Target</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-semibold mb-1">Links Under (Parent Goal)</label>
+                                    <select
+                                        value={goalForm.parent_goal_id}
+                                        onChange={(e) => setGoalForm({ ...goalForm, parent_goal_id: e.target.value })}
+                                        className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm bg-white"
+                                    >
+                                        <option value="">None (Top-Level Goal)</option>
+                                        {goals
+                                            .filter((x) => !editingGoal || x.id !== editingGoal.id)
+                                            .map((x) => (
+                                                <option key={x.id} value={x.id}>{x.title}</option>
+                                            ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-semibold mb-1">Owner</label>
+                                    <select
+                                        value={goalForm.owner_user_id}
+                                        onChange={(e) => setGoalForm({ ...goalForm, owner_user_id: e.target.value })}
+                                        className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm bg-white"
+                                    >
+                                        {(meta?.users || []).map((u) => (
+                                            <option key={u.id} value={u.id}>{u.name}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-semibold mb-1">Importance (Weight %)</label>
+                                    <input
+                                        type="number"
+                                        min="1"
+                                        max="100"
+                                        value={goalForm.weight_pct}
+                                        onChange={(e) => setGoalForm({ ...goalForm, weight_pct: e.target.value })}
+                                        className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm bg-white"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-semibold mb-1">Starting Value</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        value={goalForm.baseline_value}
+                                        onChange={(e) => setGoalForm({ ...goalForm, baseline_value: e.target.value })}
+                                        className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm bg-white"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-semibold mb-1">Target Value</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        value={goalForm.target_value}
+                                        onChange={(e) => setGoalForm({ ...goalForm, target_value: e.target.value })}
+                                        className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm bg-white"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-semibold mb-1">Unit</label>
+                                    <input
+                                        value={goalForm.metric_unit}
+                                        onChange={(e) => setGoalForm({ ...goalForm, metric_unit: e.target.value })}
+                                        className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm bg-white"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-semibold mb-1">Who Can See This</label>
+                                    <select
+                                        value={goalForm.visibility}
+                                        onChange={(e) => setGoalForm({ ...goalForm, visibility: e.target.value })}
+                                        className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm bg-white"
+                                    >
+                                        <option value="PUBLIC">Everyone in Company</option>
+                                        <option value="DEPARTMENT">My Department Only</option>
+                                        <option value="PRIVATE">Only Me & My Manager</option>
+                                    </select>
+                                </div>
+                            </div>
+                        )}
                         <div className="flex justify-end gap-2 pt-3">
                             <button
                                 type="button"
@@ -620,44 +660,46 @@ export default function GoalsOkrsPage() {
             {checkinGoal && (
                 <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 overflow-y-auto">
                     <form onSubmit={handleSubmitCheckin} className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-lg p-5 space-y-4">
-                        <h3 className="text-base font-bold text-[#17212F]">Progress Check-in: {checkinGoal.title}</h3>
+                        <h3 className="text-base font-bold text-[#17212F]">Update Progress: {checkinGoal.title}</h3>
                         <GoalProgressSlider
                             value={checkinForm.progress_pct}
                             onChange={(pct) => setCheckinForm({ ...checkinForm, progress_pct: pct })}
-                            label="Completion Percentage"
+                            label="How far along are you?"
                         />
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className={`grid gap-3 ${checkinGoal.metric_unit !== "%" ? "grid-cols-2" : "grid-cols-1"}`}>
+                            {checkinGoal.metric_unit !== "%" && (
+                                <div>
+                                    <label className="block text-xs font-semibold mb-1">Current Value ({checkinGoal.metric_unit})</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        value={checkinForm.new_value}
+                                        onChange={(e) => setCheckinForm({ ...checkinForm, new_value: e.target.value })}
+                                        className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
+                                    />
+                                </div>
+                            )}
                             <div>
-                                <label className="block text-xs font-semibold mb-1">Current Value ({checkinGoal.metric_unit})</label>
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    value={checkinForm.new_value}
-                                    onChange={(e) => setCheckinForm({ ...checkinForm, new_value: e.target.value })}
-                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold mb-1">Status</label>
+                                <label className="block text-xs font-semibold mb-1">How is it going?</label>
                                 <select
                                     value={checkinForm.status}
                                     onChange={(e) => setCheckinForm({ ...checkinForm, status: e.target.value })}
                                     className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                                 >
                                     <option value="ON_TRACK">On Track</option>
-                                    <option value="AT_RISK">At Risk</option>
-                                    <option value="BEHIND">Behind</option>
+                                    <option value="AT_RISK">Needs Attention</option>
+                                    <option value="BEHIND">Behind Schedule</option>
                                     <option value="COMPLETED">Completed</option>
                                 </select>
                             </div>
                         </div>
                         <div>
-                            <label className="block text-xs font-semibold mb-1">Check-in Note</label>
+                            <label className="block text-xs font-semibold mb-1">Quick Update Note</label>
                             <textarea
                                 rows={2}
                                 value={checkinForm.note}
                                 onChange={(e) => setCheckinForm({ ...checkinForm, note: e.target.value })}
-                                placeholder="Progress highlights or blockers..."
+                                placeholder="What moved forward or needs help?"
                                 className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                             />
                         </div>

@@ -1,7 +1,9 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { createUserType } from "../../../api/userTypeMasterApi";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
+import { usePermission } from "../../../context/PermissionContext";
+import { getModuleForMaster } from "../../../config/moduleRegistry";
 
 const PERMISSION_SECTIONS = [
   {
@@ -97,6 +99,23 @@ const defaultPerms = () =>
   }));
 
 export default function CreateUserType() {
+  const { hasModule } = usePermission();
+  const visibleSections = useMemo(
+    () =>
+      PERMISSION_SECTIONS.map((sec) => ({
+        ...sec,
+        masters: sec.masters.filter((m) => {
+          const mod = getModuleForMaster(m.key);
+          return !mod || hasModule(mod);
+        }),
+      })).filter((sec) => sec.masters.length > 0),
+    [hasModule]
+  );
+  const visibleMasterKeys = useMemo(
+    () => new Set(visibleSections.flatMap((s) => s.masters.map((m) => m.key))),
+    [visibleSections]
+  );
+
   const [newTypeName, setNewTypeName] = useState("");
   const [permissions, setPermissions] = useState(defaultPerms());
   const [saving, setSaving] = useState(false);
@@ -132,26 +151,30 @@ export default function CreateUserType() {
     );
   };
 
-  // Toggle entire column (one perm across all masters)
+  // Toggle entire column (one perm across visible masters)
   const toggleColumn = (perm) => {
-    const applicableRows = permissions.filter((p) => getApplicablePerms(p.masterName).includes(perm));
+    const applicableRows = permissions.filter(
+      (p) => visibleMasterKeys.has(p.masterName) && getApplicablePerms(p.masterName).includes(perm)
+    );
     const allChecked = applicableRows.length > 0 && applicableRows.every((p) => p[perm]);
     setPermissions((prev) =>
       prev.map((p) => {
-        if (!getApplicablePerms(p.masterName).includes(perm)) return p;
+        if (!visibleMasterKeys.has(p.masterName) || !getApplicablePerms(p.masterName).includes(perm)) return p;
         return { ...p, [perm]: !allChecked };
       })
     );
   };
 
-  // Select / deselect all
+  // Select / deselect all visible masters
   const toggleAll = () => {
-    const allChecked = permissions.every((p) => {
+    const visibleRows = permissions.filter((p) => visibleMasterKeys.has(p.masterName));
+    const allChecked = visibleRows.length > 0 && visibleRows.every((p) => {
       const applicable = getApplicablePerms(p.masterName);
       return applicable.every((perm) => p[perm]);
     });
     setPermissions((prev) =>
       prev.map((p) => {
+        if (!visibleMasterKeys.has(p.masterName)) return p;
         const applicable = getApplicablePerms(p.masterName);
         const next = { ...p };
         applicable.forEach((perm) => {
@@ -169,15 +192,19 @@ export default function CreateUserType() {
   };
 
   const isColAll = (perm) => {
-    const applicableRows = permissions.filter((p) => getApplicablePerms(p.masterName).includes(perm));
+    const applicableRows = permissions.filter(
+      (p) => visibleMasterKeys.has(p.masterName) && getApplicablePerms(p.masterName).includes(perm)
+    );
     return applicableRows.length > 0 && applicableRows.every((p) => p[perm]);
   };
   
-  const isAllAll = () =>
-    permissions.every((p) => {
+  const isAllAll = () => {
+    const visibleRows = permissions.filter((p) => visibleMasterKeys.has(p.masterName));
+    return visibleRows.length > 0 && visibleRows.every((p) => {
       const applicable = getApplicablePerms(p.masterName);
       return applicable.every((perm) => p[perm]);
     });
+  };
 
   const handleAddType = async (event) => {
     event.preventDefault();
@@ -324,7 +351,7 @@ export default function CreateUserType() {
                   </tr>
                 </thead>
                 <tbody>
-                  {PERMISSION_SECTIONS.map((section, secIdx) => (
+                  {visibleSections.map((section, secIdx) => (
                     <React.Fragment key={`sec-${secIdx}`}>
                       {/* Section Title Header Row */}
                       <tr style={{ background: "linear-gradient(90deg, #f8fafc 0%, #eef2ff 100%)" }}>

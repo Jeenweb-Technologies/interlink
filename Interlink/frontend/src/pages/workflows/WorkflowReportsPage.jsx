@@ -114,9 +114,8 @@ export default function WorkflowReportsPage() {
     return (
         <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 space-y-4" data-screen-id="WF-06">
             <WorkflowNavHeader
-                screenId="WF-06"
-                title="Workflow History & Reports"
-                subtitle="Audit-ready execution history, SLA compliance rate, average turnaround time, and bottleneck stage analytics."
+                title="Approval History & Reports"
+                subtitle="Track past approvals, turnaround time, overdue rates, and bottleneck stages."
                 activePath="/workflows/reports"
                 onNavigate={navigate}
             />
@@ -129,7 +128,7 @@ export default function WorkflowReportsPage() {
                         type="text"
                         value={filters.search}
                         onChange={(e) => setFilters({ ...filters, search: e.target.value })}
-                        placeholder="Search instance code, title, requester..."
+                        placeholder="Search ID, title, or person..."
                         className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#E2E8F0] bg-[#F6F8FB]"
                     />
                 </div>
@@ -138,7 +137,7 @@ export default function WorkflowReportsPage() {
                     onChange={(e) => setFilters({ ...filters, process_type: e.target.value })}
                     className="px-3 py-2 rounded-xl border border-[#E2E8F0] bg-[#F6F8FB]"
                 >
-                    <option value="">All Processes</option>
+                    <option value="">All Categories</option>
                     {Object.values(PROCESS_TYPE_META).map((p) => (
                         <option key={p.key} value={p.key}>{p.label}</option>
                     ))}
@@ -149,9 +148,9 @@ export default function WorkflowReportsPage() {
                     className="px-3 py-2 rounded-xl border border-[#E2E8F0] bg-[#F6F8FB]"
                 >
                     <option value="">All Statuses</option>
-                    <option value="IN_PROGRESS">In Progress</option>
-                    <option value="CHANGES_REQUESTED">Changes Requested</option>
-                    <option value="ESCALATED">Escalated</option>
+                    <option value="IN_PROGRESS">Pending Review</option>
+                    <option value="CHANGES_REQUESTED">Needs Changes</option>
+                    <option value="ESCALATED">Overdue</option>
                     <option value="APPROVED">Approved</option>
                     <option value="REJECTED">Rejected</option>
                 </select>
@@ -179,14 +178,14 @@ export default function WorkflowReportsPage() {
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4">
                             <div className="flex items-center justify-between text-xs text-[#5B6573] font-semibold">
-                                <span>Total Workflows</span>
+                                <span>Total Requests</span>
                                 <BarChart3 className="w-4 h-4 text-[#2878C7]" />
                             </div>
                             <div className="text-2xl font-bold text-[#17212F] mt-2">{summary.total_requests || 0}</div>
                         </div>
                         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4">
                             <div className="flex items-center justify-between text-xs text-[#5B6573] font-semibold">
-                                <span>SLA Compliance</span>
+                                <span>On-Time Rate</span>
                                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                             </div>
                             <div className="text-2xl font-bold text-[#17212F] mt-2">
@@ -204,7 +203,7 @@ export default function WorkflowReportsPage() {
                         </div>
                         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4">
                             <div className="flex items-center justify-between text-xs text-[#5B6573] font-semibold">
-                                <span>Escalated</span>
+                                <span>Overdue</span>
                                 <AlertTriangle className="w-4 h-4 text-rose-600" />
                             </div>
                             <div className="text-2xl font-bold text-[#17212F] mt-2">{summary.escalated_count || 0}</div>
@@ -214,7 +213,7 @@ export default function WorkflowReportsPage() {
                     {/* Breakdown & Bottlenecks */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 space-y-3">
-                            <h3 className="text-sm font-bold text-[#17212F]">Volume & Turnaround by Process</h3>
+                            <h3 className="text-sm font-bold text-[#17212F]">Requests by Category</h3>
                             {byProcess.length === 0 ? (
                                 <p className="text-xs text-[#5B6573]">No process breakdown available yet.</p>
                             ) : (
@@ -234,19 +233,19 @@ export default function WorkflowReportsPage() {
                         </div>
 
                         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 space-y-3">
-                            <h3 className="text-sm font-bold text-[#17212F]">Top Bottleneck Stages</h3>
+                            <h3 className="text-sm font-bold text-[#17212F]">Slowest Approval Stages</h3>
                             {bottlenecks.length === 0 ? (
-                                <p className="text-xs text-[#5B6573]">No step latency records available yet.</p>
+                                <p className="text-xs text-[#5B6573]">No stage timing records available yet.</p>
                             ) : (
                                 <div className="space-y-2">
                                     {bottlenecks.map((b, i) => (
                                         <div key={i} className="flex items-center justify-between text-xs bg-[#F6F8FB] rounded-xl px-3 py-2 border border-[#E2E8F0]">
-                                            <div>
+                                            <div className="space-y-1">
                                                 <div className="font-bold text-[#17212F]">{b.step_name}</div>
-                                                <div className="text-[11px] text-[#5B6573]">{b.process_type}</div>
+                                                <ProcessBadge processType={b.process_type} />
                                             </div>
                                             <div className="flex items-center gap-3">
-                                                <span className="text-rose-600 font-semibold">{b.breach_count} breaches</span>
+                                                <span className="text-rose-600 font-semibold">{b.breach_count} overdue</span>
                                                 <span className="font-bold text-[#17365D]">{b.avg_step_hours || 0}h avg</span>
                                             </div>
                                         </div>
@@ -265,18 +264,18 @@ export default function WorkflowReportsPage() {
                             />
                         ) : (
                             <WorkflowEmptyState
-                                title="No workflow history yet"
+                                title="No approval history yet"
                                 description="Submitted expense, timesheet, document, access, and admin requests will appear here."
                                 icon={BarChart3}
                             />
                         )
                     ) : (
                         <DataTable
-                            title="Workflow Request History"
+                            title="Approval History"
                             tableId="workflow_reports_history"
                             columns={historyColumns}
                             data={history}
-                            searchPlaceholder="Search workflow history..."
+                            searchPlaceholder="Search approval history..."
                         />
                     )}
                 </>

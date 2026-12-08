@@ -11,7 +11,8 @@ import StateContainer from "../../components/performance/StateContainer";
 import RatingScaleInput from "../../components/performance/RatingScaleInput";
 import GoalProgressSlider from "../../components/performance/GoalProgressSlider";
 import AnonymityBadge from "../../components/performance/AnonymityBadge";
-import { Lock, Save, Send } from "lucide-react";
+import { REVIEW_STATUS_LABELS, formatLabel } from "../../components/performance/perfLabels";
+import { Lock, Save, Send, Award, GraduationCap } from "lucide-react";
 
 export default function ManagerReviewPage() {
     const { reviewId } = useParams();
@@ -24,6 +25,7 @@ export default function ManagerReviewPage() {
     const [teamReviews, setTeamReviews] = useState([]);
     const [selectedId, setSelectedId] = useState(reviewId || "");
     const [detail, setDetail] = useState(null);
+    const [contextTab, setContextTab] = useState("SELF");
 
     const [mgrRatings, setMgrRatings] = useState({ sections: {}, competencies: [] });
     const [mgrSummary, setMgrSummary] = useState("");
@@ -169,7 +171,7 @@ export default function ManagerReviewPage() {
                                             {r.cycle_name}
                                         </div>
                                         <div className={`text-[10px] font-semibold mt-1 ${active ? "text-sky-200" : "text-[#2878C7]"}`}>
-                                            {r.status.replace(/_/g, " ")}
+                                            {formatLabel(REVIEW_STATUS_LABELS, r.status)}
                                         </div>
                                     </button>
                                 );
@@ -185,51 +187,104 @@ export default function ManagerReviewPage() {
                                             {rev.employee_name} {rev.employee_designation ? `· ${rev.employee_designation}` : ""}
                                         </h2>
                                         <p className="text-xs text-[#5B6573]">
-                                            {rev.cycle_name} · {rev.department_name || "General"} · Calculated Score:{" "}
+                                            {rev.cycle_name} · {rev.department_name || "General"} · Score:{" "}
                                             <strong className="text-[#17212F]">{rev.calculated_score ?? "Pending"}</strong>
                                         </p>
                                     </div>
-                                    <span className="px-2.5 py-1 rounded-full bg-sky-50 text-[#2878C7] text-xs font-bold">
-                                        {rev.status.replace(/_/g, " ")}
-                                    </span>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => navigate(`/performance/skills/${rev.employee_id}`)}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] text-xs font-semibold text-[#17212F] hover:bg-[#F6F8FB] cursor-pointer"
+                                        >
+                                            <Award className="w-3.5 h-3.5 text-[#2878C7]" /> Skills
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => navigate(`/performance/development-plan/${rev.employee_id}`)}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] text-xs font-semibold text-[#17212F] hover:bg-[#F6F8FB] cursor-pointer"
+                                        >
+                                            <GraduationCap className="w-3.5 h-3.5 text-[#2878C7]" /> Growth Plan
+                                        </button>
+                                        <span className="px-2.5 py-1 rounded-full bg-sky-50 text-[#2878C7] text-xs font-bold">
+                                            {formatLabel(REVIEW_STATUS_LABELS, rev.status)}
+                                        </span>
+                                    </div>
                                 </div>
 
-                                {/* Side-by-side Self-Assessment + Goals */}
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-3">
-                                        <h3 className="text-xs font-bold uppercase text-[#5B6573]">Employee Self-Assessment</h3>
-                                        <p className="text-xs text-[#17212F] bg-[#F6F8FB] p-3 rounded-lg">
-                                            {rev.self_summary || "Employee has not submitted a self-assessment summary yet."}
-                                        </p>
-                                        {sections.map((sec) => {
-                                            const sr = rev.self_ratings_json?.sections?.[sec.key];
-                                            if (!sr) return null;
-                                            return (
-                                                <div key={sec.key} className="text-xs border-t border-slate-100 pt-2">
-                                                    <div className="font-semibold text-[#17212F]">
-                                                        {sec.title}: Self Rating {sr.score || "-"}/5
-                                                    </div>
-                                                    {sr.comment && <p className="text-[#5B6573] mt-0.5">{sr.comment}</p>}
-                                                </div>
-                                            );
-                                        })}
+                                {/* Compact Employee Reference Tabs */}
+                                <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-3">
+                                    <div className="flex flex-wrap gap-1.5 border-b border-slate-100 pb-3">
+                                        {[
+                                            { key: "SELF", label: "Self-Assessment" },
+                                            { key: "GOALS", label: `Goals (${(detail?.goals || []).length})` },
+                                            { key: "FEEDBACK", label: `Peer Feedback (${(detail?.peerFeedback || []).length})` }
+                                        ].map((t) => (
+                                            <button
+                                                key={t.key}
+                                                type="button"
+                                                onClick={() => setContextTab(t.key)}
+                                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                                                    contextTab === t.key
+                                                        ? "bg-[#2878C7] text-white"
+                                                        : "bg-[#F6F8FB] text-[#5B6573] hover:text-[#17212F]"
+                                                }`}
+                                            >
+                                                {t.label}
+                                            </button>
+                                        ))}
                                     </div>
 
-                                    <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-3">
-                                        <h3 className="text-xs font-bold uppercase text-[#5B6573]">Goals & Peer Feedback Context</h3>
-                                        {(detail?.goals || []).slice(0, 4).map((g) => (
-                                            <GoalProgressSlider key={g.id} value={g.progress_pct} label={g.title} />
-                                        ))}
-                                        {(detail?.peerFeedback || []).map((fb) => (
-                                            <div key={fb.id} className="p-2.5 rounded-lg border border-[#E2E8F0] text-xs space-y-1">
-                                                <div className="flex justify-between">
-                                                    <span className="font-bold">{fb.author_name}</span>
-                                                    <AnonymityBadge mode={fb.anonymity_mode} />
-                                                </div>
-                                                {fb.strengths && <p>{fb.strengths}</p>}
-                                            </div>
-                                        ))}
-                                    </div>
+                                    {contextTab === "SELF" && (
+                                        <div className="space-y-3">
+                                            <p className="text-xs text-[#17212F] bg-[#F6F8FB] p-3 rounded-lg">
+                                                {rev.self_summary || "Employee has not submitted a self-assessment summary yet."}
+                                            </p>
+                                            {sections.map((sec) => {
+                                                const sr = rev.self_ratings_json?.sections?.[sec.key];
+                                                if (!sr) return null;
+                                                return (
+                                                    <div key={sec.key} className="text-xs border-t border-slate-100 pt-2">
+                                                        <div className="font-semibold text-[#17212F]">
+                                                            {sec.title}: Self Rating {sr.score || "-"}/5
+                                                        </div>
+                                                        {sr.comment && <p className="text-[#5B6573] mt-0.5">{sr.comment}</p>}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+
+                                    {contextTab === "GOALS" && (
+                                        <div className="space-y-3">
+                                            {(detail?.goals || []).length === 0 ? (
+                                                <p className="text-xs text-[#5B6573]">No active goals recorded.</p>
+                                            ) : (
+                                                detail.goals.map((g) => (
+                                                    <GoalProgressSlider key={g.id} value={g.progress_pct} label={`${g.title} (${g.period_label})`} />
+                                                ))
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {contextTab === "FEEDBACK" && (
+                                        <div className="space-y-2.5">
+                                            {(detail?.peerFeedback || []).length === 0 ? (
+                                                <p className="text-xs text-[#5B6573]">No disclosed peer feedback for this cycle yet.</p>
+                                            ) : (
+                                                detail.peerFeedback.map((fb) => (
+                                                    <div key={fb.id} className="p-2.5 rounded-lg border border-[#E2E8F0] text-xs space-y-1">
+                                                        <div className="flex justify-between gap-2">
+                                                            <span className="font-bold">{fb.author_name}</span>
+                                                            <AnonymityBadge mode={fb.anonymity_mode} />
+                                                        </div>
+                                                        {fb.strengths && <p>{fb.strengths}</p>}
+                                                        {fb.growth_areas && <p className="text-[#5B6573]">{fb.growth_areas}</p>}
+                                                    </div>
+                                                ))
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
 
                                 {/* Manager Scoring Form */}

@@ -13,7 +13,10 @@ const {
 } = require("../services/docPermissionService.js");
 const { recordDocAuditEvent } = require("../services/docAuditService.js");
 const { evaluateDlpForAction } = require("../services/docDlpService.js");
-const { syncModuleSubmissionToWorkflow } = require("../services/workflowAdapters.js");
+const {
+    syncModuleSubmissionToWorkflow,
+    syncModuleDecisionToWorkflow
+} = require("../services/workflowAdapters.js");
 
 const getCtx = async (req) => {
     const organizationId = Number(req.user?.organization_id || req.user?.tenant_id || 1);
@@ -97,6 +100,19 @@ exports.updateClassificationPolicyHandler = async (req, res) => {
                 existing[0].id
             ]
         );
+
+        await syncModuleDecisionToWorkflow({
+            organizationId: ctx.organizationId,
+            companyId: ctx.companyId,
+            processType: "ACCESS_REQUEST",
+            sourceEntityId: reqId,
+            actorId: ctx.userId,
+            action: decision === "approved" ? "APPROVE" : "REJECT",
+            comment: decisionNote,
+            finalOutcome: true,
+            io,
+            deviceId: ctx.deviceId
+        });
 
         await createAuditLog(
             ctx.userId,
@@ -263,6 +279,19 @@ exports.upsertDocumentPermissionHandler = async (req, res) => {
             reason: "permissions_updated"
         });
 
+        await syncModuleDecisionToWorkflow({
+            organizationId: ctx.organizationId,
+            companyId: ctx.companyId,
+            processType: "ACCESS_REQUEST",
+            sourceEntityId: reqId,
+            actorId: ctx.userId,
+            action: decision === "approved" ? "APPROVE" : "REJECT",
+            comment: decisionNote,
+            finalOutcome: true,
+            io,
+            deviceId: ctx.deviceId
+        });
+
         await createAuditLog(
             ctx.userId,
             ctx.userName,
@@ -326,6 +355,19 @@ exports.revokeDocumentPermissionHandler = async (req, res) => {
             userId: rows[0].principal_type === "user" ? Number(rows[0].principal_id) : null,
             io,
             reason: "permission_revoked"
+        });
+
+        await syncModuleDecisionToWorkflow({
+            organizationId: ctx.organizationId,
+            companyId: ctx.companyId,
+            processType: "ACCESS_REQUEST",
+            sourceEntityId: reqId,
+            actorId: ctx.userId,
+            action: decision === "approved" ? "APPROVE" : "REJECT",
+            comment: decisionNote,
+            finalOutcome: true,
+            io,
+            deviceId: ctx.deviceId
         });
 
         await createAuditLog(
@@ -595,6 +637,19 @@ exports.createDocumentShareLinkHandler = async (req, res) => {
             ]
         );
 
+        await syncModuleDecisionToWorkflow({
+            organizationId: ctx.organizationId,
+            companyId: ctx.companyId,
+            processType: "ACCESS_REQUEST",
+            sourceEntityId: reqId,
+            actorId: ctx.userId,
+            action: decision === "approved" ? "APPROVE" : "REJECT",
+            comment: decisionNote,
+            finalOutcome: true,
+            io,
+            deviceId: ctx.deviceId
+        });
+
         await createAuditLog(
             ctx.userId,
             ctx.userName,
@@ -771,20 +826,7 @@ exports.submitAccessRequestHandler = async (req, res) => {
         );
 
         const io = req.app.get("io");
-        await notifyUser({
-            io,
-            organization_id: ctx.organizationId,
-            company_id: ctx.companyId,
-            user_id: doc.owner_id,
-            type: "doc_access_request",
-            title: `Document Access Request: ${doc.title}`,
-            message: `${ctx.userName} requested access (${requestedPerms.join(", ")})`,
-            source_type: "document",
-            source_id: documentId,
-            deep_link: "/documents/access-requests"
-        }).catch(() => {});
-
-        await syncModuleSubmissionToWorkflow({
+        const startedWf = await syncModuleSubmissionToWorkflow({
             organizationId: ctx.organizationId,
             companyId: ctx.companyId,
             processType: "ACCESS_REQUEST",
@@ -793,6 +835,21 @@ exports.submitAccessRequestHandler = async (req, res) => {
             io,
             deviceId: ctx.deviceId
         });
+
+        if (!startedWf) {
+            await notifyUser({
+                io,
+                organization_id: ctx.organizationId,
+                company_id: ctx.companyId,
+                user_id: doc.owner_id,
+                type: "doc_access_request",
+                title: `Document Access Request: ${doc.title}`,
+                message: `${ctx.userName} requested access (${requestedPerms.join(", ")})`,
+                source_type: "document",
+                source_id: documentId,
+                deep_link: "/documents/access-requests"
+            }).catch(() => {});
+        }
 
         return res.status(201).json({
             success: true,
@@ -915,6 +972,19 @@ exports.decideAccessRequestHandler = async (req, res) => {
             source_id: doc.id,
             deep_link: `/documents/${doc.id}`
         }).catch(() => {});
+
+        await syncModuleDecisionToWorkflow({
+            organizationId: ctx.organizationId,
+            companyId: ctx.companyId,
+            processType: "ACCESS_REQUEST",
+            sourceEntityId: reqId,
+            actorId: ctx.userId,
+            action: decision === "approved" ? "APPROVE" : "REJECT",
+            comment: decisionNote,
+            finalOutcome: true,
+            io,
+            deviceId: ctx.deviceId
+        });
 
         await createAuditLog(
             ctx.userId,

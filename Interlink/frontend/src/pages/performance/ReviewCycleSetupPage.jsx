@@ -13,6 +13,7 @@ import {
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
 import StateContainer from "../../components/performance/StateContainer";
 import AnonymityBadge from "../../components/performance/AnonymityBadge";
+import { CYCLE_STATUS_LABELS, formatLabel } from "../../components/performance/perfLabels";
 import { Plus, Play, Send, Shield, FileText, CalendarRange, Trash2 } from "lucide-react";
 
 export default function ReviewCycleSetupPage() {
@@ -223,7 +224,7 @@ export default function ReviewCycleSetupPage() {
                                                     {c.cycle_type}
                                                 </span>
                                                 <span className="px-2 py-0.5 rounded bg-sky-50 text-[#2878C7] text-[10px] font-bold">
-                                                    {c.status}
+                                                    {formatLabel(CYCLE_STATUS_LABELS, c.status)}
                                                 </span>
                                                 <AnonymityBadge mode={c.anonymity_mode} minThreshold={c.min_anonymous_responses} />
                                             </div>
@@ -291,19 +292,19 @@ export default function ReviewCycleSetupPage() {
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
-                                    <label className="block text-xs font-semibold mb-1">Default Peer Anonymity Mode</label>
+                                    <label className="block text-xs font-semibold mb-1">Default Peer Feedback Privacy</label>
                                     <select
                                         value={policy.default_anonymity_mode}
                                         onChange={(e) => setPolicy({ ...policy, default_anonymity_mode: e.target.value })}
                                         className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                                     >
-                                        <option value="ANONYMOUS_TO_SUBJECT">Anonymous to Subject (Manager Visible)</option>
-                                        <option value="DOUBLE_BLIND_AGGREGATE">Double-Blind (HR Only)</option>
-                                        <option value="NAMED">Named Attribution</option>
+                                        <option value="ANONYMOUS_TO_SUBJECT">Anonymous (Hidden from colleague, visible to manager)</option>
+                                        <option value="DOUBLE_BLIND_AGGREGATE">Strictly Confidential (Hidden from colleague & manager)</option>
+                                        <option value="NAMED">Named (Show reviewer name)</option>
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold mb-1">Min Anonymous Responses Threshold</label>
+                                    <label className="block text-xs font-semibold mb-1">Minimum Anonymous Replies Before Sharing</label>
                                     <input
                                         type="number"
                                         min="1"
@@ -314,19 +315,19 @@ export default function ReviewCycleSetupPage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold mb-1">Default Disclosure Timing</label>
+                                    <label className="block text-xs font-semibold mb-1">When Are Peer Comments Shared?</label>
                                     <select
                                         value={policy.default_disclosure_timing}
                                         onChange={(e) => setPolicy({ ...policy, default_disclosure_timing: e.target.value })}
                                         className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                                     >
-                                        <option value="ON_MANAGER_RELEASE">On Manager / Cycle Release</option>
-                                        <option value="AFTER_CYCLE_LOCK">After Calibration & Lock</option>
-                                        <option value="IMMEDIATE_ON_SUBMIT">Immediate on Submit</option>
+                                        <option value="ON_MANAGER_RELEASE">When manager publishes review</option>
+                                        <option value="AFTER_CYCLE_LOCK">After review cycle closes</option>
+                                        <option value="IMMEDIATE_ON_SUBMIT">Right after peer submits</option>
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold mb-1">Retention Period (Months)</label>
+                                    <label className="block text-xs font-semibold mb-1">Keep Review Records For (Months)</label>
                                     <input
                                         type="number"
                                         min="1"
@@ -337,15 +338,15 @@ export default function ReviewCycleSetupPage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold mb-1">Post-Retention Action</label>
+                                    <label className="block text-xs font-semibold mb-1">After Retention Period Ends</label>
                                     <select
                                         value={policy.post_retention_action}
                                         onChange={(e) => setPolicy({ ...policy, post_retention_action: e.target.value })}
                                         className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                                     >
-                                        <option value="ARCHIVE_READONLY">Archive Read-Only</option>
-                                        <option value="ANONYMIZE_COMMENTS">Anonymize Free-Text Comments</option>
-                                        <option value="PURGE_SENSITIVE_NOTES">Purge Private & HR Notes</option>
+                                        <option value="ARCHIVE_READONLY">Keep as read-only archive</option>
+                                        <option value="ANONYMIZE_COMMENTS">Remove names & comments</option>
+                                        <option value="PURGE_SENSITIVE_NOTES">Delete private manager notes</option>
                                     </select>
                                 </div>
                                 <div>

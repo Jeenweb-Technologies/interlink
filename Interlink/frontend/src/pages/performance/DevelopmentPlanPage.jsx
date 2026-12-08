@@ -11,6 +11,7 @@ import {
     getPerformanceMeta
 } from "../../api/performanceApi";
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
+import HubSubTabs from "../../components/performance/HubSubTabs";
 import StateContainer from "../../components/performance/StateContainer";
 import GoalProgressSlider from "../../components/performance/GoalProgressSlider";
 import { GraduationCap, Plus, Trash2 } from "lucide-react";
@@ -127,12 +128,18 @@ export default function DevelopmentPlanPage() {
         <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
             <div className="max-w-7xl mx-auto">
                 <PerformanceSubNav screenId="PERF-10" />
+                <HubSubTabs
+                    items={[
+                        { label: "Skills Profile", path: userId ? `/performance/skills/${userId}` : "/performance/skills", matchPrefix: "/performance/skills" },
+                        { label: "Growth & Learning Plan", path: userId ? `/performance/development-plan/${userId}` : "/performance/development-plan", matchPrefix: "/performance/development-plan" }
+                    ]}
+                />
 
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                     <div>
-                        <h1 className="text-xl font-bold text-[#17212F]">Development Plans & Learning Goals</h1>
+                        <h1 className="text-xl font-bold text-[#17212F]">Growth & Learning Plan</h1>
                         <p className="text-xs text-[#5B6573] mt-0.5">
-                            Build individual growth roadmaps linked to competency gaps, certifications, and mentorship.
+                            Create personal learning goals, courses, and mentorship steps to build new skills.
                         </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -273,11 +280,12 @@ export default function DevelopmentPlanPage() {
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-semibold mb-1">Career Aspiration</label>
+                            <label className="block text-xs font-semibold mb-1">What role or skill are you aiming for?</label>
                             <textarea
                                 rows={3}
                                 value={planForm.career_aspiration}
                                 onChange={(e) => setPlanForm({ ...planForm, career_aspiration: e.target.value })}
+                                placeholder="e.g. Grow into a Senior Lead role or master cloud architecture..."
                                 className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                             />
                         </div>

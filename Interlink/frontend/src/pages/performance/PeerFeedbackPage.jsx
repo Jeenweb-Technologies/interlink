@@ -10,6 +10,7 @@ import {
     listReviewCycles
 } from "../../api/performanceApi";
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
+import HubSubTabs from "../../components/performance/HubSubTabs";
 import StateContainer from "../../components/performance/StateContainer";
 import AnonymityBadge from "../../components/performance/AnonymityBadge";
 import { Send, MessageSquarePlus, History, Inbox } from "lucide-react";
@@ -102,11 +103,17 @@ export default function PeerFeedbackPage() {
         <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
             <div className="max-w-7xl mx-auto">
                 <PerformanceSubNav screenId="PERF-08" />
+                <HubSubTabs
+                    items={[
+                        { label: "My Self-Assessment", path: "/performance/self-assessment" },
+                        { label: "360° Peer Feedback", path: "/performance/feedback" }
+                    ]}
+                />
 
                 <div className="mb-5">
                     <h1 className="text-xl font-bold text-[#17212F]">Peer Feedback & 360° History</h1>
                     <p className="text-xs text-[#5B6573] mt-0.5">
-                        Give and request 360° feedback with transparent anonymity and minimum-threshold disclosure rules.
+                        Ask colleagues for 360° feedback or reply to requests—with clear privacy rules shown upfront.
                     </p>
                 </div>
 
@@ -150,7 +157,7 @@ export default function PeerFeedbackPage() {
                                                 <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-bold">{r.status}</span>
                                             </div>
                                             <p className="text-xs text-[#5B6573]">
-                                                Relationship: {r.relationship_type} · Requested by {r.requester_name}
+                                                Relationship: {String(r.relationship_type || "PEER").replace(/_/g, " ")} · Requested by {r.requester_name}
                                                 {r.cycle_name ? ` · Cycle: ${r.cycle_name}` : ""}
                                                 {r.due_date ? ` · Due: ${String(r.due_date).slice(0, 10)}` : ""}
                                             </p>

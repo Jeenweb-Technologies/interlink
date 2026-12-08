@@ -724,6 +724,22 @@ CREATE TABLE `organizations` (
 INSERT IGNORE INTO `organizations` (`id`, `name`, `email`, `created_at`, `status`) VALUES (1, 'Default Organization', 'admin@example.com', '2026-11-23 06:05:36', 'approved');
 
 -- ----------------------------------------------------------
+-- Table structure for `organization_modules`
+-- ----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `organization_modules` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `organization_id` int NOT NULL,
+  `module_key` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `is_enabled` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_org_module` (`organization_id`, `module_key`),
+  KEY `idx_org_mod_org` (`organization_id`),
+  CONSTRAINT `organization_modules_ibfk_1` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------
 -- Table structure for `project_baselines`
 -- ----------------------------------------------------------
 CREATE TABLE `project_baselines` (

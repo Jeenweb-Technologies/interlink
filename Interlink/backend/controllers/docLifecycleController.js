@@ -13,7 +13,10 @@ const { evaluateUploadPolicy } = require("../services/docUploadPolicyService.js"
 const { cleanupTempFiles } = require("../middleware/docUploadMiddleware.js");
 const { runDocumentGovernanceSweep } = require("../services/docGovernanceSweepService.js");
 const { recordDocAuditEvent } = require("../services/docAuditService.js");
-const { syncModuleSubmissionToWorkflow } = require("../services/workflowAdapters.js");
+const {
+    syncModuleSubmissionToWorkflow,
+    syncModuleDecisionToWorkflow
+} = require("../services/workflowAdapters.js");
 
 const getCtx = async (req) => {
     const organizationId = Number(req.user?.organization_id || req.user?.tenant_id || 1);
@@ -190,6 +193,24 @@ exports.uploadNewVersionHandler = async (req, res) => {
             doc.space_id
         ]);
 
+        await syncModuleDecisionToWorkflow({
+            organizationId: ctx.organizationId,
+            companyId: ctx.companyId,
+            processType: "DOCUMENT_REVIEW",
+            sourceEntityId: wf.document_id,
+            actorId: ctx.userId,
+            action:
+                decision === "approved"
+                    ? "APPROVE"
+                    : decision === "rejected"
+                    ? "REJECT"
+                    : "REQUEST_CHANGES",
+            comment: decisionNote,
+            finalOutcome: decision !== "approved" || wf.current_step >= wf.total_steps,
+            io,
+            deviceId: ctx.deviceId
+        });
+
         await createAuditLog(
             ctx.userId,
             ctx.userName,
@@ -336,6 +357,24 @@ exports.restoreDocumentVersionHandler = async (req, res) => {
             insRes.insertId,
             documentId
         ]);
+
+        await syncModuleDecisionToWorkflow({
+            organizationId: ctx.organizationId,
+            companyId: ctx.companyId,
+            processType: "DOCUMENT_REVIEW",
+            sourceEntityId: wf.document_id,
+            actorId: ctx.userId,
+            action:
+                decision === "approved"
+                    ? "APPROVE"
+                    : decision === "rejected"
+                    ? "REJECT"
+                    : "REQUEST_CHANGES",
+            comment: decisionNote,
+            finalOutcome: decision !== "approved" || wf.current_step >= wf.total_steps,
+            io,
+            deviceId: ctx.deviceId
+        });
 
         await createAuditLog(
             ctx.userId,
@@ -504,20 +543,7 @@ exports.submitDocumentForApprovalHandler = async (req, res) => {
         await db.execute(`UPDATE documents SET status = 'pending_approval' WHERE id = ?`, [documentId]);
 
         const io = req.app.get("io");
-        await notifyUser({
-            io,
-            organization_id: ctx.organizationId,
-            company_id: ctx.companyId,
-            user_id: approverIds[0],
-            type: "doc_approval_assigned",
-            title: `Document Approval Requested: ${doc.title}`,
-            message: `${ctx.userName} submitted ${doc.doc_code} for Stage 1 review.`,
-            source_type: "document",
-            source_id: documentId,
-            deep_link: "/documents/approvals"
-        }).catch(() => {});
-
-        await syncModuleSubmissionToWorkflow({
+        const startedWf = await syncModuleSubmissionToWorkflow({
             organizationId: ctx.organizationId,
             companyId: ctx.companyId,
             processType: "DOCUMENT_REVIEW",
@@ -527,6 +553,21 @@ exports.submitDocumentForApprovalHandler = async (req, res) => {
             io,
             deviceId: ctx.deviceId
         });
+
+        if (!startedWf) {
+            await notifyUser({
+                io,
+                organization_id: ctx.organizationId,
+                company_id: ctx.companyId,
+                user_id: approverIds[0],
+                type: "doc_approval_assigned",
+                title: `Document Approval Requested: ${doc.title}`,
+                message: `${ctx.userName} submitted ${doc.doc_code} for Stage 1 review.`,
+                source_type: "document",
+                source_id: documentId,
+                deep_link: "/documents/approvals"
+            }).catch(() => {});
+        }
 
         return res.status(201).json({ success: true, workflowId, message: "Submitted for multi-stage approval." });
     } catch (err) {
@@ -672,6 +713,24 @@ exports.decideApprovalStepHandler = async (req, res) => {
                 deep_link: `/documents/${wf.document_id}`
             }).catch(() => {});
         }
+
+        await syncModuleDecisionToWorkflow({
+            organizationId: ctx.organizationId,
+            companyId: ctx.companyId,
+            processType: "DOCUMENT_REVIEW",
+            sourceEntityId: wf.document_id,
+            actorId: ctx.userId,
+            action:
+                decision === "approved"
+                    ? "APPROVE"
+                    : decision === "rejected"
+                    ? "REJECT"
+                    : "REQUEST_CHANGES",
+            comment: decisionNote,
+            finalOutcome: decision !== "approved" || wf.current_step >= wf.total_steps,
+            io,
+            deviceId: ctx.deviceId
+        });
 
         await createAuditLog(
             ctx.userId,
@@ -871,6 +930,24 @@ exports.createLegalHoldHandler = async (req, res) => {
                 [holdId, ctx.organizationId, Number(fId), ctx.userId]
             );
         }
+
+        await syncModuleDecisionToWorkflow({
+            organizationId: ctx.organizationId,
+            companyId: ctx.companyId,
+            processType: "DOCUMENT_REVIEW",
+            sourceEntityId: wf.document_id,
+            actorId: ctx.userId,
+            action:
+                decision === "approved"
+                    ? "APPROVE"
+                    : decision === "rejected"
+                    ? "REJECT"
+                    : "REQUEST_CHANGES",
+            comment: decisionNote,
+            finalOutcome: decision !== "approved" || wf.current_step >= wf.total_steps,
+            io,
+            deviceId: ctx.deviceId
+        });
 
         await createAuditLog(
             ctx.userId,

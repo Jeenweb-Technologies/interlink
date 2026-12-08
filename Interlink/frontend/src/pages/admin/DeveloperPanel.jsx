@@ -6,8 +6,15 @@ import {
     getDeveloperStats,
     getAllOrganizations,
     updateOrganizationStatus,
-    createOrganization
+    createOrganization,
+    getAvailableModules,
+    updateOrganizationModules
 } from "../../api/superadminApi";
+import {
+    TENANT_MODULES,
+    ALL_MODULE_KEYS,
+    groupModulesByCategory
+} from "../../config/moduleRegistry";
 
 export default function DeveloperPanel() {
     const location = useLocation();
@@ -25,12 +32,18 @@ export default function DeveloperPanel() {
     });
 
     const [organizations, setOrganizations] = useState([]);
+    const [availableModules, setAvailableModules] = useState(TENANT_MODULES);
     const [statusFilter, setStatusFilter] = useState("all");
     const [loading, setLoading] = useState(true);
     const [actionLoadingId, setActionLoadingId] = useState(null);
 
     // Selected organization for details modal
     const [selectedOrg, setSelectedOrg] = useState(null);
+
+    // Manage Modules Modal State
+    const [modulesModalOrg, setModulesModalOrg] = useState(null);
+    const [editingModules, setEditingModules] = useState([]);
+    const [savingModules, setSavingModules] = useState(false);
 
     // Create Organization Modal State
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -39,7 +52,16 @@ export default function DeveloperPanel() {
     const [showPassword, setShowPassword] = useState(false);
     const [copiedState, setCopiedState] = useState(false);
 
-    const initialForm = {
+    const allModuleKeys = useMemo(
+        () => (availableModules.length ? availableModules.map((m) => m.key) : ALL_MODULE_KEYS),
+        [availableModules]
+    );
+    const groupedModules = useMemo(
+        () => groupModulesByCategory(availableModules.length ? availableModules : TENANT_MODULES),
+        [availableModules]
+    );
+
+    const initialForm = useMemo(() => ({
         orgName: "",
         companyName: "",
         name: "",
@@ -47,8 +69,9 @@ export default function DeveloperPanel() {
         username: "",
         password: "",
         mob_no: "",
-        status: "approved"
-    };
+        status: "approved",
+        modules: [...allModuleKeys]
+    }), [allModuleKeys]);
     const [form, setForm] = useState(initialForm);
 
     // Auto-open modal if URL has ?createOrg=true
@@ -62,9 +85,10 @@ export default function DeveloperPanel() {
     const loadData = async () => {
         try {
             setLoading(true);
-            const [statsRes, orgsRes] = await Promise.all([
+            const [statsRes, orgsRes, modsRes] = await Promise.all([
                 getDeveloperStats(),
-                getAllOrganizations(statusFilter)
+                getAllOrganizations(statusFilter),
+                getAvailableModules().catch(() => null)
             ]);
 
             if (statsRes.data?.success) {
@@ -72,6 +96,9 @@ export default function DeveloperPanel() {
             }
             if (orgsRes.data?.success) {
                 setOrganizations(orgsRes.data.organizations);
+            }
+            if (modsRes?.data?.success && Array.isArray(modsRes.data.modules)) {
+                setAvailableModules(modsRes.data.modules);
             }
         } catch (error) {
             console.error("Developer panel load error:", error);
@@ -105,8 +132,51 @@ export default function DeveloperPanel() {
 
     const handleOpenCreateModal = () => {
         setCreatedCredentials(null);
-        setForm(initialForm);
+        setForm({ ...initialForm, modules: [...allModuleKeys] });
         setIsCreateModalOpen(true);
+    };
+
+    const toggleFormModule = (moduleKey) => {
+        setForm((prev) => {
+            const current = Array.isArray(prev.modules) ? prev.modules : [];
+            const exists = current.includes(moduleKey);
+            return {
+                ...prev,
+                modules: exists ? current.filter((k) => k !== moduleKey) : [...current, moduleKey]
+            };
+        });
+    };
+
+    const handleOpenModulesModal = (org) => {
+        setModulesModalOrg(org);
+        const current = Array.isArray(org.enabled_modules) ? org.enabled_modules : [...allModuleKeys];
+        setEditingModules(current);
+    };
+
+    const toggleEditingModule = (moduleKey) => {
+        setEditingModules((prev) =>
+            prev.includes(moduleKey) ? prev.filter((k) => k !== moduleKey) : [...prev, moduleKey]
+        );
+    };
+
+    const handleSaveModules = async () => {
+        if (!modulesModalOrg) return;
+        setSavingModules(true);
+        try {
+            const res = await updateOrganizationModules(modulesModalOrg.id, editingModules);
+            if (res.data?.success) {
+                toast.success(res.data.message || "Tenant modules updated!");
+                setModulesModalOrg(null);
+                await loadData();
+            } else {
+                toast.error(res.data?.message || "Failed to update modules");
+            }
+        } catch (error) {
+            console.error("Update modules error:", error);
+            toast.error(error.response?.data?.message || "Failed to update modules");
+        } finally {
+            setSavingModules(false);
+        }
     };
 
     const handleCloseCreateModal = () => {
@@ -147,7 +217,8 @@ export default function DeveloperPanel() {
                 username: form.username.trim() || undefined,
                 password: form.password,
                 mob_no: form.mob_no.trim() || undefined,
-                status: form.status
+                status: form.status,
+                modules: Array.isArray(form.modules) ? form.modules : allModuleKeys
             };
 
             const res = await createOrganization(payload);
@@ -181,10 +252,6 @@ Status: ${createdCredentials.status.toUpperCase()}`;
         toast.success("Credentials copied to clipboard!");
         setTimeout(() => setCopiedState(false), 3000);
     };
-
-    const pendingList = useMemo(() => {
-        return organizations.filter(o => o.status === "pending");
-    }, [organizations]);
 
     // DataTable columns
     const columns = [
@@ -245,23 +312,49 @@ Status: ${createdCredentials.status.toUpperCase()}`;
             )
         },
         {
+            key: "modules",
+            label: "Assigned Modules",
+            render: (row) => {
+                const enabledCount = Array.isArray(row.enabled_modules)
+                    ? row.enabled_modules.length
+                    : (row.enabled_modules_count ?? allModuleKeys.length);
+                const totalCount = row.total_modules_count ?? allModuleKeys.length;
+                const isFull = enabledCount >= totalCount;
+                return (
+                    <button
+                        type="button"
+                        onClick={() => handleOpenModulesModal(row)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                            isFull
+                                ? "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                                : "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100"
+                        }`}
+                        title="Click to configure assigned modules for this tenant"
+                    >
+                        <i className="fa-solid fa-cubes text-[10px]"></i>
+                        <span>{enabledCount} / {totalCount}</span>
+                    </button>
+                );
+            }
+        },
+        {
             key: "status",
             label: "Status",
             render: (row) => {
-                const s = row.status || "pending";
+                const s = row.status || "approved";
                 if (s === "approved") {
                     return (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                            Approved
+                            Active
                         </span>
                     );
                 }
                 if (s === "pending") {
                     return (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                            Pending Approval
+                            Pending
                         </span>
                     );
                 }
@@ -283,37 +376,20 @@ Status: ${createdCredentials.status.toUpperCase()}`;
         },
         {
             key: "actions",
-            label: "Developer Decision",
+            label: "Developer Actions",
             render: (row) => {
                 const isLoading = actionLoadingId === row.id;
-                if (row.status === "pending") {
-                    return (
-                        <div className="flex items-center gap-2">
-                            <button
-                                onClick={() => handleStatusChange(row.id, "approved", row.name)}
-                                disabled={isLoading}
-                                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all"
-                                title="Approve this organization and activate login"
-                            >
-                                <i className="fa-solid fa-check text-[11px]"></i>
-                                <span>Approve</span>
-                            </button>
-                            <button
-                                onClick={() => handleStatusChange(row.id, "rejected", row.name)}
-                                disabled={isLoading}
-                                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all"
-                                title="Reject registration"
-                            >
-                                <i className="fa-solid fa-xmark text-[11px]"></i>
-                                <span>Reject</span>
-                            </button>
-                        </div>
-                    );
-                }
-
                 if (row.status === "approved") {
                     return (
                         <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => handleOpenModulesModal(row)}
+                                className="px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-indigo-200 transition-colors cursor-pointer"
+                                title="Configure assigned modules"
+                            >
+                                Modules
+                            </button>
                             <button
                                 onClick={() => handleStatusChange(row.id, "suspended", row.name)}
                                 disabled={isLoading}
@@ -324,7 +400,7 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                             </button>
                             <button
                                 onClick={() => setSelectedOrg(row)}
-                                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+                                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
                                 title="View details"
                             >
                                 <i className="fa-solid fa-circle-info text-sm"></i>
@@ -336,16 +412,24 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                 return (
                     <div className="flex items-center gap-2">
                         <button
+                            type="button"
+                            onClick={() => handleOpenModulesModal(row)}
+                            className="px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-indigo-200 transition-colors cursor-pointer"
+                            title="Configure assigned modules"
+                        >
+                            Modules
+                        </button>
+                        <button
                             onClick={() => handleStatusChange(row.id, "approved", row.name)}
                             disabled={isLoading}
                             className="px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 transition-colors cursor-pointer"
-                            title="Re-activate this organization"
+                            title="Activate this organization"
                         >
-                            Re-activate
+                            Activate
                         </button>
                         <button
                             onClick={() => setSelectedOrg(row)}
-                            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+                            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
                             title="View details"
                         >
                             <i className="fa-solid fa-circle-info text-sm"></i>
@@ -374,7 +458,7 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                         <span>Developer Panel</span>
                     </h1>
                     <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                        Platform-level tenant approvals, multi-company access governance, and organization provisioning
+                        Developer-only tenant provisioning, module entitlement governance, and multi-company access control
                     </p>
                 </div>
 
@@ -399,52 +483,54 @@ Status: ${createdCredentials.status.toUpperCase()}`;
 
             {/* KPI Metric Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div 
-                    onClick={() => setStatusFilter("pending")}
+                <div
+                    onClick={() => setStatusFilter("all")}
                     className={`bg-white border rounded-2xl p-4 shadow-sm cursor-pointer transition-all ${
-                        statusFilter === "pending" ? "border-amber-400 ring-2 ring-amber-100" : "border-slate-200/80 hover:border-amber-300"
+                        statusFilter === "all" ? "border-indigo-400 ring-2 ring-indigo-100" : "border-slate-200/80 hover:border-indigo-300"
                     }`}
                 >
                     <div className="flex items-center justify-between">
-                        <p className="text-[11px] font-bold text-amber-600 uppercase tracking-wider">Awaiting Approval</p>
-                        <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center text-sm">
-                            <i className="fa-solid fa-hourglass-half"></i>
+                        <p className="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">Total Tenants</p>
+                        <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center text-sm">
+                            <i className="fa-solid fa-sitemap"></i>
                         </div>
                     </div>
-                    <p className="text-2xl font-black text-slate-900 mt-1">{stats.pending_orgs}</p>
-                    <span className="text-[10px] text-amber-600 font-bold mt-1 inline-block">Requires decision</span>
+                    <p className="text-2xl font-black text-slate-900 mt-1">{stats.total_orgs}</p>
+                    <span className="text-[10px] text-slate-400 font-medium mt-1 inline-block">Developer provisioned</span>
                 </div>
 
-                <div 
+                <div
                     onClick={() => setStatusFilter("approved")}
                     className={`bg-white border rounded-2xl p-4 shadow-sm cursor-pointer transition-all ${
                         statusFilter === "approved" ? "border-emerald-400 ring-2 ring-emerald-100" : "border-slate-200/80 hover:border-emerald-300"
                     }`}
                 >
                     <div className="flex items-center justify-between">
-                        <p className="text-[11px] font-bold text-emerald-600 uppercase tracking-wider">Approved Orgs</p>
+                        <p className="text-[11px] font-bold text-emerald-600 uppercase tracking-wider">Active Orgs</p>
                         <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm">
                             <i className="fa-solid fa-circle-check"></i>
                         </div>
                     </div>
                     <p className="text-2xl font-black text-slate-900 mt-1">{stats.approved_orgs}</p>
-                    <span className="text-[10px] text-emerald-600 font-bold mt-1 inline-block">Active in platform</span>
+                    <span className="text-[10px] text-emerald-600 font-bold mt-1 inline-block">Live on platform</span>
                 </div>
 
-                <div 
-                    onClick={() => setStatusFilter("all")}
+                <div
+                    onClick={() => setStatusFilter("suspended")}
                     className={`bg-white border rounded-2xl p-4 shadow-sm cursor-pointer transition-all ${
-                        statusFilter === "all" ? "border-blue-400 ring-2 ring-blue-100" : "border-slate-200/80 hover:border-blue-300"
+                        statusFilter === "suspended" ? "border-amber-400 ring-2 ring-amber-100" : "border-slate-200/80 hover:border-amber-300"
                     }`}
                 >
                     <div className="flex items-center justify-between">
-                        <p className="text-[11px] font-bold text-blue-600 uppercase tracking-wider">Total Companies</p>
+                        <p className="text-[11px] font-bold text-amber-600 uppercase tracking-wider">Total Companies</p>
                         <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center text-sm">
                             <i className="fa-solid fa-building"></i>
                         </div>
                     </div>
                     <p className="text-2xl font-black text-slate-900 mt-1">{stats.total_companies}</p>
-                    <span className="text-[10px] text-slate-400 font-medium mt-1 inline-block">Across all tenants</span>
+                    <span className="text-[10px] text-slate-400 font-medium mt-1 inline-block">
+                        {stats.suspended_orgs > 0 ? `${stats.suspended_orgs} suspended org(s)` : "Across all tenants"}
+                    </span>
                 </div>
 
                 <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
@@ -459,95 +545,12 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                 </div>
             </div>
 
-            {/* HIGH-PRIORITY: Pending Approval Quick Decision Cards */}
-            {pendingList.length > 0 && (
-                <div className="bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-300 rounded-3xl p-5 sm:p-6 shadow-sm">
-                    <div className="flex items-center justify-between mb-4">
-                        <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center text-sm shadow-md shadow-amber-500/30">
-                                <i className="fa-solid fa-bell"></i>
-                            </div>
-                            <div>
-                                <h2 className="text-base font-bold text-slate-900">
-                                    Pending Organization Requests ({pendingList.length})
-                                </h2>
-                                <p className="text-xs text-slate-500">
-                                    These companies registered recently and cannot log in until you approve them below.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {pendingList.map((org) => (
-                            <div key={org.id} className="bg-white border border-amber-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
-                                <div>
-                                    <div className="flex items-start justify-between gap-2">
-                                        <div className="flex items-center gap-2.5">
-                                            <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 font-bold flex items-center justify-center text-sm">
-                                                {org.name ? org.name[0].toUpperCase() : "O"}
-                                            </div>
-                                            <div>
-                                                <h3 className="font-bold text-slate-900 text-sm">{org.name}</h3>
-                                                <p className="text-[11px] text-slate-400">Primary: {org.primary_company_name}</p>
-                                            </div>
-                                        </div>
-                                        <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-                                            NEW
-                                        </span>
-                                    </div>
-
-                                    <div className="mt-3.5 pt-3 border-t border-slate-100 text-xs space-y-1 text-slate-600">
-                                        <div className="flex items-center gap-1.5">
-                                            <i className="fa-regular fa-user text-slate-400 text-[10px]"></i>
-                                            <span className="font-semibold text-slate-800">{org.admin_name || "Admin"}</span>
-                                        </div>
-                                        <div className="flex items-center gap-1.5">
-                                            <i className="fa-regular fa-envelope text-slate-400 text-[10px]"></i>
-                                            <span className="font-mono text-[11px] truncate">{org.admin_email || org.email}</span>
-                                        </div>
-                                        {org.admin_phone && (
-                                            <div className="flex items-center gap-1.5">
-                                                <i className="fa-solid fa-phone text-slate-400 text-[10px]"></i>
-                                                <span className="text-[11px]">{org.admin_phone}</span>
-                                            </div>
-                                        )}
-                                        <div className="flex items-center gap-1.5 text-slate-400 text-[10px]">
-                                            <i className="fa-regular fa-clock text-[9px]"></i>
-                                            <span>Registered: {new Date(org.created_at).toLocaleDateString()}</span>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-2">
-                                    <button
-                                        onClick={() => handleStatusChange(org.id, "approved", org.name)}
-                                        disabled={actionLoadingId === org.id}
-                                        className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all"
-                                    >
-                                        <i className="fa-solid fa-check text-xs"></i>
-                                        <span>Approve</span>
-                                    </button>
-                                    <button
-                                        onClick={() => handleStatusChange(org.id, "rejected", org.name)}
-                                        disabled={actionLoadingId === org.id}
-                                        className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-600 font-bold text-xs border border-slate-200 transition-colors cursor-pointer"
-                                    >
-                                        Reject
-                                    </button>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            )}
-
             {/* Filter Tabs & Main Table */}
             <div className="bg-white border border-slate-200 rounded-3xl shadow-sm overflow-hidden p-6 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                     <div>
                         <h2 className="text-base font-bold text-slate-900">Platform Organization Roster</h2>
-                        <p className="text-xs text-slate-400">View and manage approval states across all registered organizations</p>
+                        <p className="text-xs text-slate-400">Create client tenants, assign module entitlements, and manage tenant lifecycle</p>
                     </div>
 
                     <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
@@ -560,7 +563,7 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                             <span>New Org</span>
                         </button>
                         <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
-                            {["all", "pending", "approved", "suspended"].map((st) => (
+                            {["all", "approved", "suspended"].map((st) => (
                                 <button
                                     key={st}
                                     onClick={() => setStatusFilter(st)}
@@ -570,7 +573,7 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                             : "text-slate-600 hover:text-slate-900"
                                     }`}
                                 >
-                                    {st} {st === "pending" && stats.pending_orgs > 0 ? `(${stats.pending_orgs})` : ""}
+                                    {st === "approved" ? "Active" : st}
                                 </button>
                             ))}
                         </div>
@@ -627,9 +630,38 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                 <span className="text-slate-400">Registration Date:</span>
                                 <span className="text-slate-700">{new Date(selectedOrg.created_at).toLocaleString()}</span>
                             </div>
-                            <div className="flex justify-between py-1">
+                            <div className="flex justify-between py-1 border-b border-slate-50">
                                 <span className="text-slate-400">Current Status:</span>
                                 <span className="font-bold uppercase text-slate-800">{selectedOrg.status}</span>
+                            </div>
+                            <div className="pt-2">
+                                <div className="flex items-center justify-between mb-2">
+                                    <span className="text-slate-400">Assigned Modules ({(selectedOrg.enabled_modules || []).length}/{allModuleKeys.length}):</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const org = selectedOrg;
+                                            setSelectedOrg(null);
+                                            handleOpenModulesModal(org);
+                                        }}
+                                        className="text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                                    >
+                                        Configure
+                                    </button>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                                    {(selectedOrg.enabled_modules || []).map((key) => {
+                                        const meta = availableModules.find((m) => m.key === key);
+                                        return (
+                                            <span key={key} className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
+                                                {meta?.label || key}
+                                            </span>
+                                        );
+                                    })}
+                                    {(selectedOrg.enabled_modules || []).length === 0 && (
+                                        <span className="text-[11px] text-rose-500 font-semibold">No optional modules assigned (core admin only)</span>
+                                    )}
+                                </div>
                             </div>
                         </div>
 
@@ -645,10 +677,130 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                 </div>
             )}
 
+            {/* Manage Tenant Modules Modal */}
+            {modulesModalOrg && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 overflow-y-auto animate-in fade-in duration-200">
+                    <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl w-full max-w-3xl p-6 sm:p-7 relative my-8 animate-in zoom-in-95 duration-150">
+                        <div className="flex items-start justify-between border-b border-slate-100 pb-4 mb-5">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/25 shrink-0">
+                                    <i className="fa-solid fa-cubes text-base"></i>
+                                </div>
+                                <div>
+                                    <h3 className="text-lg font-black text-slate-900 tracking-tight">
+                                        Manage Modules — {modulesModalOrg.name}
+                                    </h3>
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                        Changes apply immediately to this tenant, all its companies, and all its users.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setModulesModalOrg(null)}
+                                className="w-8 h-8 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                                <i className="fa-solid fa-xmark text-sm"></i>
+                            </button>
+                        </div>
+
+                        <div className="flex items-center justify-between mb-3">
+                            <span className="text-xs font-bold text-slate-700">
+                                Selected: <span className="text-indigo-600">{editingModules.length}</span> / {allModuleKeys.length} modules
+                            </span>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setEditingModules([...allModuleKeys])}
+                                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 cursor-pointer"
+                                >
+                                    Select All
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setEditingModules([])}
+                                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                                >
+                                    Clear All
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="max-h-[55vh] overflow-y-auto pr-1 space-y-4">
+                            {groupedModules.map((group) => (
+                                <div key={group.category} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/50">
+                                    <p className="text-[11px] font-black uppercase tracking-wider text-slate-500 mb-2.5">
+                                        {group.category}
+                                    </p>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                        {group.modules.map((mod) => {
+                                            const checked = editingModules.includes(mod.key);
+                                            return (
+                                                <label
+                                                    key={mod.key}
+                                                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-all ${
+                                                        checked
+                                                            ? "bg-white border-indigo-300 shadow-2xs"
+                                                            : "bg-slate-50/80 border-slate-200/80 opacity-75 hover:opacity-100"
+                                                    }`}
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={checked}
+                                                        onChange={() => toggleEditingModule(mod.key)}
+                                                        className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                                                    />
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex items-center gap-1.5">
+                                                            <i className={`${mod.icon} text-xs ${checked ? "text-indigo-600" : "text-slate-400"}`}></i>
+                                                            <span className="text-xs font-bold text-slate-800">{mod.label}</span>
+                                                        </div>
+                                                        <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{mod.description}</p>
+                                                    </div>
+                                                </label>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="flex items-center justify-end gap-3 pt-4 mt-5 border-t border-slate-100">
+                            <button
+                                type="button"
+                                onClick={() => setModulesModalOrg(null)}
+                                disabled={savingModules}
+                                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleSaveModules}
+                                disabled={savingModules}
+                                className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                            >
+                                {savingModules ? (
+                                    <>
+                                        <i className="fa-solid fa-circle-notch fa-spin text-xs"></i>
+                                        <span>Saving...</span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <i className="fa-solid fa-check text-xs"></i>
+                                        <span>Save Module Access</span>
+                                    </>
+                                )}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Create Client Organization Modal */}
             {isCreateModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 overflow-y-auto animate-in fade-in duration-200">
-                    <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl w-full max-w-xl p-6 sm:p-7 relative my-8 animate-in zoom-in-95 duration-150">
+                    <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl w-full max-w-3xl p-6 sm:p-7 relative my-8 animate-in zoom-in-95 duration-150">
                         {/* Modal Header */}
                         <div className="flex items-start justify-between border-b border-slate-100 pb-4 mb-5">
                             <div className="flex items-center gap-3">
@@ -711,9 +863,24 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                         <span className="text-slate-400 font-sans text-xs">Temporary Password:</span>
                                         <span className="text-amber-400 font-bold bg-amber-400/10 px-2 py-0.5 rounded border border-amber-400/20">{createdCredentials.password}</span>
                                     </div>
-                                    <div className="flex justify-between items-center py-1">
+                                    <div className="flex justify-between items-center py-1 border-b border-slate-800">
                                         <span className="text-slate-400 font-sans text-xs">Status:</span>
                                         <span className="text-emerald-400 font-bold uppercase">{createdCredentials.status}</span>
+                                    </div>
+                                    <div className="pt-1">
+                                        <span className="text-slate-400 font-sans text-xs block mb-1.5">
+                                            Assigned Modules ({(createdCredentials.modules || []).length}):
+                                        </span>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {(createdCredentials.modules || []).map((key) => {
+                                                const meta = availableModules.find((m) => m.key === key);
+                                                return (
+                                                    <span key={key} className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 font-sans text-[10px] font-semibold">
+                                                        {meta?.label || key}
+                                                    </span>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
                                 </div>
 
@@ -870,9 +1037,73 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                             onChange={(e) => setForm({ ...form, status: e.target.value })}
                                             className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all cursor-pointer"
                                         >
-                                            <option value="approved">Approved (Active immediately — client can log in right away)</option>
-                                            <option value="pending">Pending Approval (Awaits manual activation)</option>
+                                            <option value="approved">Active (Client can log in right away)</option>
+                                            <option value="suspended">Suspended (Provisioned but login disabled until activated)</option>
                                         </select>
+                                    </div>
+
+                                    {/* Assign Tenant Modules */}
+                                    <div className="sm:col-span-2 pt-2 border-t border-slate-100">
+                                        <div className="flex items-center justify-between mb-2">
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-800">
+                                                    Assign Modules ({(form.modules || []).length} / {allModuleKeys.length} selected)
+                                                </label>
+                                                <p className="text-[11px] text-slate-400">
+                                                    Unchecked modules will be hidden and blocked across this tenant, all its companies, and all its users.
+                                                </p>
+                                            </div>
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setForm((prev) => ({ ...prev, modules: [...allModuleKeys] }))}
+                                                    className="px-2 py-1 rounded-lg text-[10px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 cursor-pointer"
+                                                >
+                                                    All
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setForm((prev) => ({ ...prev, modules: [] }))}
+                                                    className="px-2 py-1 rounded-lg text-[10px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                                                >
+                                                    None
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div className="max-h-60 overflow-y-auto pr-1 space-y-3 border border-slate-200 rounded-2xl p-3 bg-slate-50/50">
+                                            {groupedModules.map((group) => (
+                                                <div key={group.category}>
+                                                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1.5">
+                                                        {group.category}
+                                                    </p>
+                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                                        {group.modules.map((mod) => {
+                                                            const checked = (form.modules || []).includes(mod.key);
+                                                            return (
+                                                                <label
+                                                                    key={mod.key}
+                                                                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                                                                        checked
+                                                                            ? "bg-white border-indigo-300 text-slate-800 font-semibold shadow-2xs"
+                                                                            : "bg-slate-100/60 border-slate-200/70 text-slate-400"
+                                                                    }`}
+                                                                >
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={checked}
+                                                                        onChange={() => toggleFormModule(mod.key)}
+                                                                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                                                                    />
+                                                                    <i className={`${mod.icon} text-[11px] ${checked ? "text-indigo-600" : "text-slate-400"}`}></i>
+                                                                    <span className="truncate">{mod.label}</span>
+                                                                </label>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
                                     </div>
                                 </div>
 

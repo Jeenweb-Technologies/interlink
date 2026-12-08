@@ -9,10 +9,12 @@ import { getCategoryTheme } from "../../utils/announcementColors";
 
 export default function UserHome() {
     const navigate = useNavigate();
-    const { hasPermission } = usePermission();
+    const { hasPermission, hasModule } = usePermission();
     const user = useMemo(() => JSON.parse(localStorage.getItem("user") || "{}"), []);
     const isDeveloper = user.role === "developer" || user.role === "super_admin" || user.role === "super admin";
     const isAdmin = (user.role === "admin" || user.role === "super admin") && !isDeveloper;
+    const canAnnouncements = hasModule("announcements");
+    const canPolls = hasModule("polls");
 
     const [recentAnnouncements, setRecentAnnouncements] = useState([]);
     const [unacknowledgedCount, setUnacknowledgedCount] = useState(0);
@@ -21,25 +23,29 @@ export default function UserHome() {
     const [isAcknowledging, setIsAcknowledging] = useState(false);
 
     const loadAnnouncements = useCallback(() => {
-        getAnnouncements({ is_archived: false })
-            .then(res => {
-                if (res.data.success) {
-                    const list = res.data.announcements || [];
-                    setRecentAnnouncements(list.slice(0, 4));
-                    const unack = list.filter(a => a.requires_acknowledgement && !a.acknowledged_by_me && Number(a.created_by) !== Number(user.id)).length;
-                    setUnacknowledgedCount(unack);
-                }
-            })
-            .catch(() => {});
+        if (canAnnouncements) {
+            getAnnouncements({ is_archived: false })
+                .then(res => {
+                    if (res.data.success) {
+                        const list = res.data.announcements || [];
+                        setRecentAnnouncements(list.slice(0, 4));
+                        const unack = list.filter(a => a.requires_acknowledgement && !a.acknowledged_by_me && Number(a.created_by) !== Number(user.id)).length;
+                        setUnacknowledgedCount(unack);
+                    }
+                })
+                .catch(() => {});
+        }
 
-        getPollStats()
-            .then(res => {
-                if (res.data?.success && res.data.stats) {
-                    setPendingPollsCount(res.data.stats.pending_my_response || 0);
-                }
-            })
-            .catch(() => {});
-    }, []);
+        if (canPolls) {
+            getPollStats()
+                .then(res => {
+                    if (res.data?.success && res.data.stats) {
+                        setPendingPollsCount(res.data.stats.pending_my_response || 0);
+                    }
+                })
+                .catch(() => {});
+        }
+    }, [canAnnouncements, canPolls, user.id]);
 
     useEffect(() => {
         if (isDeveloper) {
@@ -137,7 +143,7 @@ export default function UserHome() {
     const canManageUsers = isAdmin || hasPermission("user_master", "read");
     const canManageRoles = isAdmin || hasPermission("user_type", "read");
     const canViewReport = isAdmin || hasPermission("activity_report", "read");
-    const canReadExpenses = isAdmin || hasPermission("expenses", "read");
+    const canReadExpenses = hasModule("expenses") && (isAdmin || hasPermission("expenses", "read"));
 
     return (
         <div className="w-full max-w-7xl mx-auto py-8 sm:py-10 px-4 sm:px-6 lg:px-8">
@@ -160,7 +166,7 @@ export default function UserHome() {
             </div>
 
             {/* Unacknowledged Announcements Alert */}
-            {unacknowledgedCount > 0 && (
+            {canAnnouncements && unacknowledgedCount > 0 && (
                 <div className="mb-8 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs animate-in fade-in">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 text-base shadow-sm">
@@ -187,7 +193,7 @@ export default function UserHome() {
             )}
 
             {/* Pending Polls & Surveys Alert */}
-            {pendingPollsCount > 0 && (
+            {canPolls && pendingPollsCount > 0 && (
                 <div className="mb-8 p-4 rounded-2xl bg-teal-50 border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs animate-in fade-in">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 text-base shadow-sm">
@@ -214,6 +220,7 @@ export default function UserHome() {
             )}
 
             {/* Official Announcements & News Widget */}
+            {canAnnouncements && (
             <div className="mb-10">
                 <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-2.5">
@@ -338,6 +345,7 @@ export default function UserHome() {
                     </div>
                 )}
             </div>
+            )}
 
             {/* Quick Action Cards Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -370,6 +378,7 @@ export default function UserHome() {
                     </div>
 
                     {/* Announcements & News Card */}
+                    {canAnnouncements && (
                     <div 
                         onClick={() => navigate("/announcements")}
                         className="group relative flex flex-col justify-between p-6 rounded-2xl border border-slate-200 bg-white hover:border-amber-200 hover:shadow-lg hover:shadow-amber-500/5 transition-all duration-300 cursor-pointer hover:-translate-y-1 overflow-hidden"
@@ -396,8 +405,10 @@ export default function UserHome() {
                             </span>
                         </div>
                     </div>
+                    )}
 
                     {/* Polls & Surveys Card */}
+                    {canPolls && (
                     <div 
                         onClick={() => navigate("/polls")}
                         className="group relative flex flex-col justify-between p-6 rounded-2xl border border-slate-200 bg-white hover:border-teal-200 hover:shadow-lg hover:shadow-teal-500/5 transition-all duration-300 cursor-pointer hover:-translate-y-1 overflow-hidden"
@@ -424,6 +435,7 @@ export default function UserHome() {
                             </span>
                         </div>
                     </div>
+                    )}
 
                     {/* User Master Card */}
                     {canManageUsers && (

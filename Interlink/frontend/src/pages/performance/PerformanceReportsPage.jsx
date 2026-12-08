@@ -8,6 +8,7 @@ import {
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
 import StateContainer from "../../components/performance/StateContainer";
 import GoalProgressSlider from "../../components/performance/GoalProgressSlider";
+import { REVIEW_STATUS_LABELS, formatLabel } from "../../components/performance/perfLabels";
 
 export default function PerformanceReportsPage() {
     const [loading, setLoading] = useState(true);
@@ -61,7 +62,7 @@ export default function PerformanceReportsPage() {
         { key: "department_name", label: "Department", render: (r) => r.department_name || "—" },
         { key: "manager_name", label: "Manager", render: (r) => r.manager_name || "—" },
         { key: "cycle_name", label: "Cycle" },
-        { key: "status", label: "Review Status", render: (r) => String(r.status || "").replace(/_/g, " ") },
+        { key: "status", label: "Review Status", render: (r) => formatLabel(REVIEW_STATUS_LABELS, r.status) },
         { key: "calculated_score", label: "Final Score", render: (r) => <span className="font-bold text-[#2878C7]">{r.calculated_score ?? "—"}</span> },
         { key: "avg_goal_progress", label: "Goal Progress", render: (r) => <span className="font-semibold">{r.avg_goal_progress ?? 0}%</span> }
     ], []);
@@ -182,7 +183,7 @@ export default function PerformanceReportsPage() {
                         </div>
 
                         <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
-                            <h2 className="text-sm font-bold text-[#17212F]">Competency Gap Overview</h2>
+                            <h2 className="text-sm font-bold text-[#17212F]">Skill Gap Overview</h2>
                             {(report?.competencyGaps || []).length === 0 ? (
                                 <p className="text-xs text-[#5B6573]">No skills assessment data recorded yet.</p>
                             ) : (

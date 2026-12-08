@@ -9,6 +9,7 @@ const uploadConfig = require("./config/uploadConfig.js");
 const db = require("./config/db.js");
 const { connectDB } = require("./config/db.js");
 const { initSocket } = require("./socket.js");
+const { verifyToken, requireModule } = require("./middleware/authMiddleware.js");
 
 // Routes
 const authRoutes = require("./routes/authRoutes.js");
@@ -144,27 +145,27 @@ app.use(["/api/companies", "/companies"], companyRoutes);
 app.use(["/api/superadmin", "/superadmin"], superadminRoutes);
 app.use(["/api/admin", "/admin"], adminRoutes);
 app.use(["/api/usertypes", "/usertypes"], userTypeMasterRoutes);
-app.use(["/api/tasks", "/tasks"], taskRoutes);
-app.use(["/api/projects", "/projects"], projectRoutes);
+app.use(["/api/tasks", "/tasks"], verifyToken, requireModule("tasks"), taskRoutes);
+app.use(["/api/projects", "/projects"], verifyToken, requireModule("projects"), projectRoutes);
 app.use(["/api/search", "/search"], searchRoutes);
 app.use(["/api/departments", "/departments", "/api/admin/departments", "/admin/departments"], departmentRoutes);
-app.use(["/api/chat", "/chat"], chatRoutes);
-app.use(["/api/notes", "/notes"], noteRoutes);
+app.use(["/api/chat", "/chat"], verifyToken, requireModule("chat"), chatRoutes);
+app.use(["/api/notes", "/notes"], verifyToken, requireModule("notes"), noteRoutes);
 app.use(["/api/meetings", "/meetings"], meetingRoutes);
-app.use(["/api/attendance", "/attendance"], attendanceRoutes);
-app.use(["/api/timesheets", "/timesheets"], timesheetRoutes);
-app.use(["/api/calendar", "/calendar"], calendarRoutes);
-app.use(["/api/reminders", "/reminders"], reminderRoutes);
-app.use(["/api/announcements", "/announcements"], announcementRoutes);
-app.use(["/api/polls", "/polls"], pollRoutes);
+app.use(["/api/attendance", "/attendance"], verifyToken, requireModule("attendance"), attendanceRoutes);
+app.use(["/api/timesheets", "/timesheets"], verifyToken, requireModule("timesheets"), timesheetRoutes);
+app.use(["/api/calendar", "/calendar"], verifyToken, requireModule("calendar"), calendarRoutes);
+app.use(["/api/reminders", "/reminders"], verifyToken, requireModule("reminders"), reminderRoutes);
+app.use(["/api/announcements", "/announcements"], verifyToken, requireModule("announcements"), announcementRoutes);
+app.use(["/api/polls", "/polls"], verifyToken, requireModule("polls"), pollRoutes);
 app.use(["/api/notifications", "/notifications"], notificationRoutes);
-app.use(["/api/kb", "/kb"], knowledgeBaseRoutes);
-app.use(["/api/tickets", "/tickets"], ticketRoutes);
-app.use(["/api/expenses", "/expenses"], expenseRoutes);
-app.use(["/api/documents", "/documents"], documentRoutes);
-app.use(["/api/workflows", "/workflows"], workflowRoutes);
-app.use(["/api/performance", "/performance"], performanceRoutes);
-app.use(["/api/analytics", "/analytics"], analyticsRoutes);
+app.use(["/api/kb", "/kb"], verifyToken, requireModule("knowledge_base"), knowledgeBaseRoutes);
+app.use(["/api/tickets", "/tickets"], verifyToken, requireModule("tickets"), ticketRoutes);
+app.use(["/api/expenses", "/expenses"], verifyToken, requireModule("expenses"), expenseRoutes);
+app.use(["/api/documents", "/documents"], verifyToken, requireModule("documents"), documentRoutes);
+app.use(["/api/workflows", "/workflows"], verifyToken, requireModule("workflows"), workflowRoutes);
+app.use(["/api/performance", "/performance"], verifyToken, requireModule("performance"), performanceRoutes);
+app.use(["/api/analytics", "/analytics"], verifyToken, requireModule("analytics"), analyticsRoutes);
 
 
 // Global 404 handler (must remain after all routes and Socket.IO handler)
