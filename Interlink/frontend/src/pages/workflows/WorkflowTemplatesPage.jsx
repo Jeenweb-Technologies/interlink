@@ -49,12 +49,12 @@ export default function WorkflowTemplatesPage() {
         try {
             setCloningId(tpl.id);
             const res = await cloneWorkflowTemplate(tpl.id, {
-                name: `${tpl.name} (${new Date().toLocaleDateString()})`
+                name: `${tpl.name} (Custom)`
             });
-            toast.success("Template cloned as editable draft.");
+            toast.success("Template added! Customize and click Save & Activate.");
             navigate(`/workflows/designer/${res.data?.definition_id}`);
         } catch (err) {
-            toast.error(err.response?.data?.message || "Failed to clone template.");
+            toast.error(err.response?.data?.message || "Failed to use template.");
         } finally {
             setCloningId(null);
         }
@@ -77,9 +77,8 @@ export default function WorkflowTemplatesPage() {
     return (
         <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 space-y-4" data-screen-id="WF-04">
             <WorkflowNavHeader
-                screenId="WF-04"
-                title="Workflow Templates"
-                subtitle="Pre-configured approval blueprints for Expenses, Timesheets, Document Review, Access Requests, and Administrative Requests."
+                title="Approval Templates"
+                subtitle="Ready-to-use approval blueprints for Expenses, Timesheets, Documents, Access Requests, and Admin Requests."
                 activePath="/workflows/templates"
                 onNavigate={navigate}
             />
@@ -186,12 +185,12 @@ export default function WorkflowTemplatesPage() {
                                     <div className="flex items-center gap-3 text-[11px] text-[#5B6573]">
                                         <span className="inline-flex items-center gap-1">
                                             <Clock className="w-3 h-3 text-[#2878C7]" />
-                                            Trigger: {tpl.trigger_event}
+                                            Starts when submitted
                                         </span>
                                         {sod.block_self_approval && (
                                             <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
                                                 <ShieldCheck className="w-3 h-3" />
-                                                SoD Protected
+                                                Self-approval blocked
                                             </span>
                                         )}
                                     </div>
@@ -204,7 +203,7 @@ export default function WorkflowTemplatesPage() {
                                     className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#17365D] hover:bg-[#2878C7] text-white text-xs font-bold transition-colors disabled:opacity-60 cursor-pointer"
                                 >
                                     <Copy className="w-3.5 h-3.5" />
-                                    {cloningId === tpl.id ? "Cloning..." : "Use & Customize Template"}
+                                    {cloningId === tpl.id ? "Setting up..." : "Use This Template"}
                                 </button>
                             </div>
                         );

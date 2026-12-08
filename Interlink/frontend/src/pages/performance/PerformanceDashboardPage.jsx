@@ -5,14 +5,14 @@ import {
     getPerformanceDashboard,
     getPerformanceMeta,
     createOneOnOneCheckin,
-    updateOneOnOneCheckin,
-    syncOperationalKpis
+    updateOneOnOneCheckin
 } from "../../api/performanceApi";
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
 import StateContainer from "../../components/performance/StateContainer";
 import GoalProgressSlider from "../../components/performance/GoalProgressSlider";
 import AnonymityBadge from "../../components/performance/AnonymityBadge";
-import { Calendar, CheckCircle2, Clock, Plus, RefreshCw, Target, MessageSquare, ArrowRight, Users } from "lucide-react";
+import { GOAL_TYPE_LABELS, GOAL_STATUS_LABELS, REVIEW_STATUS_LABELS, formatLabel } from "../../components/performance/perfLabels";
+import { Calendar, CheckCircle2, Clock, Plus, Target, MessageSquare, ArrowRight, Users, ListChecks, Sparkles } from "lucide-react";
 
 export default function PerformanceDashboardPage() {
     const navigate = useNavigate();
@@ -21,15 +21,13 @@ export default function PerformanceDashboardPage() {
     const [permissionDenied, setPermissionDenied] = useState(false);
     const [dashboard, setDashboard] = useState(null);
     const [meta, setMeta] = useState(null);
-    const [syncing, setSyncing] = useState(false);
 
     // 1:1 Check-in Modal
     const [showCheckinModal, setShowCheckinModal] = useState(false);
     const [checkinForm, setCheckinForm] = useState({
         employee_id: "",
         scheduled_at: "",
-        talking_point: "",
-        mood_score: 4
+        talking_point: ""
     });
 
     const loadAll = useCallback(async () => {
@@ -59,19 +57,6 @@ export default function PerformanceDashboardPage() {
         return () => clearTimeout(timer);
     }, [loadAll]);
 
-    const handleSyncKpis = async () => {
-        setSyncing(true);
-        try {
-            const res = await syncOperationalKpis();
-            toast.success(res.data?.message || "Operational KPIs synced.");
-            loadAll();
-        } catch (err) {
-            toast.error(err.response?.data?.message || "Failed to sync operational KPIs.");
-        } finally {
-            setSyncing(false);
-        }
-    };
-
     const handleCreateCheckin = async (e) => {
         e.preventDefault();
         if (!checkinForm.scheduled_at) {
@@ -82,12 +67,11 @@ export default function PerformanceDashboardPage() {
             await createOneOnOneCheckin({
                 employee_id: checkinForm.employee_id ? Number(checkinForm.employee_id) : meta?.currentUserId,
                 scheduled_at: checkinForm.scheduled_at,
-                employee_talking_points_json: checkinForm.talking_point ? [checkinForm.talking_point] : [],
-                mood_score: Number(checkinForm.mood_score)
+                employee_talking_points_json: checkinForm.talking_point ? [checkinForm.talking_point] : []
             });
             toast.success("1:1 check-in scheduled.");
             setShowCheckinModal(false);
-            setCheckinForm({ employee_id: "", scheduled_at: "", talking_point: "", mood_score: 4 });
+            setCheckinForm({ employee_id: "", scheduled_at: "", talking_point: "" });
             loadAll();
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to schedule 1:1 check-in.");
@@ -107,6 +91,64 @@ export default function PerformanceDashboardPage() {
     const activeCycle = dashboard?.activeCycles?.[0] || null;
     const latestMyReview = dashboard?.myReviews?.[0] || null;
 
+    const actionItems = [];
+    if (latestMyReview && ["NOT_STARTED", "SELF_IN_PROGRESS"].includes(latestMyReview.status)) {
+        actionItems.push({
+            id: "self-review",
+            title: `Complete your self-assessment for ${latestMyReview.cycle_name}`,
+            subtitle: latestMyReview.self_review_deadline
+                ? `Due by ${String(latestMyReview.self_review_deadline).slice(0, 10)}`
+                : "Pending your reflection and submission",
+            cta: latestMyReview.status === "SELF_IN_PROGRESS" ? "Resume Review" : "Start Review",
+            onClick: () => navigate(`/performance/self-assessment/${latestMyReview.id}`),
+            tone: "bg-blue-50 border-blue-200 text-[#17365D]"
+        });
+    }
+    if ((dashboard?.pendingPeerRequests?.length || 0) > 0) {
+        actionItems.push({
+            id: "peer-requests",
+            title: `Reply to ${dashboard.pendingPeerRequests.length} peer feedback request${dashboard.pendingPeerRequests.length > 1 ? "s" : ""}`,
+            subtitle: "Share constructive 360° feedback with your colleagues",
+            cta: "Give Feedback",
+            onClick: () => navigate("/performance/feedback"),
+            tone: "bg-sky-50 border-sky-200 text-[#17365D]"
+        });
+    }
+    if ((dashboard?.teamReviewQueue?.length || 0) > 0 && (meta?.permissions?.isAdmin || meta?.permissions?.performance_reviews?.read)) {
+        actionItems.push({
+            id: "team-reviews",
+            title: `Evaluate ${dashboard.teamReviewQueue.length} direct report${dashboard.teamReviewQueue.length > 1 ? "s" : ""}`,
+            subtitle: "Team appraisals are waiting for your manager review",
+            cta: "Review Team",
+            onClick: () => navigate("/performance/manager-review"),
+            tone: "bg-indigo-50 border-indigo-200 text-[#17365D]"
+        });
+    }
+    const goalsNeedingUpdate = (dashboard?.myGoals || []).filter((g) => g.status === "AT_RISK" || g.status === "BEHIND" || Number(g.progress_pct || 0) < 100);
+    if (goalsNeedingUpdate.length > 0) {
+        actionItems.push({
+            id: "goals-update",
+            title: `Update progress on ${goalsNeedingUpdate.length} active goal${goalsNeedingUpdate.length > 1 ? "s" : ""}`,
+            subtitle: (dashboard?.goalsSummary?.atRisk || 0) > 0
+                ? `${dashboard.goalsSummary.atRisk} goal(s) marked Needs Attention`
+                : "Keep your progress sliders up to date",
+            cta: "Update Goals",
+            onClick: () => navigate("/performance/goals"),
+            tone: "bg-amber-50 border-amber-200 text-amber-900"
+        });
+    }
+    const nextCheckin = (dashboard?.checkins || []).find((c) => c.status === "SCHEDULED");
+    if (nextCheckin) {
+        actionItems.push({
+            id: "next-checkin",
+            title: `Upcoming 1:1 with ${Number(nextCheckin.employee_id) === Number(meta?.currentUserId) ? nextCheckin.manager_name : nextCheckin.employee_name}`,
+            subtitle: `Scheduled for ${String(nextCheckin.scheduled_at).slice(0, 16).replace("T", " ")}`,
+            cta: "Mark Done",
+            onClick: () => handleCompleteCheckin(nextCheckin),
+            tone: "bg-slate-50 border-[#E2E8F0] text-[#17212F]"
+        });
+    }
+
     return (
         <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
             <div className="max-w-7xl mx-auto">
@@ -117,14 +159,6 @@ export default function PerformanceDashboardPage() {
                         <h1 className="text-xl font-bold text-[#17212F]">Performance Dashboard</h1>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                        <button
-                            onClick={handleSyncKpis}
-                            disabled={syncing}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-[#17212F] text-xs font-semibold hover:bg-slate-50 cursor-pointer disabled:opacity-60"
-                        >
-                            <RefreshCw className={`w-3.5 h-3.5 text-[#2878C7] ${syncing ? "animate-spin" : ""}`} />
-                            Sync Operational KPIs
-                        </button>
                         <button
                             onClick={() => setShowCheckinModal(true)}
                             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#2878C7] text-white text-xs font-semibold hover:bg-[#2268ae] cursor-pointer"
@@ -148,6 +182,41 @@ export default function PerformanceDashboardPage() {
                     permissionDenied={permissionDenied}
                     onRetry={loadAll}
                 >
+                    {/* Action-First Checklist */}
+                    <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 mb-5">
+                        <div className="flex items-center justify-between gap-2 mb-3">
+                            <div className="flex items-center gap-2">
+                                <ListChecks className="w-4 h-4 text-[#2878C7]" />
+                                <h2 className="text-sm font-bold text-[#17212F]">
+                                    What’s Waiting for You ({actionItems.length})
+                                </h2>
+                            </div>
+                        </div>
+                        {actionItems.length === 0 ? (
+                            <div className="flex items-center gap-2 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                                <Sparkles className="w-4 h-4 text-emerald-600" />
+                                You’re all caught up! No pending reviews, feedback requests, or overdue check-ins right now.
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                {actionItems.map((item) => (
+                                    <div key={item.id} className={`p-3 rounded-lg border flex items-center justify-between gap-3 ${item.tone}`}>
+                                        <div className="min-w-0">
+                                            <div className="text-xs font-bold truncate">{item.title}</div>
+                                            <div className="text-[11px] opacity-80 truncate">{item.subtitle}</div>
+                                        </div>
+                                        <button
+                                            onClick={item.onClick}
+                                            className="px-3 py-1.5 rounded-lg bg-[#17365D] text-white text-[11px] font-semibold whitespace-nowrap hover:bg-[#1e4678] cursor-pointer shrink-0"
+                                        >
+                                            {item.cta}
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
                     {/* Summary KPI Cards */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
                         <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
@@ -180,7 +249,7 @@ export default function PerformanceDashboardPage() {
                                 </div>
                                 <div className="text-xs text-[#5B6573] mt-1">
                                     {latestMyReview
-                                        ? `Your Status: ${latestMyReview.status.replace(/_/g, " ")}`
+                                        ? `Your Status: ${formatLabel(REVIEW_STATUS_LABELS, latestMyReview.status)}`
                                         : activeCycle
                                             ? `Ends ${String(activeCycle.end_date).slice(0, 10)}`
                                             : "Awaiting HR cycle launch"}
@@ -261,7 +330,7 @@ export default function PerformanceDashboardPage() {
                                             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                                                 <div className="flex items-center gap-2">
                                                     <span className="px-2 py-0.5 rounded bg-slate-100 text-[#17365D] text-[10px] font-bold">
-                                                        {g.goal_type}
+                                                        {formatLabel(GOAL_TYPE_LABELS, g.goal_type)}
                                                     </span>
                                                     <span className="text-sm font-semibold text-[#17212F]">{g.title}</span>
                                                 </div>
@@ -269,7 +338,7 @@ export default function PerformanceDashboardPage() {
                                                     {g.period_label} · {g.current_value}/{g.target_value} {g.metric_unit}
                                                 </span>
                                             </div>
-                                            <GoalProgressSlider value={g.progress_pct} label={`Status: ${g.status.replace(/_/g, " ")}`} />
+                                            <GoalProgressSlider value={g.progress_pct} label={`Status: ${formatLabel(GOAL_STATUS_LABELS, g.status)}`} />
                                         </div>
                                     ))}
                                 </div>
@@ -396,17 +465,6 @@ export default function PerformanceDashboardPage() {
                                 value={checkinForm.talking_point}
                                 onChange={(e) => setCheckinForm({ ...checkinForm, talking_point: e.target.value })}
                                 placeholder="Key blockers, OKR wins, or coaching topic..."
-                                className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-xs font-semibold text-[#17212F] mb-1">Confidence / Mood (1–5)</label>
-                            <input
-                                type="number"
-                                min="1"
-                                max="5"
-                                value={checkinForm.mood_score}
-                                onChange={(e) => setCheckinForm({ ...checkinForm, mood_score: e.target.value })}
                                 className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                             />
                         </div>

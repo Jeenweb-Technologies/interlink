@@ -1,5 +1,12 @@
 const jwt = require("jsonwebtoken");
 const db = require("../config/db.js");
+const { getModuleForMaster } = require("../config/moduleRegistry.js");
+const { isModuleEnabledForOrg } = require("../services/moduleService.js");
+
+const isPlatformDeveloperRole = (role) => {
+    const r = String(role || "").toLowerCase();
+    return r === "super admin" || r === "super_admin" || r === "developer";
+};
 
 const verifyToken = async (req, res, next) => {
     const authHeader = req.headers.authorization;
@@ -68,6 +75,42 @@ const verifyAdmin = (req, res, next) => {
     next();
 };
 
+const requireModule = (moduleKey) => {
+    return async (req, res, next) => {
+        try {
+            if (!req.user) {
+                return res.status(401).json({
+                    success: false,
+                    message: "Unauthorized. No user information."
+                });
+            }
+
+            if (isPlatformDeveloperRole(req.user.role)) {
+                return next();
+            }
+
+            const orgId = req.user.organization_id || 1;
+            const enabled = await isModuleEnabledForOrg(orgId, moduleKey);
+            if (!enabled) {
+                return res.status(403).json({
+                    success: false,
+                    code: "MODULE_NOT_ENABLED",
+                    module: moduleKey,
+                    message: `The '${moduleKey}' module is not enabled for your organization.`
+                });
+            }
+
+            return next();
+        } catch (error) {
+            console.error("Error in requireModule middleware:", error);
+            return res.status(500).json({
+                success: false,
+                message: "Internal Server Error verifying module entitlement."
+            });
+        }
+    };
+};
+
 const verifyPermission = (masterName, action) => {
     return async (req, res, next) => {
         try {
@@ -78,8 +121,25 @@ const verifyPermission = (masterName, action) => {
                 });
             }
 
-            // Admins bypass all permission checks
-            if (req.user.role === "admin" || req.user.role === "super admin") {
+            // Enforce tenant-level module entitlement BEFORE tenant admin bypass
+            if (!isPlatformDeveloperRole(req.user.role)) {
+                const modKey = getModuleForMaster(masterName);
+                if (modKey) {
+                    const orgId = req.user.organization_id || 1;
+                    const enabled = await isModuleEnabledForOrg(orgId, modKey);
+                    if (!enabled) {
+                        return res.status(403).json({
+                            success: false,
+                            code: "MODULE_NOT_ENABLED",
+                            module: modKey,
+                            message: `The '${modKey}' module is not enabled for your organization.`
+                        });
+                    }
+                }
+            }
+
+            // Admins bypass role-level permission checks (within enabled tenant modules)
+            if (req.user.role === "admin" || isPlatformDeveloperRole(req.user.role)) {
                 return next();
             }
 
@@ -205,4 +265,4 @@ const verifySuperAdmin = (req, res, next) => {
     next();
 };
 
-module.exports = { verifyToken, verifyAdmin, verifyPermission, verifyReportPermission, verifySuperAdmin };
+module.exports = { verifyToken, verifyAdmin, verifyPermission, verifyReportPermission, verifySuperAdmin, requireModule };

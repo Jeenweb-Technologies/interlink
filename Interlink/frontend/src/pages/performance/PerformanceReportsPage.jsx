@@ -1,15 +1,14 @@
-import { useEffect, useState, useCallback } from "react";
-import toast from "react-hot-toast";
+import { useEffect, useState, useCallback, useMemo } from "react";
+import DataTable from "../../components/DataTable";
 import {
     getPerformanceReportsSummary,
-    exportPerformanceReport,
     getPerformanceMeta,
     listReviewCycles
 } from "../../api/performanceApi";
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
 import StateContainer from "../../components/performance/StateContainer";
 import GoalProgressSlider from "../../components/performance/GoalProgressSlider";
-import { Download, FileSpreadsheet, FileText } from "lucide-react";
+import { REVIEW_STATUS_LABELS, formatLabel } from "../../components/performance/perfLabels";
 
 export default function PerformanceReportsPage() {
     const [loading, setLoading] = useState(true);
@@ -55,60 +54,29 @@ export default function PerformanceReportsPage() {
         return () => clearTimeout(timer);
     }, [loadAll]);
 
-    const handleExport = async (format) => {
-        try {
-            const cleanFilters = Object.fromEntries(
-                Object.entries({ ...filters, format }).filter(([, v]) => v !== "")
-            );
-            const res = await exportPerformanceReport(cleanFilters);
-            const blob = new Blob([res.data], {
-                type: format === "pdf"
-                    ? "application/pdf"
-                    : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            });
-            const url = window.URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = `performance-report.${format}`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            window.URL.revokeObjectURL(url);
-            toast.success(`Exported ${format.toUpperCase()} report.`);
-        } catch (err) {
-            toast.error(err.response?.data?.message || "Failed to export report.");
-        }
-    };
-
     const s = report?.summary || {};
     const hasFilter = Object.values(filters).some(Boolean);
+
+    const employeeColumns = useMemo(() => [
+        { key: "employee_name", label: "Employee", render: (r) => <span className="font-semibold text-[#17212F]">{r.employee_name}</span> },
+        { key: "department_name", label: "Department", render: (r) => r.department_name || "—" },
+        { key: "manager_name", label: "Manager", render: (r) => r.manager_name || "—" },
+        { key: "cycle_name", label: "Cycle" },
+        { key: "status", label: "Review Status", render: (r) => formatLabel(REVIEW_STATUS_LABELS, r.status) },
+        { key: "calculated_score", label: "Final Score", render: (r) => <span className="font-bold text-[#2878C7]">{r.calculated_score ?? "—"}</span> },
+        { key: "avg_goal_progress", label: "Goal Progress", render: (r) => <span className="font-semibold">{r.avg_goal_progress ?? 0}%</span> }
+    ], []);
 
     return (
         <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
             <div className="max-w-7xl mx-auto">
                 <PerformanceSubNav screenId="PERF-04" />
 
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-                    <div>
-                        <h1 className="text-xl font-bold text-[#17212F]">Performance Reports & Review History</h1>
-                        <p className="text-xs text-[#5B6573] mt-0.5">
-                            Slice appraisal completion, goal attainment, and competency gaps by employee, team, department, and cycle.
-                        </p>
-                    </div>
-                    <div className="flex gap-2">
-                        <button
-                            onClick={() => handleExport("xlsx")}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E2E8F0] bg-white text-[#17212F] text-xs font-semibold hover:bg-slate-50 cursor-pointer"
-                        >
-                            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" /> Export XLSX
-                        </button>
-                        <button
-                            onClick={() => handleExport("pdf")}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#17365D] text-white text-xs font-semibold hover:bg-[#1e4678] cursor-pointer"
-                        >
-                            <FileText className="w-3.5 h-3.5" /> Export PDF
-                        </button>
-                    </div>
+                <div className="mb-5">
+                    <h1 className="text-xl font-bold text-[#17212F]">Performance Reports</h1>
+                    <p className="text-xs text-[#5B6573] mt-0.5">
+                        Slice appraisal completion, goal attainment, and competency gaps by employee, team, department, and cycle.
+                    </p>
                 </div>
 
                 {/* Filter Bar */}
@@ -172,7 +140,7 @@ export default function PerformanceReportsPage() {
                             <div className="text-xs font-semibold text-[#5B6573]">Total Reviews</div>
                             <div className="text-2xl font-bold text-[#17212F] mt-1">{s.total_reviews ?? 0}</div>
                             <div className="text-[11px] text-emerald-600 font-semibold mt-1">
-                                {s.released_reviews ?? 0} Released · {s.acknowledged_reviews ?? 0} Acknowledged
+                                {s.released_reviews ?? 0} Released
                             </div>
                         </div>
                         <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
@@ -215,7 +183,7 @@ export default function PerformanceReportsPage() {
                         </div>
 
                         <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
-                            <h2 className="text-sm font-bold text-[#17212F]">Competency Gap Overview</h2>
+                            <h2 className="text-sm font-bold text-[#17212F]">Skill Gap Overview</h2>
                             {(report?.competencyGaps || []).length === 0 ? (
                                 <p className="text-xs text-[#5B6573]">No skills assessment data recorded yet.</p>
                             ) : (
@@ -238,42 +206,13 @@ export default function PerformanceReportsPage() {
                     </div>
 
                     {/* Employee Drilldown Table */}
-                    <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-x-auto">
-                        <div className="px-4 py-3 border-b border-[#E2E8F0] flex items-center justify-between">
-                            <h2 className="text-sm font-bold text-[#17212F]">Employee Appraisal & Goal Drilldown</h2>
-                            <span className="inline-flex items-center gap-1 text-[11px] text-[#5B6573]">
-                                <Download className="w-3 h-3" /> Exportable above
-                            </span>
-                        </div>
-                        <table className="w-full text-left border-collapse text-xs">
-                            <thead className="bg-[#F6F8FB] border-b border-[#E2E8F0] text-[#5B6573]">
-                                <tr>
-                                    <th className="p-3 font-semibold">Employee</th>
-                                    <th className="p-3 font-semibold">Department</th>
-                                    <th className="p-3 font-semibold">Manager</th>
-                                    <th className="p-3 font-semibold">Cycle</th>
-                                    <th className="p-3 font-semibold">Review Status</th>
-                                    <th className="p-3 font-semibold">Final Score</th>
-                                    <th className="p-3 font-semibold">Goal Progress</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {(report?.employees || []).map((r) => (
-                                    <tr key={r.id} className="hover:bg-slate-50/70">
-                                        <td className="p-3 font-semibold text-[#17212F]">{r.employee_name}</td>
-                                        <td className="p-3">{r.department_name || "—"}</td>
-                                        <td className="p-3">{r.manager_name || "—"}</td>
-                                        <td className="p-3">{r.cycle_name}</td>
-                                        <td className="p-3">{r.status.replace(/_/g, " ")}</td>
-                                        <td className="p-3 font-bold text-[#2878C7]">
-                                            {r.calibrated_score ?? r.calculated_score ?? "—"}
-                                        </td>
-                                        <td className="p-3 font-semibold">{r.avg_goal_progress ?? 0}%</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                    <DataTable
+                        title="Employee Appraisal & Goal Drilldown"
+                        tableId="performance_reports_employees"
+                        columns={employeeColumns}
+                        data={report?.employees || []}
+                        searchPlaceholder="Search employees..."
+                    />
                 </StateContainer>
             </div>
         </div>

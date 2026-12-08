@@ -6,6 +6,30 @@ const {
     toggleMessageReaction
 } = require("./models/chatModel.js");
 const { getMeetingByRoomCode, getMeetingParticipants, getWhiteboardByMeeting, updateMeeting } = require("./models/meetingModel.js");
+const { isModuleEnabledForOrg } = require("./services/moduleService.js");
+
+const isSocketModuleAllowed = async (socket, moduleKey, roomCode = null) => {
+    try {
+        if (socket.user) {
+            const role = String(socket.user.role || "").toLowerCase();
+            if (role === "super_admin" || role === "super admin" || role === "developer") {
+                return true;
+            }
+            const orgId = socket.user.organization_id || 1;
+            const ok = await isModuleEnabledForOrg(orgId, moduleKey);
+            if (!ok) return false;
+        }
+        if (moduleKey === "meetings" && roomCode) {
+            const meeting = await getMeetingByRoomCode(roomCode);
+            if (meeting && meeting.organization_id) {
+                return await isModuleEnabledForOrg(meeting.organization_id, "meetings");
+            }
+        }
+        return true;
+    } catch {
+        return true;
+    }
+};
 
 let io = null;
 const onlineUserSockets = new Map(); // userId -> Set<socketId>
@@ -132,15 +156,15 @@ const initSocket = (server, app) => {
         });
 
         // Join conversation room
-        socket.on("join_conversation", (conversationId) => {
-            if (conversationId) {
+        socket.on("join_conversation", async (conversationId) => {
+            if (conversationId && await isSocketModuleAllowed(socket, "chat")) {
                 socket.join(`conv_${conversationId}`);
             }
         });
 
         // Join / leave ticket detail room for real-time replies & SLA alerts
-        socket.on("join_ticket", (ticketId) => {
-            if (ticketId) {
+        socket.on("join_ticket", async (ticketId) => {
+            if (ticketId && await isSocketModuleAllowed(socket, "tickets")) {
                 socket.join(`ticket_${ticketId}`);
             }
         });
@@ -161,6 +185,9 @@ const initSocket = (server, app) => {
         // Send message event
         socket.on("send_message", async (data, callback) => {
             try {
+                if (!(await isSocketModuleAllowed(socket, "chat"))) {
+                    throw new Error("Chat module is not enabled for your organization");
+                }
                 const senderId = socket.user?.id || data.senderId;
                 if (!senderId) throw new Error("Unauthorized sender");
 
@@ -234,14 +261,18 @@ const initSocket = (server, app) => {
         });
 
         // ─── Meeting & Whiteboard Realtime Signaling ───────────
-        socket.on("join_lobby", ({ roomCode }) => {
-            if (roomCode) {
+        socket.on("join_lobby", async ({ roomCode }) => {
+            if (roomCode && await isSocketModuleAllowed(socket, "meetings", roomCode)) {
                 socket.join(`lobby_${roomCode}`);
             }
         });
 
-        socket.on("join_meeting_room", ({ roomCode, participant, mediaState }) => {
+        socket.on("join_meeting_room", async ({ roomCode, participant, mediaState }) => {
             if (roomCode) {
+                if (!(await isSocketModuleAllowed(socket, "meetings", roomCode))) {
+                    socket.emit("meeting_error", { message: "Video meetings are not enabled for this organization." });
+                    return;
+                }
                 const roomKey = `meeting_${roomCode}`;
                 socket.leave(`lobby_${roomCode}`);
 

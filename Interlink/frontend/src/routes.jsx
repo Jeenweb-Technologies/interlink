@@ -1,10 +1,8 @@
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, Navigate } from "react-router-dom";
 
 import Login from "./pages/Login";
-import RegisterOrg from "./pages/RegisterOrg";
 import DeviceRegistration from "./pages/DeviceRegistration";
 import PendingApproval from "./pages/PendingApproval";
-import OrgPendingApproval from "./pages/OrgPendingApproval";
 import DeveloperPanel from "./pages/admin/DeveloperPanel";
 
 import UserHome from "./pages/user/UserHome";
@@ -79,6 +77,8 @@ import PeerFeedbackPage from "./pages/performance/PeerFeedbackPage";
 import SkillsProfilePage from "./pages/performance/SkillsProfilePage";
 import DevelopmentPlanPage from "./pages/performance/DevelopmentPlanPage";
 import PerformanceReportsPage from "./pages/performance/PerformanceReportsPage";
+import AnalyticsDashboardPage from "./pages/analytics/AnalyticsDashboardPage";
+import ScheduledReportsPage from "./pages/analytics/ScheduledReportsPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
 
@@ -92,12 +92,12 @@ export default function AppRoutes() {
 
             <Route
                 path="/register"
-                element={<RegisterOrg />}
+                element={<Navigate to="/" replace />}
             />
 
             <Route
                 path="/register-org"
-                element={<RegisterOrg />}
+                element={<Navigate to="/" replace />}
             />
 
             <Route
@@ -112,7 +112,7 @@ export default function AppRoutes() {
 
             <Route
                 path="/org-pending"
-                element={<OrgPendingApproval />}
+                element={<Navigate to="/" replace />}
             />
 
             {/* Standalone Guest & Fullscreen Meeting Routes */}
@@ -133,7 +133,7 @@ export default function AppRoutes() {
                         element={<UserHome />}
                     />
                     
-                    <Route element={<ProtectedRoute requiredMaster="meetings" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="meetings" requiredMaster="meetings" requiredAction="read" />}>
                         <Route
                             path="/meetings"
                             element={<MeetingsPage />}
@@ -144,14 +144,14 @@ export default function AppRoutes() {
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="tasks" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="tasks" requiredMaster="tasks" requiredAction="read" />}>
                         <Route
                             path="/tasks"
                             element={<TasksPage />}
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="tickets" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="tickets" requiredMaster="tickets" requiredAction="read" />}>
                         <Route path="/tickets" element={<TicketsInboxPage />} />
                         <Route path="/tickets/new" element={<CreateTicketPage />} />
                         <Route path="/tickets/settings" element={<TicketSettingsPage />} />
@@ -159,14 +159,14 @@ export default function AppRoutes() {
                         <Route path="/tickets/:id" element={<TicketDetailPage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="chat" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="chat" requiredMaster="chat" requiredAction="read" />}>
                         <Route
                             path="/chat"
                             element={<ChatPage />}
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="projects" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="projects" requiredMaster="projects" requiredAction="read" />}>
                         <Route
                             path="/projects"
                             element={<ProjectsPortfolioPage />}
@@ -177,14 +177,14 @@ export default function AppRoutes() {
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="notes" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="notes" requiredMaster="notes" requiredAction="read" />}>
                         <Route
                             path="/notes"
                             element={<NotesPage />}
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="knowledge_base" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="knowledge_base" requiredMaster="knowledge_base" requiredAction="read" />}>
                         <Route path="/knowledge" element={<KnowledgeHomePage />} />
                         <Route path="/knowledge/browse" element={<KnowledgeBrowserPage />} />
                         <Route path="/knowledge/categories/:slug" element={<KnowledgeBrowserPage />} />
@@ -194,7 +194,7 @@ export default function AppRoutes() {
                         <Route path="/knowledge/reviews" element={<ReviewQueuePage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="documents" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="documents" requiredMaster="documents" requiredAction="read" />}>
                         <Route path="/documents" element={<DocumentCenterPage />} />
                         <Route path="/documents/access-requests" element={<AccessRequestsPage />} />
                         <Route path="/documents/approvals" element={<DocumentApprovalsPage />} />
@@ -206,55 +206,55 @@ export default function AppRoutes() {
                         <Route path="/documents/:id" element={<DocumentDetailPage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="document_audit" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="documents" requiredMaster="document_audit" requiredAction="read" />}>
                         <Route path="/documents/audit" element={<DocumentAuditCenterPage />} />
                         <Route path="/documents/security/dlp" element={<DlpSecurityAlertsPage />} />
                         <Route path="/documents/reports" element={<DocumentReportsPage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="attendance" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="attendance" requiredMaster="attendance" requiredAction="read" />}>
                         <Route
                             path="/attendance"
                             element={<AttendancePage />}
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="timesheets" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="timesheets" requiredMaster="timesheets" requiredAction="read" />}>
                         <Route
                             path="/timesheets"
                             element={<TimesheetsPage />}
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="expenses" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="expenses" requiredMaster="expenses" requiredAction="read" />}>
                         <Route path="/expenses" element={<MyExpensesPage />} />
                         <Route path="/expenses/reimbursements" element={<ReimbursementStatusPage />} />
                         <Route path="/expenses/:id" element={<ExpenseDetailPage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="expenses" requiredAction="write" />}>
+                    <Route element={<ProtectedRoute allowedModule="expenses" requiredMaster="expenses" requiredAction="write" />}>
                         <Route path="/expenses/new" element={<ExpenseClaimFormPage />} />
                         <Route path="/expenses/:id/edit" element={<ExpenseClaimFormPage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="expense_approvals" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="expenses" requiredMaster="expense_approvals" requiredAction="read" />}>
                         <Route path="/expenses/approvals" element={<ApprovalQueuePage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="expense_finance" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="expenses" requiredMaster="expense_finance" requiredAction="read" />}>
                         <Route path="/expenses/finance" element={<FinanceReviewPage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="expense_settings" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="expenses" requiredMaster="expense_settings" requiredAction="read" />}>
                         <Route path="/expenses/settings" element={<AllowanceSettingsPage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMasters={["expense_reports", "expense_finance"]} requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="expenses" requiredMasters={["expense_reports", "expense_finance"]} requiredAction="read" />}>
                         <Route path="/expenses/reports" element={<ExpenseReportsPage />} />
                     </Route>
 
                     {/* Employee Performance Management (PERF-01 to PERF-10) */}
-                    <Route element={<ProtectedRoute requiredMaster="performance" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="performance" requiredMaster="performance" requiredAction="read" />}>
                         <Route path="/performance" element={<PerformanceDashboardPage />} />
                         <Route path="/performance/goals" element={<GoalsOkrsPage />} />
                         <Route path="/performance/kpis" element={<KpiLibraryPage />} />
@@ -267,60 +267,102 @@ export default function AppRoutes() {
                         <Route path="/performance/development-plan/:userId" element={<DevelopmentPlanPage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="performance_reviews" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="performance" requiredMaster="performance_reviews" requiredAction="read" />}>
                         <Route path="/performance/manager-review" element={<ManagerReviewPage />} />
                         <Route path="/performance/manager-review/:reviewId" element={<ManagerReviewPage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="performance_admin" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="performance" requiredMaster="performance_admin" requiredAction="read" />}>
                         <Route path="/performance/cycles" element={<ReviewCycleSetupPage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute requiredMaster="performance_reports" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedModule="performance" requiredMaster="performance_reports" requiredAction="read" />}>
                         <Route path="/performance/reports" element={<PerformanceReportsPage />} />
                     </Route>
 
-                    {/* Workflow & Approval Management (WF-01 to WF-06) */}
-                    <Route path="/workflows/inbox" element={<WorkflowInboxPage />} />
-                    <Route path="/workflows/requests/:id" element={<WorkflowRequestDetailPage />} />
-                    <Route path="/workflows/delegations" element={<WorkflowDelegationsPage />} />
+                    {/* Reporting & Analytics (Dedicated Screen Per Report) */}
+                    <Route element={<ProtectedRoute allowedModule="analytics" requiredMaster="analytics_reports" requiredAction="read" />}>
+                        <Route path="/analytics" element={<AnalyticsDashboardPage key="work-alias" dashboardKey="work" />} />
+                        <Route path="/reports/work" element={<AnalyticsDashboardPage key="work" dashboardKey="work" />} />
 
-                    <Route element={<ProtectedRoute allowedRole="admin" />}>
-                        <Route path="/workflows/templates" element={<WorkflowTemplatesPage />} />
-                        <Route path="/workflows/designer" element={<WorkflowDesignerPage />} />
-                        <Route path="/workflows/designer/:id" element={<WorkflowDesignerPage />} />
-                        <Route path="/workflows/reports" element={<WorkflowReportsPage />} />
+                        <Route element={<ProtectedRoute allowedModule="projects" requiredMaster="projects" requiredAction="read" />}>
+                            <Route path="/reports/projects" element={<AnalyticsDashboardPage key="projects" dashboardKey="projects" />} />
+                        </Route>
+                        <Route element={<ProtectedRoute allowedModule="tasks" requiredMaster="tasks" requiredAction="read" />}>
+                            <Route path="/reports/tasks" element={<AnalyticsDashboardPage key="tasks" dashboardKey="tasks" />} />
+                        </Route>
+                        <Route element={<ProtectedRoute allowedModule="tickets" requiredMaster="tickets" requiredAction="read" />}>
+                            <Route path="/reports/tickets" element={<AnalyticsDashboardPage key="tickets" dashboardKey="tickets" />} />
+                        </Route>
+                        <Route element={<ProtectedRoute allowedModule="documents" requiredMasters={["documents", "document_audit"]} requiredAction="read" />}>
+                            <Route path="/reports/documents" element={<AnalyticsDashboardPage key="documents" dashboardKey="documents" />} />
+                        </Route>
+                        <Route element={<ProtectedRoute requiredMasters={["attendance", "timesheets"]} requiredAction="read" />}>
+                            <Route path="/reports/time" element={<AnalyticsDashboardPage key="time" dashboardKey="time" />} />
+                        </Route>
+                        <Route element={<ProtectedRoute allowedModule="expenses" requiredMasters={["expenses", "expense_reports", "expense_finance", "expense_approvals"]} requiredAction="read" />}>
+                            <Route path="/reports/expenses" element={<AnalyticsDashboardPage key="expenses" dashboardKey="expenses" />} />
+                        </Route>
+                        <Route element={<ProtectedRoute allowedModule="performance" requiredMasters={["performance", "performance_reports", "performance_reviews", "performance_admin"]} requiredAction="read" />}>
+                            <Route path="/reports/performance" element={<AnalyticsDashboardPage key="performance" dashboardKey="performance" />} />
+                        </Route>
+                    </Route>
+                    <Route element={<ProtectedRoute allowedModule="analytics" requiredMaster="scheduled_reports" requiredAction="read" />}>
+                        <Route path="/reports/schedules" element={<ScheduledReportsPage />} />
+                        <Route path="/analytics/schedules" element={<ScheduledReportsPage />} />
                     </Route>
 
-                    <Route
-                        path="/calendar"
-                        element={<CalendarPage />}
-                    />
+                    {/* Workflow & Approval Management (WF-01 to WF-06) */}
+                    <Route element={<ProtectedRoute allowedModule="workflows" />}>
+                        <Route path="/workflows/inbox" element={<WorkflowInboxPage />} />
+                        <Route path="/workflows/requests/:id" element={<WorkflowRequestDetailPage />} />
+                        <Route path="/workflows/delegations" element={<WorkflowDelegationsPage />} />
 
-                    <Route
-                        path="/reminders"
-                        element={<ReminderCenterPage />}
-                    />
+                        <Route element={<ProtectedRoute allowedRole="admin" />}>
+                            <Route path="/workflows/templates" element={<WorkflowTemplatesPage />} />
+                            <Route path="/workflows/designer" element={<WorkflowDesignerPage />} />
+                            <Route path="/workflows/designer/:id" element={<WorkflowDesignerPage />} />
+                            <Route path="/workflows/reports" element={<WorkflowReportsPage />} />
+                        </Route>
+                    </Route>
 
-                    <Route
-                        path="/announcements"
-                        element={<AnnouncementsPage />}
-                    />
+                    <Route element={<ProtectedRoute allowedModule="calendar" />}>
+                        <Route
+                            path="/calendar"
+                            element={<CalendarPage />}
+                        />
+                    </Route>
 
-                    <Route
-                        path="/polls"
-                        element={<PollsSurveysPage />}
-                    />
+                    <Route element={<ProtectedRoute allowedModule="reminders" />}>
+                        <Route
+                            path="/reminders"
+                            element={<ReminderCenterPage />}
+                        />
+                    </Route>
 
-                    <Route
-                        path="/polls/create"
-                        element={<CreatePollPage />}
-                    />
+                    <Route element={<ProtectedRoute allowedModule="announcements" />}>
+                        <Route
+                            path="/announcements"
+                            element={<AnnouncementsPage />}
+                        />
+                    </Route>
 
-                    <Route
-                        path="/polls/edit/:id"
-                        element={<CreatePollPage />}
-                    />
+                    <Route element={<ProtectedRoute allowedModule="polls" />}>
+                        <Route
+                            path="/polls"
+                            element={<PollsSurveysPage />}
+                        />
+
+                        <Route
+                            path="/polls/create"
+                            element={<CreatePollPage />}
+                        />
+
+                        <Route
+                            path="/polls/edit/:id"
+                            element={<CreatePollPage />}
+                        />
+                    </Route>
 
                     <Route
                         path="/profile"
@@ -346,7 +388,7 @@ export default function AppRoutes() {
                             element={<DepartmentMaster />}
                         />
                     </Route>
-                    <Route element={<ProtectedRoute allowedRole="admin" requiredMaster="chat_settings_master" requiredAction="read" />}>
+                    <Route element={<ProtectedRoute allowedRole="admin" allowedModule="chat" requiredMaster="chat_settings_master" requiredAction="read" />}>
                         <Route
                             path="/admin/chat-settings"
                             element={<ChatSettingsMaster />}

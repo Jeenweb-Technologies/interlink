@@ -8,12 +8,12 @@ import {
     listReviewTemplates,
     createReviewTemplate,
     getPerformancePolicy,
-    updatePerformancePolicy,
-    runRetentionSweep
+    updatePerformancePolicy
 } from "../../api/performanceApi";
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
 import StateContainer from "../../components/performance/StateContainer";
 import AnonymityBadge from "../../components/performance/AnonymityBadge";
+import { CYCLE_STATUS_LABELS, formatLabel } from "../../components/performance/perfLabels";
 import { Plus, Play, Send, Shield, FileText, CalendarRange, Trash2 } from "lucide-react";
 
 export default function ReviewCycleSetupPage() {
@@ -152,15 +152,6 @@ export default function ReviewCycleSetupPage() {
         }
     };
 
-    const handleRunRetentionSweep = async () => {
-        try {
-            const res = await runRetentionSweep();
-            toast.success(res.data?.message || "Retention sweep completed.");
-        } catch (err) {
-            toast.error(err.response?.data?.message || "Retention sweep failed.");
-        }
-    };
-
     return (
         <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
             <div className="max-w-7xl mx-auto">
@@ -233,7 +224,7 @@ export default function ReviewCycleSetupPage() {
                                                     {c.cycle_type}
                                                 </span>
                                                 <span className="px-2 py-0.5 rounded bg-sky-50 text-[#2878C7] text-[10px] font-bold">
-                                                    {c.status}
+                                                    {formatLabel(CYCLE_STATUS_LABELS, c.status)}
                                                 </span>
                                                 <AnonymityBadge mode={c.anonymity_mode} minThreshold={c.min_anonymous_responses} />
                                             </div>
@@ -253,7 +244,7 @@ export default function ReviewCycleSetupPage() {
                                                     <Play className="w-3.5 h-3.5" /> Launch Cycle
                                                 </button>
                                             )}
-                                            {["ACTIVE", "CALIBRATION"].includes(c.status) && (
+                                            {c.status === "ACTIVE" && (
                                                 <button
                                                     onClick={() => handleReleaseCycle(c)}
                                                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
@@ -294,35 +285,26 @@ export default function ReviewCycleSetupPage() {
 
                     {activeTab === "POLICY" && policy && (
                         <form onSubmit={handleSavePolicy} className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-5 max-w-3xl">
-                            <div className="flex items-center justify-between">
-                                <div>
-                                    <h2 className="text-base font-bold text-[#17212F]">Retention, Anonymity & Employee Access Policy</h2>
-                                    <p className="text-xs text-[#5B6573]">Changes are logged to the immutable system audit trail.</p>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={handleRunRetentionSweep}
-                                    className="px-3 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-semibold text-[#17365D] hover:bg-slate-50 cursor-pointer"
-                                >
-                                    Run Retention Sweep Now
-                                </button>
+                            <div>
+                                <h2 className="text-base font-bold text-[#17212F]">Retention, Anonymity & Employee Access Policy</h2>
+                                <p className="text-xs text-[#5B6573]">Configure how long review records are retained and when employees can access feedback and results.</p>
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
-                                    <label className="block text-xs font-semibold mb-1">Default Peer Anonymity Mode</label>
+                                    <label className="block text-xs font-semibold mb-1">Default Peer Feedback Privacy</label>
                                     <select
                                         value={policy.default_anonymity_mode}
                                         onChange={(e) => setPolicy({ ...policy, default_anonymity_mode: e.target.value })}
                                         className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                                     >
-                                        <option value="ANONYMOUS_TO_SUBJECT">Anonymous to Subject (Manager Visible)</option>
-                                        <option value="DOUBLE_BLIND_AGGREGATE">Double-Blind (HR Only)</option>
-                                        <option value="NAMED">Named Attribution</option>
+                                        <option value="ANONYMOUS_TO_SUBJECT">Anonymous (Hidden from colleague, visible to manager)</option>
+                                        <option value="DOUBLE_BLIND_AGGREGATE">Strictly Confidential (Hidden from colleague & manager)</option>
+                                        <option value="NAMED">Named (Show reviewer name)</option>
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold mb-1">Min Anonymous Responses Threshold</label>
+                                    <label className="block text-xs font-semibold mb-1">Minimum Anonymous Replies Before Sharing</label>
                                     <input
                                         type="number"
                                         min="1"
@@ -333,19 +315,19 @@ export default function ReviewCycleSetupPage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold mb-1">Default Disclosure Timing</label>
+                                    <label className="block text-xs font-semibold mb-1">When Are Peer Comments Shared?</label>
                                     <select
                                         value={policy.default_disclosure_timing}
                                         onChange={(e) => setPolicy({ ...policy, default_disclosure_timing: e.target.value })}
                                         className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                                     >
-                                        <option value="ON_MANAGER_RELEASE">On Manager / Cycle Release</option>
-                                        <option value="AFTER_CYCLE_LOCK">After Calibration & Lock</option>
-                                        <option value="IMMEDIATE_ON_SUBMIT">Immediate on Submit</option>
+                                        <option value="ON_MANAGER_RELEASE">When manager publishes review</option>
+                                        <option value="AFTER_CYCLE_LOCK">After review cycle closes</option>
+                                        <option value="IMMEDIATE_ON_SUBMIT">Right after peer submits</option>
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold mb-1">Retention Period (Months)</label>
+                                    <label className="block text-xs font-semibold mb-1">Keep Review Records For (Months)</label>
                                     <input
                                         type="number"
                                         min="1"
@@ -356,15 +338,15 @@ export default function ReviewCycleSetupPage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold mb-1">Post-Retention Action</label>
+                                    <label className="block text-xs font-semibold mb-1">After Retention Period Ends</label>
                                     <select
                                         value={policy.post_retention_action}
                                         onChange={(e) => setPolicy({ ...policy, post_retention_action: e.target.value })}
                                         className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                                     >
-                                        <option value="ARCHIVE_READONLY">Archive Read-Only</option>
-                                        <option value="ANONYMIZE_COMMENTS">Anonymize Free-Text Comments</option>
-                                        <option value="PURGE_SENSITIVE_NOTES">Purge Private & HR Notes</option>
+                                        <option value="ARCHIVE_READONLY">Keep as read-only archive</option>
+                                        <option value="ANONYMIZE_COMMENTS">Remove names & comments</option>
+                                        <option value="PURGE_SENSITIVE_NOTES">Delete private manager notes</option>
                                     </select>
                                 </div>
                                 <div>
@@ -386,15 +368,7 @@ export default function ReviewCycleSetupPage() {
                                         checked={Boolean(policy.allow_employee_export)}
                                         onChange={(e) => setPolicy({ ...policy, allow_employee_export: e.target.checked })}
                                     />
-                                    Allow employees to export their released appraisal summary
-                                </label>
-                                <label className="flex items-center gap-2 text-xs font-semibold text-[#17212F]">
-                                    <input
-                                        type="checkbox"
-                                        checked={Boolean(policy.require_employee_acknowledgement)}
-                                        onChange={(e) => setPolicy({ ...policy, require_employee_acknowledgement: e.target.checked })}
-                                    />
-                                    Require formal employee acknowledgement sign-off after release
+                                    Allow employees to view/export their released appraisal summary
                                 </label>
                             </div>
 

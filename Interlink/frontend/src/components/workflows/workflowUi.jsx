@@ -6,7 +6,12 @@ import {
     SearchX,
     CheckCircle2
 } from "lucide-react";
-import { PROCESS_TYPE_META, STATUS_BADGE_MAP } from "./workflowTokens";
+import {
+    PROCESS_TYPE_META,
+    STATUS_BADGE_MAP,
+    STATUS_LABEL_MAP,
+    isWorkflowAdminUser
+} from "./workflowTokens";
 
 export function ProcessBadge({ processType }) {
     const meta = PROCESS_TYPE_META[processType] || {
@@ -22,9 +27,10 @@ export function ProcessBadge({ processType }) {
 
 export function WorkflowStatusBadge({ status }) {
     const cls = STATUS_BADGE_MAP[status] || "bg-slate-100 text-[#5B6573] border-[#E2E8F0]";
+    const label = STATUS_LABEL_MAP[status] || String(status || "PENDING").replace(/_/g, " ");
     return (
         <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${cls}`}>
-            {String(status || "PENDING").replace(/_/g, " ")}
+            {label}
         </span>
     );
 }
@@ -178,26 +184,26 @@ export function WorkflowSuccessBanner({ message, onDismiss }) {
     );
 }
 
-export function WorkflowNavHeader({ screenId, title, subtitle, activePath, onNavigate, rightSlot = null }) {
+export function WorkflowNavHeader({ title, subtitle, activePath, onNavigate, rightSlot = null }) {
+    const isAdmin = isWorkflowAdminUser();
     const tabs = [
-        { label: "Approval Inbox", path: "/workflows/inbox" },
-        { label: "Templates", path: "/workflows/templates" },
-        { label: "Designer", path: "/workflows/designer" },
-        { label: "Delegations", path: "/workflows/delegations" },
-        { label: "History & Reports", path: "/workflows/reports" }
+        { label: "Approvals", path: "/workflows/inbox" },
+        { label: "Out-of-Office Backup", path: "/workflows/delegations" },
+        ...(isAdmin
+            ? [
+                  { label: "Templates", path: "/workflows/templates" },
+                  { label: "Rule Builder", path: "/workflows/designer" },
+                  { label: "History & Reports", path: "/workflows/reports" }
+              ]
+            : [])
     ];
 
     return (
         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 sm:p-5 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#17365D] text-white">
-                            {screenId}
-                        </span>
-                        <h1 className="text-lg font-bold text-[#17212F]">{title}</h1>
-                    </div>
-                    <p className="text-xs text-[#5B6573]">{subtitle}</p>
+                    <h1 className="text-lg font-bold text-[#17212F]">{title}</h1>
+                    {subtitle && <p className="text-xs text-[#5B6573]">{subtitle}</p>}
                 </div>
                 {rightSlot && <div className="flex items-center gap-2 flex-wrap">{rightSlot}</div>}
             </div>

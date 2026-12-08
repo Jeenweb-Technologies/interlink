@@ -1,9 +1,6 @@
 const db = require("../config/db.js");
 const { safeJsonParse } = require("../models/performanceModel.js");
 
-/**
- * Resolve user's permission map for performance masters.
- */
 const getPerformancePermissions = async (req) => {
     const role = String(req.user?.role || "").toLowerCase();
     const isAdmin = ["admin", "super admin", "super_admin", "developer"].includes(role);
@@ -48,9 +45,6 @@ const getPerformancePermissions = async (req) => {
     return base;
 };
 
-/**
- * Get IDs of users who directly report to `managerUserId` or belong to departments headed by `managerUserId`.
- */
 const getManagedUserIds = async (managerUserId, organizationId, companyId) => {
     const [rows] = await db.execute(
         `SELECT DISTINCT u.id
@@ -82,10 +76,9 @@ const isDirectOrDeptManager = async (managerUserId, targetUserId, organizationId
 };
 
 /**
- * Redact sensitive review fields strictly based on the viewer's relationship and role.
- * - Employees never see private_manager_notes or hr_confidential_notes.
- * - Employees do not see manager_ratings_json, manager_summary, or calibrated_score until released_to_employee = 1.
- * - Managers do not see hr_confidential_notes unless they hold performance_admin / admin role.
+ * Redact sensitive review fields strictly based on the viewer's role:
+ * - Employees never see private_manager_notes.
+ * - Employees do not see manager_ratings_json, manager_summary, or calculated_score until released_to_employee = 1.
  */
 const redactReviewForViewer = (reviewRow, viewerContext) => {
     if (!reviewRow) return null;
@@ -117,9 +110,6 @@ const redactReviewForViewer = (reviewRow, viewerContext) => {
         self_submitted_at: reviewRow.self_submitted_at || null,
         released_to_employee: isReleased,
         released_at: reviewRow.released_at || null,
-        acknowledged_at: reviewRow.acknowledged_at || null,
-        employee_acknowledgement_comment: reviewRow.employee_acknowledgement_comment || "",
-        legal_hold: Boolean(reviewRow.legal_hold),
         retained_until: reviewRow.retained_until || null,
         created_at: reviewRow.created_at,
         updated_at: reviewRow.updated_at
@@ -129,22 +119,16 @@ const redactReviewForViewer = (reviewRow, viewerContext) => {
         dto.manager_ratings_json = safeJsonParse(reviewRow.manager_ratings_json, {});
         dto.manager_summary = reviewRow.manager_summary || "";
         dto.calculated_score = reviewRow.calculated_score !== null ? Number(reviewRow.calculated_score) : null;
-        dto.calibrated_score = reviewRow.calibrated_score !== null ? Number(reviewRow.calibrated_score) : null;
         dto.final_rating_label = reviewRow.final_rating_label || null;
     } else {
         dto.manager_ratings_json = null;
         dto.manager_summary = null;
         dto.calculated_score = null;
-        dto.calibrated_score = null;
         dto.final_rating_label = null;
     }
 
     if (isHrAdmin || isAssignedManager) {
         dto.private_manager_notes = reviewRow.private_manager_notes || "";
-    }
-
-    if (isHrAdmin) {
-        dto.hr_confidential_notes = reviewRow.hr_confidential_notes || "";
     }
 
     return dto;
@@ -165,7 +149,6 @@ const redactPeerFeedbackList = ({
     const visibleEntries = [];
     let withheldCount = 0;
 
-    // Count anonymous 360 entries per subject+cycle to enforce minimum response threshold
     const anonCount = entries.filter(
         (e) =>
             e.feedback_type === "PEER_360" &&
@@ -183,7 +166,6 @@ const redactPeerFeedbackList = ({
             continue;
         }
 
-        // Enforce disclosure timing for subject
         if (isSubject && !isHrAdmin && !isAuthor && entry.feedback_type === "PEER_360") {
             const timing = entry.disclosure_timing || "ON_MANAGER_RELEASE";
             if (timing === "ON_MANAGER_RELEASE" && !reviewReleased && !entry.is_disclosed_to_subject) {

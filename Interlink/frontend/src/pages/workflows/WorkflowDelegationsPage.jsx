@@ -81,19 +81,21 @@ export default function WorkflowDelegationsPage() {
     const handleCreateDelegation = async (e) => {
         e.preventDefault();
         if (!delForm.delegatee_id || !delForm.start_at || !delForm.end_at) {
-            return toast.error("Select a delegatee and active date window.");
+            return toast.error("Select a backup colleague and date range.");
         }
         try {
             await createWorkflowDelegation({
                 ...delForm,
-                delegatee_id: Number(delForm.delegatee_id)
+                delegatee_id: Number(delForm.delegatee_id),
+                start_at: `${delForm.start_at}T00:00:00`,
+                end_at: `${delForm.end_at}T23:59:59`
             });
-            setSuccessMsg("Delegation rule activated.");
-            toast.success("Delegation saved.");
+            setSuccessMsg("Out-of-office backup saved.");
+            toast.success("Out-of-office backup saved.");
             setDelForm({ delegatee_id: "", start_at: "", end_at: "", reason: "" });
             loadData();
         } catch (err) {
-            toast.error(err.response?.data?.message || "Failed to save delegation.");
+            toast.error(err.response?.data?.message || "Failed to save backup.");
         }
     };
 
@@ -134,26 +136,29 @@ export default function WorkflowDelegationsPage() {
     return (
         <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 space-y-4" data-screen-id="WF-05">
             <WorkflowNavHeader
-                screenId="WF-05"
-                title="Delegation Settings & Approval Limits"
-                subtitle="Configure out-of-office approval backups and monetary/quantity authority limits."
+                title={canManageLimits ? "Out-of-Office Backup & Approval Limits" : "Out-of-Office Backup"}
+                subtitle={
+                    canManageLimits
+                        ? "Set temporary approval backups while away and configure spending or hour limits."
+                        : "Temporarily route your pending approvals to a colleague while you are away."
+                }
                 activePath="/workflows/delegations"
                 onNavigate={navigate}
             />
 
             <WorkflowSuccessBanner message={successMsg} onDismiss={() => setSuccessMsg("")} />
 
-            <div className="flex items-center gap-2">
-                <button
-                    type="button"
-                    onClick={() => setActiveTab("delegations")}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
-                        activeTab === "delegations" ? "bg-[#17365D] text-white" : "bg-white border border-[#E2E8F0] text-[#5B6573]"
-                    }`}
-                >
-                    Out-of-Office Delegations
-                </button>
-                {canManageLimits && (
+            {canManageLimits && (
+                <div className="flex items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab("delegations")}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                            activeTab === "delegations" ? "bg-[#17365D] text-white" : "bg-white border border-[#E2E8F0] text-[#5B6573]"
+                        }`}
+                    >
+                        Out-of-Office Backup
+                    </button>
                     <button
                         type="button"
                         onClick={() => setActiveTab("limits")}
@@ -161,10 +166,10 @@ export default function WorkflowDelegationsPage() {
                             activeTab === "limits" ? "bg-[#17365D] text-white" : "bg-white border border-[#E2E8F0] text-[#5B6573]"
                         }`}
                     >
-                        Authority Approval Limits
+                        Approval Limits
                     </button>
-                )}
-            </div>
+                </div>
+            )}
 
             {loading ? (
                 <WorkflowLoadingSkeleton count={3} />
@@ -175,18 +180,18 @@ export default function WorkflowDelegationsPage() {
                     <form onSubmit={handleCreateDelegation} className="bg-white rounded-2xl border border-[#E2E8F0] p-5 space-y-3 h-fit">
                         <div className="flex items-center gap-2">
                             <UserCheck className="w-4 h-4 text-[#2878C7]" />
-                            <h2 className="text-sm font-bold text-[#17212F]">Add Delegation</h2>
+                            <h2 className="text-sm font-bold text-[#17212F]">Set Out-of-Office Backup</h2>
                         </div>
                         <div className="space-y-3 text-xs">
                             <div>
-                                <label className="block font-bold text-[#5B6573] mb-1">Delegate To</label>
+                                <label className="block font-bold text-[#5B6573] mb-1">Who should cover for you?</label>
                                 <select
                                     value={delForm.delegatee_id}
                                     onChange={(e) => setDelForm({ ...delForm, delegatee_id: e.target.value })}
                                     className="w-full rounded-xl border border-[#E2E8F0] p-2.5"
                                     required
                                 >
-                                    <option value="">Select colleague...</option>
+                                    <option value="">Select a colleague...</option>
                                     {meta.users.map((u) => (
                                         <option key={u.id} value={u.id}>{u.name} ({u.designation || u.email})</option>
                                     ))}
@@ -194,9 +199,9 @@ export default function WorkflowDelegationsPage() {
                             </div>
                             <div className="grid grid-cols-2 gap-2">
                                 <div>
-                                    <label className="block font-bold text-[#5B6573] mb-1">Start Date/Time</label>
+                                    <label className="block font-bold text-[#5B6573] mb-1">From Date</label>
                                     <input
-                                        type="datetime-local"
+                                        type="date"
                                         value={delForm.start_at}
                                         onChange={(e) => setDelForm({ ...delForm, start_at: e.target.value })}
                                         className="w-full rounded-xl border border-[#E2E8F0] p-2"
@@ -204,10 +209,11 @@ export default function WorkflowDelegationsPage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-bold text-[#5B6573] mb-1">End Date/Time</label>
+                                    <label className="block font-bold text-[#5B6573] mb-1">To Date</label>
                                     <input
-                                        type="datetime-local"
+                                        type="date"
                                         value={delForm.end_at}
+                                        min={delForm.start_at || undefined}
                                         onChange={(e) => setDelForm({ ...delForm, end_at: e.target.value })}
                                         className="w-full rounded-xl border border-[#E2E8F0] p-2"
                                         required
@@ -215,12 +221,12 @@ export default function WorkflowDelegationsPage() {
                                 </div>
                             </div>
                             <div>
-                                <label className="block font-bold text-[#5B6573] mb-1">Reason</label>
+                                <label className="block font-bold text-[#5B6573] mb-1">Note (Optional)</label>
                                 <input
                                     type="text"
                                     value={delForm.reason}
                                     onChange={(e) => setDelForm({ ...delForm, reason: e.target.value })}
-                                    placeholder="e.g., Annual leave coverage"
+                                    placeholder="e.g., On annual leave"
                                     className="w-full rounded-xl border border-[#E2E8F0] p-2.5"
                                 />
                             </div>
@@ -230,15 +236,15 @@ export default function WorkflowDelegationsPage() {
                             className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[#2878C7] hover:bg-[#17365D] text-white text-xs font-bold cursor-pointer"
                         >
                             <Plus className="w-3.5 h-3.5" />
-                            Save Delegation
+                            Save Backup
                         </button>
                     </form>
 
                     <div className="xl:col-span-2 space-y-3">
                         {delegations.length === 0 ? (
                             <WorkflowEmptyState
-                                title="No delegations configured"
-                                description="Set an out-of-office backup so approvals never stall while you are away."
+                                title="No active backups"
+                                description="Add a colleague above to automatically cover your approvals while you are away."
                                 icon={UserCheck}
                             />
                         ) : (
@@ -246,10 +252,10 @@ export default function WorkflowDelegationsPage() {
                                 <div key={del.id} className="bg-white rounded-2xl border border-[#E2E8F0] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div className="space-y-1.5">
                                         <div className="text-xs font-bold text-[#17212F]">
-                                            {del.delegator_name} → {del.delegatee_name}
+                                            {del.delegator_name} → covered by {del.delegatee_name}
                                         </div>
                                         <div className="text-xs text-[#5B6573]">
-                                            Window: {new Date(del.start_at).toLocaleString()} — {new Date(del.end_at).toLocaleString()}
+                                            Dates: {new Date(del.start_at).toLocaleDateString()} — {new Date(del.end_at).toLocaleDateString()}
                                         </div>
                                         {del.reason && <div className="text-[11px] text-[#5B6573]">Note: {del.reason}</div>}
                                     </div>

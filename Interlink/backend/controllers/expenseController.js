@@ -1,6 +1,9 @@
 const path = require("path");
 const db = require("../config/db.js");
-const { syncModuleSubmissionToWorkflow } = require("../services/workflowAdapters.js");
+const {
+    syncModuleSubmissionToWorkflow,
+    syncModuleDecisionToWorkflow
+} = require("../services/workflowAdapters.js");
 const {
     ensureCompanyExpenseDefaults,
     safeJsonParse,
@@ -838,6 +841,17 @@ exports.replyClarification = async (req, res) => {
             emitExpenseSocket(req, [clarStep.assigned_user_id], { type: "CLARIFICATION_REPLIED", claim_id: Number(id) });
         }
 
+        await syncModuleSubmissionToWorkflow({
+            organizationId,
+            companyId,
+            processType: "EXPENSE_CLAIM",
+            sourceEntityId: Number(id),
+            triggerEvent: "ON_RESUBMIT",
+            extraPayload: { comment: comment.trim() },
+            io: req.app?.get("io") || null,
+            deviceId: getDeviceId(req)
+        });
+
         const updated = await fetchFullClaimById(id);
         return res.status(200).json({ success: true, message: "Clarification reply submitted and claim re-queued.", claim: updated });
     } catch (err) {
@@ -877,6 +891,19 @@ exports.cancelOrDeleteClaim = async (req, res) => {
             companyId,
             actionType: "CANCELLED",
             comment: req.body?.comment || "Claim cancelled"
+        });
+
+        await syncModuleDecisionToWorkflow({
+            organizationId,
+            companyId,
+            processType: "EXPENSE_CLAIM",
+            sourceEntityId: Number(id),
+            actorId: req.user.id,
+            action: "CANCEL",
+            comment: req.body?.comment || "Claim cancelled",
+            finalOutcome: true,
+            io: req.app?.get("io") || null,
+            deviceId: getDeviceId(req)
         });
 
         return res.status(200).json({ success: true, message: "Expense claim cancelled." });
@@ -1036,6 +1063,19 @@ exports.approveClaimStep = async (req, res) => {
             metadata: { step_label: activeStep.step_label, next_status: nextClaimStatus }
         });
 
+        await syncModuleDecisionToWorkflow({
+            organizationId,
+            companyId,
+            processType: "EXPENSE_CLAIM",
+            sourceEntityId: Number(id),
+            actorId: req.user.id,
+            action: "APPROVE",
+            comment: comment ? comment.trim() : null,
+            finalOutcome: nextClaimStatus === "APPROVED",
+            io: req.app?.get("io") || null,
+            deviceId: getDeviceId(req)
+        });
+
         emitExpenseSocket(req, [claim.user_id, nextStep?.assigned_user_id], {
             type: "CLAIM_STEP_APPROVED",
             claim_id: Number(id),
@@ -1118,6 +1158,19 @@ exports.rejectClaimStep = async (req, res) => {
             comment: comment.trim()
         });
 
+        await syncModuleDecisionToWorkflow({
+            organizationId,
+            companyId,
+            processType: "EXPENSE_CLAIM",
+            sourceEntityId: Number(id),
+            actorId: req.user.id,
+            action: "REJECT",
+            comment: comment.trim(),
+            finalOutcome: true,
+            io: req.app?.get("io") || null,
+            deviceId: getDeviceId(req)
+        });
+
         emitExpenseSocket(req, [claim.user_id], { type: "CLAIM_REJECTED", claim_id: Number(id) });
         await notifyExpenseStakeholder({
             userId: claim.user_id,
@@ -1177,6 +1230,19 @@ exports.requestClarification = async (req, res) => {
             actionType: "CLARIFICATION_REQUESTED",
             stepOrder: activeStep?.step_order || null,
             comment: comment.trim()
+        });
+
+        await syncModuleDecisionToWorkflow({
+            organizationId,
+            companyId,
+            processType: "EXPENSE_CLAIM",
+            sourceEntityId: Number(id),
+            actorId: req.user.id,
+            action: "REQUEST_CHANGES",
+            comment: comment.trim(),
+            finalOutcome: false,
+            io: req.app?.get("io") || null,
+            deviceId: getDeviceId(req)
         });
 
         emitExpenseSocket(req, [claim.user_id], { type: "CLARIFICATION_REQUESTED", claim_id: Number(id) });
@@ -1329,6 +1395,19 @@ exports.financeVerifyAndApprove = async (req, res) => {
             stepOrder: financeStep?.step_order || null,
             comment: comment ? comment.trim() : "Finance audit passed and approved for reimbursement",
             metadata: { approved_base_amount: finalApprovedAmount }
+        });
+
+        await syncModuleDecisionToWorkflow({
+            organizationId,
+            companyId,
+            processType: "EXPENSE_CLAIM",
+            sourceEntityId: Number(id),
+            actorId: req.user.id,
+            action: "APPROVE",
+            comment: comment ? comment.trim() : "Finance audit passed and approved for reimbursement",
+            finalOutcome: true,
+            io: req.app?.get("io") || null,
+            deviceId: getDeviceId(req)
         });
 
         emitExpenseSocket(req, [claim.user_id], { type: "FINANCE_APPROVED", claim_id: Number(id) });

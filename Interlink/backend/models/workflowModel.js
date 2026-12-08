@@ -397,10 +397,15 @@ const SYSTEM_TEMPLATE_SEEDS = [
     }
 ];
 
+const seededTemplateScopes = new Set();
+
 /**
  * Seed system workflow templates idempotently for an organization & company.
  */
 const seedWorkflowTemplates = async (organizationId = 1, companyId = 1) => {
+    const scopeKey = `${organizationId}:${companyId}`;
+    if (seededTemplateScopes.has(scopeKey)) return;
+
     const conn = await db.getConnection();
     try {
         await conn.beginTransaction();
@@ -456,6 +461,7 @@ const seedWorkflowTemplates = async (organizationId = 1, companyId = 1) => {
         }
 
         await conn.commit();
+        seededTemplateScopes.add(scopeKey);
     } catch (err) {
         await conn.rollback();
         console.warn("[Workflow] Template seeding notice:", err.message);

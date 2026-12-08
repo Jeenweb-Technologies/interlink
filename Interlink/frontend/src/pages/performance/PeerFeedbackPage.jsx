@@ -5,12 +5,12 @@ import {
     createFeedbackRequest,
     submitFeedbackRequest,
     declineFeedbackRequest,
-    createContinuousFeedback,
     getFeedbackHistory,
     getPerformanceMeta,
     listReviewCycles
 } from "../../api/performanceApi";
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
+import HubSubTabs from "../../components/performance/HubSubTabs";
 import StateContainer from "../../components/performance/StateContainer";
 import AnonymityBadge from "../../components/performance/AnonymityBadge";
 import { Send, MessageSquarePlus, History, Inbox } from "lucide-react";
@@ -34,15 +34,6 @@ export default function PeerFeedbackPage() {
         cycle_id: "",
         relationship_type: "PEER",
         due_date: ""
-    });
-
-    const [contForm, setContForm] = useState({
-        subject_user_id: "",
-        feedback_type: "CONTINUOUS_PRAISE",
-        anonymity_mode: "NAMED",
-        visibility_scope: "SUBJECT_AND_MANAGER",
-        strengths: "",
-        growth_areas: ""
     });
 
     const loadAll = useCallback(async () => {
@@ -108,41 +99,28 @@ export default function PeerFeedbackPage() {
         }
     };
 
-    const handleContinuousSubmit = async (e) => {
-        e.preventDefault();
-        try {
-            await createContinuousFeedback(contForm);
-            toast.success("Feedback shared.");
-            setContForm({
-                subject_user_id: "",
-                feedback_type: "CONTINUOUS_PRAISE",
-                anonymity_mode: "NAMED",
-                visibility_scope: "SUBJECT_AND_MANAGER",
-                strengths: "",
-                growth_areas: ""
-            });
-            loadAll();
-        } catch (err) {
-            toast.error(err.response?.data?.message || "Failed to share feedback.");
-        }
-    };
-
     return (
         <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
             <div className="max-w-7xl mx-auto">
                 <PerformanceSubNav screenId="PERF-08" />
+                <HubSubTabs
+                    items={[
+                        { label: "My Self-Assessment", path: "/performance/self-assessment" },
+                        { label: "360° Peer Feedback", path: "/performance/feedback" }
+                    ]}
+                />
 
                 <div className="mb-5">
                     <h1 className="text-xl font-bold text-[#17212F]">Peer Feedback & 360° History</h1>
                     <p className="text-xs text-[#5B6573] mt-0.5">
-                        Give and request 360° feedback with transparent anonymity and minimum-threshold disclosure rules.
+                        Ask colleagues for 360° feedback or reply to requests—with clear privacy rules shown upfront.
                     </p>
                 </div>
 
                 <div className="flex flex-wrap gap-2 mb-5">
                     {[
                         { key: "INBOX", label: `Pending Requests (${requests.incoming.filter((r) => r.status === "PENDING").length})`, icon: Inbox },
-                        { key: "REQUEST", label: "Request / Give Feedback", icon: MessageSquarePlus },
+                        { key: "REQUEST", label: "Request 360° Feedback", icon: MessageSquarePlus },
                         { key: "HISTORY", label: "Feedback History", icon: History }
                     ].map((t) => {
                         const Icon = t.icon;
@@ -179,7 +157,7 @@ export default function PeerFeedbackPage() {
                                                 <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-bold">{r.status}</span>
                                             </div>
                                             <p className="text-xs text-[#5B6573]">
-                                                Relationship: {r.relationship_type} · Requested by {r.requester_name}
+                                                Relationship: {String(r.relationship_type || "PEER").replace(/_/g, " ")} · Requested by {r.requester_name}
                                                 {r.cycle_name ? ` · Cycle: ${r.cycle_name}` : ""}
                                                 {r.due_date ? ` · Due: ${String(r.due_date).slice(0, 10)}` : ""}
                                             </p>
@@ -207,9 +185,9 @@ export default function PeerFeedbackPage() {
                     )}
 
                     {activeTab === "REQUEST" && (
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <div className="max-w-xl">
                             <form onSubmit={handleRequestFeedback} className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
-                                <h2 className="text-sm font-bold text-[#17212F]">Request 360° Peer Feedback for Yourself</h2>
+                                <h2 className="text-sm font-bold text-[#17212F]">Request 360° Peer Feedback</h2>
                                 <div>
                                     <label className="block text-xs font-semibold mb-1">Select Peer Reviewer *</label>
                                     <select
@@ -234,7 +212,7 @@ export default function PeerFeedbackPage() {
                                             onChange={(e) => setReqForm({ ...reqForm, cycle_id: e.target.value })}
                                             className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                                         >
-                                            <option value="">Ad-hoc 360°</option>
+                                            <option value="">Cycle-Independent</option>
                                             {cycles.map((c) => (
                                                 <option key={c.id} value={c.id}>{c.name}</option>
                                             ))}
@@ -264,78 +242,6 @@ export default function PeerFeedbackPage() {
                                 </div>
                                 <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer">
                                     <Send className="w-3.5 h-3.5" /> Send Request
-                                </button>
-                            </form>
-
-                            <form onSubmit={handleContinuousSubmit} className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
-                                <h2 className="text-sm font-bold text-[#17212F]">Share Continuous Praise or Coaching</h2>
-                                <div className="grid grid-cols-2 gap-3">
-                                    <div>
-                                        <label className="block text-xs font-semibold mb-1">Recipient *</label>
-                                        <select
-                                            required
-                                            value={contForm.subject_user_id}
-                                            onChange={(e) => setContForm({ ...contForm, subject_user_id: e.target.value })}
-                                            className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                        >
-                                            <option value="">Choose colleague...</option>
-                                            {(meta?.users || [])
-                                                .filter((u) => Number(u.id) !== Number(meta?.currentUserId))
-                                                .map((u) => (
-                                                    <option key={u.id} value={u.id}>{u.name}</option>
-                                                ))}
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-semibold mb-1">Feedback Type</label>
-                                        <select
-                                            value={contForm.feedback_type}
-                                            onChange={(e) => setContForm({ ...contForm, feedback_type: e.target.value })}
-                                            className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                        >
-                                            <option value="CONTINUOUS_PRAISE">Praise / Kudos</option>
-                                            <option value="CONTINUOUS_COACHING">Constructive Coaching</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-semibold mb-1">Attribution</label>
-                                        <select
-                                            value={contForm.anonymity_mode}
-                                            onChange={(e) => setContForm({ ...contForm, anonymity_mode: e.target.value })}
-                                            className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                        >
-                                            <option value="NAMED">Named</option>
-                                            <option value="ANONYMOUS_TO_SUBJECT">Anonymous to Recipient</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-semibold mb-1">Visibility</label>
-                                        <select
-                                            value={contForm.visibility_scope}
-                                            onChange={(e) => setContForm({ ...contForm, visibility_scope: e.target.value })}
-                                            className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                        >
-                                            <option value="SUBJECT_AND_MANAGER">Recipient & Manager</option>
-                                            <option value="MANAGER_ONLY">Manager Only</option>
-                                        </select>
-                                    </div>
-                                </div>
-                                <textarea
-                                    rows={2}
-                                    value={contForm.strengths}
-                                    onChange={(e) => setContForm({ ...contForm, strengths: e.target.value })}
-                                    placeholder="What went well / strengths observed..."
-                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                />
-                                <textarea
-                                    rows={2}
-                                    value={contForm.growth_areas}
-                                    onChange={(e) => setContForm({ ...contForm, growth_areas: e.target.value })}
-                                    placeholder="Suggestions or growth opportunities (optional)..."
-                                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                                />
-                                <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2878C7] text-white text-xs font-semibold cursor-pointer">
-                                    <Send className="w-3.5 h-3.5" /> Share Feedback
                                 </button>
                             </form>
                         </div>

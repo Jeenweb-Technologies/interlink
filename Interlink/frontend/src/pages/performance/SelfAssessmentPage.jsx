@@ -4,15 +4,16 @@ import toast from "react-hot-toast";
 import {
     listMyReviews,
     getReviewDetail,
-    saveSelfAssessment,
-    acknowledgeReview
+    saveSelfAssessment
 } from "../../api/performanceApi";
 import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
+import HubSubTabs from "../../components/performance/HubSubTabs";
 import StateContainer from "../../components/performance/StateContainer";
 import RatingScaleInput from "../../components/performance/RatingScaleInput";
 import GoalProgressSlider from "../../components/performance/GoalProgressSlider";
 import AnonymityBadge from "../../components/performance/AnonymityBadge";
-import { CheckCircle2, Save, Send, Award } from "lucide-react";
+import { REVIEW_STATUS_LABELS, formatLabel } from "../../components/performance/perfLabels";
+import { Save, Send, Award } from "lucide-react";
 
 export default function SelfAssessmentPage() {
     const { reviewId } = useParams();
@@ -28,7 +29,6 @@ export default function SelfAssessmentPage() {
 
     const [ratings, setRatings] = useState({ sections: {}, competencies: [] });
     const [summary, setSummary] = useState("");
-    const [ackComment, setAckComment] = useState("");
     const [saving, setSaving] = useState(false);
 
     const loadList = useCallback(async () => {
@@ -122,19 +122,8 @@ export default function SelfAssessmentPage() {
         }
     };
 
-    const handleAcknowledge = async () => {
-        try {
-            await acknowledgeReview(selectedId, ackComment);
-            toast.success("Review acknowledged.");
-            loadList();
-            loadDetail(selectedId);
-        } catch (err) {
-            toast.error(err.response?.data?.message || "Failed to acknowledge review.");
-        }
-    };
-
     const rev = detail?.review;
-    const isLocked = rev && ["RELEASED", "ACKNOWLEDGED"].includes(rev.status);
+    const isLocked = rev && rev.status === "RELEASED";
     const scale = detail?.template?.rating_scale_json || [];
     const sections = detail?.template?.sections_json || [];
 
@@ -142,6 +131,12 @@ export default function SelfAssessmentPage() {
         <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
             <div className="max-w-7xl mx-auto">
                 <PerformanceSubNav screenId="PERF-03" />
+                <HubSubTabs
+                    items={[
+                        { label: "My Self-Assessment", path: "/performance/self-assessment" },
+                        { label: "360° Peer Feedback", path: "/performance/feedback" }
+                    ]}
+                />
 
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                     <div>
@@ -161,7 +156,7 @@ export default function SelfAssessmentPage() {
                         >
                             {myReviews.map((r) => (
                                 <option key={r.id} value={r.id}>
-                                    {r.cycle_name} ({r.status.replace(/_/g, " ")})
+                                    {r.cycle_name} ({formatLabel(REVIEW_STATUS_LABELS, r.status)})
                                 </option>
                             ))}
                         </select>
@@ -187,10 +182,10 @@ export default function SelfAssessmentPage() {
                                             <div className="flex items-center gap-2 text-emerald-800 font-bold text-sm">
                                                 <Award className="w-5 h-5" />
                                                 Final Released Rating: {rev.final_rating_label || "Completed"}{" "}
-                                                ({rev.calibrated_score ?? rev.calculated_score ?? "N/A"} / 5)
+                                                ({rev.calculated_score ?? "N/A"} / 5)
                                             </div>
                                             <span className="text-xs font-semibold text-emerald-700">
-                                                Status: {rev.status}
+                                                Status: {formatLabel(REVIEW_STATUS_LABELS, rev.status)}
                                             </span>
                                         </div>
                                         {rev.manager_summary && (
@@ -198,22 +193,6 @@ export default function SelfAssessmentPage() {
                                                 <strong className="block mb-1">Manager Summary:</strong>
                                                 {rev.manager_summary}
                                             </p>
-                                        )}
-                                        {rev.status === "RELEASED" && (
-                                            <div className="flex flex-wrap gap-2 pt-1">
-                                                <input
-                                                    value={ackComment}
-                                                    onChange={(e) => setAckComment(e.target.value)}
-                                                    placeholder="Optional acknowledgement comment..."
-                                                    className="flex-1 min-w-[200px] px-3 py-1.5 border border-emerald-200 rounded-lg text-xs bg-white"
-                                                />
-                                                <button
-                                                    onClick={handleAcknowledge}
-                                                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                                                >
-                                                    <CheckCircle2 className="w-3.5 h-3.5" /> Acknowledge Review
-                                                </button>
-                                            </div>
                                         )}
                                     </div>
                                 )}
@@ -223,7 +202,7 @@ export default function SelfAssessmentPage() {
                                         <div>
                                             <h2 className="text-sm font-bold text-[#17212F]">{rev.cycle_name}</h2>
                                             <p className="text-xs text-[#5B6573]">
-                                                Manager: {rev.manager_name || "Unassigned"} · Status: {rev.status.replace(/_/g, " ")}
+                                                Manager: {rev.manager_name || "Unassigned"} · Status: {formatLabel(REVIEW_STATUS_LABELS, rev.status)}
                                             </p>
                                         </div>
                                         {rev.self_review_deadline && (

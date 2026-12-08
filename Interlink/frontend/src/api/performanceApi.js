@@ -9,12 +9,11 @@ export const listOneOnOneCheckins = (params = {}) => apiClient.get("/performance
 export const createOneOnOneCheckin = (data) => apiClient.post("/performance/checkins", data);
 export const updateOneOnOneCheckin = (id, data) => apiClient.put(`/performance/checkins/${id}`, data);
 
-// KPI Library & Operational Sync
+// KPI Library
 export const listKpis = (params = {}) => apiClient.get("/performance/kpis", { params });
 export const createKpi = (data) => apiClient.post("/performance/kpis", data);
 export const updateKpi = (id, data) => apiClient.put(`/performance/kpis/${id}`, data);
 export const deleteKpi = (id) => apiClient.delete(`/performance/kpis/${id}`);
-export const syncOperationalKpis = () => apiClient.post("/performance/kpis/sync");
 
 // Goals & OKRs
 export const listGoals = (params = {}) => apiClient.get("/performance/goals", { params });
@@ -27,7 +26,6 @@ export const addGoalCheckin = (id, data) => apiClient.post(`/performance/goals/$
 // Policies, Templates & Review Cycles
 export const getPerformancePolicy = () => apiClient.get("/performance/policies");
 export const updatePerformancePolicy = (data) => apiClient.put("/performance/policies", data);
-export const runRetentionSweep = () => apiClient.post("/performance/policies/retention-sweep");
 
 export const listReviewTemplates = () => apiClient.get("/performance/templates");
 export const createReviewTemplate = (data) => apiClient.post("/performance/templates", data);
@@ -39,21 +37,18 @@ export const updateReviewCycle = (id, data) => apiClient.put(`/performance/cycle
 export const launchReviewCycle = (id) => apiClient.post(`/performance/cycles/${id}/launch`);
 export const releaseReviewCycle = (id) => apiClient.post(`/performance/cycles/${id}/release`);
 
-// Reviews: Self-Assessment, Manager Review, Calibration & Acknowledgement
+// Reviews: Self-Assessment & Manager Review
 export const listMyReviews = () => apiClient.get("/performance/reviews/my");
 export const listTeamReviews = (params = {}) => apiClient.get("/performance/reviews/team", { params });
 export const getReviewDetail = (id) => apiClient.get(`/performance/reviews/${id}`);
 export const saveSelfAssessment = (id, data) => apiClient.put(`/performance/reviews/${id}/self`, data);
 export const saveManagerReview = (id, data) => apiClient.put(`/performance/reviews/${id}/manager`, data);
-export const calibrateReview = (id, data) => apiClient.put(`/performance/reviews/${id}/calibrate`, data);
-export const acknowledgeReview = (id, comment = "") => apiClient.post(`/performance/reviews/${id}/acknowledge`, { comment });
 
-// Peer & Continuous Feedback
+// Peer Feedback (360° Requests & History)
 export const listFeedbackRequests = () => apiClient.get("/performance/feedback/requests");
 export const createFeedbackRequest = (data) => apiClient.post("/performance/feedback/requests", data);
 export const submitFeedbackRequest = (id, data) => apiClient.post(`/performance/feedback/requests/${id}/submit`, data);
 export const declineFeedbackRequest = (id) => apiClient.post(`/performance/feedback/requests/${id}/decline`);
-export const createContinuousFeedback = (data) => apiClient.post("/performance/feedback/continuous", data);
 export const getFeedbackHistory = (params = {}) => apiClient.get("/performance/feedback/history", { params });
 
 // Competencies, Skills Profile & Development Plans
@@ -71,7 +66,5 @@ export const addLearningGoal = (planId, data) => apiClient.post(`/performance/de
 export const updateLearningGoal = (goalId, data) => apiClient.put(`/performance/learning-goals/${goalId}`, data);
 export const deleteLearningGoal = (goalId) => apiClient.delete(`/performance/learning-goals/${goalId}`);
 
-// Reports & Exports
+// Reports
 export const getPerformanceReportsSummary = (params = {}) => apiClient.get("/performance/reports/summary", { params });
-export const exportPerformanceReport = (params = {}) =>
-    apiClient.get("/performance/reports/export", { params, responseType: "blob" });

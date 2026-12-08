@@ -1,5 +1,8 @@
 const timesheetModel = require("../models/timesheetModel");
-const { syncModuleSubmissionToWorkflow } = require("../services/workflowAdapters.js");
+const {
+    syncModuleSubmissionToWorkflow,
+    syncModuleDecisionToWorkflow
+} = require("../services/workflowAdapters.js");
 
 /**
  * Get or initialize current weekly timesheet
@@ -112,6 +115,17 @@ const approveTimesheet = async (req, res) => {
         const { comment } = req.body;
 
         await timesheetModel.approveTimesheet(id, approverId, organizationId, companyId, comment);
+        await syncModuleDecisionToWorkflow({
+            organizationId,
+            companyId,
+            processType: "TIMESHEET",
+            sourceEntityId: Number(id),
+            actorId: approverId,
+            action: "APPROVE",
+            comment: comment || null,
+            finalOutcome: true,
+            io: req.app?.get("io") || null
+        });
         return res.status(200).json({ success: true, message: "Timesheet approved and locked." });
     } catch (error) {
         console.error("approveTimesheet error:", error);
@@ -135,6 +149,17 @@ const rejectTimesheet = async (req, res) => {
         }
 
         await timesheetModel.rejectTimesheet(id, approverId, organizationId, companyId, comment);
+        await syncModuleDecisionToWorkflow({
+            organizationId,
+            companyId,
+            processType: "TIMESHEET",
+            sourceEntityId: Number(id),
+            actorId: approverId,
+            action: "REJECT",
+            comment,
+            finalOutcome: true,
+            io: req.app?.get("io") || null
+        });
         return res.status(200).json({ success: true, message: "Timesheet rejected and returned for revision." });
     } catch (error) {
         console.error("rejectTimesheet error:", error);

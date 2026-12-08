@@ -1,8 +1,7 @@
 const db = require("../config/db.js");
-const { createAuditLog } = require("../models/auditLogModel.js");
 const {
     safeJsonParse,
-    ensurePerformanceDefaults
+    ensurePolicyExists
 } = require("../models/performanceModel.js");
 const {
     getPerformancePermissions,
@@ -14,25 +13,14 @@ const {
 const {
     computeMetricProgress,
     rollupParentGoalProgress,
-    computeReviewScore,
-    mapScoreToLabel,
-    syncOperationalKpiGoals
+    computeReviewScore
 } = require("../services/perfScoreService.js");
-const {
-    buildPerformanceExcelBuffer,
-    buildPerformancePdfBuffer
-} = require("../services/perfExportService.js");
-const {
-    sendPerfNotification,
-    runRetentionSweep
-} = require("../services/perfRetentionService.js");
 
 const getCtx = (req) => ({
     organizationId: Number(req.user?.organization_id || req.user?.tenant_id || 1),
     companyId: Number(req.user?.company_id || 1),
     userId: Number(req.user?.id),
-    username: req.user?.username || req.user?.name || `user_${req.user?.id}`,
-    deviceId: req.headers["x-device-id"] || req.headers["device-id"] || null
+    username: req.user?.username || req.user?.name || `user_${req.user?.id}`
 });
 
 const isManagerOrAdminForTarget = async (ctx, perms, targetUserId) => {
@@ -46,7 +34,7 @@ const isManagerOrAdminForTarget = async (ctx, perms, targetUserId) => {
 exports.getMeta = async (req, res) => {
     try {
         const ctx = getCtx(req);
-        await ensurePerformanceDefaults(ctx.organizationId, ctx.companyId, ctx.userId);
+        await ensurePolicyExists(ctx.organizationId, ctx.companyId, ctx.userId);
         const perms = await getPerformancePermissions(req);
         const managedIds = await getManagedUserIds(ctx.userId, ctx.organizationId, ctx.companyId);
 
@@ -91,7 +79,7 @@ exports.getMeta = async (req, res) => {
 exports.getDashboard = async (req, res) => {
     try {
         const ctx = getCtx(req);
-        await ensurePerformanceDefaults(ctx.organizationId, ctx.companyId, ctx.userId);
+        await ensurePolicyExists(ctx.organizationId, ctx.companyId, ctx.userId);
         const perms = await getPerformancePermissions(req);
         const managedIds = await getManagedUserIds(ctx.userId, ctx.organizationId, ctx.companyId);
 
@@ -106,7 +94,7 @@ exports.getDashboard = async (req, res) => {
         ] = await Promise.all([
             db.execute(
                 `SELECT * FROM perf_review_cycles
-                 WHERE organization_id = ? AND company_id = ? AND status IN ('ACTIVE', 'CALIBRATION', 'RELEASED')
+                 WHERE organization_id = ? AND company_id = ? AND status IN ('ACTIVE', 'RELEASED')
                  ORDER BY end_date ASC LIMIT 5`,
                 [ctx.organizationId, ctx.companyId]
             ),
@@ -305,7 +293,6 @@ exports.createCheckin = async (req, res) => {
             manager_notes,
             private_manager_notes,
             action_items_json,
-            mood_score,
             status = "SCHEDULED"
         } = req.body;
 
@@ -323,8 +310,8 @@ exports.createCheckin = async (req, res) => {
         const [result] = await db.execute(
             `INSERT INTO perf_one_on_one_checkins (
                 organization_id, company_id, employee_id, manager_id, scheduled_at, status,
-                employee_talking_points_json, manager_notes, private_manager_notes, action_items_json, mood_score
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                employee_talking_points_json, manager_notes, private_manager_notes, action_items_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 ctx.organizationId,
                 ctx.companyId,
@@ -335,24 +322,9 @@ exports.createCheckin = async (req, res) => {
                 JSON.stringify(employee_talking_points_json || []),
                 manager_notes || null,
                 isMgr ? private_manager_notes || null : null,
-                JSON.stringify(action_items_json || []),
-                mood_score ? Number(mood_score) : null
+                JSON.stringify(action_items_json || [])
             ]
         );
-
-        const notifyTarget = targetEmployeeId === ctx.userId ? resolvedManagerId : targetEmployeeId;
-        if (notifyTarget && notifyTarget !== ctx.userId) {
-            await sendPerfNotification({
-                organizationId: ctx.organizationId,
-                companyId: ctx.companyId,
-                userId: notifyTarget,
-                type: "performance_checkin",
-                title: "1:1 Performance Check-in Scheduled",
-                message: `A 1:1 check-in was scheduled for ${String(scheduled_at).slice(0, 16).replace("T", " ")}.`,
-                sourceId: result.insertId,
-                deepLink: "/performance"
-            });
-        }
 
         res.status(201).json({ success: true, id: result.insertId, message: "1:1 check-in created." });
     } catch (err) {
@@ -384,14 +356,13 @@ exports.updateCheckin = async (req, res) => {
             employee_talking_points_json,
             manager_notes,
             private_manager_notes,
-            action_items_json,
-            mood_score
+            action_items_json
         } = req.body;
 
         await db.execute(
             `UPDATE perf_one_on_one_checkins
              SET scheduled_at = ?, status = ?, employee_talking_points_json = ?,
-                 manager_notes = ?, private_manager_notes = ?, action_items_json = ?, mood_score = ?
+                 manager_notes = ?, private_manager_notes = ?, action_items_json = ?
              WHERE id = ?`,
             [
                 scheduled_at || ci.scheduled_at,
@@ -400,7 +371,6 @@ exports.updateCheckin = async (req, res) => {
                 isMgr ? (manager_notes !== undefined ? manager_notes : ci.manager_notes) : ci.manager_notes,
                 isMgr ? (private_manager_notes !== undefined ? private_manager_notes : ci.private_manager_notes) : ci.private_manager_notes,
                 JSON.stringify(action_items_json ?? safeJsonParse(ci.action_items_json, [])),
-                mood_score !== undefined ? (mood_score ? Number(mood_score) : null) : ci.mood_score,
                 ci.id
             ]
         );
@@ -417,7 +387,6 @@ exports.updateCheckin = async (req, res) => {
 exports.listKpis = async (req, res) => {
     try {
         const ctx = getCtx(req);
-        await ensurePerformanceDefaults(ctx.organizationId, ctx.companyId, ctx.userId);
         const includeInactive = req.query.includeInactive === "true";
 
         const [rows] = await db.execute(
@@ -442,7 +411,7 @@ exports.createKpi = async (req, res) => {
         const {
             code, name, description, category = "Delivery", department_id = null,
             unit_type = "PERCENT", direction = "HIGHER_IS_BETTER",
-            default_target = 100, calculation_formula = null, data_source = "MANUAL"
+            default_target = 100, calculation_formula = null
         } = req.body;
 
         if (!code || !name) {
@@ -452,12 +421,12 @@ exports.createKpi = async (req, res) => {
         const [result] = await db.execute(
             `INSERT INTO perf_kpi_library (
                 organization_id, company_id, code, name, description, category, department_id,
-                unit_type, direction, default_target, calculation_formula, data_source, created_by
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                unit_type, direction, default_target, calculation_formula, created_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 ctx.organizationId, ctx.companyId, code.trim(), name.trim(), description || null,
                 category, department_id ? Number(department_id) : null, unit_type, direction,
-                Number(default_target), calculation_formula || null, data_source, ctx.userId
+                Number(default_target), calculation_formula || null, ctx.userId
             ]
         );
         res.status(201).json({ success: true, id: result.insertId, message: "KPI created." });
@@ -481,8 +450,7 @@ exports.updateKpi = async (req, res) => {
         await db.execute(
             `UPDATE perf_kpi_library
              SET code = ?, name = ?, description = ?, category = ?, department_id = ?,
-                 unit_type = ?, direction = ?, default_target = ?, calculation_formula = ?,
-                 data_source = ?, is_active = ?
+                 unit_type = ?, direction = ?, default_target = ?, calculation_formula = ?, is_active = ?
              WHERE id = ?`,
             [
                 b.code ?? k.code,
@@ -494,7 +462,6 @@ exports.updateKpi = async (req, res) => {
                 b.direction ?? k.direction,
                 b.default_target !== undefined ? Number(b.default_target) : k.default_target,
                 b.calculation_formula !== undefined ? b.calculation_formula : k.calculation_formula,
-                b.data_source ?? k.data_source,
                 b.is_active !== undefined ? (b.is_active ? 1 : 0) : k.is_active,
                 k.id
             ]
@@ -517,20 +484,6 @@ exports.deleteKpi = async (req, res) => {
     } catch (err) {
         console.error("[Performance] deleteKpi error:", err);
         res.status(500).json({ success: false, message: "Failed to archive KPI." });
-    }
-};
-
-exports.syncKpiGoals = async (req, res) => {
-    try {
-        const ctx = getCtx(req);
-        const count = await syncOperationalKpiGoals({
-            organizationId: ctx.organizationId,
-            companyId: ctx.companyId
-        });
-        res.json({ success: true, updatedCount: count, message: `Synchronized ${count} KPI-backed goal(s) from Tasks, Timesheets & Tickets.` });
-    } catch (err) {
-        console.error("[Performance] syncKpiGoals error:", err);
-        res.status(500).json({ success: false, message: "Failed to sync operational KPIs." });
     }
 };
 
@@ -565,8 +518,7 @@ exports.listGoals = async (req, res) => {
 
         const [rows] = await db.execute(
             `SELECT g.*, u.name AS owner_name, u.designation AS owner_designation, u.department_id AS owner_dept_id,
-                    d.department_name, k.name AS kpi_name, k.code AS kpi_code, k.direction AS kpi_direction,
-                    k.data_source AS kpi_data_source
+                    d.department_name, k.name AS kpi_name, k.code AS kpi_code, k.direction AS kpi_direction
              FROM perf_goals g
              JOIN users u ON u.id = g.owner_user_id
              LEFT JOIN departments d ON d.id = g.department_id
@@ -579,7 +531,6 @@ exports.listGoals = async (req, res) => {
         const [meRows] = await db.execute("SELECT department_id FROM users WHERE id = ?", [ctx.userId]);
         const myDeptId = meRows[0]?.department_id;
 
-        // Enforce visibility rules on PRIVATE / DEPARTMENT goals
         const visible = rows.filter((g) => {
             if (perms.isAdmin || perms.performance_admin.read) return true;
             if (Number(g.owner_user_id) === ctx.userId) return true;
@@ -846,7 +797,7 @@ exports.deleteGoal = async (req, res) => {
 exports.getPolicy = async (req, res) => {
     try {
         const ctx = getCtx(req);
-        await ensurePerformanceDefaults(ctx.organizationId, ctx.companyId, ctx.userId);
+        await ensurePolicyExists(ctx.organizationId, ctx.companyId, ctx.userId);
         const [rows] = await db.execute(
             "SELECT * FROM perf_policies WHERE organization_id = ? AND company_id = ? LIMIT 1",
             [ctx.organizationId, ctx.companyId]
@@ -861,7 +812,7 @@ exports.getPolicy = async (req, res) => {
 exports.updatePolicy = async (req, res) => {
     try {
         const ctx = getCtx(req);
-        await ensurePerformanceDefaults(ctx.organizationId, ctx.companyId, ctx.userId);
+        await ensurePolicyExists(ctx.organizationId, ctx.companyId, ctx.userId);
         const [beforeRows] = await db.execute(
             "SELECT * FROM perf_policies WHERE organization_id = ? AND company_id = ? LIMIT 1",
             [ctx.organizationId, ctx.companyId]
@@ -873,8 +824,7 @@ exports.updatePolicy = async (req, res) => {
             `UPDATE perf_policies
              SET default_anonymity_mode = ?, min_anonymous_responses = ?, default_disclosure_timing = ?,
                  retention_months = ?, post_retention_action = ?, allow_employee_export = ?,
-                 require_employee_acknowledgement = ?, former_employee_access_days = ?,
-                 hide_calibration_notes_from_employee = ?, updated_by = ?
+                 former_employee_access_days = ?, updated_by = ?
              WHERE id = ?`,
             [
                 b.default_anonymity_mode ?? p.default_anonymity_mode,
@@ -883,26 +833,10 @@ exports.updatePolicy = async (req, res) => {
                 Math.max(1, Number(b.retention_months ?? p.retention_months)),
                 b.post_retention_action ?? p.post_retention_action,
                 b.allow_employee_export !== undefined ? (b.allow_employee_export ? 1 : 0) : p.allow_employee_export,
-                b.require_employee_acknowledgement !== undefined
-                    ? b.require_employee_acknowledgement ? 1 : 0
-                    : p.require_employee_acknowledgement,
                 Math.max(0, Number(b.former_employee_access_days ?? p.former_employee_access_days)),
-                1, // Always enforce hiding HR calibration notes from employees
                 ctx.userId,
                 p.id
             ]
-        );
-
-        await createAuditLog(
-            ctx.userId,
-            ctx.username,
-            ctx.deviceId,
-            "performance_policy",
-            "UPDATE",
-            p,
-            b,
-            null,
-            ctx.companyId
         );
 
         res.json({ success: true, message: "Retention & employee access policy updated." });
@@ -912,27 +846,9 @@ exports.updatePolicy = async (req, res) => {
     }
 };
 
-exports.runRetentionNow = async (req, res) => {
-    try {
-        const ctx = getCtx(req);
-        const result = await runRetentionSweep({
-            organizationId: ctx.organizationId,
-            companyId: ctx.companyId,
-            actorUserId: ctx.userId,
-            actorUsername: ctx.username,
-            deviceId: ctx.deviceId
-        });
-        res.json({ success: true, data: result, message: `Retention sweep completed (${result.processed} record(s) processed).` });
-    } catch (err) {
-        console.error("[Performance] runRetentionNow error:", err);
-        res.status(500).json({ success: false, message: "Failed to execute retention sweep." });
-    }
-};
-
 exports.listTemplates = async (req, res) => {
     try {
         const ctx = getCtx(req);
-        await ensurePerformanceDefaults(ctx.organizationId, ctx.companyId, ctx.userId);
         const [rows] = await db.execute(
             "SELECT * FROM perf_review_templates WHERE organization_id = ? AND company_id = ? ORDER BY created_at DESC",
             [ctx.organizationId, ctx.companyId]
@@ -1049,7 +965,7 @@ exports.listCycles = async (req, res) => {
 exports.createCycle = async (req, res) => {
     try {
         const ctx = getCtx(req);
-        await ensurePerformanceDefaults(ctx.organizationId, ctx.companyId, ctx.userId);
+        await ensurePolicyExists(ctx.organizationId, ctx.companyId, ctx.userId);
         const [policyRows] = await db.execute(
             "SELECT * FROM perf_policies WHERE organization_id = ? AND company_id = ? LIMIT 1",
             [ctx.organizationId, ctx.companyId]
@@ -1065,8 +981,8 @@ exports.createCycle = async (req, res) => {
             `INSERT INTO perf_review_cycles (
                 organization_id, company_id, name, cycle_type, template_id, scope_type, scope_department_ids_json,
                 start_date, end_date, self_review_deadline, peer_feedback_deadline, manager_review_deadline,
-                calibration_deadline, anonymity_mode, min_anonymous_responses, disclosure_timing, status, created_by
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?)`,
+                anonymity_mode, min_anonymous_responses, disclosure_timing, status, created_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?)`,
             [
                 ctx.organizationId,
                 ctx.companyId,
@@ -1080,7 +996,6 @@ exports.createCycle = async (req, res) => {
                 b.self_review_deadline || null,
                 b.peer_feedback_deadline || null,
                 b.manager_review_deadline || null,
-                b.calibration_deadline || null,
                 b.anonymity_mode || policy.default_anonymity_mode || "ANONYMOUS_TO_SUBJECT",
                 Number(b.min_anonymous_responses || policy.min_anonymous_responses || 3),
                 b.disclosure_timing || policy.default_disclosure_timing || "ON_MANAGER_RELEASE",
@@ -1110,7 +1025,7 @@ exports.updateCycle = async (req, res) => {
             `UPDATE perf_review_cycles
              SET name = ?, cycle_type = ?, template_id = ?, scope_type = ?, scope_department_ids_json = ?,
                  start_date = ?, end_date = ?, self_review_deadline = ?, peer_feedback_deadline = ?,
-                 manager_review_deadline = ?, calibration_deadline = ?, anonymity_mode = ?,
+                 manager_review_deadline = ?, anonymity_mode = ?,
                  min_anonymous_responses = ?, disclosure_timing = ?, status = ?
              WHERE id = ?`,
             [
@@ -1124,7 +1039,6 @@ exports.updateCycle = async (req, res) => {
                 b.self_review_deadline !== undefined ? b.self_review_deadline || null : c.self_review_deadline,
                 b.peer_feedback_deadline !== undefined ? b.peer_feedback_deadline || null : c.peer_feedback_deadline,
                 b.manager_review_deadline !== undefined ? b.manager_review_deadline || null : c.manager_review_deadline,
-                b.calibration_deadline !== undefined ? b.calibration_deadline || null : c.calibration_deadline,
                 b.anonymity_mode ?? c.anonymity_mode,
                 b.min_anonymous_responses !== undefined ? Number(b.min_anonymous_responses) : c.min_anonymous_responses,
                 b.disclosure_timing ?? c.disclosure_timing,
@@ -1180,34 +1094,10 @@ exports.launchCycle = async (req, res) => {
                 ) VALUES (?, ?, ?, ?, ?, ?, 'NOT_STARTED', ?)`,
                 [ctx.organizationId, ctx.companyId, cycle.id, emp.id, emp.manager_id || null, emp.department_id || null, retainedUntil]
             );
-            if (ins.affectedRows > 0) {
-                createdCount++;
-                await sendPerfNotification({
-                    organizationId: ctx.organizationId,
-                    companyId: ctx.companyId,
-                    userId: emp.id,
-                    type: "performance_cycle",
-                    title: `Performance Review Cycle Started: ${cycle.name}`,
-                    message: "Please complete your self-assessment before the cycle deadline.",
-                    sourceId: cycle.id,
-                    deepLink: "/performance/self-assessment"
-                });
-            }
+            if (ins.affectedRows > 0) createdCount++;
         }
 
         await db.execute("UPDATE perf_review_cycles SET status = 'ACTIVE' WHERE id = ?", [cycle.id]);
-        await createAuditLog(
-            ctx.userId,
-            ctx.username,
-            ctx.deviceId,
-            "performance_cycle",
-            "LAUNCH",
-            { status: cycle.status },
-            { status: "ACTIVE", participantsCreated: createdCount },
-            null,
-            ctx.companyId
-        );
-
         res.json({ success: true, participantsCreated: createdCount, message: `Cycle launched for ${createdCount} employee(s).` });
     } catch (err) {
         console.error("[Performance] launchCycle error:", err);
@@ -1225,16 +1115,13 @@ exports.releaseCycle = async (req, res) => {
         if (!rows.length) return res.status(404).json({ success: false, message: "Review cycle not found." });
         const cycle = rows[0];
 
-        const [reviews] = await db.execute(
-            "SELECT id, employee_id FROM perf_reviews WHERE cycle_id = ?",
-            [cycle.id]
-        );
+        const [reviews] = await db.execute("SELECT id FROM perf_reviews WHERE cycle_id = ?", [cycle.id]);
 
         await db.execute(
             `UPDATE perf_reviews
              SET released_to_employee = 1,
                  released_at = COALESCE(released_at, NOW()),
-                 status = CASE WHEN status = 'ACKNOWLEDGED' THEN 'ACKNOWLEDGED' ELSE 'RELEASED' END
+                 status = 'RELEASED'
              WHERE cycle_id = ?`,
             [cycle.id]
         );
@@ -1247,32 +1134,6 @@ exports.releaseCycle = async (req, res) => {
         }
 
         await db.execute("UPDATE perf_review_cycles SET status = 'RELEASED' WHERE id = ?", [cycle.id]);
-
-        for (const rev of reviews) {
-            await sendPerfNotification({
-                organizationId: ctx.organizationId,
-                companyId: ctx.companyId,
-                userId: rev.employee_id,
-                type: "performance_released",
-                title: `Review Released: ${cycle.name}`,
-                message: "Your performance review results are ready to view and acknowledge.",
-                sourceId: rev.id,
-                deepLink: `/performance/self-assessment/${rev.id}`
-            });
-        }
-
-        await createAuditLog(
-            ctx.userId,
-            ctx.username,
-            ctx.deviceId,
-            "performance_cycle",
-            "RELEASE",
-            { status: cycle.status },
-            { status: "RELEASED", reviewCount: reviews.length },
-            null,
-            ctx.companyId
-        );
-
         res.json({ success: true, releasedCount: reviews.length, message: `Released ${reviews.length} review(s) to employees.` });
     } catch (err) {
         console.error("[Performance] releaseCycle error:", err);
@@ -1280,7 +1141,7 @@ exports.releaseCycle = async (req, res) => {
     }
 };
 
-// ─── REVIEWS: SELF, MANAGER, CALIBRATION, ACKNOWLEDGEMENT ─────────────────────
+// ─── REVIEWS: SELF & MANAGER ──────────────────────────────────────────────────
 
 exports.listMyReviews = async (req, res) => {
     try {
@@ -1450,20 +1311,6 @@ exports.getReviewDetail = async (req, res) => {
             reviewReleased: Boolean(rev.released_to_employee)
         });
 
-        if (isHrAdmin || isDirectMgr) {
-            await createAuditLog(
-                ctx.userId,
-                ctx.username,
-                ctx.deviceId,
-                "performance_review",
-                "VIEW_SENSITIVE",
-                null,
-                { reviewId: rev.id, employeeId: rev.employee_id },
-                null,
-                ctx.companyId
-            );
-        }
-
         res.json({
             success: true,
             data: {
@@ -1495,7 +1342,7 @@ exports.saveSelfAssessment = async (req, res) => {
         if (Number(rev.employee_id) !== ctx.userId) {
             return res.status(403).json({ success: false, message: "You can only submit your own self-assessment." });
         }
-        if (["RELEASED", "ACKNOWLEDGED"].includes(rev.status)) {
+        if (rev.status === "RELEASED") {
             return res.status(400).json({ success: false, message: "Cannot edit self-assessment after review release." });
         }
 
@@ -1513,19 +1360,6 @@ exports.saveSelfAssessment = async (req, res) => {
              WHERE id = ?`,
             [JSON.stringify(self_ratings_json || {}), self_summary, nextStatus, submit ? 1 : 0, rev.id]
         );
-
-        if (submit && rev.manager_id) {
-            await sendPerfNotification({
-                organizationId: ctx.organizationId,
-                companyId: ctx.companyId,
-                userId: rev.manager_id,
-                type: "performance_self_submitted",
-                title: "Self-Assessment Submitted",
-                message: `${ctx.username} submitted their self-assessment for manager review.`,
-                sourceId: rev.id,
-                deepLink: `/performance/manager-review/${rev.id}`
-            });
-        }
 
         res.json({ success: true, status: nextStatus, message: submit ? "Self-assessment submitted." : "Draft saved." });
     } catch (err) {
@@ -1559,7 +1393,6 @@ exports.saveManagerReview = async (req, res) => {
             manager_ratings_json,
             manager_summary = "",
             private_manager_notes = "",
-            submitToCalibration = false,
             releaseNow = false
         } = req.body;
 
@@ -1573,7 +1406,6 @@ exports.saveManagerReview = async (req, res) => {
 
         let nextStatus = "MANAGER_IN_PROGRESS";
         let released = rev.released_to_employee ? 1 : 0;
-        if (submitToCalibration) nextStatus = "CALIBRATION";
         if (releaseNow) {
             nextStatus = "RELEASED";
             released = 1;
@@ -1598,25 +1430,12 @@ exports.saveManagerReview = async (req, res) => {
             ]
         );
 
-        if (releaseNow) {
-            await sendPerfNotification({
-                organizationId: ctx.organizationId,
-                companyId: ctx.companyId,
-                userId: rev.employee_id,
-                type: "performance_released",
-                title: "Performance Review Released",
-                message: "Your manager has released your performance review.",
-                sourceId: rev.id,
-                deepLink: `/performance/self-assessment/${rev.id}`
-            });
-        }
-
         res.json({
             success: true,
             calculated_score: calculatedScore,
             final_rating_label: ratingLabel,
             status: nextStatus,
-            message: releaseNow ? "Review released to employee." : submitToCalibration ? "Submitted to calibration." : "Manager review saved."
+            message: releaseNow ? "Review released to employee." : "Manager review saved."
         });
     } catch (err) {
         console.error("[Performance] saveManagerReview error:", err);
@@ -1624,89 +1443,7 @@ exports.saveManagerReview = async (req, res) => {
     }
 };
 
-exports.calibrateReview = async (req, res) => {
-    try {
-        const ctx = getCtx(req);
-        const [rows] = await db.execute(
-            `SELECT r.*, c.template_id
-             FROM perf_reviews r
-             JOIN perf_review_cycles c ON c.id = r.cycle_id
-             WHERE r.id = ? AND r.organization_id = ? AND r.company_id = ?`,
-            [req.params.id, ctx.organizationId, ctx.companyId]
-        );
-        if (!rows.length) return res.status(404).json({ success: false, message: "Review not found." });
-        const rev = rows[0];
-
-        const { calibrated_score, final_rating_label, hr_confidential_notes, legal_hold } = req.body;
-        const [tplRows] = rev.template_id
-            ? await db.execute("SELECT rating_scale_json FROM perf_review_templates WHERE id = ?", [rev.template_id])
-            : [[]];
-        const scale = safeJsonParse(tplRows[0]?.rating_scale_json, []);
-        const resolvedScore = calibrated_score !== undefined && calibrated_score !== "" ? Number(calibrated_score) : rev.calibrated_score;
-        const resolvedLabel = final_rating_label || mapScoreToLabel(resolvedScore, scale) || rev.final_rating_label;
-
-        await db.execute(
-            `UPDATE perf_reviews
-             SET calibrated_score = ?, final_rating_label = ?, hr_confidential_notes = ?, legal_hold = ?
-             WHERE id = ?`,
-            [
-                resolvedScore,
-                resolvedLabel,
-                hr_confidential_notes !== undefined ? hr_confidential_notes : rev.hr_confidential_notes,
-                legal_hold !== undefined ? (legal_hold ? 1 : 0) : rev.legal_hold,
-                rev.id
-            ]
-        );
-
-        await createAuditLog(
-            ctx.userId,
-            ctx.username,
-            ctx.deviceId,
-            "performance_review",
-            "CALIBRATION_OVERRIDE",
-            { calculated_score: rev.calculated_score, calibrated_score: rev.calibrated_score, legal_hold: rev.legal_hold },
-            { calibrated_score: resolvedScore, final_rating_label: resolvedLabel, legal_hold },
-            null,
-            ctx.companyId
-        );
-
-        res.json({ success: true, message: "Calibration & governance updated." });
-    } catch (err) {
-        console.error("[Performance] calibrateReview error:", err);
-        res.status(500).json({ success: false, message: "Failed to calibrate review." });
-    }
-};
-
-exports.acknowledgeReview = async (req, res) => {
-    try {
-        const ctx = getCtx(req);
-        const [rows] = await db.execute(
-            "SELECT * FROM perf_reviews WHERE id = ? AND organization_id = ? AND company_id = ?",
-            [req.params.id, ctx.organizationId, ctx.companyId]
-        );
-        if (!rows.length) return res.status(404).json({ success: false, message: "Review not found." });
-        const rev = rows[0];
-        if (Number(rev.employee_id) !== ctx.userId) {
-            return res.status(403).json({ success: false, message: "Only the reviewed employee can acknowledge." });
-        }
-        if (!rev.released_to_employee) {
-            return res.status(400).json({ success: false, message: "Review has not been released yet." });
-        }
-
-        await db.execute(
-            `UPDATE perf_reviews
-             SET status = 'ACKNOWLEDGED', acknowledged_at = NOW(), employee_acknowledgement_comment = ?
-             WHERE id = ?`,
-            [req.body.comment || "", rev.id]
-        );
-        res.json({ success: true, message: "Review acknowledged." });
-    } catch (err) {
-        console.error("[Performance] acknowledgeReview error:", err);
-        res.status(500).json({ success: false, message: "Failed to acknowledge review." });
-    }
-};
-
-// ─── PEER & CONTINUOUS FEEDBACK ───────────────────────────────────────────────
+// ─── PEER FEEDBACK (360° WITH CONTROLLED ANONYMITY & DISCLOSURE) ───────────────
 
 exports.listFeedbackRequests = async (req, res) => {
     try {
@@ -1774,17 +1511,6 @@ exports.createFeedbackRequest = async (req, res) => {
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
             [ctx.organizationId, ctx.companyId, cycle_id ? Number(cycle_id) : null, subjectId, ctx.userId, reviewerId, relationship_type, resolvedMode, due_date || null]
         );
-
-        await sendPerfNotification({
-            organizationId: ctx.organizationId,
-            companyId: ctx.companyId,
-            userId: reviewerId,
-            type: "performance_feedback_request",
-            title: "360° Peer Feedback Requested",
-            message: "You have been asked to provide peer feedback.",
-            sourceId: result.insertId,
-            deepLink: "/performance/feedback"
-        });
 
         res.status(201).json({ success: true, id: result.insertId, message: "Peer feedback request sent." });
     } catch (err) {
@@ -1867,61 +1593,6 @@ exports.declineFeedbackRequest = async (req, res) => {
     }
 };
 
-exports.createContinuousFeedback = async (req, res) => {
-    try {
-        const ctx = getCtx(req);
-        const {
-            subject_user_id,
-            feedback_type = "CONTINUOUS_PRAISE",
-            anonymity_mode = "NAMED",
-            visibility_scope = "SUBJECT_AND_MANAGER",
-            strengths = "",
-            growth_areas = ""
-        } = req.body;
-
-        if (!subject_user_id || (!strengths.trim() && !growth_areas.trim())) {
-            return res.status(400).json({ success: false, message: "Recipient and feedback content are required." });
-        }
-
-        const [result] = await db.execute(
-            `INSERT INTO perf_feedback_entries (
-                organization_id, company_id, subject_user_id, author_user_id,
-                feedback_type, anonymity_mode, visibility_scope, strengths, growth_areas, is_disclosed_to_subject
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [
-                ctx.organizationId,
-                ctx.companyId,
-                Number(subject_user_id),
-                ctx.userId,
-                feedback_type,
-                anonymity_mode,
-                visibility_scope,
-                strengths.trim(),
-                growth_areas.trim(),
-                visibility_scope === "SUBJECT_AND_MANAGER" ? 1 : 0
-            ]
-        );
-
-        if (visibility_scope === "SUBJECT_AND_MANAGER") {
-            await sendPerfNotification({
-                organizationId: ctx.organizationId,
-                companyId: ctx.companyId,
-                userId: Number(subject_user_id),
-                type: "performance_feedback",
-                title: "New Continuous Feedback Received",
-                message: anonymity_mode === "NAMED" ? `${ctx.username} shared feedback with you.` : "You received new feedback.",
-                sourceId: result.insertId,
-                deepLink: "/performance/feedback"
-            });
-        }
-
-        res.status(201).json({ success: true, id: result.insertId, message: "Feedback shared." });
-    } catch (err) {
-        console.error("[Performance] createContinuousFeedback error:", err);
-        res.status(500).json({ success: false, message: "Failed to submit feedback." });
-    }
-};
-
 exports.getFeedbackHistory = async (req, res) => {
     try {
         const ctx = getCtx(req);
@@ -1931,7 +1602,6 @@ exports.getFeedbackHistory = async (req, res) => {
         const isMgr = await isDirectOrDeptManager(ctx.userId, targetUserId, ctx.organizationId, ctx.companyId);
 
         if (targetUserId !== ctx.userId && !isHrAdmin && !isMgr) {
-            // Allow viewing feedback authored by oneself when querying ?authored=true
             if (req.query.authored !== "true") {
                 return res.status(403).json({ success: false, message: "Permission denied." });
             }
@@ -1998,7 +1668,6 @@ exports.getFeedbackHistory = async (req, res) => {
 exports.listCompetencies = async (req, res) => {
     try {
         const ctx = getCtx(req);
-        await ensurePerformanceDefaults(ctx.organizationId, ctx.companyId, ctx.userId);
         const [rows] = await db.execute(
             `SELECT c.*, d.department_name
              FROM perf_competencies c
@@ -2038,7 +1707,6 @@ exports.createCompetency = async (req, res) => {
 exports.getUserSkills = async (req, res) => {
     try {
         const ctx = getCtx(req);
-        await ensurePerformanceDefaults(ctx.organizationId, ctx.companyId, ctx.userId);
         const perms = await getPerformancePermissions(req);
         const targetUserId = Number(req.params.userId || ctx.userId);
 
@@ -2341,218 +2009,165 @@ exports.deleteLearningGoal = async (req, res) => {
     }
 };
 
-// ─── REPORTS & EXPORTS ────────────────────────────────────────────────────────
-
-const computeReportDataset = async (ctx, perms, filters) => {
-    const { employeeId, managerId, departmentId, cycleId } = filters;
-    const isOrgWide = perms.isAdmin || perms.performance_admin.read;
-    const managedIds = isOrgWide ? [] : await getManagedUserIds(ctx.userId, ctx.organizationId, ctx.companyId);
-
-    const revWhere = ["r.organization_id = ?", "r.company_id = ?"];
-    const revParams = [ctx.organizationId, ctx.companyId];
-
-    if (!isOrgWide) {
-        const scopedIds = Array.from(new Set([ctx.userId, ...managedIds]));
-        revWhere.push(`r.employee_id IN (${scopedIds.map(() => "?").join(",")})`);
-        revParams.push(...scopedIds);
-    }
-    if (employeeId) {
-        revWhere.push("r.employee_id = ?");
-        revParams.push(Number(employeeId));
-    }
-    if (managerId) {
-        revWhere.push("r.manager_id = ?");
-        revParams.push(Number(managerId));
-    }
-    if (departmentId) {
-        revWhere.push("r.department_id = ?");
-        revParams.push(Number(departmentId));
-    }
-    if (cycleId) {
-        revWhere.push("r.cycle_id = ?");
-        revParams.push(Number(cycleId));
-    }
-
-    const [reviews] = await db.execute(
-        `SELECT r.id, r.cycle_id, c.name AS cycle_name, r.employee_id, emp.name AS employee_name, emp.employee_code,
-                r.manager_id, mgr.name AS manager_name, r.department_id, d.department_name,
-                r.status, r.calculated_score, r.calibrated_score, r.final_rating_label,
-                r.released_to_employee, r.acknowledged_at
-         FROM perf_reviews r
-         JOIN perf_review_cycles c ON c.id = r.cycle_id
-         JOIN users emp ON emp.id = r.employee_id
-         LEFT JOIN users mgr ON mgr.id = r.manager_id
-         LEFT JOIN departments d ON d.id = r.department_id
-         WHERE ${revWhere.join(" AND ")}
-         ORDER BY c.end_date DESC, emp.name ASC`,
-        revParams
-    );
-
-    const goalWhere = ["g.organization_id = ?", "g.company_id = ?", "g.status <> 'CANCELLED'"];
-    const goalParams = [ctx.organizationId, ctx.companyId];
-    if (!isOrgWide) {
-        const scopedIds = Array.from(new Set([ctx.userId, ...managedIds]));
-        goalWhere.push(`g.owner_user_id IN (${scopedIds.map(() => "?").join(",")})`);
-        goalParams.push(...scopedIds);
-    }
-    if (employeeId) {
-        goalWhere.push("g.owner_user_id = ?");
-        goalParams.push(Number(employeeId));
-    }
-    if (departmentId) {
-        goalWhere.push("g.department_id = ?");
-        goalParams.push(Number(departmentId));
-    }
-
-    const [goals] = await db.execute(
-        `SELECT g.id, g.owner_user_id, g.department_id, g.progress_pct, g.status
-         FROM perf_goals g
-         WHERE ${goalWhere.join(" AND ")}`,
-        goalParams
-    );
-
-    const goalMapByUser = new Map();
-    for (const g of goals) {
-        const uid = Number(g.owner_user_id);
-        if (!goalMapByUser.has(uid)) goalMapByUser.set(uid, []);
-        goalMapByUser.get(uid).push(Number(g.progress_pct || 0));
-    }
-
-    const employeeRows = reviews.map((r) => {
-        const gList = goalMapByUser.get(Number(r.employee_id)) || [];
-        const avgGoal = gList.length ? Number((gList.reduce((a, b) => a + b, 0) / gList.length).toFixed(1)) : 0;
-        const canSeeScores = isOrgWide || Number(r.manager_id) === ctx.userId || managedIds.includes(Number(r.employee_id)) || Boolean(r.released_to_employee);
-        return {
-            ...r,
-            calculated_score: canSeeScores ? (r.calculated_score !== null ? Number(r.calculated_score) : null) : null,
-            calibrated_score: canSeeScores ? (r.calibrated_score !== null ? Number(r.calibrated_score) : null) : null,
-            final_rating_label: canSeeScores ? r.final_rating_label : null,
-            avg_goal_progress: avgGoal
-        };
-    });
-
-    const scored = employeeRows
-        .map((r) => r.calibrated_score ?? r.calculated_score)
-        .filter((n) => n !== null && !isNaN(Number(n)));
-    const avgReviewScore = scored.length ? Number((scored.reduce((a, b) => a + b, 0) / scored.length).toFixed(2)) : null;
-    const avgGoalProgress = goals.length
-        ? Number((goals.reduce((a, b) => a + Number(b.progress_pct || 0), 0) / goals.length).toFixed(1))
-        : 0;
-
-    // Status funnel counts
-    const funnel = {};
-    for (const r of employeeRows) {
-        funnel[r.status] = (funnel[r.status] || 0) + 1;
-    }
-
-    // Department rollup
-    const deptMap = new Map();
-    for (const r of employeeRows) {
-        const key = r.department_name || "Unassigned";
-        if (!deptMap.has(key)) {
-            deptMap.set(key, { department_name: key, review_count: 0, released_count: 0, scores: [], goalPcts: [] });
-        }
-        const entry = deptMap.get(key);
-        entry.review_count++;
-        if (r.released_to_employee) entry.released_count++;
-        const sc = r.calibrated_score ?? r.calculated_score;
-        if (sc !== null) entry.scores.push(Number(sc));
-        entry.goalPcts.push(Number(r.avg_goal_progress || 0));
-    }
-
-    const departments = Array.from(deptMap.values()).map((d) => ({
-        department_name: d.department_name,
-        review_count: d.review_count,
-        released_count: d.released_count,
-        avg_score: d.scores.length ? Number((d.scores.reduce((a, b) => a + b, 0) / d.scores.length).toFixed(2)) : null,
-        avg_goal_progress: d.goalPcts.length ? Number((d.goalPcts.reduce((a, b) => a + b, 0) / d.goalPcts.length).toFixed(1)) : 0
-    }));
-
-    // Competency gaps summary
-    const [skillRows] = await db.execute(
-        `SELECT c.name AS competency_name, c.category,
-                AVG(COALESCE(s.manager_level, s.self_level)) AS avg_current,
-                AVG(s.target_level) AS avg_target,
-                COUNT(*) AS sample_count
-         FROM perf_user_skills s
-         JOIN perf_competencies c ON c.id = s.competency_id
-         WHERE s.organization_id = ? AND s.company_id = ?
-         GROUP BY c.id, c.name, c.category`,
-        [ctx.organizationId, ctx.companyId]
-    );
-
-    const competencyGaps = skillRows.map((s) => ({
-        competency_name: s.competency_name,
-        category: s.category,
-        avg_current: Number(Number(s.avg_current || 0).toFixed(2)),
-        avg_target: Number(Number(s.avg_target || 0).toFixed(2)),
-        gap: Number((Number(s.avg_target || 0) - Number(s.avg_current || 0)).toFixed(2)),
-        sample_count: Number(s.sample_count || 0)
-    }));
-
-    return {
-        summary: {
-            total_reviews: employeeRows.length,
-            released_reviews: employeeRows.filter((r) => r.released_to_employee).length,
-            acknowledged_reviews: employeeRows.filter((r) => r.acknowledged_at).length,
-            avg_review_score: avgReviewScore,
-            total_goals: goals.length,
-            avg_goal_progress: avgGoalProgress,
-            at_risk_goals: goals.filter((g) => g.status === "AT_RISK" || g.status === "BEHIND").length
-        },
-        funnel,
-        departments,
-        competencyGaps,
-        employees: employeeRows
-    };
-};
+// ─── REPORTS (BY EMPLOYEE, TEAM, DEPARTMENT & REVIEW CYCLE) ──────────────────
 
 exports.getReportsSummary = async (req, res) => {
     try {
         const ctx = getCtx(req);
         const perms = await getPerformancePermissions(req);
-        const data = await computeReportDataset(ctx, perms, req.query);
-        res.json({ success: true, data });
+        const { employeeId, managerId, departmentId, cycleId } = req.query;
+        const isOrgWide = perms.isAdmin || perms.performance_admin.read;
+        const managedIds = isOrgWide ? [] : await getManagedUserIds(ctx.userId, ctx.organizationId, ctx.companyId);
+
+        const revWhere = ["r.organization_id = ?", "r.company_id = ?"];
+        const revParams = [ctx.organizationId, ctx.companyId];
+
+        if (!isOrgWide) {
+            const scopedIds = Array.from(new Set([ctx.userId, ...managedIds]));
+            revWhere.push(`r.employee_id IN (${scopedIds.map(() => "?").join(",")})`);
+            revParams.push(...scopedIds);
+        }
+        if (employeeId) {
+            revWhere.push("r.employee_id = ?");
+            revParams.push(Number(employeeId));
+        }
+        if (managerId) {
+            revWhere.push("r.manager_id = ?");
+            revParams.push(Number(managerId));
+        }
+        if (departmentId) {
+            revWhere.push("r.department_id = ?");
+            revParams.push(Number(departmentId));
+        }
+        if (cycleId) {
+            revWhere.push("r.cycle_id = ?");
+            revParams.push(Number(cycleId));
+        }
+
+        const [reviews] = await db.execute(
+            `SELECT r.id, r.cycle_id, c.name AS cycle_name, r.employee_id, emp.name AS employee_name, emp.employee_code,
+                    r.manager_id, mgr.name AS manager_name, r.department_id, d.department_name,
+                    r.status, r.calculated_score, r.final_rating_label, r.released_to_employee
+             FROM perf_reviews r
+             JOIN perf_review_cycles c ON c.id = r.cycle_id
+             JOIN users emp ON emp.id = r.employee_id
+             LEFT JOIN users mgr ON mgr.id = r.manager_id
+             LEFT JOIN departments d ON d.id = r.department_id
+             WHERE ${revWhere.join(" AND ")}
+             ORDER BY c.end_date DESC, emp.name ASC`,
+            revParams
+        );
+
+        const goalWhere = ["g.organization_id = ?", "g.company_id = ?", "g.status <> 'CANCELLED'"];
+        const goalParams = [ctx.organizationId, ctx.companyId];
+        if (!isOrgWide) {
+            const scopedIds = Array.from(new Set([ctx.userId, ...managedIds]));
+            goalWhere.push(`g.owner_user_id IN (${scopedIds.map(() => "?").join(",")})`);
+            goalParams.push(...scopedIds);
+        }
+        if (employeeId) {
+            goalWhere.push("g.owner_user_id = ?");
+            goalParams.push(Number(employeeId));
+        }
+        if (departmentId) {
+            goalWhere.push("g.department_id = ?");
+            goalParams.push(Number(departmentId));
+        }
+
+        const [goals] = await db.execute(
+            `SELECT g.id, g.owner_user_id, g.department_id, g.progress_pct, g.status
+             FROM perf_goals g
+             WHERE ${goalWhere.join(" AND ")}`,
+            goalParams
+        );
+
+        const goalMapByUser = new Map();
+        for (const g of goals) {
+            const uid = Number(g.owner_user_id);
+            if (!goalMapByUser.has(uid)) goalMapByUser.set(uid, []);
+            goalMapByUser.get(uid).push(Number(g.progress_pct || 0));
+        }
+
+        const employeeRows = reviews.map((r) => {
+            const gList = goalMapByUser.get(Number(r.employee_id)) || [];
+            const avgGoal = gList.length ? Number((gList.reduce((a, b) => a + b, 0) / gList.length).toFixed(1)) : 0;
+            const canSeeScores = isOrgWide || Number(r.manager_id) === ctx.userId || managedIds.includes(Number(r.employee_id)) || Boolean(r.released_to_employee);
+            return {
+                ...r,
+                calculated_score: canSeeScores ? (r.calculated_score !== null ? Number(r.calculated_score) : null) : null,
+                final_rating_label: canSeeScores ? r.final_rating_label : null,
+                avg_goal_progress: avgGoal
+            };
+        });
+
+        const scored = employeeRows
+            .map((r) => r.calculated_score)
+            .filter((n) => n !== null && !isNaN(Number(n)));
+        const avgReviewScore = scored.length ? Number((scored.reduce((a, b) => a + b, 0) / scored.length).toFixed(2)) : null;
+        const avgGoalProgress = goals.length
+            ? Number((goals.reduce((a, b) => a + Number(b.progress_pct || 0), 0) / goals.length).toFixed(1))
+            : 0;
+
+        const deptMap = new Map();
+        for (const r of employeeRows) {
+            const key = r.department_name || "Unassigned";
+            if (!deptMap.has(key)) {
+                deptMap.set(key, { department_name: key, review_count: 0, released_count: 0, scores: [], goalPcts: [] });
+            }
+            const entry = deptMap.get(key);
+            entry.review_count++;
+            if (r.released_to_employee) entry.released_count++;
+            if (r.calculated_score !== null) entry.scores.push(Number(r.calculated_score));
+            entry.goalPcts.push(Number(r.avg_goal_progress || 0));
+        }
+
+        const departments = Array.from(deptMap.values()).map((d) => ({
+            department_name: d.department_name,
+            review_count: d.review_count,
+            released_count: d.released_count,
+            avg_score: d.scores.length ? Number((d.scores.reduce((a, b) => a + b, 0) / d.scores.length).toFixed(2)) : null,
+            avg_goal_progress: d.goalPcts.length ? Number((d.goalPcts.reduce((a, b) => a + b, 0) / d.goalPcts.length).toFixed(1)) : 0
+        }));
+
+        const [skillRows] = await db.execute(
+            `SELECT c.name AS competency_name, c.category,
+                    AVG(COALESCE(s.manager_level, s.self_level)) AS avg_current,
+                    AVG(s.target_level) AS avg_target,
+                    COUNT(*) AS sample_count
+             FROM perf_user_skills s
+             JOIN perf_competencies c ON c.id = s.competency_id
+             WHERE s.organization_id = ? AND s.company_id = ?
+             GROUP BY c.id, c.name, c.category`,
+            [ctx.organizationId, ctx.companyId]
+        );
+
+        const competencyGaps = skillRows.map((s) => ({
+            competency_name: s.competency_name,
+            category: s.category,
+            avg_current: Number(Number(s.avg_current || 0).toFixed(2)),
+            avg_target: Number(Number(s.avg_target || 0).toFixed(2)),
+            gap: Number((Number(s.avg_target || 0) - Number(s.avg_current || 0)).toFixed(2)),
+            sample_count: Number(s.sample_count || 0)
+        }));
+
+        res.json({
+            success: true,
+            data: {
+                summary: {
+                    total_reviews: employeeRows.length,
+                    released_reviews: employeeRows.filter((r) => r.released_to_employee).length,
+                    avg_review_score: avgReviewScore,
+                    total_goals: goals.length,
+                    avg_goal_progress: avgGoalProgress,
+                    at_risk_goals: goals.filter((g) => g.status === "AT_RISK" || g.status === "BEHIND").length
+                },
+                departments,
+                competencyGaps,
+                employees: employeeRows
+            }
+        });
     } catch (err) {
         console.error("[Performance] getReportsSummary error:", err);
         res.status(500).json({ success: false, message: "Failed to build performance reports." });
-    }
-};
-
-exports.exportReport = async (req, res) => {
-    try {
-        const ctx = getCtx(req);
-        const perms = await getPerformancePermissions(req);
-        const format = String(req.query.format || "xlsx").toLowerCase();
-        const reportData = await computeReportDataset(ctx, perms, req.query);
-
-        await createAuditLog(
-            ctx.userId,
-            ctx.username,
-            ctx.deviceId,
-            "performance_reports",
-            `EXPORT_${format.toUpperCase()}`,
-            null,
-            { filters: req.query, rowCount: reportData.employees.length },
-            null,
-            ctx.companyId
-        );
-
-        if (format === "pdf") {
-            const pdfBuffer = await buildPerformancePdfBuffer(reportData, {
-                scopeLabel: perms.isAdmin ? "Organization-Wide" : "Team Scoped"
-            });
-            res.setHeader("Content-Type", "application/pdf");
-            res.setHeader("Content-Disposition", `attachment; filename="performance-report-${Date.now()}.pdf"`);
-            return res.send(pdfBuffer);
-        }
-
-        const xlsxBuffer = buildPerformanceExcelBuffer(reportData);
-        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        res.setHeader("Content-Disposition", `attachment; filename="performance-report-${Date.now()}.xlsx"`);
-        return res.send(xlsxBuffer);
-    } catch (err) {
-        console.error("[Performance] exportReport error:", err);
-        res.status(500).json({ success: false, message: "Failed to export performance report." });
     }
 };

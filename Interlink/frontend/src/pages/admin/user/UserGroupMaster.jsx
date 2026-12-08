@@ -4,6 +4,7 @@ import DataTable from "../../../components/DataTable";
 import toast from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
 import { usePermission } from "../../../context/PermissionContext";
+import { getModuleForMaster } from "../../../config/moduleRegistry";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 const PERMISSION_SECTIONS = [
@@ -61,6 +62,13 @@ const PERMISSION_SECTIONS = [
       { key: "expense_settings",      label: "Allowance & Expense Settings" },
       { key: "expense_reports",       label: "Expense Reports" },
     ]
+  },
+  {
+    title: "Reporting & Analytics",
+    masters: [
+      { key: "analytics_reports",     label: "Reporting & Analytics Dashboards" },
+      { key: "scheduled_reports",     label: "Scheduled Reports & Delivery" },
+    ]
   }
 ];
 
@@ -75,7 +83,7 @@ const PERM_COLORS = {
 };
 
 const isApprovalRow = (key) => key.endsWith("_approval");
-const isReportRow = (key) => key === "activity_report" || key === "performance_reports";
+const isReportRow = (key) => key === "activity_report" || key === "performance_reports" || key === "analytics_reports";
 const getApplicablePerms = (key) => {
   if (isApprovalRow(key)) return ["canRead", "canWrite"];
   if (isReportRow(key)) return ["canRead"];
@@ -129,11 +137,14 @@ function CheckCell({ checked, color, onChange }) {
 
 // ─── Permissions Badge (inline in list) ──────────────────────────────────────
 function PermBadges({ permissions }) {
+  const { hasModule } = usePermission();
   if (!permissions || permissions.length === 0)
     return <span style={{ color: "#94a3b8", fontSize: 12 }}>No permissions set</span>;
 
-  // Only show masters that have at least one permission granted
+  // Only show masters that have at least one permission granted AND are enabled for the tenant
   const rows = MASTERS.map((m) => {
+    const mod = getModuleForMaster(m.key);
+    if (mod && !hasModule(mod)) return null;
     const p = permissions.find((x) => x.masterName === m.key);
     if (!p) return null;
     const applicable = getApplicablePerms(m.key);
@@ -197,6 +208,23 @@ function PermBadges({ permissions }) {
 
 // ─── Edit Modal ──────────────────────────────────────────────────────────────
 function EditForm({ row, onClose, onSave, saving }) {
+  const { hasModule } = usePermission();
+  const visibleSections = useMemo(
+    () =>
+      PERMISSION_SECTIONS.map((sec) => ({
+        ...sec,
+        masters: sec.masters.filter((m) => {
+          const mod = getModuleForMaster(m.key);
+          return !mod || hasModule(mod);
+        }),
+      })).filter((sec) => sec.masters.length > 0),
+    [hasModule]
+  );
+  const visibleMasterKeys = useMemo(
+    () => new Set(visibleSections.flatMap((s) => s.masters.map((m) => m.key))),
+    [visibleSections]
+  );
+
   const [typeName, setTypeName] = useState(row.type_name || "");
   const [permissions, setPermissions] = useState(buildPermsFromApi(row.permissions));
 
@@ -225,23 +253,27 @@ function EditForm({ row, onClose, onSave, saving }) {
   };
 
   const toggleColumn = (perm) => {
-    const applicableRows = permissions.filter((p) => getApplicablePerms(p.masterName).includes(perm));
+    const applicableRows = permissions.filter(
+      (p) => visibleMasterKeys.has(p.masterName) && getApplicablePerms(p.masterName).includes(perm)
+    );
     const all = applicableRows.length > 0 && applicableRows.every((p) => p[perm]);
     setPermissions((prev) =>
       prev.map((p) => {
-        if (!getApplicablePerms(p.masterName).includes(perm)) return p;
+        if (!visibleMasterKeys.has(p.masterName) || !getApplicablePerms(p.masterName).includes(perm)) return p;
         return { ...p, [perm]: !all };
       })
     );
   };
 
   const toggleAll = () => {
-    const all = permissions.every((p) => {
+    const visibleRows = permissions.filter((p) => visibleMasterKeys.has(p.masterName));
+    const all = visibleRows.length > 0 && visibleRows.every((p) => {
       const applicable = getApplicablePerms(p.masterName);
       return applicable.every((perm) => p[perm]);
     });
     setPermissions((prev) =>
       prev.map((p) => {
+        if (!visibleMasterKeys.has(p.masterName)) return p;
         const applicable = getApplicablePerms(p.masterName);
         const next = { ...p };
         applicable.forEach((perm) => {
@@ -259,15 +291,19 @@ function EditForm({ row, onClose, onSave, saving }) {
   };
 
   const isColAll = (perm) => {
-    const applicableRows = permissions.filter((p) => getApplicablePerms(p.masterName).includes(perm));
+    const applicableRows = permissions.filter(
+      (p) => visibleMasterKeys.has(p.masterName) && getApplicablePerms(p.masterName).includes(perm)
+    );
     return applicableRows.length > 0 && applicableRows.every((p) => p[perm]);
   };
 
-  const isAllAll = () =>
-    permissions.every((p) => {
+  const isAllAll = () => {
+    const visibleRows = permissions.filter((p) => visibleMasterKeys.has(p.masterName));
+    return visibleRows.length > 0 && visibleRows.every((p) => {
       const applicable = getApplicablePerms(p.masterName);
       return applicable.every((perm) => p[perm]);
     });
+  };
 
   return (
     <div className="flex flex-col flex-1 font-sans" style={{ background: "linear-gradient(135deg,#f8fafc 0%,#eef2ff 100%)" }}>
@@ -366,7 +402,7 @@ function EditForm({ row, onClose, onSave, saving }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {PERMISSION_SECTIONS.map((section, secIdx) => (
+                  {visibleSections.map((section, secIdx) => (
                     <React.Fragment key={`sec-${secIdx}`}>
                       <tr style={{ background: "linear-gradient(90deg, #f8fafc 0%, #eef2ff 100%)" }}>
                         <td colSpan={6} className="py-2.5 px-3.5 text-[11px] font-extrabold text-[#0056cf] uppercase tracking-[0.05em] border-b border-slate-200">

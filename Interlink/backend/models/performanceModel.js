@@ -59,7 +59,6 @@ const recreateIfLegacyAndEmpty = async (tableName, legacyColumn) => {
 };
 
 const initPerformanceTables = async () => {
-    // Safely upgrade empty legacy draft tables if present from earlier schema iterations
     await recreateIfLegacyAndEmpty("perf_learning_goals", "skill_id");
     await recreateIfLegacyAndEmpty("perf_development_plans", "employee_id");
     await recreateIfLegacyAndEmpty("perf_goal_checkins", "status_at_checkin");
@@ -78,9 +77,7 @@ const initPerformanceTables = async () => {
             retention_months INT NOT NULL DEFAULT 60,
             post_retention_action ENUM('ARCHIVE_READONLY', 'ANONYMIZE_COMMENTS', 'PURGE_SENSITIVE_NOTES') NOT NULL DEFAULT 'ARCHIVE_READONLY',
             allow_employee_export BOOLEAN NOT NULL DEFAULT TRUE,
-            require_employee_acknowledgement BOOLEAN NOT NULL DEFAULT TRUE,
             former_employee_access_days INT NOT NULL DEFAULT 30,
-            hide_calibration_notes_from_employee BOOLEAN NOT NULL DEFAULT TRUE,
             updated_by INT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -89,16 +86,13 @@ const initPerformanceTables = async () => {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // Ensure columns on perf_policies if table pre-existed from an earlier schema
     await ensureColumn("perf_policies", "default_anonymity_mode", "ENUM('ANONYMOUS_TO_SUBJECT', 'DOUBLE_BLIND_AGGREGATE', 'NAMED') NOT NULL DEFAULT 'ANONYMOUS_TO_SUBJECT'");
     await ensureColumn("perf_policies", "min_anonymous_responses", "INT NOT NULL DEFAULT 3");
     await ensureColumn("perf_policies", "default_disclosure_timing", "ENUM('IMMEDIATE_ON_SUBMIT', 'ON_MANAGER_RELEASE', 'AFTER_CYCLE_LOCK') NOT NULL DEFAULT 'ON_MANAGER_RELEASE'");
     await ensureColumn("perf_policies", "retention_months", "INT NOT NULL DEFAULT 60");
     await ensureColumn("perf_policies", "post_retention_action", "ENUM('ARCHIVE_READONLY', 'ANONYMOIZE_COMMENTS', 'PURGE_SENSITIVE_NOTES') NOT NULL DEFAULT 'ARCHIVE_READONLY'");
     await ensureColumn("perf_policies", "allow_employee_export", "BOOLEAN NOT NULL DEFAULT TRUE");
-    await ensureColumn("perf_policies", "require_employee_acknowledgement", "BOOLEAN NOT NULL DEFAULT TRUE");
     await ensureColumn("perf_policies", "former_employee_access_days", "INT NOT NULL DEFAULT 30");
-    await ensureColumn("perf_policies", "hide_calibration_notes_from_employee", "BOOLEAN NOT NULL DEFAULT TRUE");
 
     // 2. KPI Library
     await db.execute(`
@@ -115,7 +109,6 @@ const initPerformanceTables = async () => {
             direction ENUM('HIGHER_IS_BETTER', 'LOWER_IS_BETTER', 'TARGET_RANGE') NOT NULL DEFAULT 'HIGHER_IS_BETTER',
             default_target DECIMAL(14,2) NOT NULL DEFAULT 100.00,
             calculation_formula VARCHAR(255) NULL,
-            data_source ENUM('MANUAL', 'TASKS', 'TIMESHEETS', 'TICKETS') NOT NULL DEFAULT 'MANUAL',
             is_active BOOLEAN NOT NULL DEFAULT TRUE,
             created_by INT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -167,7 +160,6 @@ const initPerformanceTables = async () => {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // Ensure columns on perf_review_templates if table pre-existed
     await ensureColumn("perf_review_templates", "allow_self_assessment", "BOOLEAN NOT NULL DEFAULT TRUE");
     await ensureColumn("perf_review_templates", "allow_peer_feedback", "BOOLEAN NOT NULL DEFAULT TRUE");
 
@@ -243,11 +235,10 @@ const initPerformanceTables = async () => {
             self_review_deadline DATE NULL,
             peer_feedback_deadline DATE NULL,
             manager_review_deadline DATE NULL,
-            calibration_deadline DATE NULL,
             anonymity_mode ENUM('ANONYMOUS_TO_SUBJECT', 'DOUBLE_BLIND_AGGREGATE', 'NAMED') NOT NULL DEFAULT 'ANONYMOUS_TO_SUBJECT',
             min_anonymous_responses INT NOT NULL DEFAULT 3,
             disclosure_timing ENUM('IMMEDIATE_ON_SUBMIT', 'ON_MANAGER_RELEASE', 'AFTER_CYCLE_LOCK') NOT NULL DEFAULT 'ON_MANAGER_RELEASE',
-            status ENUM('DRAFT', 'ACTIVE', 'CALIBRATION', 'RELEASED', 'ARCHIVED') NOT NULL DEFAULT 'DRAFT',
+            status ENUM('DRAFT', 'ACTIVE', 'RELEASED', 'ARCHIVED') NOT NULL DEFAULT 'DRAFT',
             created_by INT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -257,7 +248,7 @@ const initPerformanceTables = async () => {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // 8. Performance Reviews (Self + Manager + Calibration + Retention)
+    // 8. Performance Reviews (Self + Manager + Retention)
     await db.execute(`
         CREATE TABLE IF NOT EXISTS perf_reviews (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -267,22 +258,17 @@ const initPerformanceTables = async () => {
             employee_id INT NOT NULL,
             manager_id INT NULL,
             department_id INT NULL,
-            status ENUM('NOT_STARTED', 'SELF_IN_PROGRESS', 'SELF_SUBMITTED', 'MANAGER_IN_PROGRESS', 'CALIBRATION', 'RELEASED', 'ACKNOWLEDGED') NOT NULL DEFAULT 'NOT_STARTED',
+            status ENUM('NOT_STARTED', 'SELF_IN_PROGRESS', 'SELF_SUBMITTED', 'MANAGER_IN_PROGRESS', 'RELEASED') NOT NULL DEFAULT 'NOT_STARTED',
             self_ratings_json JSON NULL,
             self_summary TEXT NULL,
             self_submitted_at DATETIME NULL,
             manager_ratings_json JSON NULL,
             manager_summary TEXT NULL,
             private_manager_notes TEXT NULL,
-            hr_confidential_notes TEXT NULL,
             calculated_score DECIMAL(5,2) NULL,
-            calibrated_score DECIMAL(5,2) NULL,
             final_rating_label VARCHAR(80) NULL,
             released_to_employee BOOLEAN NOT NULL DEFAULT FALSE,
             released_at DATETIME NULL,
-            acknowledged_at DATETIME NULL,
-            employee_acknowledgement_comment TEXT NULL,
-            legal_hold BOOLEAN NOT NULL DEFAULT FALSE,
             retained_until DATE NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -322,7 +308,7 @@ const initPerformanceTables = async () => {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // 10. Feedback Entries (360° + Continuous Feedback)
+    // 10. Feedback Entries (360° Peer Feedback)
     await db.execute(`
         CREATE TABLE IF NOT EXISTS perf_feedback_entries (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -332,13 +318,13 @@ const initPerformanceTables = async () => {
             cycle_id INT NULL,
             subject_user_id INT NOT NULL,
             author_user_id INT NOT NULL,
-            feedback_type ENUM('PEER_360', 'CONTINUOUS_PRAISE', 'CONTINUOUS_COACHING', 'CHECKIN_NOTE') NOT NULL DEFAULT 'CONTINUOUS_PRAISE',
-            anonymity_mode ENUM('ANONYMOUS_TO_SUBJECT', 'DOUBLE_BLIND_AGGREGATE', 'NAMED') NOT NULL DEFAULT 'NAMED',
+            feedback_type ENUM('PEER_360', 'CHECKIN_NOTE') NOT NULL DEFAULT 'PEER_360',
+            anonymity_mode ENUM('ANONYMOUS_TO_SUBJECT', 'DOUBLE_BLIND_AGGREGATE', 'NAMED') NOT NULL DEFAULT 'ANONYMOUS_TO_SUBJECT',
             visibility_scope ENUM('SUBJECT_AND_MANAGER', 'MANAGER_ONLY', 'PRIVATE_TO_AUTHOR') NOT NULL DEFAULT 'SUBJECT_AND_MANAGER',
             ratings_json JSON NULL,
             strengths TEXT NULL,
             growth_areas TEXT NULL,
-            is_disclosed_to_subject BOOLEAN NOT NULL DEFAULT TRUE,
+            is_disclosed_to_subject BOOLEAN NOT NULL DEFAULT FALSE,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_fbe_subject (subject_user_id, cycle_id),
             INDEX idx_fbe_author (author_user_id),
@@ -363,7 +349,6 @@ const initPerformanceTables = async () => {
             manager_notes TEXT NULL,
             private_manager_notes TEXT NULL,
             action_items_json JSON NULL,
-            mood_score TINYINT NULL,
             meeting_id INT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -443,14 +428,13 @@ const initPerformanceTables = async () => {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    console.log("[Performance] All 14 performance management tables verified and ready.");
+    console.log("[Performance] Performance management tables verified and ready.");
 };
 
 /**
- * Lazily seed baseline policy, starter KPIs, competencies, and default review template
- * for an organization/company so the module is immediately usable without manual SQL scripts.
+ * Ensure baseline policy row exists for the organization/company.
  */
-const ensurePerformanceDefaults = async (organizationId = 1, companyId = 1, actorUserId = null) => {
+const ensurePolicyExists = async (organizationId = 1, companyId = 1, actorUserId = null) => {
     const [existingPolicy] = await db.execute(
         "SELECT id FROM perf_policies WHERE company_id = ? LIMIT 1",
         [companyId]
@@ -460,87 +444,9 @@ const ensurePerformanceDefaults = async (organizationId = 1, companyId = 1, acto
             `INSERT IGNORE INTO perf_policies (
                 organization_id, company_id, default_anonymity_mode, min_anonymous_responses,
                 default_disclosure_timing, retention_months, post_retention_action,
-                allow_employee_export, require_employee_acknowledgement, former_employee_access_days,
-                hide_calibration_notes_from_employee, updated_by
-            ) VALUES (?, ?, 'ANONYMOUS_TO_SUBJECT', 3, 'ON_MANAGER_RELEASE', 60, 'ARCHIVE_READONLY', 1, 1, 30, 1, ?)`,
+                allow_employee_export, former_employee_access_days, updated_by
+            ) VALUES (?, ?, 'ANONYMOUS_TO_SUBJECT', 3, 'ON_MANAGER_RELEASE', 60, 'ARCHIVE_READONLY', 1, 30, ?)`,
             [organizationId, companyId, actorUserId]
-        );
-    }
-
-    const [kpiRows] = await db.execute(
-        "SELECT id FROM perf_kpi_library WHERE organization_id = ? AND company_id = ? LIMIT 1",
-        [organizationId, companyId]
-    );
-    if (kpiRows.length === 0) {
-        const defaultKpis = [
-            ["KPI-DEL-01", "On-Time Milestone Delivery", "Percentage of committed project tasks delivered on or before due date.", "Delivery", "PERCENT", "HIGHER_IS_BETTER", 90, "(On-Time Tasks / Total Due Tasks) * 100", "TASKS"],
-            ["KPI-SUP-01", "SLA Compliance Rate", "Percentage of assigned tickets resolved within SLA target window.", "Customer & Support", "PERCENT", "HIGHER_IS_BETTER", 95, "(SLA Met Tickets / Resolved Tickets) * 100", "TICKETS"],
-            ["KPI-OPS-01", "Billable Utilization Rate", "Ratio of approved billable hours to total logged working hours.", "Operations", "PERCENT", "HIGHER_IS_BETTER", 80, "(Approved Billable Hours / Total Hours) * 100", "TIMESHEETS"],
-            ["KPI-QUA-01", "Rework / Defect Escape Rate", "Percentage of deliverables requiring post-review rework.", "Quality", "PERCENT", "LOWER_IS_BETTER", 5, "(Rework Items / Total Deliverables) * 100", "MANUAL"]
-        ];
-        for (const k of defaultKpis) {
-            await db.execute(
-                `INSERT INTO perf_kpi_library (
-                    organization_id, company_id, code, name, description, category,
-                    unit_type, direction, default_target, calculation_formula, data_source, created_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                [organizationId, companyId, ...k, actorUserId]
-            );
-        }
-    }
-
-    const [compRows] = await db.execute(
-        "SELECT id FROM perf_competencies WHERE organization_id = ? AND company_id = ? LIMIT 1",
-        [organizationId, companyId]
-    );
-    if (compRows.length === 0) {
-        const scale = JSON.stringify({
-            1: "Foundational — Requires close guidance",
-            2: "Developing — Applies with periodic support",
-            3: "Proficient — Consistently delivers independently",
-            4: "Advanced — Mentors peers and drives improvements",
-            5: "Expert — Sets org-wide standards and strategy"
-        });
-        const defaultComps = [
-            ["Execution & Ownership", "CORE", "Takes accountability for outcomes, anticipates risks, and delivers reliably."],
-            ["Cross-Functional Collaboration", "CORE", "Communicates clearly across teams and aligns stakeholders constructively."],
-            ["Technical / Domain Craft", "TECHNICAL", "Applies deep domain expertise, quality standards, and continuous improvement."],
-            ["Problem Solving & Judgment", "FUNCTIONAL", "Breaks down ambiguity using data and sound trade-offs."],
-            ["Coaching & People Leadership", "LEADERSHIP", "Develops others, delegates effectively, and fosters psychological safety."]
-        ];
-        for (const [name, category, description] of defaultComps) {
-            await db.execute(
-                `INSERT INTO perf_competencies (
-                    organization_id, company_id, name, category, description, proficiency_scale_json
-                ) VALUES (?, ?, ?, ?, ?, ?)`,
-                [organizationId, companyId, name, category, description, scale]
-            );
-        }
-    }
-
-    const [tplRows] = await db.execute(
-        "SELECT id FROM perf_review_templates WHERE organization_id = ? AND company_id = ? LIMIT 1",
-        [organizationId, companyId]
-    );
-    if (tplRows.length === 0) {
-        const ratingScale = JSON.stringify([
-            { score: 1, label: "Needs Significant Improvement" },
-            { score: 2, label: "Developing / Below Expectations" },
-            { score: 3, label: "Meets Expectations" },
-            { score: 4, label: "Exceeds Expectations" },
-            { score: 5, label: "Outstanding / Role Model" }
-        ]);
-        const sections = JSON.stringify([
-            { key: "goals", title: "Goal & KPI Attainment", weight: 50, type: "RATING_AND_COMMENT", prompt: "Evaluate delivery against committed objectives and KPIs." },
-            { key: "competencies", title: "Core Competencies", weight: 35, type: "COMPETENCY_RATINGS", prompt: "Assess behavioral and technical competencies." },
-            { key: "values", title: "Collaboration & Values", weight: 15, type: "RATING_AND_COMMENT", prompt: "Evaluate teamwork, initiative, and adherence to company values." }
-        ]);
-        await db.execute(
-            `INSERT INTO perf_review_templates (
-                organization_id, company_id, name, description, rating_scale_json, sections_json,
-                allow_self_assessment, allow_peer_feedback, is_active, created_by
-            ) VALUES (?, ?, 'Standard Quarterly & Annual Review', 'Balanced 50% Goals / 35% Competencies / 15% Values appraisal template.', ?, ?, 1, 1, 1, ?)`,
-            [organizationId, companyId, ratingScale, sections, actorUserId]
         );
     }
 };
@@ -548,5 +454,5 @@ const ensurePerformanceDefaults = async (organizationId = 1, companyId = 1, acto
 module.exports = {
     safeJsonParse,
     initPerformanceTables,
-    ensurePerformanceDefaults
+    ensurePolicyExists
 };

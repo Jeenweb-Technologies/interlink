@@ -68,26 +68,35 @@ export default function ApprovalQueuePage() {
         <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
-                    <h1 className="text-2xl sm:text-3xl font-black text-slate-900">Approval Queue</h1>
+                    <h1 className="text-2xl sm:text-3xl font-black text-slate-900">Expense Approval Queue</h1>
                     <p className="text-sm text-slate-500 mt-1">
-                        Review employee expense claims routed to you by manager, department, project, or amount rules.
+                        Review employee expense claims routed to you — synced automatically with Central Approvals.
                     </p>
                 </div>
-                <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl p-1">
+                <div className="flex flex-wrap items-center gap-2">
                     <button
                         type="button"
-                        onClick={() => setView("pending")}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${view === "pending" ? "bg-slate-900 text-white" : "text-slate-600"}`}
+                        onClick={() => navigate("/workflows/inbox?process_type=EXPENSE_CLAIM")}
+                        className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#17365D] cursor-pointer"
                     >
-                        Awaiting My Action
+                        Open in Central Approvals
                     </button>
-                    <button
-                        type="button"
-                        onClick={() => setView("acted")}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${view === "acted" ? "bg-slate-900 text-white" : "text-slate-600"}`}
-                    >
-                        Recently Reviewed
-                    </button>
+                    <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl p-1">
+                        <button
+                            type="button"
+                            onClick={() => setView("pending")}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${view === "pending" ? "bg-slate-900 text-white" : "text-slate-600"}`}
+                        >
+                            Awaiting My Action
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setView("acted")}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${view === "acted" ? "bg-slate-900 text-white" : "text-slate-600"}`}
+                        >
+                            Recently Reviewed
+                        </button>
+                    </div>
                 </div>
             </div>
 

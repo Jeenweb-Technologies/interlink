@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
     getCurrentTimesheet,
@@ -48,6 +49,7 @@ const formatDisplayDate = (dateStr, options = { weekday: "short", month: "short"
 };
 
 export default function TimesheetsPage() {
+    const navigate = useNavigate();
     const user = useMemo(() => JSON.parse(localStorage.getItem("user") || "{}"), []);
     const isAdmin = user.role === "admin" || user.role === "super admin";
 
@@ -670,18 +672,27 @@ export default function TimesheetsPage() {
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                             <div>
                                 <h3 className="font-bold text-sm text-slate-900">Timesheet Approval Queue</h3>
-                                <p className="text-xs text-slate-400">Review, approve, and lock submitted employee timesheets.</p>
+                                <p className="text-xs text-slate-400">Review, approve, and lock submitted employee timesheets — synced with Central Approvals.</p>
                             </div>
-                            <select
-                                value={queueFilter}
-                                onChange={(e) => setQueueFilter(e.target.value)}
-                                className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-700"
-                            >
-                                <option value="SUBMITTED">Pending Approval</option>
-                                <option value="APPROVED">Approved & Locked</option>
-                                <option value="REJECTED">Rejected</option>
-                                <option value="ALL">All Records</option>
-                            </select>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <button
+                                    type="button"
+                                    onClick={() => navigate("/workflows/inbox?process_type=TIMESHEET")}
+                                    className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-bold text-[#17365D] cursor-pointer"
+                                >
+                                    Open in Central Approvals
+                                </button>
+                                <select
+                                    value={queueFilter}
+                                    onChange={(e) => setQueueFilter(e.target.value)}
+                                    className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-700"
+                                >
+                                    <option value="SUBMITTED">Pending Approval</option>
+                                    <option value="APPROVED">Approved & Locked</option>
+                                    <option value="REJECTED">Rejected</option>
+                                    <option value="ALL">All Records</option>
+                                </select>
+                            </div>
                         </div>
 
                         {loadingQueue ? (

@@ -326,6 +326,7 @@ exports.createDefinition = async (req, res) => {
             throw new WorkflowValidationError("Workflow name is required.");
         }
         const normalizedProcess = assertAllowedProcessType(process_type);
+        await seedWorkflowTemplates(ctx.organizationId, ctx.companyId);
         assertNoPurchaseWorkflowText(name, description, JSON.stringify(outcomes_json));
         const validatedSteps = validateWorkflowSteps(steps_json);
 
@@ -765,6 +766,7 @@ exports.startWorkflowInstanceHandler = async (req, res) => {
             payload = {}
         } = req.body || {};
         const normalizedProcess = assertAllowedProcessType(process_type);
+        await seedWorkflowTemplates(ctx.organizationId, ctx.companyId);
 
         let snapshot;
         if (normalizedProcess === "ADMIN_REQUEST" && !source_entity_id) {
@@ -1093,6 +1095,7 @@ exports.upsertApprovalLimit = async (req, res) => {
         } = req.body || {};
 
         const normalizedProcess = assertAllowedProcessType(process_type);
+        await seedWorkflowTemplates(ctx.organizationId, ctx.companyId);
         if (!["USER_TYPE", "USER", "DEPARTMENT_ROLE"].includes(scope_type)) {
             throw new WorkflowValidationError("Invalid scope_type.");
         }

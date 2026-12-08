@@ -1,6 +1,7 @@
 const db = require("../config/db.js");
 const { getUserAclContext, buildAclSqlFilter } = require("../models/knowledgeBaseModel.js");
 const { searchChatMessages } = require("../models/chatModel.js");
+const { getEnabledModulesForOrg } = require("../services/moduleService.js");
 
 /**
  * Universal Global Search across all records:
@@ -44,8 +45,11 @@ exports.searchAllRecords = async (req, res) => {
 
         const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
         const companyId = req.user?.company_id || 1;
+        const enabledModules = await getEnabledModulesForOrg(tenantId);
+        const hasMod = (k) => enabledModules.includes(k);
+        const emptyRes = Promise.resolve([[]]);
 
-        // Run queries in parallel across all entity tables
+        // Run queries in parallel across enabled entity tables only
         const [
             projectsRes,
             tasksRes,
@@ -60,23 +64,23 @@ exports.searchAllRecords = async (req, res) => {
             chatMsgsRes
         ] = await Promise.allSettled([
             // 1. Projects
-            db.execute(
+            hasMod("projects") ? db.execute(
                 `SELECT id, name AS title, code AS subtitle, description, status, priority, 'project' AS entity_type
                  FROM projects
                  WHERE name LIKE ? OR code LIKE ? OR description LIKE ? OR client_name LIKE ?
                  LIMIT 8`,
                 [term, term, term, term]
-            ),
+            ) : emptyRes,
             // 2. Tasks
-            db.execute(
+            hasMod("tasks") ? db.execute(
                 `SELECT id, title, task_code AS subtitle, description, status, priority, project_id, 'task' AS entity_type
                  FROM tasks
                  WHERE title LIKE ? OR task_code LIKE ? OR description LIKE ?
                  LIMIT 8`,
                 [term, term, term]
-            ),
+            ) : emptyRes,
             // 2b. Support Tickets
-            db.execute(
+            hasMod("tickets") ? db.execute(
                 `SELECT id, subject AS title, CONCAT(ticket_code, ' • ', UPPER(status)) AS subtitle,
                         description, status, priority, 'ticket' AS entity_type
                  FROM tickets
@@ -87,9 +91,9 @@ exports.searchAllRecords = async (req, res) => {
                  ORDER BY updated_at DESC
                  LIMIT 8`,
                 [tenantId, companyId, userId, userId, isPrivileged ? 1 : 0, term, term, term]
-            ),
+            ) : emptyRes,
             // 2c. Expense Claims
-            db.execute(
+            hasMod("expenses") ? db.execute(
                 `SELECT ec.id, ec.title, CONCAT(ec.claim_code, ' • ', ec.base_currency, ' ', FORMAT(ec.total_base_amount, 2)) AS subtitle,
                         ec.status, 'expense_claim' AS entity_type
                  FROM expense_claims ec
@@ -100,9 +104,9 @@ exports.searchAllRecords = async (req, res) => {
                  ORDER BY ec.updated_at DESC
                  LIMIT 8`,
                 [tenantId, companyId, userId, isPrivileged ? 1 : 0, term, term, term]
-            ),
+            ) : emptyRes,
             // 3. Notes (Owned or Shared)
-            db.execute(
+            hasMod("notes") ? db.execute(
                 `SELECT 
                     n.id, 
                     n.title, 
@@ -120,9 +124,9 @@ exports.searchAllRecords = async (req, res) => {
                  ORDER BY n.is_pinned DESC, n.updated_at DESC
                  LIMIT 8`,
                 [userId, userTypeId, userId, isPrivileged ? 1 : 0, term, term]
-            ),
+            ) : emptyRes,
             // 3b. Knowledge Base Articles (Permission-Aware)
-            db.execute(
+            hasMod("knowledge_base") ? db.execute(
                 `SELECT
                     a.id,
                     a.title,
@@ -139,17 +143,17 @@ exports.searchAllRecords = async (req, res) => {
                  ORDER BY a.is_pinned DESC, a.helpful_count DESC
                  LIMIT 8`,
                 [...kbAcl.params, term, term, term]
-            ),
+            ) : emptyRes,
             // 4. Users
             db.execute(
                 `SELECT id, name AS title, CONCAT(COALESCE(role, 'Member'), ' • ', email) AS subtitle, email, role, 'user' AS entity_type
                  FROM users
-                 WHERE name LIKE ? OR username LIKE ? OR email LIKE ? OR mob_no LIKE ?
+                 WHERE organization_id = ? AND (name LIKE ? OR username LIKE ? OR email LIKE ? OR mob_no LIKE ?)
                  LIMIT 8`,
-                [term, term, term, term]
+                [tenantId, term, term, term, term]
             ),
             // 5. Enterprise Documents (EDMS) & Project Documents
-            db.execute(
+            hasMod("documents") ? db.execute(
                 `SELECT d.id, d.title,
                         CONCAT(d.doc_code, ' • ', UPPER(d.classification_key)) AS subtitle,
                         d.project_id, 'edms' AS source, 'document' AS entity_type
@@ -168,7 +172,7 @@ exports.searchAllRecords = async (req, res) => {
                  ORDER BY d.updated_at DESC
                  LIMIT 8`,
                 [tenantId, companyId, isPrivileged ? 1 : 0, userId, userId, userId, userId, userId, term, term, term]
-            ),
+            ) : emptyRes,
             // 6. User Types (Roles)
             db.execute(
                 `SELECT id, type_name AS title, COALESCE(description, 'Role Permission Master') AS subtitle, 'user_type' AS entity_type
@@ -187,7 +191,7 @@ exports.searchAllRecords = async (req, res) => {
                 [term, term, term]
             ),
             // 8. Chat Messages (scoped to authorized conversations, removal cutoffs, & retention)
-            req.user?.id
+            (hasMod("chat") && req.user?.id)
                 ? searchChatMessages(req.user.id, req.user.company_id || 1, query, 8)
                 : Promise.resolve([])
         ]);

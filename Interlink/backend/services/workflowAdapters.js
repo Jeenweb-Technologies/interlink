@@ -2,11 +2,18 @@ const db = require("../config/db.js");
 const {
     WorkflowValidationError,
     safeJsonParse,
-    assertAllowedProcessType
+    assertAllowedProcessType,
+    seedWorkflowTemplates
 } = require("../models/workflowModel.js");
-const { startWorkflow } = require("./workflowEngineService.js");
+const {
+    startWorkflow,
+    handleTaskDecision,
+    resubmitWorkflow,
+    logWorkflowAudit
+} = require("./workflowEngineService.js");
 const { notifyWorkflowStakeholders } = require("./workflowSlaService.js");
 const { GRANULAR_PERMISSIONS } = require("./docPermissionService.js");
+const { syncProjectExpenseCosts } = require("./expenseRoutingService.js");
 
 const SOURCE_ENTITY_TYPES = Object.freeze({
     EXPENSE_CLAIM: "expense_claim",
@@ -223,18 +230,17 @@ const syncModuleSubmissionToWorkflow = async ({
     try {
         const normalized = assertAllowedProcessType(processType);
         const entityType = SOURCE_ENTITY_TYPES[normalized];
+        await seedWorkflowTemplates(organizationId, companyId);
 
         const [existing] = await db.execute(
-            `SELECT id, instance_code, status FROM workflow_instances
+            `SELECT id, instance_code, requester_id, status FROM workflow_instances
              WHERE organization_id = ? AND company_id = ?
                AND source_entity_type = ? AND source_entity_id = ?
                AND status IN ('IN_PROGRESS', 'ESCALATED', 'CHANGES_REQUESTED')
+             ORDER BY id DESC
              LIMIT 1`,
             [organizationId, companyId, entityType, sourceEntityId]
         );
-        if (existing.length > 0) {
-            return existing[0];
-        }
 
         const snapshot = await fetchSourceSnapshot({
             organizationId,
@@ -242,6 +248,33 @@ const syncModuleSubmissionToWorkflow = async ({
             processType: normalized,
             sourceEntityId
         });
+
+        if (existing.length > 0) {
+            const activeInst = existing[0];
+            if (activeInst.status === "CHANGES_REQUESTED" && triggerEvent === "ON_RESUBMIT") {
+                const resubmitted = await resubmitWorkflow({
+                    organizationId,
+                    companyId,
+                    instanceId: activeInst.id,
+                    actorId: activeInst.requester_id || snapshot.requesterId,
+                    updatedTitle: snapshot.title,
+                    updatedAmount: snapshot.amount,
+                    updatedQuantity: snapshot.quantity,
+                    updatedPayload: { ...snapshot.payload, ...extraPayload },
+                    comment: extraPayload?.comment || "Resubmitted from module",
+                    ipAddress,
+                    deviceId
+                });
+                await notifyActiveStepTasks({
+                    io,
+                    organizationId,
+                    companyId,
+                    instanceId: activeInst.id
+                });
+                return resubmitted;
+            }
+            return activeInst;
+        }
 
         const started = await startWorkflow({
             organizationId,
@@ -303,12 +336,25 @@ const applyWorkflowOutcome = async ({
                          WHERE id = ? AND organization_id = ?`,
                         [entityId, organizationId]
                     );
+                    await db.execute(
+                        `UPDATE expense_approval_steps
+                         SET status = 'APPROVED', acted_by = COALESCE(acted_by, ?), acted_at = COALESCE(acted_at, NOW())
+                         WHERE claim_id = ? AND status IN ('ACTIVE', 'PENDING')`,
+                        [actorId, entityId]
+                    );
+                    await syncProjectExpenseCosts(entityId, organizationId, companyId);
                 } else if (outcomeStatus === "REJECTED") {
                     await db.execute(
                         `UPDATE expense_claims
                          SET status = 'REJECTED', rejected_at = NOW()
                          WHERE id = ? AND organization_id = ?`,
                         [entityId, organizationId]
+                    );
+                    await db.execute(
+                        `UPDATE expense_approval_steps
+                         SET status = 'REJECTED', acted_by = ?, acted_at = NOW(), comment = COALESCE(?, comment)
+                         WHERE claim_id = ? AND status = 'ACTIVE'`,
+                        [actorId, comment, entityId]
                     );
                 } else if (outcomeStatus === "CHANGES_REQUESTED") {
                     await db.execute(
@@ -317,12 +363,24 @@ const applyWorkflowOutcome = async ({
                          WHERE id = ? AND organization_id = ?`,
                         [entityId, organizationId]
                     );
+                    await db.execute(
+                        `UPDATE expense_approval_steps
+                         SET status = 'CLARIFICATION_REQUESTED', acted_by = ?, acted_at = NOW(), comment = COALESCE(?, comment)
+                         WHERE claim_id = ? AND status = 'ACTIVE'`,
+                        [actorId, comment, entityId]
+                    );
                 } else if (outcomeStatus === "IN_PROGRESS") {
                     await db.execute(
                         `UPDATE expense_claims
                          SET status = 'IN_REVIEW'
                          WHERE id = ? AND organization_id = ? AND status = 'CLARIFICATION_REQUESTED'`,
                         [entityId, organizationId]
+                    );
+                    await db.execute(
+                        `UPDATE expense_approval_steps
+                         SET status = 'ACTIVE'
+                         WHERE claim_id = ? AND status = 'CLARIFICATION_REQUESTED'`,
+                        [entityId]
                     );
                 }
                 break;
@@ -465,10 +523,281 @@ const applyWorkflowOutcome = async ({
     }
 };
 
+/**
+ * Reconcile a workflow instance directly when a module queue completes/closes an item
+ * outside the central workflow inbox (e.g. Finance Review override or module-specific queue).
+ */
+const reconcileInstanceFromModule = async ({
+    organizationId,
+    companyId,
+    instance,
+    actorId,
+    nextInstanceStatus,
+    comment = null,
+    ipAddress = null,
+    deviceId = null,
+    syncReason = "Synchronized from module approval action"
+}) => {
+    const conn = await db.getConnection();
+    try {
+        await conn.beginTransaction();
+        const taskStatus =
+            nextInstanceStatus === "APPROVED"
+                ? "APPROVED"
+                : nextInstanceStatus === "REJECTED"
+                ? "REJECTED"
+                : nextInstanceStatus === "CANCELLED"
+                ? "CANCELLED"
+                : "CHANGES_REQUESTED";
+        const stepStatus =
+            nextInstanceStatus === "APPROVED"
+                ? "COMPLETED"
+                : nextInstanceStatus === "REJECTED"
+                ? "REJECTED"
+                : nextInstanceStatus === "CANCELLED"
+                ? "SKIPPED"
+                : "CHANGES_REQUESTED";
+
+        await conn.execute(
+            `UPDATE workflow_step_tasks
+             SET status = ?, acted_by = COALESCE(acted_by, ?), acted_at = COALESCE(acted_at, NOW()),
+                 decision_comment = COALESCE(?, decision_comment)
+             WHERE instance_id = ? AND status = 'PENDING'`,
+            [taskStatus, actorId, comment, instance.id]
+        );
+
+        await conn.execute(
+            `UPDATE workflow_instance_steps
+             SET status = ?, completed_at = COALESCE(completed_at, NOW())
+             WHERE instance_id = ? AND status = 'ACTIVE'`,
+            [stepStatus, instance.id]
+        );
+
+        if (["APPROVED", "REJECTED", "CANCELLED"].includes(nextInstanceStatus)) {
+            await conn.execute(
+                `UPDATE workflow_instance_steps
+                 SET status = 'SKIPPED'
+                 WHERE instance_id = ? AND status = 'PENDING'`,
+                [instance.id]
+            );
+            await conn.execute(
+                `UPDATE workflow_instances
+                 SET status = ?, completed_at = NOW()
+                 WHERE id = ?`,
+                [nextInstanceStatus, instance.id]
+            );
+        } else {
+            await conn.execute(
+                `UPDATE workflow_instances
+                 SET status = ?
+                 WHERE id = ?`,
+                [nextInstanceStatus, instance.id]
+            );
+        }
+
+        const auditAction =
+            nextInstanceStatus === "APPROVED"
+                ? "APPROVED"
+                : nextInstanceStatus === "REJECTED"
+                ? "REJECTED"
+                : nextInstanceStatus === "CANCELLED"
+                ? "CANCELLED"
+                : "CHANGES_REQUESTED";
+
+        await logWorkflowAudit({
+            organizationId,
+            companyId,
+            instanceId: instance.id,
+            actorId,
+            actionType: auditAction,
+            fromStatus: instance.status,
+            toStatus: nextInstanceStatus,
+            comment: comment || syncReason,
+            metadata: { synced_from_module: true, reason: syncReason },
+            ipAddress,
+            deviceId,
+            conn
+        });
+
+        await conn.commit();
+        return { instance_id: instance.id, instance_status: nextInstanceStatus, reconciled: true };
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+};
+
+/**
+ * Best-effort synchronization hook from existing module approval/rejection/clarification handlers
+ * back into the central workflow engine so items never stay stale across queues.
+ */
+const syncModuleDecisionToWorkflow = async ({
+    organizationId = 1,
+    companyId = 1,
+    processType,
+    sourceEntityId,
+    actorId,
+    action,
+    comment = null,
+    finalOutcome = false,
+    io = null,
+    ipAddress = null,
+    deviceId = null
+}) => {
+    try {
+        const normalized = assertAllowedProcessType(processType);
+        const entityType = SOURCE_ENTITY_TYPES[normalized];
+        await seedWorkflowTemplates(organizationId, companyId);
+        const normalizedAction = String(action || "").toUpperCase();
+
+        const [instRows] = await db.execute(
+            `SELECT * FROM workflow_instances
+             WHERE organization_id = ? AND company_id = ?
+               AND source_entity_type = ? AND source_entity_id = ?
+               AND status IN ('IN_PROGRESS', 'ESCALATED', 'CHANGES_REQUESTED')
+             ORDER BY id DESC
+             LIMIT 1`,
+            [organizationId, companyId, entityType, sourceEntityId]
+        );
+        if (instRows.length === 0) return null;
+        const instance = instRows[0];
+
+        if (normalizedAction === "CANCEL") {
+            return await reconcileInstanceFromModule({
+                organizationId,
+                companyId,
+                instance,
+                actorId,
+                nextInstanceStatus: "CANCELLED",
+                comment,
+                ipAddress,
+                deviceId,
+                syncReason: "Cancelled in source module"
+            });
+        }
+
+        const [uRows] = await db.execute(`SELECT user_type_id FROM users WHERE id = ? LIMIT 1`, [actorId]);
+        const actorUserTypeId = Number(uRows[0]?.user_type_id || 0);
+
+        const [tasks] = await db.execute(
+            `SELECT wst.*
+             FROM workflow_step_tasks wst
+             JOIN workflow_instance_steps wis ON wis.id = wst.step_id
+             WHERE wst.instance_id = ? AND wis.status = 'ACTIVE' AND wst.status = 'PENDING'
+             ORDER BY
+                (wst.assigned_user_id = ?) DESC,
+                (wst.assigned_user_id IS NULL AND wst.assigned_role_id = ?) DESC,
+                wst.id ASC`,
+            [instance.id, actorId, actorUserTypeId]
+        );
+
+        const effectiveComment =
+            comment && String(comment).trim()
+                ? String(comment).trim()
+                : normalizedAction === "REJECT"
+                ? "Rejected from module approval queue."
+                : normalizedAction === "REQUEST_CHANGES"
+                ? "Changes requested from module approval queue."
+                : null;
+
+        if (tasks.length > 0 && ["APPROVE", "REJECT", "REQUEST_CHANGES"].includes(normalizedAction)) {
+            try {
+                const res = await handleTaskDecision({
+                    organizationId,
+                    companyId,
+                    instanceId: instance.id,
+                    taskId: tasks[0].id,
+                    actorId,
+                    action: normalizedAction,
+                    comment: effectiveComment,
+                    ipAddress,
+                    deviceId
+                });
+
+                if (finalOutcome && res.instance_status === "IN_PROGRESS") {
+                    const [freshRows] = await db.execute(`SELECT * FROM workflow_instances WHERE id = ? LIMIT 1`, [instance.id]);
+                    if (freshRows[0]) {
+                        return await reconcileInstanceFromModule({
+                            organizationId,
+                            companyId,
+                            instance: freshRows[0],
+                            actorId,
+                            nextInstanceStatus: "APPROVED",
+                            comment: effectiveComment,
+                            ipAddress,
+                            deviceId,
+                            syncReason: "Finalized in source module"
+                        });
+                    }
+                } else if (res.instance_status === "IN_PROGRESS") {
+                    await notifyActiveStepTasks({
+                        io,
+                        organizationId,
+                        companyId,
+                        instanceId: instance.id
+                    });
+                }
+                return res;
+            } catch (err) {
+                // Fall through to reconciliation only when the module finalized/closed the request
+                if (finalOutcome || normalizedAction === "REJECT" || normalizedAction === "REQUEST_CHANGES") {
+                    const targetStatus =
+                        normalizedAction === "APPROVE"
+                            ? "APPROVED"
+                            : normalizedAction === "REJECT"
+                            ? "REJECTED"
+                            : "CHANGES_REQUESTED";
+                    return await reconcileInstanceFromModule({
+                        organizationId,
+                        companyId,
+                        instance,
+                        actorId,
+                        nextInstanceStatus: targetStatus,
+                        comment: effectiveComment,
+                        ipAddress,
+                        deviceId,
+                        syncReason: `Reconciled after module action (${err.code || err.message})`
+                    });
+                }
+                console.warn(`[WorkflowAdapter] syncModuleDecisionToWorkflow (${processType}#${sourceEntityId}):`, err.message);
+                return null;
+            }
+        }
+
+        if (finalOutcome || normalizedAction === "REJECT" || normalizedAction === "REQUEST_CHANGES") {
+            const targetStatus =
+                normalizedAction === "APPROVE"
+                    ? "APPROVED"
+                    : normalizedAction === "REJECT"
+                    ? "REJECTED"
+                    : "CHANGES_REQUESTED";
+            return await reconcileInstanceFromModule({
+                organizationId,
+                companyId,
+                instance,
+                actorId,
+                nextInstanceStatus: targetStatus,
+                comment: effectiveComment,
+                ipAddress,
+                deviceId
+            });
+        }
+
+        return null;
+    } catch (err) {
+        if (err.code === "ER_NO_SUCH_TABLE") return null;
+        console.warn(`[WorkflowAdapter] syncModuleDecisionToWorkflow (${processType}#${sourceEntityId}):`, err.message);
+        return null;
+    }
+};
+
 module.exports = {
     SOURCE_ENTITY_TYPES,
     fetchSourceSnapshot,
     notifyActiveStepTasks,
     syncModuleSubmissionToWorkflow,
+    syncModuleDecisionToWorkflow,
     applyWorkflowOutcome
 };
