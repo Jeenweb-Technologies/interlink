@@ -107,36 +107,29 @@ export default function Login() {
                 </svg>
             </div>
 
-            {/* Top Navigation Strip */}
-            <header className="relative z-10 w-full max-w-6xl mx-auto px-6 sm:px-10 pt-6 sm:pt-8 flex items-center justify-between">
-                <div className="flex items-center gap-2.5 select-none">
-                    <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0056cf] to-[#0284c7] flex items-center justify-center shadow-md shadow-blue-600/25">
-                        <svg viewBox="0 0 36 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-5 h-5">
-                            <path
-                                d="M18 12 C14 6 6 6 6 12 C6 18 14 18 18 12 C22 6 30 6 30 12 C30 18 22 18 18 12 Z"
-                                stroke="#ffffff"
-                                strokeWidth="3.6"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            />
-                            <circle cx="18" cy="12" r="1.5" fill="#bae6fd" />
-                        </svg>
-                    </div>
-                    <span className="text-xl font-black tracking-tight text-slate-900">
-                        inter<span className="text-[#0066e6]">link</span>
-                    </span>
-                </div>
-
-                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/80 backdrop-blur-md border border-slate-200/80 shadow-xs text-xs font-medium text-slate-600">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>System Operational</span>
-                </div>
-            </header>
-
             {/* Main Centered Content */}
             <main className="relative z-10 w-full max-w-6xl mx-auto px-6 sm:px-10 py-8 flex flex-col lg:flex-row items-center justify-between gap-12 lg:gap-16 my-auto">
                 {/* Left Column: Minimal Brand & Greeting */}
-                <div className="w-full lg:w-1/2 max-w-lg flex flex-col items-start space-y-7">
+                <div className="w-full lg:w-1/2 max-w-lg flex flex-col items-start space-y-6">
+                    {/* Brand Logo & Name */}
+                    <div className="flex items-center gap-2.5 select-none">
+                        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0056cf] to-[#0284c7] flex items-center justify-center shadow-md shadow-blue-600/25">
+                            <svg viewBox="0 0 36 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-5 h-5">
+                                <path
+                                    d="M18 12 C14 6 6 6 6 12 C6 18 14 18 18 12 C22 6 30 6 30 12 C30 18 22 18 18 12 Z"
+                                    stroke="#ffffff"
+                                    strokeWidth="3.6"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                />
+                                <circle cx="18" cy="12" r="1.5" fill="#bae6fd" />
+                            </svg>
+                        </div>
+                        <span className="text-xl font-black tracking-tight text-slate-900">
+                            inter<span className="text-[#0066e6]">link</span>
+                        </span>
+                    </div>
+
                     {/* Conversational Greeting Pills */}
                     <div className="flex flex-col items-start gap-2.5">
                         <div className="px-4 py-2 rounded-full bg-white/90 backdrop-blur-sm border border-slate-200/70 shadow-xs text-xs sm:text-sm text-slate-700 font-medium">
