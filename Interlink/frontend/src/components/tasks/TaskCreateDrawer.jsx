@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { createTask, getTaskMetadata } from "../../api/taskApi";
 import { getProjectMembers } from "../../api/projectApi";
 import AssigneeMultiSelect from "./AssigneeMultiSelect";
+import { getTaskStatusLabel } from "./TaskBadges";
 
 export default function TaskCreateDrawer({
     isOpen,
@@ -473,8 +474,8 @@ export default function TaskCreateDrawer({
                                                 <span className="font-bold text-[#17365D]">#{t.task_code}</span>
                                                 <span className="truncate max-w-[280px]">{t.title}</span>
                                             </div>
-                                            <span className="text-[10px] uppercase font-semibold text-slate-500">
-                                                {t.status}
+                                            <span className="text-[10px] font-semibold text-slate-500">
+                                                {getTaskStatusLabel(t.status)}
                                             </span>
                                         </label>
                                     );

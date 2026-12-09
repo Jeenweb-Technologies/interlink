@@ -17,6 +17,7 @@ import TaskCalendarView from "../../components/tasks/TaskCalendarView";
 import TaskGanttView from "../../components/tasks/TaskGanttView";
 import TaskCreateDrawer from "../../components/tasks/TaskCreateDrawer";
 import TaskDetailDrawer from "../../components/tasks/TaskDetailDrawer";
+import { TASK_STATUS_OPTIONS, getTaskStatusLabel } from "../../components/tasks/TaskBadges";
 
 export default function TasksPage() {
     // Current Active View ('dashboard' | 'list' | 'kanban' | 'calendar' | 'gantt')
@@ -230,7 +231,7 @@ export default function TasksPage() {
         try {
             const res = await updateTask(taskId, { status: newStatus });
             if (res.data?.success) {
-                toast.success(`Task moved to ${newStatus}`);
+                toast.success(`Task moved to ${getTaskStatusLabel(newStatus)}`);
                 loadData();
             }
         } catch (err) {
@@ -459,11 +460,11 @@ export default function TasksPage() {
                                         className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-hidden focus:border-[#2878C7] cursor-pointer"
                                     >
                                         <option value="">All Statuses</option>
-                                        <option value="todo">To Do</option>
-                                        <option value="in_progress">In Progress</option>
-                                        <option value="in_review">In Review</option>
-                                        <option value="done">Done</option>
-                                        <option value="backlog">Backlog</option>
+                                        {TASK_STATUS_OPTIONS.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>
+                                                {opt.label}
+                                            </option>
+                                        ))}
                                     </select>
                                 </div>
 
