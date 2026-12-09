@@ -39,6 +39,7 @@ const {
 } = require("../models/chatModel.js");
 const { getIO, getOnlineUserIds } = require("../socket.js");
 const { getUserAclContext, canUserAccessArticle, safeJsonParse } = require("../models/knowledgeBaseModel.js");
+const { syncChatAnnouncementsToModule, getAnnouncementById } = require("../models/announcementModel.js");
 
 const isGlobalAdminUser = (user) => {
     const r = (user?.role || "").toLowerCase();
@@ -251,11 +252,26 @@ const postMessage = async (req, res) => {
                   };
         }
 
+        // Sync broadcast / announcement messages into the Announcements module
+        let syncedAnnouncements = [];
+        try {
+            const [convRows] = await db.execute("SELECT type FROM chat_conversations WHERE id = ? LIMIT 1", [conversationId]);
+            if (newMsg.is_announcement || convRows[0]?.type === "BROADCAST") {
+                syncedAnnouncements = await syncChatAnnouncementsToModule(companyId, newMsg.id);
+            }
+        } catch (_) {}
+
         // Only broadcast immediately via socket if not scheduled for the future
         const isScheduledFuture = publishAt && new Date(publishAt).getTime() > Date.now();
         const io = getIO();
         if (io && !isScheduledFuture) {
             io.to(`conv_${conversationId}`).emit("new_message", socketMsg);
+            for (const ann of syncedAnnouncements) {
+                io.emit("announcement_created", {
+                    announcement: ann,
+                    company_id: ann.company_id || companyId
+                });
+            }
         }
 
         return res.status(201).json({ success: true, message: responseMsg });
@@ -513,11 +529,39 @@ const editMessageController = async (req, res) => {
 
         const result = await editMessage(messageId, senderId, messageText, companyId);
 
+        let updatedAnnouncement = null;
+        if (result.syncedAnnouncementId && result.syncedAnnouncementId > 0) {
+            try {
+                if (result.announcementTitle) {
+                    await db.execute("UPDATE announcements SET content = ? WHERE id = ?", [
+                        result.messageText,
+                        result.syncedAnnouncementId
+                    ]);
+                } else {
+                    const firstLine = result.messageText.split(/\r?\n/).find((l) => l.trim()) || result.messageText;
+                    const cleanTitle = firstLine.replace(/^[#>*\-\s]+/, "").replace(/\*\*/g, "").trim();
+                    const nextTitle = cleanTitle.length > 110 ? `${cleanTitle.slice(0, 107)}...` : cleanTitle;
+                    await db.execute("UPDATE announcements SET title = ?, content = ? WHERE id = ?", [
+                        nextTitle || "Company Announcement",
+                        result.messageText,
+                        result.syncedAnnouncementId
+                    ]);
+                }
+                updatedAnnouncement = await getAnnouncementById(result.syncedAnnouncementId, senderId);
+            } catch (_) {}
+        }
+
         const io = getIO();
         if (io) {
             io.emit("message_edited", result);
             if (result.conversationId) {
                 io.to(`conv_${result.conversationId}`).emit("message_edited", result);
+            }
+            if (updatedAnnouncement) {
+                io.emit("announcement_updated", {
+                    announcement: updatedAnnouncement,
+                    company_id: updatedAnnouncement.company_id || result.companyId || companyId
+                });
             }
         }
 
@@ -539,11 +583,23 @@ const deleteMessageController = async (req, res) => {
 
         const result = await deleteMessage(messageId, userId, isGlobalAdmin, companyId);
 
+        if (result.syncedAnnouncementId && result.syncedAnnouncementId > 0) {
+            try {
+                await db.execute("DELETE FROM announcements WHERE id = ?", [result.syncedAnnouncementId]);
+            } catch (_) {}
+        }
+
         const io = getIO();
         if (io) {
             io.emit("message_deleted", result);
             if (result.conversationId) {
                 io.to(`conv_${result.conversationId}`).emit("message_deleted", result);
+            }
+            if (result.syncedAnnouncementId && result.syncedAnnouncementId > 0) {
+                io.emit("announcement_deleted", {
+                    id: Number(result.syncedAnnouncementId),
+                    company_id: result.companyId || companyId
+                });
             }
         }
 

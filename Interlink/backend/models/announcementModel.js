@@ -1,5 +1,294 @@
 const db = require("../config/db.js");
 
+const ensureColumn = async (tableName, columnName, columnDef) => {
+    try {
+        const [rows] = await db.execute(`
+            SELECT COLUMN_NAME
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = ?
+              AND COLUMN_NAME = ?
+        `, [tableName, columnName]);
+
+        if (rows.length === 0) {
+            await db.execute(`ALTER TABLE \`${tableName}\` ADD COLUMN \`${columnName}\` ${columnDef}`);
+        }
+    } catch (err) {
+        if (!String(err.message || "").includes("Duplicate column name")) {
+            console.warn(`Announcement ensureColumn ${tableName}.${columnName} warning:`, err.message);
+        }
+    }
+};
+
+const mapChatPriorityToAnnouncement = (chatPriority) => {
+    switch (String(chatPriority || "").toUpperCase()) {
+        case "URGENT":
+            return { priority: "urgent", category: "emergency" };
+        case "POLICY_CHANGE":
+            return { priority: "high", category: "policy" };
+        case "COMPANY_UPDATE":
+            return { priority: "normal", category: "news" };
+        default:
+            return { priority: "normal", category: "general" };
+    }
+};
+
+const mapAnnouncementPriorityToChat = (annPriority, annCategory) => {
+    if (String(annPriority || "").toLowerCase() === "urgent") return "URGENT";
+    if (String(annCategory || "").toLowerCase() === "policy") return "POLICY_CHANGE";
+    if (String(annCategory || "").toLowerCase() === "news") return "COMPANY_UPDATE";
+    return "NORMAL";
+};
+
+const deriveChatAnnouncementTitle = (msg, convTitle) => {
+    if (msg.announcement_title && String(msg.announcement_title).trim()) {
+        return String(msg.announcement_title).trim().slice(0, 250);
+    }
+    const text = String(msg.message_text || "").trim();
+    if (text) {
+        const firstLine = text.split(/\r?\n/).find((l) => l.trim()) || text;
+        const clean = firstLine.replace(/^[#>*\-\s]+/, "").replace(/\*\*/g, "").trim();
+        if (clean) {
+            return clean.length > 110 ? `${clean.slice(0, 107)}...` : clean;
+        }
+    }
+    if (msg.file_name) {
+        return `Attachment: ${msg.file_name}`.slice(0, 250);
+    }
+    return (convTitle || "Company Announcement").slice(0, 250);
+};
+
+/**
+ * Sync unsynced Chat broadcast / official announcement messages into the Announcements module
+ * so Chat's 'Company Announcements' channel and the /announcements & Home feeds always stay unified.
+ */
+const syncChatAnnouncementsToModule = async (companyId = null, messageId = null) => {
+    const createdAnnouncements = [];
+    try {
+        let query = `
+            SELECT m.id, m.conversation_id, m.sender_id, m.message_text, m.message_type,
+                   m.file_url, m.file_name, m.file_size, m.file_mime,
+                   m.is_pinned, m.is_announcement, m.announcement_title, m.announcement_priority,
+                   m.publish_at, m.announcement_expiry, m.created_at,
+                   c.company_id, c.type AS conv_type, c.title AS conv_title,
+                   c.broadcast_priority, c.target_department_id,
+                   u.organization_id
+            FROM chat_messages m
+            JOIN chat_conversations c ON c.id = m.conversation_id
+            JOIN users u ON u.id = m.sender_id
+            WHERE m.is_deleted = FALSE
+              AND m.synced_announcement_id IS NULL
+              AND (c.type = 'BROADCAST' OR m.is_announcement = 1)
+              AND (
+                  COALESCE(TRIM(m.message_text), '') <> ''
+                  OR m.file_url IS NOT NULL
+                  OR COALESCE(TRIM(m.announcement_title), '') <> ''
+              )
+        `;
+        const params = [];
+        if (companyId) {
+            query += " AND c.company_id = ?";
+            params.push(Number(companyId));
+        }
+        if (messageId) {
+            query += " AND m.id = ?";
+            params.push(Number(messageId));
+        }
+        query += " ORDER BY m.id ASC";
+
+        const [rows] = await db.execute(query, params);
+        if (rows.length === 0) return createdAnnouncements;
+
+        for (const m of rows) {
+            const [existing] = await db.execute(
+                "SELECT id FROM announcements WHERE chat_message_id = ? LIMIT 1",
+                [m.id]
+            );
+            if (existing.length > 0) {
+                await db.execute(
+                    "UPDATE chat_messages SET synced_announcement_id = ? WHERE id = ?",
+                    [existing[0].id, m.id]
+                );
+                continue;
+            }
+
+            let targetType = "company";
+            let targetIds = [];
+            if (m.conv_type === "BROADCAST") {
+                if (m.target_department_id) {
+                    targetType = "department";
+                    targetIds = [Number(m.target_department_id)];
+                }
+            } else {
+                const [participants] = await db.execute(
+                    "SELECT user_id FROM chat_participants WHERE conversation_id = ? AND status = 'ACTIVE'",
+                    [m.conversation_id]
+                );
+                targetType = "users";
+                targetIds = participants.map((p) => Number(p.user_id)).filter(Boolean);
+            }
+
+            const { priority, category } = mapChatPriorityToAnnouncement(
+                m.announcement_priority || m.broadcast_priority
+            );
+            const title = deriveChatAnnouncementTitle(m, m.conv_title);
+            const content =
+                String(m.message_text || "").trim() ||
+                (m.file_name ? `Shared attachment: ${m.file_name}` : title);
+
+            let attachments = [];
+            if (m.file_url) {
+                const resolvedUrl = String(m.file_url).startsWith("private://chat/")
+                    ? `/api/chat/attachments/${m.id}`
+                    : m.file_url;
+                attachments = [
+                    {
+                        name: m.file_name || "Attachment",
+                        url: resolvedUrl,
+                        size: m.file_size || 0,
+                        type: m.file_mime || "application/octet-stream"
+                    }
+                ];
+            }
+
+            const publishAt = formatToMySQLDateTime(m.publish_at || m.created_at) || formatToMySQLDateTime(new Date());
+            const expiresAt = formatToMySQLDateTime(m.announcement_expiry);
+
+            const [ins] = await db.execute(
+                `INSERT INTO announcements (
+                    organization_id, company_id, created_by, title, content, summary,
+                    category, priority, status, target_type, target_ids,
+                    is_pinned, pinned_at, requires_acknowledgement, allow_comments,
+                    publish_at, expires_at, attachments, chat_message_id, source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, 'chat')`,
+                [
+                    m.organization_id || 1,
+                    m.company_id || 1,
+                    m.sender_id,
+                    title,
+                    content,
+                    m.conv_title ? `From ${m.conv_title}` : null,
+                    category,
+                    priority,
+                    targetType,
+                    JSON.stringify(targetIds),
+                    m.is_pinned ? 1 : 0,
+                    m.is_pinned ? publishAt : null,
+                    publishAt,
+                    expiresAt,
+                    JSON.stringify(attachments),
+                    m.id
+                ]
+            );
+
+            await db.execute(
+                "UPDATE chat_messages SET synced_announcement_id = ? WHERE id = ?",
+                [ins.insertId, m.id]
+            );
+
+            const created = await getAnnouncementById(ins.insertId, m.sender_id);
+            if (created) createdAnnouncements.push(created);
+        }
+    } catch (err) {
+        if (!String(err.message || "").includes("doesn't exist") && !String(err.message || "").includes("Unknown column")) {
+            console.warn("[Announcements] syncChatAnnouncementsToModule warning:", err.message);
+        }
+    }
+    return createdAnnouncements;
+};
+
+/**
+ * Mirror a published company/department announcement created in /announcements into Chat's Broadcast channel
+ */
+const mirrorAnnouncementToChat = async (announcement) => {
+    try {
+        if (!announcement || announcement.status !== "published" || announcement.chat_message_id) {
+            return null;
+        }
+        if (announcement.target_type !== "company" && announcement.target_type !== "department") {
+            return null;
+        }
+
+        const companyId = announcement.company_id || 1;
+        let targetDeptId = null;
+        if (announcement.target_type === "department") {
+            const ids = Array.isArray(announcement.target_ids) ? announcement.target_ids : [];
+            if (ids.length !== 1) return null;
+            targetDeptId = Number(ids[0]) || null;
+        }
+
+        let convId = null;
+        if (targetDeptId) {
+            const [deptChans] = await db.execute(
+                "SELECT id FROM chat_conversations WHERE company_id = ? AND type = 'BROADCAST' AND target_department_id = ? LIMIT 1",
+                [companyId, targetDeptId]
+            );
+            convId = deptChans[0]?.id || null;
+        }
+
+        if (!convId) {
+            const [compChans] = await db.execute(
+                "SELECT id FROM chat_conversations WHERE company_id = ? AND type = 'BROADCAST' AND target_department_id IS NULL ORDER BY id ASC LIMIT 1",
+                [companyId]
+            );
+            convId = compChans[0]?.id || null;
+        }
+
+        if (!convId && !targetDeptId) {
+            const [insConv] = await db.execute(
+                `INSERT INTO chat_conversations (company_id, type, title, description, is_admin_only, broadcast_priority, created_by)
+                 VALUES (?, 'BROADCAST', 'Company Announcements', 'Official corporate updates, executive notices, and bulletins', TRUE, 'COMPANY_UPDATE', ?)`,
+                [companyId, announcement.created_by || null]
+            );
+            convId = insConv.insertId;
+            await db.execute(
+                `INSERT IGNORE INTO chat_participants (conversation_id, user_id, role, status)
+                 SELECT ?, id, IF(LOWER(role) IN ('admin', 'super admin', 'super_admin', 'developer'), 'ADMIN', 'MEMBER'), 'ACTIVE'
+                 FROM users WHERE company_id = ? AND active = TRUE`,
+                [convId, companyId]
+            );
+        }
+
+        if (!convId) return null;
+
+        const chatPriority = mapAnnouncementPriorityToChat(announcement.priority, announcement.category);
+        const publishAt = formatToMySQLDateTime(announcement.publish_at);
+        const expiresAt = formatToMySQLDateTime(announcement.expires_at);
+
+        const [insMsg] = await db.execute(
+            `INSERT INTO chat_messages (
+                conversation_id, sender_id, message_text, message_type,
+                is_pinned, is_announcement, announcement_title, announcement_priority,
+                publish_at, announcement_expiry, synced_announcement_id
+            ) VALUES (?, ?, ?, 'TEXT', ?, TRUE, ?, ?, ?, ?, ?)`,
+            [
+                convId,
+                announcement.created_by,
+                announcement.content || announcement.title,
+                announcement.is_pinned ? 1 : 0,
+                String(announcement.title || "").slice(0, 200),
+                chatPriority,
+                publishAt,
+                expiresAt,
+                announcement.id
+            ]
+        );
+
+        await db.execute("UPDATE announcements SET chat_message_id = ?, source = COALESCE(source, 'announcements') WHERE id = ?", [
+            insMsg.insertId,
+            announcement.id
+        ]);
+        await db.execute("UPDATE chat_conversations SET last_message_at = NOW(), updated_at = NOW() WHERE id = ?", [convId]);
+
+        return { conversationId: convId, messageId: insMsg.insertId };
+    } catch (err) {
+        if (!String(err.message || "").includes("doesn't exist")) {
+            console.warn("[Announcements] mirrorAnnouncementToChat warning:", err.message);
+        }
+        return null;
+    }
+};
+
 const initAnnouncementTables = async () => {
     // 1. Announcements Table
     await db.execute(`
@@ -88,6 +377,10 @@ const initAnnouncementTables = async () => {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    await ensureColumn("announcements", "chat_message_id", "INT NULL");
+    await ensureColumn("announcements", "source", "VARCHAR(30) DEFAULT 'announcements'");
+    await ensureColumn("chat_messages", "synced_announcement_id", "INT NULL");
+
     // Seed default permission for announcements module across user types
     try {
         const [userTypes] = await db.execute("SELECT id FROM user_types");
@@ -100,6 +393,8 @@ const initAnnouncementTables = async () => {
             );
         }
     } catch (_) {}
+
+    await syncChatAnnouncementsToModule();
 
     console.log("Announcement tables ready");
 };
@@ -192,6 +487,7 @@ const resolveTargetUsers = async (companyId, targetType, targetIds = []) => {
  * Retrieves the announcement feed tailored for the calling user, with view & acknowledgement stats.
  */
 const getAnnouncementsFeed = async (userId, companyId, isSuperOrAdmin = false, filters = {}) => {
+    await syncChatAnnouncementsToModule();
     const {
         is_archived = false,
         category,
@@ -861,5 +1157,8 @@ module.exports = {
     createAnnouncementComment,
     deleteAnnouncementComment,
     getAudienceTargets,
-    getAnnouncementStats
+    getAnnouncementStats,
+    syncChatAnnouncementsToModule,
+    mirrorAnnouncementToChat,
+    mapAnnouncementPriorityToChat
 };

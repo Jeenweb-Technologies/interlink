@@ -130,6 +130,7 @@ const createChatTables = async () => {
     await ensureColumn("chat_messages", "file_size", "INT NULL");
     await ensureColumn("chat_messages", "file_mime", "VARCHAR(100) NULL");
     await ensureColumn("chat_messages", "metadata", "JSON DEFAULT NULL");
+    await ensureColumn("chat_messages", "synced_announcement_id", "INT NULL");
     try {
         await db.execute("ALTER TABLE chat_messages MODIFY COLUMN message_type ENUM('TEXT', 'IMAGE', 'FILE', 'SYSTEM', 'KB_ARTICLE') DEFAULT 'TEXT'");
     } catch (_) {}
@@ -1075,7 +1076,7 @@ const sendMessage = async ({
  */
 const editMessage = async (messageId, senderId, newText, companyId = 1) => {
     const [rows] = await db.execute(`
-        SELECT m.id, m.sender_id, m.conversation_id, m.is_deleted, c.company_id
+        SELECT m.id, m.sender_id, m.conversation_id, m.is_deleted, m.synced_announcement_id, m.announcement_title, c.company_id
         FROM chat_messages m
         JOIN chat_conversations c ON c.id = m.conversation_id
         WHERE m.id = ?
@@ -1100,6 +1101,9 @@ const editMessage = async (messageId, senderId, newText, companyId = 1) => {
     return {
         messageId: Number(messageId),
         conversationId: rows[0].conversation_id,
+        companyId: rows[0].company_id || companyId,
+        syncedAnnouncementId: rows[0].synced_announcement_id || null,
+        announcementTitle: rows[0].announcement_title || null,
         messageText: newText.trim(),
         isEdited: true
     };
@@ -1110,7 +1114,7 @@ const editMessage = async (messageId, senderId, newText, companyId = 1) => {
  */
 const deleteMessage = async (messageId, userId, isGlobalAdmin = false, companyId = 1) => {
     const [rows] = await db.execute(`
-        SELECT m.id, m.sender_id, m.conversation_id, cp.role AS participant_role, c.company_id
+        SELECT m.id, m.sender_id, m.conversation_id, m.synced_announcement_id, cp.role AS participant_role, c.company_id
         FROM chat_messages m
         JOIN chat_conversations c ON c.id = m.conversation_id
         LEFT JOIN chat_participants cp ON cp.conversation_id = m.conversation_id AND cp.user_id = ? AND cp.status = 'ACTIVE'
@@ -1135,7 +1139,13 @@ const deleteMessage = async (messageId, userId, isGlobalAdmin = false, companyId
         [messageId]
     );
 
-    return { messageId: Number(messageId), conversationId: msg.conversation_id, isDeleted: true };
+    return {
+        messageId: Number(messageId),
+        conversationId: msg.conversation_id,
+        companyId: msg.company_id || companyId,
+        syncedAnnouncementId: msg.synced_announcement_id || null,
+        isDeleted: true
+    };
 };
 
 /**
