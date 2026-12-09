@@ -30,6 +30,10 @@ const MASTERS = [
     // Operations & HR
     { key: 'attendance', label: 'Attendance & Shifts' },
     { key: 'timesheets', label: 'Timesheets' },
+    { key: 'performance', label: 'Performance & Goals' },
+    { key: 'performance_reviews', label: 'Performance Manager Reviews' },
+    { key: 'performance_admin', label: 'Performance Cycles, KPIs & Policies' },
+    { key: 'performance_reports', label: 'Performance Reports' },
 
     // Finance & Expenses
     { key: 'expenses', label: 'Expenses & Claims' },
@@ -37,6 +41,10 @@ const MASTERS = [
     { key: 'expense_finance', label: 'Expense Finance & Payouts' },
     { key: 'expense_settings', label: 'Allowance & Expense Settings' },
     { key: 'expense_reports', label: 'Expense Reports' },
+
+    // Reporting & Analytics
+    { key: 'analytics_reports', label: 'Reporting & Analytics Dashboards' },
+    { key: 'scheduled_reports', label: 'Scheduled Reports & Delivery' },
 ];
 
 // ─── Table creation ──────────────────────────────────────────────────────────
@@ -117,6 +125,16 @@ const createUserTypePermissionsTable = async () => {
             await db.execute(
                 `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
                  VALUES (?, 'documents', 1, 1, 1, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'performance', 1, 1, 1, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'analytics_reports', 1, 0, 0, 0)`,
                 [ut.id]
             );
         }

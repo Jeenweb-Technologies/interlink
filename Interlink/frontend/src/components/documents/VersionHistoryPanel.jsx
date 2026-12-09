@@ -7,7 +7,6 @@ import {
     compareDocumentVersions,
     restoreDocumentVersion
 } from "../../api/documentApi";
-import { ScanBadge } from "./docConstants";
 import { formatBytes } from "./docTokens";
 
 export default function VersionHistoryPanel({ documentId, canUploadVersion, canRestore, onVersionChanged }) {
@@ -209,7 +208,6 @@ export default function VersionHistoryPanel({ documentId, canUploadVersion, canR
                                         Current
                                     </span>
                                 )}
-                                <ScanBadge scanStatus={v.scan_status} />
                             </div>
                             <p className="text-xs text-[#17212F] font-semibold">
                                 {v.original_filename} ({formatBytes(v.size_bytes)})

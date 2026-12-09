@@ -55,7 +55,7 @@ export default function ProjectHeader({
                         <button
                             onClick={onStartMeeting}
                             className="px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
-                            title="Start instant video meeting & whiteboard for this project"
+                            title="Start private meeting for this project's team members"
                         >
                             <i className="fa-solid fa-video text-emerald-600"></i>
                             <span>Start Meeting</span>
@@ -187,6 +187,11 @@ export default function ProjectHeader({
                             style={{ width: `${progress}%` }}
                         />
                     </div>
+                    {Number(project.metrics?.total_tasks || 0) > 0 && (
+                        <p className="text-[10px] text-slate-400">
+                            {project.metrics.completed_tasks || 0} of {project.metrics.total_tasks} tasks done
+                        </p>
+                    )}
                 </div>
 
                 {/* Budget */}

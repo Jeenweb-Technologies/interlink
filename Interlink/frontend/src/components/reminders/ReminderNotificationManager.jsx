@@ -108,7 +108,7 @@ export default function ReminderNotificationManager() {
 
         socket.on("notification_created", (notif) => {
             window.dispatchEvent(new CustomEvent("notification_updated", { detail: notif }));
-            if (notif && notif.type && notif.type !== "reminder" && notif.type !== "calendar_reminder") {
+            if (notif && notif.type && notif.type !== "reminder" && notif.type !== "calendar_reminder" && notif.type !== "meeting_invite") {
                 toast(notif.title || "New notification", {
                     icon: notif.type.startsWith("calendar") ? "📅" : "🔔",
                     duration: 4500

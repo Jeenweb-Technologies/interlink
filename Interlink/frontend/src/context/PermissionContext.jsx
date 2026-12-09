@@ -1,19 +1,43 @@
 import React, { createContext, useState, useEffect, useContext } from "react";
 import { getMyPermissions } from "../api/authApi";
+import { ALL_MODULE_KEYS, getModuleForMaster } from "../config/moduleRegistry";
+
+const isDeveloperRole = (role) => {
+    const r = String(role || "").toLowerCase();
+    return r === "super_admin" || r === "super admin" || r === "developer";
+};
+
+const readStoredUser = () => {
+    try {
+        return JSON.parse(localStorage.getItem("user") || "null");
+    } catch {
+        return null;
+    }
+};
 
 const defaultPermissionContext = {
     permissions: {},
+    enabledModules: ALL_MODULE_KEYS,
     isAdmin: false,
     loading: false,
-    hasPermission: (masterName, action) => {
-        try {
-            const user = JSON.parse(localStorage.getItem("user") || "null");
-            if (user && (user.role === "admin" || user.role === "super_admin" || user.role === "super admin" || user.role === "developer")) {
-                return true;
-            }
-        } catch {
+    hasModule: (moduleKey) => {
+        if (!moduleKey) return true;
+        const user = readStoredUser();
+        if (user && isDeveloperRole(user.role)) return true;
+        if (user && Array.isArray(user.enabledModules)) {
+            return user.enabledModules.includes(moduleKey);
+        }
+        return true;
+    },
+    hasPermission: (masterName) => {
+        const user = readStoredUser();
+        if (!user) return false;
+        if (isDeveloperRole(user.role)) return true;
+        const modKey = getModuleForMaster(masterName);
+        if (modKey && Array.isArray(user.enabledModules) && !user.enabledModules.includes(modKey)) {
             return false;
         }
+        if (user.role === "admin") return true;
         return false;
     },
     refreshPermissions: () => {}
@@ -23,23 +47,29 @@ const PermissionContext = createContext(defaultPermissionContext);
 
 export function PermissionProvider({ children }) {
     const [permissions, setPermissions] = useState({});
+    const [enabledModules, setEnabledModules] = useState(() => {
+        const u = readStoredUser();
+        return Array.isArray(u?.enabledModules) ? u.enabledModules : ALL_MODULE_KEYS;
+    });
     const [isAdmin, setIsAdmin] = useState(false);
     const [loading, setLoading] = useState(true);
 
     const fetchPermissions = async () => {
         const token = localStorage.getItem("token");
-        const user = JSON.parse(localStorage.getItem("user") || "null");
+        const user = readStoredUser();
 
         if (!token || !user) {
             setPermissions({});
+            setEnabledModules(ALL_MODULE_KEYS);
             setIsAdmin(false);
             setLoading(false);
             return;
         }
 
-        if (user.role === "admin" || user.role === "super_admin" || user.role === "super admin" || user.role === "developer") {
+        if (isDeveloperRole(user.role)) {
             setIsAdmin(true);
             setPermissions({});
+            setEnabledModules(ALL_MODULE_KEYS);
             setLoading(false);
             return;
         }
@@ -49,15 +79,26 @@ export function PermissionProvider({ children }) {
             const response = await getMyPermissions();
             if (response.data && response.data.success) {
                 setPermissions(response.data.permissions || {});
-                setIsAdmin(!!response.data.isAdmin);
+                setIsAdmin(!!response.data.isAdmin || user.role === "admin");
+                const freshModules = Array.isArray(response.data.enabledModules)
+                    ? response.data.enabledModules
+                    : (Array.isArray(user.enabledModules) ? user.enabledModules : ALL_MODULE_KEYS);
+                setEnabledModules(freshModules);
+                // Keep localStorage user snapshot synced with latest enabledModules
+                try {
+                    const latest = readStoredUser();
+                    if (latest) {
+                        localStorage.setItem("user", JSON.stringify({ ...latest, enabledModules: freshModules }));
+                    }
+                } catch (_) {}
             } else {
                 setPermissions({});
-                setIsAdmin(false);
+                setIsAdmin(user.role === "admin");
             }
         } catch (error) {
             console.error("Failed to fetch user permissions:", error);
             setPermissions({});
-            setIsAdmin(false);
+            setIsAdmin(user.role === "admin");
         } finally {
             setLoading(false);
         }
@@ -65,8 +106,7 @@ export function PermissionProvider({ children }) {
 
     useEffect(() => {
         fetchPermissions();
-        
-        // Listen for storage or custom events for login/logout
+
         const handleStorageChange = () => {
             fetchPermissions();
         };
@@ -79,11 +119,24 @@ export function PermissionProvider({ children }) {
         };
     }, []);
 
+    const hasModule = (moduleKey) => {
+        if (!moduleKey) return true;
+        const user = readStoredUser();
+        if (user && isDeveloperRole(user.role)) return true;
+        return Array.isArray(enabledModules) && enabledModules.includes(moduleKey);
+    };
+
     const hasPermission = (masterName, action) => {
-        // Admins and developers always have all permissions
-        if (isAdmin) return true;
-        const user = JSON.parse(localStorage.getItem("user") || "null");
-        if (user && (user.role === "admin" || user.role === "super_admin" || user.role === "super admin" || user.role === "developer")) return true;
+        const user = readStoredUser();
+        if (user && isDeveloperRole(user.role)) return true;
+
+        // Tenant-level module restriction overrides even tenant admin
+        const modKey = getModuleForMaster(masterName);
+        if (modKey && !hasModule(modKey)) {
+            return false;
+        }
+
+        if (isAdmin || user?.role === "admin") return true;
 
         const perm = permissions[masterName];
         if (!perm) return false;
@@ -92,7 +145,17 @@ export function PermissionProvider({ children }) {
     };
 
     return (
-        <PermissionContext.Provider value={{ permissions, isAdmin, loading, hasPermission, refreshPermissions: fetchPermissions }}>
+        <PermissionContext.Provider
+            value={{
+                permissions,
+                enabledModules,
+                isAdmin,
+                loading,
+                hasModule,
+                hasPermission,
+                refreshPermissions: fetchPermissions
+            }}
+        >
             {children}
         </PermissionContext.Provider>
     );

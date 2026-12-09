@@ -155,7 +155,41 @@ const createOrganizationAndCompanyTables = async () => {
         console.warn("[Auto-Schema] Notice initializing user_companies table:", ucErr.message);
     }
 
-    console.log("[Auto-Schema] Organizations, Companies, and User-Companies tables ready.");
+    // 7. Organization-Modules Table (developer-assigned module entitlements per tenant)
+    try {
+        await db.execute(`
+            CREATE TABLE IF NOT EXISTS organization_modules (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                organization_id INT NOT NULL,
+                module_key VARCHAR(64) NOT NULL,
+                is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_org_module (organization_id, module_key),
+                INDEX idx_org_mod_org (organization_id),
+                FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `);
+
+        // Backfill any organization missing rows for canonical module keys (without overriding explicit is_enabled=0)
+        const { ALL_MODULE_KEYS } = require("../config/moduleRegistry.js");
+        for (const mKey of ALL_MODULE_KEYS) {
+            await db.execute(
+                `INSERT IGNORE INTO organization_modules (organization_id, module_key, is_enabled)
+                 SELECT o.id, ?, 1
+                 FROM organizations o
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM organization_modules om
+                     WHERE om.organization_id = o.id AND om.module_key = ?
+                 )`,
+                [mKey, mKey]
+            );
+        }
+    } catch (omErr) {
+        console.warn("[Auto-Schema] Notice initializing organization_modules table:", omErr.message);
+    }
+
+    console.log("[Auto-Schema] Organizations, Companies, User-Companies, and Organization-Modules tables ready.");
 };
 
 const initCompanyModel = async () => {

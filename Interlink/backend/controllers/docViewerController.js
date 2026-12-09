@@ -156,13 +156,6 @@ exports.createViewerSessionHandler = async (req, res) => {
             }
         }
 
-        if (doc.scan_status === "infected" || doc.status === "quarantined") {
-            return res.status(423).json({
-                success: false,
-                message: "This document is quarantined by malware scanning and cannot be opened."
-            });
-        }
-
         const [verRows] = await db.execute(
             `SELECT * FROM document_versions WHERE id = ? AND document_id = ? LIMIT 1`,
             [doc.current_version_id, doc.id]
@@ -305,7 +298,7 @@ const validateActiveSession = async (req) => {
     }
 
     const doc = await getDocumentById({ ...ctx, documentId: sess.document_id });
-    if (!doc || doc.deleted_at || doc.status === "quarantined") {
+    if (!doc || doc.deleted_at) {
         return { ok: false, status: 403, message: "Document is no longer accessible." };
     }
 

@@ -192,12 +192,25 @@ export default function ProjectGanttView({ projectId }) {
                                 <span>Milestones ({milestones.length})</span>
                             </div>
                         )}
-                        {milestones.map((m) => (
-                            <div key={m.id} className="h-9 px-8 flex items-center text-slate-700 truncate hover:bg-slate-50">
-                                <i className="fa-solid fa-diamond text-[9px] text-amber-500 mr-2"></i>
-                                <span className="truncate">{m.title}</span>
-                            </div>
-                        ))}
+                        {milestones.map((m) => {
+                            const now = new Date();
+                            const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+                            const dueYmd = m.due_date ? String(m.due_date).slice(0, 10) : "";
+                            const isOverdue = m.status !== "achieved" && Boolean(dueYmd) && dueYmd < localToday;
+                            return (
+                                <div key={m.id} className="h-9 px-8 flex items-center justify-between gap-2 text-slate-700 truncate hover:bg-slate-50">
+                                    <div className="flex items-center min-w-0">
+                                        <i className={`fa-solid fa-diamond text-[9px] mr-2 ${isOverdue ? "text-rose-500" : "text-amber-500"}`}></i>
+                                        <span className={`truncate ${isOverdue ? "text-rose-700 font-semibold" : ""}`}>{m.title}</span>
+                                    </div>
+                                    {isOverdue && (
+                                        <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 shrink-0">
+                                            Overdue
+                                        </span>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </div>
                 </div>
 

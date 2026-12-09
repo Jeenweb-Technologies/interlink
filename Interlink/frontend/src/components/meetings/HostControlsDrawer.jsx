@@ -57,7 +57,7 @@ export default function HostControlsDrawer({
     };
 
     return (
-        <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-96 bg-slate-900 border-l border-white/10 shadow-2xl flex flex-col text-white animate-in slide-in-from-right duration-200">
+        <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-96 md:static md:inset-auto md:z-auto md:h-full md:w-80 lg:w-96 shrink-0 bg-slate-900 border-l border-white/10 shadow-2xl flex flex-col text-white animate-in slide-in-from-right duration-200">
             {/* Header */}
             <div className="p-4 border-b border-white/10 flex items-center justify-between bg-slate-950/80">
                 <div className="flex items-center gap-2.5">

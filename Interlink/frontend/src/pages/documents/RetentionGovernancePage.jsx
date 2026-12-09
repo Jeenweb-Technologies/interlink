@@ -137,9 +137,6 @@ export default function RetentionGovernancePage() {
                         <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#17365D] text-white">DOC-15</span>
                         <h1 className="text-lg font-bold text-[#17212F]">Retention, Expiry &amp; Legal Hold</h1>
                     </div>
-                    <p className="text-xs text-[#5B6573]">
-                        Govern retention schedules, expiry notifications, automated archival/secure deletion, and legal holds.
-                    </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">

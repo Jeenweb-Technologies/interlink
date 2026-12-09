@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import mammoth from "mammoth";
 import * as XLSX from "xlsx";
-import { ShieldAlert, FileWarning, Lock, Loader2, Download } from "lucide-react";
+import { FileWarning, Lock, Loader2, Download } from "lucide-react";
 import { fetchDocumentStreamBlob } from "../../api/documentApi";
 import { formatBytes } from "./docTokens";
 
@@ -23,7 +23,7 @@ export default function DocumentPreviewPane({ documentItem, onDownload }) {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const [blobUrl, setBlobUrl] = useState("");
-    const [previewKind, setPreviewKind] = useState(""); // pdf | image | docx | sheet | text | unsupported | quarantined
+    const [previewKind, setPreviewKind] = useState(""); // pdf | image | docx | sheet | text | unsupported
     const [htmlContent, setHtmlContent] = useState("");
     const [textContent, setTextContent] = useState("");
     const [sheetRows, setSheetRows] = useState([]);
@@ -31,7 +31,6 @@ export default function DocumentPreviewPane({ documentItem, onDownload }) {
 
     const ext = String(documentItem?.extension || "").toLowerCase();
     const mime = String(documentItem?.mime_type || "").toLowerCase();
-    const scanStatus = documentItem?.scan_status;
     const isRestricted =
         documentItem?.classification_key === "restricted" ||
         documentItem?.classification_key === "highly_confidential";
@@ -48,10 +47,6 @@ export default function DocumentPreviewPane({ documentItem, onDownload }) {
             setSheetRows([]);
             setBlobUrl("");
 
-            if (scanStatus === "infected" || documentItem.status === "quarantined") {
-                setPreviewKind("quarantined");
-                return;
-            }
             if (!documentItem.is_preview_supported) {
                 setPreviewKind("unsupported");
                 return;
@@ -108,25 +103,13 @@ export default function DocumentPreviewPane({ documentItem, onDownload }) {
             active = false;
             if (createdUrl) URL.revokeObjectURL(createdUrl);
         };
-    }, [documentItem?.id, documentItem?.current_version_id, ext, mime, scanStatus, documentItem?.status, documentItem?.is_preview_supported]);
+    }, [documentItem?.id, documentItem?.current_version_id, ext, mime, documentItem?.is_preview_supported]);
 
     if (loading) {
         return (
             <div className="h-96 flex flex-col items-center justify-center bg-[#F6F8FB] rounded-2xl border border-[#E2E8F0] gap-2">
                 <Loader2 className="w-7 h-7 animate-spin text-[#2878C7]" />
                 <p className="text-xs font-semibold text-[#5B6573]">Loading authenticated preview from private vault...</p>
-            </div>
-        );
-    }
-
-    if (previewKind === "quarantined") {
-        return (
-            <div className="h-80 flex flex-col items-center justify-center bg-rose-50 rounded-2xl border border-rose-200 p-6 text-center space-y-2">
-                <ShieldAlert className="w-10 h-10 text-rose-600" />
-                <h3 className="text-sm font-bold text-rose-800">File Quarantined</h3>
-                <p className="text-xs text-rose-700 max-w-md">
-                    {documentItem.scan_detail || "This file failed malware/signature inspection and cannot be previewed or downloaded."}
-                </p>
             </div>
         );
     }

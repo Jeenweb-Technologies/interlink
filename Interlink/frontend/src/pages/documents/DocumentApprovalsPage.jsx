@@ -73,14 +73,17 @@ export default function DocumentApprovalsPage() {
                         <ArrowLeft className="w-3.5 h-3.5" />
                         Back to Document Center
                     </button>
-                    <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#17365D] text-white">DOC-10</span>
-                        <h1 className="text-lg font-bold text-[#17212F]">Document Approval Center</h1>
-                    </div>
-                    <p className="text-xs text-[#5B6573]">Multi-stage release review queue for controlled documents.</p>
+                    <h1 className="text-lg font-bold text-[#17212F]">Document Approvals</h1>
                 </div>
 
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                    <button
+                        type="button"
+                        onClick={() => navigate("/workflows/inbox?process_type=DOCUMENT_REVIEW")}
+                        className="px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17365D] cursor-pointer"
+                    >
+                        Open in Central Approvals
+                    </button>
                     <button
                         type="button"
                         onClick={() => setFilter("pending")}

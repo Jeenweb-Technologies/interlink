@@ -9,6 +9,8 @@ const { notifyUser } = require("../models/notificationModel.js");
 const { runKbStaleContentScan } = require("./kbStaleService.js");
 const { runTicketSlaSweep } = require("./ticketDaemon.js");
 const { runDocumentGovernanceSweep } = require("./docGovernanceSweepService.js");
+const { runWorkflowSlaSweep } = require("./workflowSlaService.js");
+const { runScheduledReportsSweep } = require("./scheduledReportService.js");
 
 let daemonInterval = null;
 
@@ -140,6 +142,10 @@ const startReminderDaemon = (io) => {
             await runTicketSlaSweep(io, false);
             // 5. Throttled 5m Document retention, expiry & legal-hold-safe sweep
             await runDocumentGovernanceSweep(io, false);
+            // 6. Throttled 60s Workflow SLA warning & escalation sweep
+            await runWorkflowSlaSweep(io, false);
+            // 7. Throttled 60s Scheduled Reports delivery sweep
+            await runScheduledReportsSweep(io, false);
         } catch (err) {
             if (err.code === 'ER_NO_SUCH_TABLE') {
                 return; // Suppress logs while tables are being established

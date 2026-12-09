@@ -14,7 +14,6 @@ const {
     getFolderBreadcrumbs,
     moveFolder,
     createDocumentWithInitialVersion,
-    updateVersionScanResult,
     getDocumentById,
     listSpaceItems,
     searchAllAccessibleDocuments,
@@ -30,11 +29,7 @@ const {
     storeTempFileInVault,
     openVaultReadStream
 } = require("../services/vaultStorageService.js");
-const {
-    evaluateUploadPolicy,
-    scanVaultVersion,
-    quickInspectTempFile
-} = require("../services/malwareScanService.js");
+const { evaluateUploadPolicy } = require("../services/docUploadPolicyService.js");
 const { cleanupTempFiles } = require("../middleware/docUploadMiddleware.js");
 const {
     resolveEffectiveDocumentPermissions,
@@ -379,7 +374,6 @@ exports.uploadDocumentsBatchHandler = async (req, res) => {
 
         const results = [];
         const rejected = [];
-        const io = req.app.get("io");
 
         for (const file of uploadedFiles) {
             const evalRes = evaluateUploadPolicy({
@@ -392,13 +386,6 @@ exports.uploadDocumentsBatchHandler = async (req, res) => {
             if (!evalRes.allowed) {
                 cleanupTempFiles([file]);
                 rejected.push({ filename: file.originalname, code: evalRes.code, message: evalRes.message });
-                continue;
-            }
-
-            const sigCheck = await quickInspectTempFile(file.path, file.originalname);
-            if (!sigCheck.ok) {
-                cleanupTempFiles([file]);
-                rejected.push({ filename: file.originalname, code: "SECURITY_SIGNATURE_BLOCKED", message: sigCheck.reason });
                 continue;
             }
 
@@ -429,7 +416,7 @@ exports.uploadDocumentsBatchHandler = async (req, res) => {
                 extension: evalRes.extension,
                 sizeBytes: vaultObj.sizeBytes,
                 sha256Hash: vaultObj.sha256Hash,
-                isEncrypted: vaultObj.isEncrypted,
+                isEncrypted: false,
                 isPreviewSupported: evalRes.isPreviewSupported,
                 revisionNotes
             });
@@ -439,32 +426,7 @@ exports.uploadDocumentsBatchHandler = async (req, res) => {
                 doc_code: created.docCode,
                 version_id: created.versionId,
                 original_filename: file.originalname,
-                scan_status: "pending",
                 is_preview_supported: evalRes.isPreviewSupported
-            });
-
-            // Run security scan asynchronously and notify uploader via Socket.IO
-            setImmediate(async () => {
-                const scanOutcome = await scanVaultVersion({
-                    storageKey: vaultObj.storageKey,
-                    extension: evalRes.extension,
-                    isPreviewSupported: evalRes.isPreviewSupported,
-                    unsupportedMode: evalRes.unsupportedMode
-                });
-                await updateVersionScanResult({
-                    documentId: created.documentId,
-                    versionId: created.versionId,
-                    scanStatus: scanOutcome.scanStatus,
-                    scanDetail: scanOutcome.detail
-                });
-                if (io) {
-                    io.to(`user_${ctx.userId}`).emit("doc_scan_updated", {
-                        documentId: created.documentId,
-                        versionId: created.versionId,
-                        scanStatus: scanOutcome.scanStatus,
-                        scanDetail: scanOutcome.detail
-                    });
-                }
             });
         }
 
@@ -811,7 +773,7 @@ exports.searchDocumentsHandler = async (req, res) => {
 
 /**
  * Authenticated, cache-blocked content stream (zero public URLs).
- * Infected files and restricted downloads are strictly blocked at API level.
+ * Restricted downloads are strictly blocked at API level.
  */
 exports.streamDocumentContentHandler = async (req, res) => {
     try {
@@ -877,13 +839,6 @@ exports.streamDocumentContentHandler = async (req, res) => {
                     message: "MFA verification required before accessing this document."
                 });
             }
-        }
-
-        if (doc.scan_status === "infected" || doc.status === "quarantined") {
-            return res.status(423).json({
-                success: false,
-                message: "This file is quarantined by malware scanning and cannot be opened."
-            });
         }
 
         if (mode === "download" && !eff.permissions.download_original) {

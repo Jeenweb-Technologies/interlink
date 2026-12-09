@@ -45,7 +45,6 @@ import DocumentCommentsPanel from "../../components/documents/DocumentCommentsPa
 import {
     ClassificationBadge,
     PriorityBadge,
-    ScanBadge,
     DocLoadingSkeleton,
     DocEmptyState,
     DocErrorState,
@@ -153,7 +152,9 @@ export default function DocumentDetailPage() {
         const token = localStorage.getItem("token");
         if (!token) return;
         const sock = socketIoClient(getSocketBaseUrl(), {
+            path: import.meta.env.VITE_SOCKET_PATH || "/api/socket.io",
             auth: { token },
+            withCredentials: true,
             transports: ["polling", "websocket"]
         });
         sock.on("doc_access_revoked", (payload) => {
@@ -456,7 +457,6 @@ export default function DocumentDetailPage() {
                         <h1 className="text-lg font-bold text-[#17212F]">{doc.title}</h1>
                         <ClassificationBadge level={doc.classification_key} />
                         <PriorityBadge priority={doc.priority} />
-                        <ScanBadge scanStatus={doc.scan_status} />
                         {doc.is_under_legal_hold && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
                                 <Scale className="w-3 h-3" /> Legal Hold Active
@@ -664,7 +664,7 @@ export default function DocumentDetailPage() {
                                         <ShieldCheck className="w-3.5 h-3.5" /> Vault Security
                                     </dt>
                                     <dd className="font-semibold text-emerald-700">
-                                        {doc.is_encrypted ? "AES-256-GCM Encrypted" : "Private Vault Isolated"}
+                                        Private Vault Isolated
                                     </dd>
                                 </div>
                             </dl>

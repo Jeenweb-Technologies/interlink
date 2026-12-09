@@ -291,7 +291,7 @@ exports.getDocumentReportHandler = async (req, res) => {
         } else if (reportType === "sharing") {
             const [links] = await db.execute(
                 `SELECT l.id, d.doc_code, d.title AS document_title, l.link_type, l.recipient_email,
-                        l.allow_download, l.require_otp_mfa, l.view_count, l.max_views, l.expires_at, l.revoked_at,
+                        l.allow_download, l.require_otp_mfa, l.view_count, l.expires_at, l.revoked_at,
                         u.name AS created_by_name
                  FROM doc_share_links l
                  JOIN documents d ON d.id = l.document_id
@@ -330,7 +330,7 @@ exports.getDocumentReportHandler = async (req, res) => {
         } else if (reportType === "version_activity") {
             const [vers] = await db.execute(
                 `SELECT v.id, d.doc_code, d.title AS document_title, v.version_number, v.original_filename,
-                        v.size_bytes, v.scan_status, v.revision_notes, u.name AS uploaded_by_name, v.created_at
+                        v.size_bytes, v.revision_notes, u.name AS uploaded_by_name, v.created_at
                  FROM document_versions v
                  JOIN documents d ON d.id = v.document_id
                  LEFT JOIN users u ON u.id = v.uploaded_by
