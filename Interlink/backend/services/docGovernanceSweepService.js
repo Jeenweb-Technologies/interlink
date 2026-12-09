@@ -44,12 +44,17 @@ const runDocumentGovernanceSweep = async (io = null, force = false) => {
 
         for (const doc of expiringDocs) {
             const daysRemaining = Math.max(0, Math.ceil((new Date(doc.expires_at).getTime() - now) / (86400 * 1000)));
-            const thresholds = parseJsonSafe(doc.expiry_reminder_days_json, [30, 7, 1]);
+            const thresholds = parseJsonSafe(doc.expiry_reminder_days_json, [30, 7, 1])
+                .map(Number)
+                .filter((n) => Number.isFinite(n))
+                .sort((a, b) => a - b);
             const alreadySent = new Set(parseJsonSafe(doc.expiry_reminded_days_json, []).map(Number));
 
-            const matchedThreshold = thresholds.find((t) => daysRemaining <= Number(t) && !alreadySent.has(Number(t)));
+            const matchedThreshold = thresholds.find((t) => daysRemaining <= t && !alreadySent.has(t));
             if (matchedThreshold !== undefined) {
-                alreadySent.add(Number(matchedThreshold));
+                for (const t of thresholds) {
+                    if (t >= daysRemaining) alreadySent.add(t);
+                }
                 await db.execute(`UPDATE documents SET expiry_reminded_days_json = ? WHERE id = ?`, [
                     JSON.stringify(Array.from(alreadySent)),
                     doc.id
@@ -83,7 +88,7 @@ const runDocumentGovernanceSweep = async (io = null, force = false) => {
 
         // 2. Execute Post-Retention Actions on Expired Documents (Strictly Skipping Legal Holds)
         const [expiredDocs] = await db.execute(
-            `SELECT d.id, d.organization_id, d.company_id, d.doc_code, d.title, d.owner_id, d.is_archived,
+            `SELECT d.id, d.organization_id, d.company_id, d.doc_code, d.title, d.owner_id, d.is_archived, d.status,
                     COALESCE(rp.post_retention_action, 'archive') AS post_retention_action
              FROM documents d
              LEFT JOIN doc_retention_policies rp ON rp.id = d.retention_policy_id
@@ -110,6 +115,20 @@ const runDocumentGovernanceSweep = async (io = null, force = false) => {
                     userId: doc.owner_id,
                     archived: true
                 });
+            } else if (doc.post_retention_action === "require_review" && doc.status === "active") {
+                await db.execute(`UPDATE documents SET status = 'pending_approval' WHERE id = ?`, [doc.id]);
+                await notifyUser({
+                    io,
+                    organization_id: doc.organization_id,
+                    company_id: doc.company_id,
+                    user_id: doc.owner_id,
+                    type: "doc_retention_review",
+                    title: `Retention Review Required: ${doc.title}`,
+                    message: `${doc.doc_code} has reached its retention expiry and requires review.`,
+                    source_type: "document",
+                    source_id: doc.id,
+                    deep_link: `/documents/${doc.id}`
+                }).catch(() => {});
             } else if (doc.post_retention_action === "secure_delete") {
                 await permanentlyPurgeDocument({
                     organizationId: doc.organization_id,

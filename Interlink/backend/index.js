@@ -106,6 +106,8 @@ app.use(cors({
         "company-id",
         "x-viewer-token",
         "X-Viewer-Token",
+        "x-share-token",
+        "X-Share-Token",
         "x-client-platform"
     ],
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]

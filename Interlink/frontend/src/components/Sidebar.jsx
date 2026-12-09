@@ -293,6 +293,13 @@ export function TopBar({ onMenuClick = () => { } }) {
         { id: "p-tickets-rep", title: "Ticket Reports", category: "Analytics", path: "/tickets/reports", icon: "fa-solid fa-chart-line text-indigo-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "read")) },
         { id: "p-tickets-set", title: "Ticket SLA & Routing Settings", category: "Masters", path: "/tickets/settings", icon: "fa-solid fa-sliders text-slate-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "update")) },
         { id: "p-notes", title: "Notes & Scratchpad", category: "Navigation", path: "/notes", icon: "fa-solid fa-note-sticky text-amber-500", visible: hasModule("notes") && (isAdmin || hasPermission("notes", "read")) },
+        { id: "p-docs", title: "Document Center", category: "Navigation", path: "/documents", icon: "fa-solid fa-folder-tree text-blue-600", visible: hasModule("documents") && (isAdmin || hasPermission("documents", "read")) },
+        { id: "p-docs-req", title: "Document Access Requests", category: "Navigation", path: "/documents/access-requests", icon: "fa-solid fa-key text-sky-600", visible: hasModule("documents") && (isAdmin || hasPermission("documents", "read")) },
+        { id: "p-docs-app", title: "Document Approvals", category: "Navigation", path: "/documents/approvals", icon: "fa-solid fa-clipboard-check text-emerald-600", visible: hasModule("documents") && (isAdmin || hasPermission("documents", "read")) },
+        { id: "p-docs-ret", title: "Retention & Legal Hold", category: "Navigation", path: "/documents/governance/retention", icon: "fa-solid fa-scale-balanced text-amber-600", visible: hasModule("documents") && (isAdmin || hasPermission("document_retention", "read")) },
+        { id: "p-docs-audit", title: "Document Audit Center", category: "Analytics", path: "/documents/audit", icon: "fa-solid fa-clock-rotate-left text-indigo-600", visible: hasModule("documents") && (isAdmin || hasPermission("document_audit", "read")) },
+        { id: "p-docs-dlp", title: "DLP & Security Alerts", category: "Analytics", path: "/documents/security/dlp", icon: "fa-solid fa-shield-halved text-rose-600", visible: hasModule("documents") && (isAdmin || hasPermission("document_audit", "read")) },
+        { id: "p-docs-rep", title: "Document Reports", category: "Analytics", path: "/documents/reports", icon: "fa-solid fa-chart-column text-blue-600", visible: hasModule("documents") && (isAdmin || hasPermission("document_audit", "read")) },
         { id: "p-chat", title: "Chat & Communication", category: "Navigation", path: "/chat", icon: "fa-solid fa-comments text-cyan-500", visible: hasModule("chat") && (isAdmin || hasPermission("chat", "read")) },
         { id: "p-mail", title: "Business Email (Unified Mailbox)", category: "Navigation", path: "/mail", icon: "fa-solid fa-envelope text-blue-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail", "read")) },
         { id: "p-mail-compose", title: "Compose Email", category: "Navigation", path: "/mail/compose", icon: "fa-solid fa-pen-to-square text-sky-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail", "write")) },
@@ -414,6 +421,15 @@ export function TopBar({ onMenuClick = () => { } }) {
         if (path.startsWith("/performance/reports")) return { title: "Performance Reports", category: "Performance" };
         if (path.startsWith("/performance")) return { title: "Performance Dashboard", category: "Performance" };
         if (path.startsWith("/notes")) return { title: "Notes & Scratchpad", category: "Productivity" };
+        if (path.startsWith("/documents/access-requests")) return { title: "Sharing & Access Requests", category: "Documents" };
+        if (path.startsWith("/documents/approvals")) return { title: "Document Approvals", category: "Documents" };
+        if (path.startsWith("/documents/governance/retention")) return { title: "Retention & Legal Hold", category: "Documents" };
+        if (path.startsWith("/documents/settings/classifications")) return { title: "Classification Policies", category: "Documents" };
+        if (path.startsWith("/documents/settings/watermark")) return { title: "Watermark Settings", category: "Documents" };
+        if (path.startsWith("/documents/audit")) return { title: "Document Audit Center", category: "Documents" };
+        if (path.startsWith("/documents/security/dlp")) return { title: "DLP & Security Alerts", category: "Documents" };
+        if (path.startsWith("/documents/reports")) return { title: "Document Reports", category: "Documents" };
+        if (path.startsWith("/documents")) return { title: "Enterprise Document Center", category: "Documents" };
         if (path === "/admin/dashboard") return { title: "User Master", category: "Masters" };
         if (path === "/admin/companies") return { title: "Company Master", category: "Masters" };
         if (path === "/admin/departments") return { title: "Department Master", category: "Masters" };

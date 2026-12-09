@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import toast from "react-hot-toast";
 import { getProjectDocuments, uploadProjectDocument, deleteProjectDocument } from "../../api/projectApi";
 import FilePreviewModal from "../FilePreviewModal";
@@ -12,7 +12,7 @@ export default function ProjectDocumentsView({ projectId }) {
     const [uploading, setUploading] = useState(false);
     const [previewFile, setPreviewFile] = useState(null);
 
-    const loadDocuments = async () => {
+    const loadDocuments = useCallback(async () => {
         try {
             setLoading(true);
             const res = await getProjectDocuments(projectId);
@@ -25,11 +25,15 @@ export default function ProjectDocumentsView({ projectId }) {
         } finally {
             setLoading(false);
         }
-    };
+    }, [projectId]);
 
     useEffect(() => {
-        if (projectId) loadDocuments();
-    }, [projectId]);
+        if (!projectId) return;
+        const t = setTimeout(() => {
+            loadDocuments();
+        }, 0);
+        return () => clearTimeout(t);
+    }, [projectId, loadDocuments]);
 
     const handleOpenFile = (doc) => {
         const isLocal =
@@ -82,7 +86,7 @@ export default function ProjectDocumentsView({ projectId }) {
             await deleteProjectDocument(docId);
             toast.success("Document deleted");
             loadDocuments();
-        } catch (err) {
+        } catch {
             toast.error("Failed to delete document");
         }
     };

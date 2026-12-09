@@ -1388,10 +1388,39 @@ exports.getWorkload = async (req, res) => {
     }
 };
 
+const ALLOWED_PROJECT_DOC_CATEGORIES = new Set(["brief", "contract", "architecture", "report", "meeting_notes", "general"]);
+
+const canAccessProject = async (req, projectId) => {
+    const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+    const companyId = req.user?.company_id || 1;
+    const userId = req.user?.id;
+    const userRole = (req.user?.role || "").toLowerCase();
+    const isAdmin = userRole === "admin" || userRole === "super admin" || userRole === "super_admin" || userRole === "developer";
+
+    const [projRows] = await db.execute(
+        `SELECT id, owner_id, sponsor_id FROM projects WHERE id = ? AND tenant_id = ? AND company_id = ? AND deleted_at IS NULL LIMIT 1`,
+        [projectId, tenantId, companyId]
+    );
+    if (projRows.length === 0) return { found: false, allowed: false };
+    const proj = projRows[0];
+    if (isAdmin || Number(proj.owner_id) === Number(userId) || Number(proj.sponsor_id) === Number(userId)) {
+        return { found: true, allowed: true };
+    }
+    const [memRows] = await db.execute(
+        `SELECT 1 FROM project_members WHERE project_id = ? AND user_id = ? LIMIT 1`,
+        [projectId, userId]
+    );
+    return { found: true, allowed: memRows.length > 0 };
+};
+
 // ─── 15. Documents & Files ──────────────────────────────────────────────────
 exports.getDocuments = async (req, res) => {
     try {
         const { id } = req.params;
+        const access = await canAccessProject(req, id);
+        if (!access.found) return res.status(404).json({ success: false, message: "Project not found" });
+        if (!access.allowed) return res.status(403).json({ success: false, message: "Access denied to project documents" });
+
         const [docs] = await db.execute(`
             SELECT d.*, u.name as uploader_name, u.email as uploader_email
             FROM project_documents d
@@ -1416,10 +1445,22 @@ exports.uploadDocument = async (req, res) => {
     try {
         const { id } = req.params;
         const userId = req.user?.id || 1;
-        const { category = 'general' } = req.body;
+        const rawCategory = String(req.body?.category || "general").toLowerCase();
+        const category = ALLOWED_PROJECT_DOC_CATEGORIES.has(rawCategory) ? rawCategory : "general";
 
         if (!req.file) {
             return res.status(400).json({ success: false, message: "File upload is required" });
+        }
+
+        const access = await canAccessProject(req, id);
+        if (!access.found || !access.allowed) {
+            if (req.file?.path && fs.existsSync(req.file.path)) {
+                fs.unlink(req.file.path, () => {});
+            }
+            return res.status(access.found ? 403 : 404).json({
+                success: false,
+                message: access.found ? "Access denied to upload to this project" : "Project not found"
+            });
         }
 
         const relativePath = path.relative(uploadConfig.uploadDir, req.file.path).replace(/\\/g, "/");
@@ -1443,6 +1484,9 @@ exports.uploadDocument = async (req, res) => {
             data: { id: result.insertId, fileName: req.file.originalname }
         });
     } catch (err) {
+        if (req.file?.path && fs.existsSync(req.file.path)) {
+            fs.unlink(req.file.path, () => {});
+        }
         console.error("Error uploading project document:", err);
         res.status(500).json({ success: false, message: "Failed to upload document" });
     }
@@ -1451,7 +1495,31 @@ exports.uploadDocument = async (req, res) => {
 exports.deleteDocument = async (req, res) => {
     try {
         const { docId } = req.params;
+        const [rows] = await db.execute(
+            `SELECT id, project_id, file_path FROM project_documents WHERE id = ? LIMIT 1`,
+            [docId]
+        );
+        if (rows.length === 0) {
+            return res.status(404).json({ success: false, message: "Document not found" });
+        }
+        const doc = rows[0];
+        const access = await canAccessProject(req, doc.project_id);
+        if (!access.found || !access.allowed) {
+            return res.status(access.found ? 403 : 404).json({
+                success: false,
+                message: access.found ? "Access denied to delete this project document" : "Project not found"
+            });
+        }
+
         await db.execute("DELETE FROM project_documents WHERE id = ?", [docId]);
+
+        if (doc.file_path) {
+            const absPath = path.resolve(uploadConfig.uploadDir, doc.file_path);
+            if (absPath.startsWith(uploadConfig.uploadDir + path.sep) && fs.existsSync(absPath)) {
+                fs.unlink(absPath, () => {});
+            }
+        }
+
         res.json({ success: true, message: "Document deleted" });
     } catch (err) {
         res.status(500).json({ success: false, message: "Failed to delete document" });

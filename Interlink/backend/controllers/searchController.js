@@ -164,14 +164,30 @@ exports.searchAllRecords = async (req, res) => {
                    AND (
                        ? = 1 OR d.owner_id = ?
                        OR (s.space_type = 'personal' AND s.owner_user_id = ?)
-                       OR (s.space_type = 'department' AND EXISTS (SELECT 1 FROM user_departments ud WHERE ud.department_id = s.department_id AND ud.user_id = ?))
-                       OR (s.space_type = 'team' AND EXISTS (SELECT 1 FROM doc_team_members tm WHERE tm.team_id = s.team_id AND tm.user_id = ?))
-                       OR (s.space_type = 'project' AND EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = s.project_id AND pm.user_id = ?))
+                       OR (s.space_type = 'department' AND (
+                           EXISTS (SELECT 1 FROM user_departments ud WHERE ud.department_id = s.department_id AND ud.user_id = ?)
+                           OR EXISTS (SELECT 1 FROM users u2 WHERE u2.id = ? AND u2.department_id = s.department_id)
+                       ))
+                       OR (s.space_type = 'team' AND (
+                           EXISTS (SELECT 1 FROM doc_team_members tm WHERE tm.team_id = s.team_id AND tm.user_id = ?)
+                           OR EXISTS (SELECT 1 FROM doc_teams dt WHERE dt.id = s.team_id AND dt.lead_user_id = ?)
+                       ))
+                       OR (s.space_type = 'project' AND (
+                           EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = s.project_id AND pm.user_id = ?)
+                           OR EXISTS (SELECT 1 FROM projects p2 WHERE p2.id = s.project_id AND p2.owner_id = ?)
+                       ))
+                       OR EXISTS (
+                           SELECT 1 FROM document_permissions dp
+                           WHERE dp.organization_id = d.organization_id AND dp.company_id = d.company_id
+                             AND dp.resource_type = 'document' AND dp.resource_id = d.id
+                             AND dp.revoked_at IS NULL AND (dp.expires_at IS NULL OR dp.expires_at > NOW())
+                             AND dp.can_view = 1 AND dp.principal_type = 'user' AND dp.principal_id = ?
+                       )
                    )
                    AND (d.title LIKE ? OR d.doc_code LIKE ? OR d.description LIKE ?)
                  ORDER BY d.updated_at DESC
                  LIMIT 8`,
-                [tenantId, companyId, isPrivileged ? 1 : 0, userId, userId, userId, userId, userId, term, term, term]
+                [tenantId, companyId, isPrivileged ? 1 : 0, userId, userId, userId, userId, userId, userId, userId, userId, userId, term, term, term]
             ) : emptyRes,
             // 6. User Types (Roles)
             db.execute(

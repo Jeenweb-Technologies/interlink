@@ -16,9 +16,23 @@ const storage = multer.diskStorage({
         cb(null, "doc-" + uniqueSuffix + path.extname(file.originalname));
     }
 });
+const BLOCKED_PROJECT_DOC_EXTS = new Set([
+    ".exe", ".dll", ".bat", ".cmd", ".sh", ".ps1", ".vbs", ".vbe",
+    ".js", ".jse", ".wsf", ".wsh", ".msi", ".msp", ".scr", ".pif",
+    ".com", ".jar", ".hta", ".cpl", ".reg", ".sys", ".drv",
+    ".html", ".htm", ".xhtml", ".svg"
+]);
+
 const upload = multer({
     storage,
-    limits: { fileSize: 25 * 1024 * 1024 } // 25MB max
+    limits: { fileSize: 25 * 1024 * 1024 }, // 25MB max
+    fileFilter: (req, file, cb) => {
+        const ext = path.extname(String(file.originalname || "")).toLowerCase();
+        if (BLOCKED_PROJECT_DOC_EXTS.has(ext) || String(file.mimetype || "").toLowerCase() === "image/svg+xml") {
+            return cb(new Error(`File type "${ext || file.mimetype}" is blocked for security reasons.`));
+        }
+        cb(null, true);
+    }
 });
 
 // Require authenticated user for all project endpoints

@@ -66,7 +66,7 @@ const verifyToken = async (req, res, next) => {
 };
 
 const verifyAdmin = (req, res, next) => {
-    if (!req.user || (req.user.role !== "admin" && req.user.role !== "super admin")) {
+    if (!req.user || (req.user.role !== "admin" && !isPlatformDeveloperRole(req.user.role))) {
         return res.status(403).json({
             success: false,
             message: "Access denied. Admin only."
