@@ -63,7 +63,7 @@ export default function TaskDashboardView({
                         <span className="text-[11px] text-blue-600 block mt-1">Actively executing</span>
                     </div>
                     <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center text-xl">
-                        <i className="fa-solid fa-spinner"></i>
+                        <i className="fa-solid fa-circle-half-stroke"></i>
                     </div>
                 </div>
 

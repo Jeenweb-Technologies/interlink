@@ -347,9 +347,19 @@ exports.getTaskById = async (req, res) => {
 
         // Assignees
         const [assignees] = await db.execute(`
-            SELECT u.id, u.name, u.email, u.username
+            SELECT
+                u.id,
+                u.id AS user_id,
+                u.name,
+                u.email,
+                u.username,
+                u.role,
+                COALESCE(c.name, 'Default Company') AS company_name,
+                COALESCE(dept.department_name, 'General') AS department_name
             FROM task_assignees ta
             JOIN users u ON ta.user_id = u.id
+            LEFT JOIN companies c ON u.company_id = c.id
+            LEFT JOIN departments dept ON u.department_id = dept.id
             WHERE ta.task_id = ?
         `, [id]);
 
@@ -492,7 +502,7 @@ exports.createTask = async (req, res) => {
         const taskCode = `TSK-${nextNum}`;
 
         const ownerId = req.user ? req.user.id : 1;
-        const tenantId = req.user?.organization_id || 1;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
         const companyId = req.user?.company_id || 1;
 
         const [result] = await db.execute(`
@@ -627,6 +637,8 @@ exports.updateTask = async (req, res) => {
             return res.status(404).json({ success: false, message: "Task not found." });
         }
         const prev = existingRows[0];
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || prev.tenant_id || 1;
+        const companyId = req.user?.company_id || prev.company_id || 1;
 
         const {
             title,
@@ -713,6 +725,12 @@ exports.updateTask = async (req, res) => {
 
         // Update assignees if provided
         if (Array.isArray(assignees)) {
+            const [existingAssigneeRows] = await db.execute(
+                "SELECT user_id FROM task_assignees WHERE task_id = ?",
+                [id]
+            );
+            const existingAssigneeSet = new Set(existingAssigneeRows.map(r => Number(r.user_id)));
+
             await db.execute("DELETE FROM task_assignees WHERE task_id = ?", [id]);
             const effectiveProjId = project_id !== undefined ? project_id : prev.project_id;
             let validAssignees = assignees;
@@ -737,14 +755,14 @@ exports.updateTask = async (req, res) => {
                     AND u.active = 1
                 `, [effectiveProjId, tenantId]);
                 const validSet = new Set(validRows.map(r => Number(r.id)));
-                validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
+                validAssignees = assignees.filter(uid => validSet.has(Number(uid)) || existingAssigneeSet.has(Number(uid)));
             } else {
                 const [validRows] = await db.execute(`
                     SELECT id FROM users 
                     WHERE organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
                 `, [tenantId, companyId, companyId]);
                 const validSet = new Set(validRows.map(r => Number(r.id)));
-                validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
+                validAssignees = assignees.filter(uid => validSet.has(Number(uid)) || existingAssigneeSet.has(Number(uid)));
             }
 
             for (const uid of validAssignees) {
