@@ -4,6 +4,15 @@ const fs = require("fs");
 const uploadConfig = require("../config/uploadConfig.js");
 const { sendProjectEnrollmentEmail, sendProjectBroadcastEmail } = require("../services/emailService.js");
 
+const computeProjectProgress = ({ totalTasks = 0, completedTasks = 0, fallbackProgress = 0 }) => {
+    const total = Number(totalTasks) || 0;
+    const completed = Number(completedTasks) || 0;
+    if (total > 0) {
+        return Math.min(Math.max(Math.round((completed / total) * 100), 0), 100);
+    }
+    return Math.min(Math.max(Math.round(Number(fallbackProgress) || 0), 0), 100);
+};
+
 // ─── 1. Portfolio Metrics (PROJ-01) ──────────────────────────────────────────
 exports.getPortfolioMetrics = async (req, res) => {
     try {
@@ -33,7 +42,8 @@ exports.getPortfolioMetrics = async (req, res) => {
         const [counts] = await db.execute(`
             SELECT 
                 COUNT(*) as total_projects,
-                SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active_projects,
+                SUM(CASE WHEN status IN ('active', 'planning') THEN 1 ELSE 0 END) as active_projects,
+                SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as in_progress_projects,
                 SUM(CASE WHEN status = 'planning' THEN 1 ELSE 0 END) as planning_projects,
                 SUM(CASE WHEN status = 'on_hold' THEN 1 ELSE 0 END) as on_hold_projects,
                 SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed_projects,
@@ -46,12 +56,15 @@ exports.getPortfolioMetrics = async (req, res) => {
             ${memberFilter}
         `, [tenantId, companyId, ...memberParams]);
 
-        // Health distribution (On Track, At Risk, Delayed)
+        // Health distribution (On Track, At Risk, Delayed) for live initiatives (active & planning)
         const [projects] = await db.execute(`
             SELECT p.id, p.end_date, p.progress_percentage, p.approved_budget, p.actual_cost,
-                   (SELECT COUNT(*) FROM project_risks r WHERE r.project_id = p.id AND r.severity_score >= 12 AND r.status != 'closed') as high_risks_count
+                   (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.deleted_at IS NULL) as total_tasks,
+                   (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done' AND t.deleted_at IS NULL) as completed_tasks,
+                   (SELECT COUNT(*) FROM project_risks r WHERE r.project_id = p.id AND r.severity_score >= 12 AND r.status != 'closed') as high_risks_count,
+                   (SELECT COUNT(*) FROM project_milestones m WHERE m.project_id = p.id AND m.status != 'achieved' AND m.due_date < CURDATE()) as overdue_milestones_count
             FROM projects p
-            WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL AND p.status = 'active'
+            WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL AND p.status IN ('active', 'planning')
             ${memberFilter}
         `, [tenantId, companyId, ...memberParams]);
 
@@ -59,43 +72,79 @@ exports.getPortfolioMetrics = async (req, res) => {
         let atRisk = 0;
         let delayed = 0;
         const today = new Date();
+        today.setHours(0, 0, 0, 0);
 
         projects.forEach(p => {
+            const effectiveProgress = computeProjectProgress({
+                totalTasks: p.total_tasks,
+                completedTasks: p.completed_tasks,
+                fallbackProgress: p.progress_percentage
+            });
             const endDate = p.end_date ? new Date(p.end_date) : null;
-            const isPastDue = endDate && endDate < today && Number(p.progress_percentage) < 100;
+            const isPastDue = endDate && endDate < today && effectiveProgress < 100;
             const isBudgetOverrun = Number(p.approved_budget) > 0 && Number(p.actual_cost) > Number(p.approved_budget);
+            const hasOverdueMilestones = Number(p.overdue_milestones_count) > 0;
             const hasSevereRisks = Number(p.high_risks_count) > 0;
 
-            if (isPastDue || isBudgetOverrun) {
+            if (isPastDue || isBudgetOverrun || hasOverdueMilestones) {
                 delayed++;
-            } else if (hasSevereRisks || (endDate && (endDate - today) / (1000 * 3600 * 24) < 7 && Number(p.progress_percentage) < 75)) {
+            } else if (hasSevereRisks || (endDate && (endDate - today) / (1000 * 3600 * 24) < 7 && effectiveProgress < 75)) {
                 atRisk++;
             } else {
                 onTrack++;
             }
         });
 
-        // Upcoming milestones in next 30 days
-        const [upcomingMilestones] = await db.execute(`
-            SELECT m.id, m.title, m.due_date, m.status, p.id as project_id, p.name as project_name, p.code as project_code
-            FROM project_milestones m
-            JOIN projects p ON m.project_id = p.id
-            WHERE p.tenant_id = ? AND m.status != 'achieved' AND m.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
-            ORDER BY m.due_date ASC
-            LIMIT 5
-        `, [tenantId]);
+        // Upcoming milestones in next 30 days & overdue count
+        const [[upcomingMilestones], [overdueRows]] = await Promise.all([
+            db.execute(`
+                SELECT m.id, m.title, m.due_date, m.status, p.id as project_id, p.name as project_name, p.code as project_code
+                FROM project_milestones m
+                JOIN projects p ON m.project_id = p.id
+                WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL
+                  AND m.status != 'achieved'
+                  AND m.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+                ORDER BY m.due_date ASC
+                LIMIT 5
+            `, [tenantId, companyId]),
+            db.execute(`
+                SELECT COUNT(*) as cnt
+                FROM project_milestones m
+                JOIN projects p ON m.project_id = p.id
+                WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL
+                  AND m.status != 'achieved'
+                  AND m.due_date < CURDATE()
+                  ${memberFilter}
+            `, [tenantId, companyId, ...memberParams])
+        ]);
+        const overdueMilestonesCount = Number(overdueRows[0]?.cnt || 0);
+
+        const rawSummary = counts[0] || {};
+        const summary = {
+            total_projects: Number(rawSummary.total_projects || 0),
+            active_projects: Number(rawSummary.active_projects || 0),
+            in_progress_projects: Number(rawSummary.in_progress_projects || 0),
+            planning_projects: Number(rawSummary.planning_projects || 0),
+            on_hold_projects: Number(rawSummary.on_hold_projects || 0),
+            completed_projects: Number(rawSummary.completed_projects || 0),
+            archived_projects: Number(rawSummary.archived_projects || 0),
+            total_estimated_budget: Number(rawSummary.total_estimated_budget || 0),
+            total_approved_budget: Number(rawSummary.total_approved_budget || 0),
+            total_actual_cost: Number(rawSummary.total_actual_cost || 0)
+        };
 
         res.json({
             success: true,
             data: {
-                summary: counts[0] || {},
+                summary,
                 health: {
                     onTrack,
                     atRisk,
                     delayed,
                     totalActive: projects.length
                 },
-                upcomingMilestones
+                upcomingMilestones,
+                overdueMilestonesCount
             }
         });
     } catch (err) {
@@ -126,8 +175,8 @@ exports.getProjects = async (req, res) => {
                    (SELECT COUNT(*) FROM project_risks pr WHERE pr.project_id = p.id AND pr.status != 'closed') as open_risks_count,
                    (SELECT COUNT(*) FROM projects sub WHERE sub.parent_project_id = p.id AND sub.deleted_at IS NULL) as subprojects_count
             FROM projects p
-            LEFT JOIN users u_owner ON p.owner_id = u_owner.id
-            LEFT JOIN users u_sponsor ON p.sponsor_id = u_sponsor.id
+            LEFT JOIN users u_owner ON p.owner_id = u_owner.id AND u_owner.organization_id = p.tenant_id AND LOWER(u_owner.role) NOT IN ('developer', 'super_admin')
+            LEFT JOIN users u_sponsor ON p.sponsor_id = u_sponsor.id AND u_sponsor.organization_id = p.tenant_id AND LOWER(u_sponsor.role) NOT IN ('developer', 'super_admin')
             LEFT JOIN projects parent ON p.parent_project_id = parent.id
             WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL
         `;
@@ -191,11 +240,23 @@ exports.getProjects = async (req, res) => {
         query += " ORDER BY p.created_at DESC";
 
         const [rows] = await db.execute(query, params);
+        const normalizedRows = rows.map((row) => {
+            const calculatedProgress = computeProjectProgress({
+                totalTasks: row.tasks_count,
+                completedTasks: row.completed_tasks_count,
+                fallbackProgress: row.progress_percentage
+            });
+            return {
+                ...row,
+                progress_percentage: calculatedProgress,
+                calculatedProgress
+            };
+        });
 
         res.json({
             success: true,
-            data: rows,
-            projects: rows
+            data: normalizedRows,
+            projects: normalizedRows
         });
     } catch (err) {
         console.error("Error fetching projects:", err);
@@ -239,11 +300,15 @@ exports.getProjectById = async (req, res) => {
                    u_sponsor.name as sponsor_name, u_sponsor.email as sponsor_email,
                    parent.name as parent_project_name, parent.code as parent_project_code
             FROM projects p
-            LEFT JOIN users u_owner ON p.owner_id = u_owner.id
-            LEFT JOIN users u_sponsor ON p.sponsor_id = u_sponsor.id
+            LEFT JOIN users u_owner ON p.owner_id = u_owner.id AND u_owner.organization_id = p.tenant_id AND LOWER(u_owner.role) NOT IN ('developer', 'super_admin')
+            LEFT JOIN users u_sponsor ON p.sponsor_id = u_sponsor.id AND u_sponsor.organization_id = p.tenant_id AND LOWER(u_sponsor.role) NOT IN ('developer', 'super_admin')
             LEFT JOIN projects parent ON p.parent_project_id = parent.id
-            WHERE p.id = ? AND p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL
-        `, [id, tenantId, companyId]);
+            WHERE p.id = ? AND p.deleted_at IS NULL
+              AND (
+                  (p.tenant_id = ? AND p.company_id = ?)
+                  OR (p.parent_project_id IS NOT NULL AND parent.tenant_id = ? AND parent.company_id = ?)
+              )
+        `, [id, tenantId, companyId, tenantId, companyId]);
 
         if (rows.length === 0) {
             return res.status(404).json({ success: false, message: "Project not found" });
@@ -251,13 +316,18 @@ exports.getProjectById = async (req, res) => {
 
         const project = rows[0];
 
-        // Fetch Members
+        // Fetch Members (strictly scoped to project's organization & company, excluding platform developers)
         const [members] = await db.execute(`
             SELECT pm.id as membership_id, pm.role, pm.allocation_percentage, pm.hourly_billing_rate, pm.joined_at,
                    u.id, u.name, u.email, u.role as system_role
             FROM project_members pm
+            JOIN projects p ON pm.project_id = p.id
             JOIN users u ON pm.user_id = u.id
             WHERE pm.project_id = ?
+              AND u.organization_id = p.tenant_id
+              AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id))
+              AND LOWER(u.role) NOT IN ('developer', 'super_admin')
+              AND u.active = 1
             ORDER BY pm.role ASC, u.name ASC
         `, [id]);
 
@@ -281,20 +351,22 @@ exports.getProjectById = async (req, res) => {
                 (SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status = 'done' AND deleted_at IS NULL) as completed_tasks,
                 (SELECT COUNT(*) FROM project_risks WHERE project_id = ? AND status != 'closed') as open_risks,
                 (SELECT COUNT(*) FROM project_documents WHERE project_id = ?) as total_documents,
-                (SELECT COUNT(*) FROM projects WHERE parent_project_id = ? AND deleted_at IS NULL) as subprojects_count
+                (SELECT COUNT(*) FROM projects sub WHERE sub.parent_project_id = ? AND sub.deleted_at IS NULL) as subprojects_count
         `, [id, id, id, id, id]);
 
-        // Calculate dynamic task completion %
+        // Calculate dynamic task completion % using the same formula as portfolio list
         const taskCounts = counts[0] || {};
-        let calculatedProgress = Number(project.progress_percentage) || 0;
-        if (taskCounts.total_tasks > 0) {
-            calculatedProgress = Math.round((taskCounts.completed_tasks / taskCounts.total_tasks) * 100);
-        }
+        const calculatedProgress = computeProjectProgress({
+            totalTasks: taskCounts.total_tasks,
+            completedTasks: taskCounts.completed_tasks,
+            fallbackProgress: project.progress_percentage
+        });
 
         res.json({
             success: true,
             data: {
                 ...project,
+                progress_percentage: calculatedProgress,
                 calculatedProgress,
                 members,
                 phases,
@@ -353,6 +425,19 @@ exports.createProject = async (req, res) => {
             ? String(status).toLowerCase()
             : 'planning';
 
+        let effectiveTenantId = tenantId;
+        let effectiveCompanyId = companyId;
+        if (parent_project_id) {
+            const [parentRows] = await db.execute(
+                `SELECT tenant_id, company_id FROM projects WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+                [parent_project_id]
+            );
+            if (parentRows.length > 0) {
+                effectiveTenantId = parentRows[0].tenant_id || tenantId;
+                effectiveCompanyId = parentRows[0].company_id || companyId;
+            }
+        }
+
         const [result] = await db.execute(`
             INSERT INTO projects (
                 tenant_id, company_id, code, name, description, notes, parent_project_id, status, priority, visibility,
@@ -360,8 +445,8 @@ exports.createProject = async (req, res) => {
                 currency, estimated_budget, approved_budget, is_budget_approved, actual_cost, progress_percentage
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.00, 0.00)
         `, [
-            tenantId,
-            companyId,
+            effectiveTenantId,
+            effectiveCompanyId,
             projectCode,
             name.trim(),
             description || null,
@@ -731,7 +816,16 @@ exports.createProjectFromTemplate = async (req, res) => {
 exports.getSubprojects = async (req, res) => {
     try {
         const { id } = req.params;
-        const tenantId = req.user?.tenant_id || 1;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        const companyId = req.user?.company_id || 1;
+
+        const [parentRows] = await db.execute(
+            `SELECT id FROM projects WHERE id = ? AND tenant_id = ? AND company_id = ? AND deleted_at IS NULL LIMIT 1`,
+            [id, tenantId, companyId]
+        );
+        if (parentRows.length === 0) {
+            return res.status(404).json({ success: false, message: "Project not found" });
+        }
 
         const [rows] = await db.execute(`
             SELECT p.*,
@@ -740,11 +834,24 @@ exports.getSubprojects = async (req, res) => {
                    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done' AND t.deleted_at IS NULL) as completed_tasks_count
             FROM projects p
             LEFT JOIN users u ON p.owner_id = u.id
-            WHERE p.parent_project_id = ? AND p.tenant_id = ? AND p.deleted_at IS NULL
+            WHERE p.parent_project_id = ? AND p.deleted_at IS NULL
             ORDER BY p.created_at ASC
-        `, [id, tenantId]);
+        `, [id]);
 
-        res.json({ success: true, data: rows });
+        const normalizedRows = rows.map((row) => {
+            const calculatedProgress = computeProjectProgress({
+                totalTasks: row.tasks_count,
+                completedTasks: row.completed_tasks_count,
+                fallbackProgress: row.progress_percentage
+            });
+            return {
+                ...row,
+                progress_percentage: calculatedProgress,
+                calculatedProgress
+            };
+        });
+
+        res.json({ success: true, data: normalizedRows });
     } catch (err) {
         console.error("Error fetching subprojects:", err);
         res.status(500).json({ success: false, message: "Failed to load sub-projects" });
@@ -790,6 +897,7 @@ exports.getMembers = async (req, res) => {
             )
             AND u.organization_id = p.tenant_id
             AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id))
+            AND LOWER(u.role) NOT IN ('developer', 'super_admin')
             AND u.active = 1
             ORDER BY u.name ASC
         `, [id, tenantId]);
@@ -818,7 +926,10 @@ exports.addMember = async (req, res) => {
 
         const [userValid] = await db.execute(`
             SELECT id FROM users 
-            WHERE id = ? AND organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+            WHERE id = ? AND organization_id = ?
+              AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?))
+              AND LOWER(role) NOT IN ('developer', 'super_admin')
+              AND active = 1
         `, [user_id, tenantId, projRows[0].company_id, projRows[0].company_id]);
         if (userValid.length === 0) {
             return res.status(400).json({ success: false, message: "User does not belong to the project company" });
@@ -958,6 +1069,7 @@ exports.getMilestones = async (req, res) => {
         const { id } = req.params;
         const [rows] = await db.execute(`
             SELECT m.*, p.name as phase_name,
+                   CASE WHEN m.status != 'achieved' AND m.due_date < CURDATE() THEN 1 ELSE 0 END as is_overdue,
                    (SELECT COUNT(*) FROM project_deliverables d WHERE d.milestone_id = m.id) as deliverables_count,
                    (SELECT COUNT(*) FROM project_deliverables d WHERE d.milestone_id = m.id AND d.status = 'approved') as approved_deliverables_count
             FROM project_milestones m
@@ -966,7 +1078,13 @@ exports.getMilestones = async (req, res) => {
             ORDER BY m.due_date ASC, m.sort_order ASC
         `, [id]);
 
-        res.json({ success: true, data: rows });
+        const normalized = rows.map((m) => ({
+            ...m,
+            is_overdue: Boolean(m.is_overdue),
+            effective_status: m.is_overdue ? "overdue" : m.status
+        }));
+
+        res.json({ success: true, data: normalized });
     } catch (err) {
         res.status(500).json({ success: false, message: "Failed to load milestones" });
     }
@@ -1349,8 +1467,8 @@ exports.getProjectReport = async (req, res) => {
             SELECT p.*,
                    u_owner.name as owner_name, u_sponsor.name as sponsor_name
             FROM projects p
-            LEFT JOIN users u_owner ON p.owner_id = u_owner.id
-            LEFT JOIN users u_sponsor ON p.sponsor_id = u_sponsor.id
+            LEFT JOIN users u_owner ON p.owner_id = u_owner.id AND u_owner.organization_id = p.tenant_id AND LOWER(u_owner.role) NOT IN ('developer', 'super_admin')
+            LEFT JOIN users u_sponsor ON p.sponsor_id = u_sponsor.id AND u_sponsor.organization_id = p.tenant_id AND LOWER(u_sponsor.role) NOT IN ('developer', 'super_admin')
             WHERE p.id = ?
         `, [id]);
 

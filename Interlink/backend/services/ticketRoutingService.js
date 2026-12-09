@@ -112,6 +112,7 @@ const evaluateTicketRouting = async ({
 
     // 4. Queue auto-assignment (round_robin / least_loaded / manual default) if assignee not set
     let assignedTeamId = null;
+    let autoAssignWarning = null;
     if (resolvedQueueId) {
         const [qRows] = await db.execute(
             "SELECT * FROM ticket_queues WHERE id = ? AND is_active = 1 LIMIT 1",
@@ -123,6 +124,11 @@ const evaluateTicketRouting = async ({
 
             if (!resolvedAssigneeId) {
                 resolvedAssigneeId = await pickAssigneeFromQueue(queue);
+                const isAutoStrategy = queue.assignment_strategy === "round_robin" || queue.assignment_strategy === "least_loaded";
+                if (!resolvedAssigneeId && isAutoStrategy) {
+                    const strategyLabel = queue.assignment_strategy === "round_robin" ? "Round Robin" : "Least Loaded";
+                    autoAssignWarning = `Queue "${queue.name}" uses ${strategyLabel} auto-assign but has 0 available agents; ticket was left unassigned.`;
+                }
             }
         }
     }
@@ -134,7 +140,8 @@ const evaluateTicketRouting = async ({
         priority: resolvedPriority,
         slaPolicyId: resolvedSlaPolicyId,
         autoLabelIds: Array.from(autoLabelIds),
-        matchedRuleNames
+        matchedRuleNames,
+        autoAssignWarning
     };
 };
 

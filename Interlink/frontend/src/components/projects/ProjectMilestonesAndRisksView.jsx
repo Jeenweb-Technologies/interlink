@@ -167,11 +167,19 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
                         <div className="space-y-2.5">
                             {milestones.map((m) => {
                                 const isDone = m.status === "achieved";
+                                const now = new Date();
+                                const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+                                const dueYmd = m.due_date ? String(m.due_date).slice(0, 10) : "";
+                                const isOverdue = !isDone && (Boolean(m.is_overdue) || (Boolean(dueYmd) && dueYmd < localToday));
                                 return (
                                     <div
                                         key={m.id}
                                         className={`p-3 rounded-xl border transition-all flex items-start justify-between gap-3 ${
-                                            isDone ? "bg-emerald-50/40 border-emerald-200" : "bg-[#F8FAFC] border-slate-200"
+                                            isDone
+                                                ? "bg-emerald-50/40 border-emerald-200"
+                                                : isOverdue
+                                                ? "bg-rose-50/60 border-rose-200"
+                                                : "bg-[#F8FAFC] border-slate-200"
                                         }`}
                                     >
                                         <div className="flex items-start gap-2.5 flex-1 min-w-0">
@@ -180,6 +188,8 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
                                                 className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center text-xs cursor-pointer transition-colors ${
                                                     isDone
                                                         ? "bg-emerald-500 border-emerald-600 text-white"
+                                                        : isOverdue
+                                                        ? "bg-white border-rose-300 text-transparent hover:border-rose-500"
                                                         : "bg-white border-slate-300 text-transparent hover:border-slate-400"
                                                 }`}
                                             >
@@ -189,10 +199,11 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
                                                 <h4 className={`text-xs font-bold leading-snug truncate ${isDone ? "line-through text-slate-500" : "text-[#17212F]"}`}>
                                                     {m.title}
                                                 </h4>
-                                                <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500">
+                                                <div className={`flex items-center gap-2 mt-1 text-[11px] ${isOverdue ? "text-rose-600 font-semibold" : "text-slate-500"}`}>
                                                     <span>
                                                         <i className="fa-regular fa-calendar mr-1"></i>
                                                         {new Date(m.due_date).toLocaleDateString()}
+                                                        {isOverdue && " • Overdue"}
                                                     </span>
                                                     {m.phase_name && (
                                                         <span className="bg-slate-200/80 px-1.5 py-0.2 rounded text-[10px] font-semibold text-slate-700">
@@ -204,9 +215,13 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
                                         </div>
 
                                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border capitalize shrink-0 ${
-                                            isDone ? "bg-emerald-100 text-emerald-800 border-emerald-300" : "bg-slate-200 text-slate-700 border-slate-300"
+                                            isDone
+                                                ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                                : isOverdue
+                                                ? "bg-rose-100 text-rose-700 border-rose-300"
+                                                : "bg-slate-200 text-slate-700 border-slate-300"
                                         }`}>
-                                            {m.status}
+                                            {isOverdue ? "Overdue" : m.status}
                                         </span>
                                     </div>
                                 );

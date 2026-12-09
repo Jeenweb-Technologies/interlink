@@ -38,6 +38,7 @@ const documentRoutes = require("./routes/documentRoutes.js");
 const workflowRoutes = require("./routes/workflowRoutes.js");
 const performanceRoutes = require("./routes/performanceRoutes.js");
 const analyticsRoutes = require("./routes/analyticsRoutes.js");
+const { mailRoutes, mailPublicRoutes } = require("./routes/mailRoutes.js");
 
 // Model Initializations
 const { initCompanyModel } = require("./models/companyModel.js");
@@ -68,6 +69,7 @@ const { initDocAuditDlpTables } = require("./models/docAuditDlpModel.js");
 const { initWorkflowTables } = require("./models/workflowModel.js");
 const { initPerformanceTables } = require("./models/performanceModel.js");
 const { initAnalyticsTables } = require("./models/analyticsModel.js");
+const { initMailTables } = require("./models/mailModel.js");
 const { startReminderDaemon } = require("./services/reminderDaemon.js");
 
 
@@ -166,6 +168,8 @@ app.use(["/api/documents", "/documents"], verifyToken, requireModule("documents"
 app.use(["/api/workflows", "/workflows"], verifyToken, requireModule("workflows"), workflowRoutes);
 app.use(["/api/performance", "/performance"], verifyToken, requireModule("performance"), performanceRoutes);
 app.use(["/api/analytics", "/analytics"], verifyToken, requireModule("analytics"), analyticsRoutes);
+app.use(["/api/mail", "/mail"], mailPublicRoutes);
+app.use(["/api/mail", "/mail"], verifyToken, requireModule("mail"), mailRoutes);
 
 
 // Global 404 handler (must remain after all routes and Socket.IO handler)
@@ -236,6 +240,7 @@ const startServer = () => {
                         await initWorkflowTables();
                         await initPerformanceTables();
                         await initAnalyticsTables();
+                        await initMailTables();
 
                         await db.execute("SET FOREIGN_KEY_CHECKS = 1");
                         console.log("All database tables are initialized and ready.");

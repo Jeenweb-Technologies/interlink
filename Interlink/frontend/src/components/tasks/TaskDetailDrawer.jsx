@@ -67,20 +67,29 @@ export default function TaskDetailDrawer({
     // Metadata for Assignee management
     const [companies, setCompanies] = useState([]);
     const [departments, setDepartments] = useState([]);
+    const [allUsers, setAllUsers] = useState([]);
     const [projectMembers, setProjectMembers] = useState([]);
     const [loadingProjectMembers, setLoadingProjectMembers] = useState(false);
 
     useEffect(() => {
-        if (isOpen) {
-            getTaskMetadata()
-                .then((res) => {
-                    if (res.data?.success && res.data.data) {
-                        setCompanies(res.data.data.companies || []);
-                        setDepartments(res.data.data.departments || []);
-                    }
-                })
-                .catch((err) => console.error("Error loading task metadata:", err));
-        }
+        if (!isOpen) return;
+        let isMounted = true;
+        getTaskMetadata()
+            .then((res) => {
+                if (isMounted && res.data?.success && res.data.data) {
+                    setCompanies(res.data.data.companies || []);
+                    setDepartments(res.data.data.departments || []);
+                    setAllUsers((res.data.data.users || []).map((u) => ({
+                        ...u,
+                        id: Number(u.id || u.user_id)
+                    })));
+                }
+            })
+            .catch((err) => console.error("Error loading task metadata:", err));
+
+        return () => {
+            isMounted = false;
+        };
     }, [isOpen]);
 
     // Fetch members of the project this task belongs to
@@ -97,7 +106,7 @@ export default function TaskDetailDrawer({
                 if (isMounted && res.data?.success) {
                     const members = (res.data.data || []).map((m) => ({
                         ...m,
-                        id: m.id || m.user_id
+                        id: Number(m.id || m.user_id)
                     }));
                     setProjectMembers(members);
                 }
@@ -115,12 +124,42 @@ export default function TaskDetailDrawer({
         };
     }, [isOpen, task?.project_id, task?.id]);
 
+    const normalizedTaskAssignees = useMemo(() => {
+        return (task?.assignees || [])
+            .map((a) => ({
+                ...a,
+                id: Number(a.id || a.user_id)
+            }))
+            .filter((a) => Boolean(a.id));
+    }, [task?.assignees]);
+
+    const availableUsers = useMemo(() => {
+        const baseUsers = task?.project_id ? projectMembers : allUsers;
+        const map = new Map();
+        for (const u of baseUsers) {
+            const uid = Number(u.id || u.user_id);
+            if (uid) {
+                map.set(uid, { ...u, id: uid });
+            }
+        }
+        // Always include existing task assignees so they remain visible even if
+        // outside projectMembers/allUsers or while member lists are loading
+        for (const a of normalizedTaskAssignees) {
+            if (!map.has(a.id)) {
+                map.set(a.id, a);
+            }
+        }
+        return Array.from(map.values());
+    }, [task?.project_id, projectMembers, allUsers, normalizedTaskAssignees]);
+
+    const selectedAssigneeIds = useMemo(() => {
+        return normalizedTaskAssignees.map((a) => a.id);
+    }, [normalizedTaskAssignees]);
+
     const handleUpdateAssignees = async (newAssigneeIds) => {
         if (!task) return;
         try {
-            const validSet = new Set(projectMembers.map((m) => Number(m.id || m.user_id)));
-            const validIds = newAssigneeIds.filter((id) => validSet.has(Number(id)));
-            const res = await updateTask(task.id, { assignees: validIds });
+            const res = await updateTask(task.id, { assignees: newAssigneeIds });
             if (res.data?.success) {
                 toast.success("Assignees updated!");
                 fetchDetail(task.id);
@@ -130,7 +169,7 @@ export default function TaskDetailDrawer({
             }
         } catch (err) {
             console.error("Update assignees error:", err);
-            toast.error("Failed to update assignees");
+            toast.error(err.response?.data?.message || "Failed to update assignees");
         }
     };
 
@@ -493,21 +532,18 @@ export default function TaskDetailDrawer({
                                         placeholder={
                                             task?.project_id
                                                 ? (loadingProjectMembers ? "Loading project members..." : "Select members from this project...")
-                                                : "No project assigned to this task"
+                                                : "Select team members..."
                                         }
-                                        users={projectMembers}
-                                        selectedUserIds={
-                                            (task.assignees || [])
-                                                .map((a) => a.id)
-                                                .filter((id) => projectMembers.some((m) => Number(m.id || m.user_id) === Number(id)))
-                                        }
+                                        users={availableUsers}
+                                        selectedUserIds={selectedAssigneeIds}
                                         onChange={handleUpdateAssignees}
-                                        disabled={!task?.project_id}
                                         companies={companies}
                                         departments={departments}
                                     />
                                     <p className="text-[11px] text-slate-400 mt-1">
-                                        Only members enrolled in this project can be assigned.
+                                        {task?.project_id
+                                            ? "Only members enrolled in this project can be assigned."
+                                            : "Standalone task: any active company member can be assigned."}
                                     </p>
                                 </div>
                                 {task.labels?.length > 0 && (

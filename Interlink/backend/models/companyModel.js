@@ -171,21 +171,19 @@ const createOrganizationAndCompanyTables = async () => {
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         `);
 
-        // Backfill any existing organization that has no module rows yet with all modules enabled
+        // Backfill any organization missing rows for canonical module keys (without overriding explicit is_enabled=0)
         const { ALL_MODULE_KEYS } = require("../config/moduleRegistry.js");
-        const [unconfiguredOrgs] = await db.execute(`
-            SELECT o.id
-            FROM organizations o
-            LEFT JOIN organization_modules om ON om.organization_id = o.id
-            WHERE om.id IS NULL
-        `);
-        for (const org of unconfiguredOrgs) {
-            for (const mKey of ALL_MODULE_KEYS) {
-                await db.execute(
-                    "INSERT IGNORE INTO organization_modules (organization_id, module_key, is_enabled) VALUES (?, ?, 1)",
-                    [org.id, mKey]
-                );
-            }
+        for (const mKey of ALL_MODULE_KEYS) {
+            await db.execute(
+                `INSERT IGNORE INTO organization_modules (organization_id, module_key, is_enabled)
+                 SELECT o.id, ?, 1
+                 FROM organizations o
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM organization_modules om
+                     WHERE om.organization_id = o.id AND om.module_key = ?
+                 )`,
+                [mKey, mKey]
+            );
         }
     } catch (omErr) {
         console.warn("[Auto-Schema] Notice initializing organization_modules table:", omErr.message);

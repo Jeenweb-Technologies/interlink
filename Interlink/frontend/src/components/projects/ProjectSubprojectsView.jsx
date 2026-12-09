@@ -4,7 +4,7 @@ import toast from "react-hot-toast";
 import { getSubprojects } from "../../api/projectApi";
 import ProjectCreateModal from "./ProjectCreateModal";
 
-export default function ProjectSubprojectsView({ projectId, projectCode, parentProject }) {
+export default function ProjectSubprojectsView({ projectId, projectCode, parentProject, onSubprojectCreated }) {
     const navigate = useNavigate();
     const [subprojects, setSubprojects] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -138,6 +138,7 @@ export default function ProjectSubprojectsView({ projectId, projectCode, parentP
                 onCreated={() => {
                     setCreateModalOpen(false);
                     loadSubprojects();
+                    if (onSubprojectCreated) onSubprojectCreated();
                 }}
             />
         </div>

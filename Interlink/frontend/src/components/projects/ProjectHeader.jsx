@@ -187,6 +187,11 @@ export default function ProjectHeader({
                             style={{ width: `${progress}%` }}
                         />
                     </div>
+                    {Number(project.metrics?.total_tasks || 0) > 0 && (
+                        <p className="text-[10px] text-slate-400">
+                            {project.metrics.completed_tasks || 0} of {project.metrics.total_tasks} tasks done
+                        </p>
+                    )}
                 </div>
 
                 {/* Budget */}

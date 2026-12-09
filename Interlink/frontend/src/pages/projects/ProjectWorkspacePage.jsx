@@ -239,14 +239,14 @@ export default function ProjectWorkspacePage() {
                             onDeleteProject={canDeleteProject(project) ? () => setDeleteModalOpen(true) : null}
                         />
 
-                        {/* Navigation Filter / Workspace Tabs Bar: Full width, strictly equal spacing, clean typography without icons */}
-                        <div className="w-full bg-white rounded-xl border border-[#E2E8F0] shadow-sm overflow-x-auto scrollbar-none">
-                            <div className="grid grid-cols-9 w-full min-w-[900px] text-xs font-bold">
+                        {/* Navigation Filter / Workspace Tabs Bar: Horizontally scrollable with uniform gap */}
+                        <div className="w-full bg-white rounded-xl border border-[#E2E8F0] shadow-sm overflow-x-auto thin-scrollbar">
+                            <div className="flex items-center gap-2 px-2 w-max min-w-full text-xs font-bold">
                                 {tabs.map((tab) => (
                                     <button
                                         key={tab.id}
                                         onClick={() => setActiveTab(tab.id)}
-                                        className={`py-3.5 px-2 border-b-2 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap text-center ${
+                                        className={`shrink-0 py-3.5 px-4 border-b-2 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap text-center ${
                                             activeTab === tab.id
                                                 ? "border-b-[#17365D] text-[#17365D] bg-blue-50/20"
                                                 : "border-b-transparent text-[#5B6573] hover:text-[#17212F] hover:bg-slate-50/50"
@@ -345,7 +345,12 @@ export default function ProjectWorkspacePage() {
                             {/* 3. Sub-projects Tab */}
                             {activeTab === "subprojects" && (
                                 <div className="animate-in fade-in duration-150">
-                                    <ProjectSubprojectsView projectId={id} projectCode={project.code} parentProject={project} />
+                                    <ProjectSubprojectsView
+                                        projectId={id}
+                                        projectCode={project.code}
+                                        parentProject={project}
+                                        onSubprojectCreated={loadProject}
+                                    />
                                 </div>
                             )}
 

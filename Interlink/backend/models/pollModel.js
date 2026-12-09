@@ -164,6 +164,17 @@ const initPollTables = async () => {
     console.log("[Polls & Surveys] Tables verified and ready.");
 };
 
+const safeJsonParse = (val, fallback) => {
+    if (val === null || val === undefined || val === "") return fallback;
+    if (typeof val !== "string") return val;
+    try {
+        const parsed = JSON.parse(val);
+        return parsed ?? fallback;
+    } catch {
+        return fallback;
+    }
+};
+
 // ─── HELPER: Check user targeting match ──────────────────────────────────────
 const checkUserMatchTarget = (poll, user) => {
     if (poll.target_type === "company") return true;
@@ -248,7 +259,7 @@ const getPolls = async (userId, companyId, filters = {}) => {
     const now = new Date();
 
     const formatted = rows.map(r => {
-        const targetIds = typeof r.target_ids === "string" ? JSON.parse(r.target_ids || "[]") : (r.target_ids || []);
+        const targetIds = safeJsonParse(r.target_ids, []);
         const isAuthor = Number(r.created_by) === Number(userId);
         const hasVoted = Number(r.user_voted_count) > 0;
         const isExpired = r.end_at ? new Date(r.end_at) < now : false;

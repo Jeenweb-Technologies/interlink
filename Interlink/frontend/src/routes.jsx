@@ -16,6 +16,14 @@ import CompanyMaster from "./pages/admin/CompanyMaster";
 import DepartmentMaster from "./pages/admin/DepartmentMaster";
 import ChatSettingsMaster from "./pages/admin/ChatSettingsMaster";
 import ChatPage from "./pages/chat/ChatPage";
+import UnifiedMailboxPage from "./pages/mail/UnifiedMailboxPage";
+import ComposeEmailPage from "./pages/mail/ComposeEmailPage";
+import MessageDetailPage from "./pages/mail/MessageDetailPage";
+import MailboxConnectionsPage from "./pages/mail/MailboxConnectionsPage";
+import MailAutomationRulesPage from "./pages/mail/MailAutomationRulesPage";
+import AutoReplySettingsPage from "./pages/mail/AutoReplySettingsPage";
+import CompanyMailDirectoryPage from "./pages/mail/CompanyMailDirectoryPage";
+import MailboxActivityHealthPage from "./pages/mail/MailboxActivityHealthPage";
 import TasksPage from "./pages/tasks/TasksPage";
 import ProjectsPortfolioPage from "./pages/projects/ProjectsPortfolioPage";
 import ProjectWorkspacePage from "./pages/projects/ProjectWorkspacePage";
@@ -164,6 +172,24 @@ export default function AppRoutes() {
                             path="/chat"
                             element={<ChatPage />}
                         />
+                    </Route>
+
+                    {/* Business Email Management & Integrations (MAIL-01..MAIL-08) */}
+                    <Route element={<ProtectedRoute allowedModule="mail" requiredMaster="mail" requiredAction="read" />}>
+                        <Route path="/mail" element={<UnifiedMailboxPage />} />
+                        <Route path="/mail/messages/:connectionId/:messageId" element={<MessageDetailPage />} />
+                        <Route path="/mail/rules" element={<MailAutomationRulesPage />} />
+                        <Route path="/mail/activity" element={<MailboxActivityHealthPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute allowedModule="mail" requiredMaster="mail" requiredAction="write" />}>
+                        <Route path="/mail/compose" element={<ComposeEmailPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute allowedModule="mail" requiredMaster="mail_connections" requiredAction="read" />}>
+                        <Route path="/mail/connections" element={<MailboxConnectionsPage />} />
+                        <Route path="/mail/auto-reply" element={<AutoReplySettingsPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute allowedModule="mail" requiredMaster="mail_directory" requiredAction="read" />}>
+                        <Route path="/mail/directory" element={<CompanyMailDirectoryPage />} />
                     </Route>
 
                     <Route element={<ProtectedRoute allowedModule="projects" requiredMaster="projects" requiredAction="read" />}>

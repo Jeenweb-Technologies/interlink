@@ -149,11 +149,6 @@ export default function RegisterOrg() {
                         inter<span className="text-[#0066e6]">link</span>
                     </span>
                 </Link>
-
-                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/80 backdrop-blur-md border border-slate-200/80 shadow-xs text-xs font-medium text-slate-600">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>System Operational</span>
-                </div>
             </header>
 
             {/* Main Centered Content */}
