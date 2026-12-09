@@ -1,5 +1,6 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
+import { formatCurrency } from "../../utils/currency";
 
 export default function ProjectHeader({
     project,
@@ -16,7 +17,7 @@ export default function ProjectHeader({
     const progress = Math.min(Math.max(Number(project.calculatedProgress ?? project.progress_percentage) || 0, 0), 100);
     const approvedBudget = Number(project.approved_budget) || 0;
     const actualCost = Number(project.actual_cost) || 0;
-    const currency = project.currency || "$";
+    const currency = project.currency || "USD";
     const isOverBudget = approvedBudget > 0 && actualCost > approvedBudget;
 
     const startDate = project.start_date ? new Date(project.start_date).toLocaleDateString() : "—";
@@ -189,7 +190,7 @@ export default function ProjectHeader({
                     </div>
                     {Number(project.metrics?.total_tasks || 0) > 0 && (
                         <p className="text-[10px] text-slate-400">
-                            {project.metrics.completed_tasks || 0} of {project.metrics.total_tasks} tasks done
+                            {project.metrics.completed_tasks || 0} of {project.metrics.total_tasks} task{Number(project.metrics.total_tasks) === 1 ? "" : "s"} done
                         </p>
                     )}
                 </div>
@@ -198,10 +199,10 @@ export default function ProjectHeader({
                 <div className="p-3 bg-[#F8FAFC] border border-[#EDF2F7] rounded-xl">
                     <p className="text-[10px] font-bold text-[#5B6573] uppercase tracking-wider">Approved Budget</p>
                     <p className="text-sm font-black text-[#17212F] mt-0.5">
-                        {currency} {approvedBudget.toLocaleString()}
+                        {formatCurrency(approvedBudget, currency)}
                     </p>
                     <p className={`text-[11px] font-semibold ${isOverBudget ? "text-red-600" : "text-slate-500"}`}>
-                        Spent: {currency} {actualCost.toLocaleString()}
+                        Spent: {formatCurrency(actualCost, currency)}
                     </p>
                 </div>
 
@@ -221,10 +222,10 @@ export default function ProjectHeader({
                     <div>
                         <p className="text-[10px] font-bold text-[#5B6573] uppercase tracking-wider">Workstream Gates</p>
                         <p className="text-xs font-bold text-[#17212F] mt-0.5">
-                            {project.phases?.length || 0} Phases &bull; {project.milestones?.length || 0} Milestones
+                            {project.phases?.length || 0} Phase{(project.phases?.length || 0) === 1 ? "" : "s"} &bull; {project.milestones?.length || 0} Milestone{(project.milestones?.length || 0) === 1 ? "" : "s"}
                         </p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                            {project.metrics?.open_risks || 0} monitored risks
+                            {project.metrics?.open_risks || 0} monitored risk{Number(project.metrics?.open_risks || 0) === 1 ? "" : "s"}
                         </p>
                     </div>
                 </div>

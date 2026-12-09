@@ -1345,7 +1345,12 @@ exports.getTaskMetadata = async (req, res) => {
                     u.id, u.name, u.username, u.email, u.role, u.company_id, u.department_id,
                     COALESCE(c.name, 'Default Company') as company_name,
                     COALESCE(dept.department_name, 'General') as department_name,
-                    COALESCE(pm.role, CASE WHEN p.owner_id = u.id THEN 'project_manager' WHEN p.sponsor_id = u.id THEN 'sponsor' ELSE 'contributor' END) as project_role
+                    CASE
+                        WHEN p.owner_id = u.id THEN 'project_manager'
+                        WHEN pm.role IS NOT NULL THEN pm.role
+                        WHEN p.sponsor_id = u.id THEN 'sponsor'
+                        ELSE 'contributor'
+                    END as project_role
                 FROM users u
                 JOIN projects p ON p.id = ? AND p.tenant_id = ? AND p.deleted_at IS NULL
                 LEFT JOIN project_members pm ON pm.user_id = u.id AND pm.project_id = p.id

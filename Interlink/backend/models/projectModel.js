@@ -333,6 +333,14 @@ const seedProjectTemplatesAndDemos = async () => {
               AND (sub.tenant_id <> parent.tenant_id OR sub.company_id <> parent.company_id)
         `);
 
+        // 1b. Repair any project leads (owner_id) whose project_members role drifted to contributor
+        await db.execute(`
+            UPDATE project_members pm
+            JOIN projects p ON pm.project_id = p.id
+            SET pm.role = 'project_manager'
+            WHERE pm.user_id = p.owner_id AND pm.role <> 'project_manager'
+        `);
+
         // 2. Purge any cross-tenant or platform-developer accounts mistakenly seeded into project_members / owner / sponsor
         await db.execute(`
             DELETE pm FROM project_members pm

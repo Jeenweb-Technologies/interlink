@@ -52,7 +52,7 @@ export default function ProjectWorkloadView({ projectId }) {
                 {overAllocatedCount > 0 && (
                     <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-xs px-3 py-1.5 rounded-lg font-bold">
                         <i className="fa-solid fa-triangle-exclamation"></i>
-                        <span>{overAllocatedCount} Member(s) Over-Allocated (&gt;100% Capacity)</span>
+                        <span>{overAllocatedCount} Member{overAllocatedCount === 1 ? "" : "s"} Over-Allocated (&gt;100% Capacity)</span>
                     </div>
                 )}
             </div>
@@ -102,7 +102,11 @@ export default function ProjectWorkloadView({ projectId }) {
                                                 )}
                                             </div>
                                             <p className="text-xs text-[#5B6573] capitalize">
-                                                {w.role === "task_assignee" ? "Assigned via project tasks" : w.role?.replace("_", " ")} &bull; {w.allocation_percentage}% assigned
+                                                {w.role === "task_assignee"
+                                                    ? "Assigned via project tasks"
+                                                    : w.role === "project_manager"
+                                                    ? "Project Lead"
+                                                    : w.role?.replace("_", " ")} &bull; {w.allocation_percentage}% assigned
                                             </p>
                                         </div>
                                     </div>
@@ -141,7 +145,7 @@ export default function ProjectWorkloadView({ projectId }) {
                                 <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-[#5B6573]">
                                     <span>
                                         <i className="fa-solid fa-list-check mr-1.5 text-slate-400"></i>
-                                        {w.assigned_tasks} Active Task(s)
+                                        {w.assigned_tasks} Active Task{Number(w.assigned_tasks) === 1 ? "" : "s"}
                                     </span>
                                     <span>
                                         Actual Spent: <strong>{w.total_actual_hours}h</strong>

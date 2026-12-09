@@ -50,7 +50,9 @@ exports.getPortfolioMetrics = async (req, res) => {
                 SUM(CASE WHEN status = 'archived' THEN 1 ELSE 0 END) as archived_projects,
                 SUM(estimated_budget) as total_estimated_budget,
                 SUM(approved_budget) as total_approved_budget,
-                SUM(actual_cost) as total_actual_cost
+                SUM(actual_cost) as total_actual_cost,
+                COUNT(DISTINCT COALESCE(currency, 'USD')) as currency_count,
+                MAX(COALESCE(currency, 'USD')) as single_currency
             FROM projects p
             WHERE p.tenant_id = ? AND COALESCE(p.company_id, 1) = ? AND p.deleted_at IS NULL
             ${memberFilter}
@@ -145,7 +147,8 @@ exports.getPortfolioMetrics = async (req, res) => {
             archived_projects: Number(rawSummary.archived_projects || 0),
             total_estimated_budget: Number(rawSummary.total_estimated_budget || 0),
             total_approved_budget: Number(rawSummary.total_approved_budget || 0),
-            total_actual_cost: Number(rawSummary.total_actual_cost || 0)
+            total_actual_cost: Number(rawSummary.total_actual_cost || 0),
+            currency: Number(rawSummary.currency_count) === 1 ? (rawSummary.single_currency || 'USD') : 'USD'
         };
 
         res.json({
@@ -338,17 +341,27 @@ exports.getProjectById = async (req, res) => {
 
         // Fetch Members (strictly scoped to project's organization & company, excluding platform developers)
         const [members] = await db.execute(`
-            SELECT pm.id as membership_id, pm.role, pm.allocation_percentage, pm.hourly_billing_rate, pm.joined_at,
+            SELECT pm.id as membership_id,
+                   CASE
+                       WHEN p.owner_id = u.id THEN 'project_manager'
+                       ELSE COALESCE(pm.role, 'contributor')
+                   END as role,
+                   COALESCE(pm.allocation_percentage, 100) as allocation_percentage,
+                   COALESCE(pm.hourly_billing_rate, 0.00) as hourly_billing_rate,
+                   pm.joined_at,
                    u.id, u.name, u.email, u.role as system_role
-            FROM project_members pm
-            JOIN projects p ON pm.project_id = p.id
-            JOIN users u ON pm.user_id = u.id
-            WHERE pm.project_id = ?
+            FROM projects p
+            JOIN users u ON (
+                u.id = p.owner_id
+                OR u.id IN (SELECT user_id FROM project_members WHERE project_id = p.id)
+            )
+            LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = u.id
+            WHERE p.id = ?
               AND u.organization_id = p.tenant_id
               AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id))
               AND LOWER(u.role) NOT IN ('developer', 'super_admin')
               AND u.active = 1
-            ORDER BY pm.role ASC, u.name ASC
+            ORDER BY CASE WHEN p.owner_id = u.id THEN 0 ELSE 1 END ASC, role ASC, u.name ASC
         `, [id]);
 
         // Fetch Phases & Milestones
@@ -633,26 +646,62 @@ exports.updateProject = async (req, res) => {
             `, params);
         }
 
-        // Sync members if provided
+        // Sync members if provided (preserve existing roles/allocations and always enforce project_manager for owner_id)
+        const [projMetaRows] = await db.execute(
+            `SELECT owner_id, company_id FROM projects WHERE id = ? AND tenant_id = ? LIMIT 1`,
+            [id, tenantId]
+        );
+        const effectiveOwnerId = owner_id !== undefined ? owner_id : projMetaRows[0]?.owner_id;
+        const effectiveCompanyId = projMetaRows[0]?.company_id || companyId;
+
         if (Array.isArray(members)) {
+            const [existingMembers] = await db.execute(
+                `SELECT user_id, role, allocation_percentage, hourly_billing_rate FROM project_members WHERE project_id = ?`,
+                [id]
+            );
+            const existingMap = new Map(existingMembers.map((m) => [Number(m.user_id), m]));
+
             await db.execute(`DELETE FROM project_members WHERE project_id = ?`, [id]);
-            for (const item of members) {
-                const uId = typeof item === 'object' ? item.id || item.user_id : item;
-                const role = (typeof item === 'object' && item.role) ? item.role : 'contributor';
-                const alloc = (typeof item === 'object' && item.allocation_percentage) ? item.allocation_percentage : 100;
-                if (uId) {
-                    const [validUser] = await db.execute(`
-                        SELECT id FROM users 
-                        WHERE id = ? AND organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
-                    `, [uId, tenantId, companyId, companyId]);
-                    if (validUser.length > 0) {
-                        await db.execute(`
-                            INSERT IGNORE INTO project_members (project_id, user_id, role, allocation_percentage)
-                            VALUES (?, ?, ?, ?)
-                        `, [id, uId, role, alloc]);
-                    }
+
+            const seenUserIds = new Set();
+            const normalizedItems = [...members];
+            if (effectiveOwnerId && !normalizedItems.some((item) => Number(typeof item === 'object' ? (item.id || item.user_id) : item) === Number(effectiveOwnerId))) {
+                normalizedItems.push(effectiveOwnerId);
+            }
+
+            for (const item of normalizedItems) {
+                const uId = Number(typeof item === 'object' ? (item.id || item.user_id) : item);
+                if (!uId || seenUserIds.has(uId)) continue;
+                seenUserIds.add(uId);
+
+                const prevMember = existingMap.get(uId);
+                const isOwner = effectiveOwnerId && uId === Number(effectiveOwnerId);
+                const explicitRole = (typeof item === 'object' && item.role) ? item.role : null;
+                const role = isOwner ? 'project_manager' : (explicitRole || prevMember?.role || 'contributor');
+                const alloc = (typeof item === 'object' && item.allocation_percentage !== undefined)
+                    ? item.allocation_percentage
+                    : (prevMember?.allocation_percentage ?? 100);
+                const rate = (typeof item === 'object' && item.hourly_billing_rate !== undefined)
+                    ? item.hourly_billing_rate
+                    : (prevMember?.hourly_billing_rate ?? 0);
+
+                const [validUser] = await db.execute(`
+                    SELECT id FROM users 
+                    WHERE id = ? AND organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+                `, [uId, tenantId, effectiveCompanyId, effectiveCompanyId]);
+                if (validUser.length > 0) {
+                    await db.execute(`
+                        INSERT IGNORE INTO project_members (project_id, user_id, role, allocation_percentage, hourly_billing_rate)
+                        VALUES (?, ?, ?, ?, ?)
+                    `, [id, uId, role, alloc, rate]);
                 }
             }
+        } else if (owner_id !== undefined && effectiveOwnerId) {
+            await db.execute(`
+                INSERT INTO project_members (project_id, user_id, role, allocation_percentage)
+                VALUES (?, ?, 'project_manager', 100)
+                ON DUPLICATE KEY UPDATE role = 'project_manager'
+            `, [id, effectiveOwnerId]);
         }
 
         res.json({
@@ -897,7 +946,12 @@ exports.getMembers = async (req, res) => {
                 COALESCE(c.name, 'Default Company') as company_name,
                 COALESCE(dept.department_name, 'General') as department_name,
                 pm.id as membership_id,
-                COALESCE(pm.role, CASE WHEN p.owner_id = u.id THEN 'project_manager' WHEN p.sponsor_id = u.id THEN 'sponsor' ELSE 'contributor' END) as project_role,
+                CASE
+                    WHEN p.owner_id = u.id THEN 'project_manager'
+                    WHEN pm.role IS NOT NULL THEN pm.role
+                    WHEN p.sponsor_id = u.id THEN 'sponsor'
+                    ELSE 'contributor'
+                END as project_role,
                 COALESCE(pm.allocation_percentage, 100) as allocation_percentage,
                 COALESCE(pm.hourly_billing_rate, 0.00) as hourly_billing_rate,
                 pm.joined_at
@@ -934,16 +988,16 @@ exports.addMember = async (req, res) => {
     try {
         const { id } = req.params;
         const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
-        const { user_id, role = 'contributor', allocation_percentage = 100, hourly_billing_rate = 0 } = req.body;
-
+        const { user_id, allocation_percentage = 100, hourly_billing_rate = 0 } = req.body;
         if (!user_id) {
             return res.status(400).json({ success: false, message: "User ID is required" });
         }
 
-        const [projRows] = await db.execute("SELECT id, company_id FROM projects WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", [id, tenantId]);
+        const [projRows] = await db.execute("SELECT id, company_id, owner_id FROM projects WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", [id, tenantId]);
         if (projRows.length === 0) {
             return res.status(404).json({ success: false, message: "Project not found" });
         }
+        const role = Number(user_id) === Number(projRows[0].owner_id) ? 'project_manager' : (req.body.role || 'contributor');
 
         const [userValid] = await db.execute(`
             SELECT id FROM users 
@@ -1491,11 +1545,13 @@ exports.getWorkload = async (req, res) => {
 
         const rosterMap = new Map();
         members.forEach((m) => {
-            rosterMap.set(Number(m.user_id), {
-                user_id: Number(m.user_id),
+            const uid = Number(m.user_id);
+            const isOwner = uid === Number(project.owner_id);
+            rosterMap.set(uid, {
+                user_id: uid,
                 name: m.name,
                 email: m.email,
-                role: m.role || "contributor",
+                role: isOwner ? "project_manager" : (m.role || "contributor"),
                 allocation_percentage: Number(m.allocation_percentage) || 100,
                 is_project_member: true
             });

@@ -51,7 +51,7 @@ export default function ProjectWorkspacePage() {
 
     // Active workspace tab
     const initialTabParam = searchParams.get("tab");
-    const [activeTab, setActiveTab] = useState(VALID_WORKSPACE_TABS.includes(initialTabParam) ? initialTabParam : "tasks");
+    const [activeTab, setActiveTab] = useState(VALID_WORKSPACE_TABS.includes(initialTabParam) ? initialTabParam : "overview");
 
     // Data states
     const [project, setProject] = useState(null);
@@ -163,7 +163,11 @@ export default function ProjectWorkspacePage() {
     }, [id]);
 
     useEffect(() => {
-        if (id) loadProject();
+        if (id) {
+            const qTab = searchParams.get("tab");
+            setActiveTab(qTab && VALID_WORKSPACE_TABS.includes(qTab) ? qTab : "overview");
+            loadProject();
+        }
     }, [id, loadProject]);
 
     // Handle deep-linked task or tab opening
@@ -314,19 +318,29 @@ export default function ProjectWorkspacePage() {
                                                 Project Members ({project.members?.length || 0})
                                             </h3>
                                             <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
-                                                {project.members?.map((m) => (
-                                                    <div key={m.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50 text-xs">
-                                                        <div className="flex items-center gap-2">
-                                                            <div className="w-6 h-6 rounded-full bg-blue-100 text-[#17365D] font-bold text-[10px] flex items-center justify-center">
-                                                                {m.name ? m.name[0].toUpperCase() : "U"}
+                                                {project.members?.map((m) => {
+                                                    const isLead = Number(m.id) === Number(project.owner_id) || m.role === "project_manager";
+                                                    const roleLabel = isLead
+                                                        ? "Project Lead"
+                                                        : m.role?.replace("_", " ");
+                                                    return (
+                                                        <div key={m.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50 text-xs">
+                                                            <div className="flex items-center gap-2">
+                                                                <div className="w-6 h-6 rounded-full bg-blue-100 text-[#17365D] font-bold text-[10px] flex items-center justify-center">
+                                                                    {m.name ? m.name[0].toUpperCase() : "U"}
+                                                                </div>
+                                                                <span className="font-semibold text-[#17212F]">{m.name}</span>
                                                             </div>
-                                                            <span className="font-semibold text-[#17212F]">{m.name}</span>
+                                                            <span className={`text-[10px] font-semibold capitalize ${
+                                                                isLead
+                                                                    ? "px-2 py-0.5 rounded-full bg-blue-50 text-[#17365D] border border-blue-200 font-bold"
+                                                                    : "text-slate-500"
+                                                            }`}>
+                                                                {roleLabel}
+                                                            </span>
                                                         </div>
-                                                        <span className="text-[10px] font-semibold text-slate-500 capitalize">
-                                                            {m.role?.replace("_", " ")}
-                                                        </span>
-                                                    </div>
-                                                ))}
+                                                    );
+                                                })}
                                             </div>
                                         </div>
                                     </div>

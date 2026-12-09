@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect, useContext } from "react";
+import React, { createContext, useState, useEffect, useContext, useCallback } from "react";
 import { getMyPermissions } from "../api/authApi";
 import { ALL_MODULE_KEYS, getModuleForMaster } from "../config/moduleRegistry";
 
@@ -119,14 +119,14 @@ export function PermissionProvider({ children }) {
         };
     }, []);
 
-    const hasModule = (moduleKey) => {
+    const hasModule = useCallback((moduleKey) => {
         if (!moduleKey) return true;
         const user = readStoredUser();
         if (user && isDeveloperRole(user.role)) return true;
         return Array.isArray(enabledModules) && enabledModules.includes(moduleKey);
-    };
+    }, [enabledModules]);
 
-    const hasPermission = (masterName, action) => {
+    const hasPermission = useCallback((masterName, action) => {
         const user = readStoredUser();
         if (user && isDeveloperRole(user.role)) return true;
 
@@ -142,7 +142,7 @@ export function PermissionProvider({ children }) {
         if (!perm) return false;
 
         return !!perm[action];
-    };
+    }, [permissions, isAdmin, hasModule]);
 
     return (
         <PermissionContext.Provider

@@ -8,6 +8,7 @@ import ProjectCard from "../../components/projects/ProjectCard";
 import ProjectCreateModal from "../../components/projects/ProjectCreateModal";
 import ProjectEditModal from "../../components/projects/ProjectEditModal";
 import ProjectDeleteConfirmModal from "../../components/projects/ProjectDeleteConfirmModal";
+import { formatCurrency } from "../../utils/currency";
 
 export default function ProjectsPortfolioPage() {
     const navigate = useNavigate();
@@ -192,30 +193,30 @@ export default function ProjectsPortfolioPage() {
                         </div>
                     )}
                     <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                        {row.subprojects_count > 0 && (
+                        {Number(row.subprojects_count || 0) > 0 && (
                             <span className="text-blue-600 font-semibold inline-flex items-center gap-1">
                                 <i className="fa-solid fa-folder-tree text-[10px]"></i>
-                                {row.subprojects_count} Sub-projects
+                                {row.subprojects_count} Sub-project{Number(row.subprojects_count) === 1 ? "" : "s"}
                             </span>
                         )}
                         <span>
                             {Number(row.tasks_count || 0) > 0
-                                ? `${row.completed_tasks_count || 0}/${row.tasks_count} Tasks`
+                                ? `${row.completed_tasks_count || 0}/${row.tasks_count} Task${Number(row.tasks_count) === 1 ? "" : "s"}`
                                 : "0 Tasks"}
                         </span>
-                        {row.open_risks_count > 0 && (
+                        {Number(row.open_risks_count || 0) > 0 && (
                             <span className="text-amber-600 font-semibold">
-                                &bull; {row.open_risks_count} Risks
+                                &bull; {row.open_risks_count} Risk{Number(row.open_risks_count) === 1 ? "" : "s"}
                             </span>
                         )}
                         {Number(row.overdue_milestones_count || 0) > 0 && (
                             <span className="text-rose-600 font-semibold">
-                                &bull; {row.overdue_milestones_count} Overdue Milestone{Number(row.overdue_milestones_count) > 1 ? "s" : ""}
+                                &bull; {row.overdue_milestones_count} Overdue Milestone{Number(row.overdue_milestones_count) === 1 ? "" : "s"}
                             </span>
                         )}
                         {Number(row.upcoming_milestones_count || 0) > 0 && (
                             <span className="text-[#2878C7] font-semibold">
-                                &bull; {row.upcoming_milestones_count} Upcoming Milestone{Number(row.upcoming_milestones_count) > 1 ? "s" : ""}
+                                &bull; {row.upcoming_milestones_count} Upcoming Milestone{Number(row.upcoming_milestones_count) === 1 ? "" : "s"}
                             </span>
                         )}
                     </div>
@@ -294,11 +295,11 @@ export default function ProjectsPortfolioPage() {
             render: (row) => (
                 <div className="text-xs">
                     <span className="font-bold text-[#17212F]">
-                        {row.currency || "$"} {Number(row.approved_budget || 0).toLocaleString()}
+                        {formatCurrency(row.approved_budget || 0, row.currency || "USD")}
                     </span>
                     {Number(row.actual_cost) > 0 && (
                         <p className="text-[10px] text-slate-400">
-                            Spent: {row.currency || "$"} {Number(row.actual_cost || 0).toLocaleString()}
+                            Spent: {formatCurrency(row.actual_cost || 0, row.currency || "USD")}
                         </p>
                     )}
                 </div>
@@ -504,7 +505,7 @@ export default function ProjectsPortfolioPage() {
                         <p className="text-[11px] font-bold text-[#5B6573] uppercase tracking-wider">Active Projects</p>
                         <h3 className="text-2xl font-black text-[#17212F] mt-1">{summary.active_projects || 0}</h3>
                         <p className="text-[11px] text-slate-400 mt-0.5">
-                            {summary.total_projects || 0} total initiatives
+                            {summary.total_projects || 0} total initiative{Number(summary.total_projects || 0) === 1 ? "" : "s"}
                             {Number(summary.planning_projects || 0) > 0 && (
                                 <span className="text-[#5B6573]">
                                     {" "}({Number(summary.in_progress_projects || 0)} active, {Number(summary.planning_projects || 0)} planning)
@@ -546,10 +547,10 @@ export default function ProjectsPortfolioPage() {
                     <div>
                         <p className="text-[11px] font-bold text-[#5B6573] uppercase tracking-wider">Total Approved Budget</p>
                         <h3 className="text-2xl font-black text-[#17212F] mt-1">
-                            ${totalApproved.toLocaleString()}
+                            {formatCurrency(totalApproved, summary.currency || "USD")}
                         </h3>
                         <p className="text-[11px] text-[#5B6573] mt-0.5">
-                            Spent: <span className="font-semibold text-[#17212F]">${totalActual.toLocaleString()}</span>
+                            Spent: <span className="font-semibold text-[#17212F]">{formatCurrency(totalActual, summary.currency || "USD")}</span>
                         </p>
                     </div>
                     <div className="w-11 h-11 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center text-lg border border-purple-100">

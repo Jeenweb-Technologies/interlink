@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
 import { getProjectReport } from "../../api/projectApi";
+import { formatCurrency } from "../../utils/currency";
 
 export default function ProjectReportView({ projectId }) {
     const [report, setReport] = useState(null);
@@ -75,14 +76,14 @@ export default function ProjectReportView({ projectId }) {
                 <div className="bg-[#F8FAFC] border border-[#EDF2F7] rounded-xl p-4">
                     <p className="text-[11px] font-bold text-[#5B6573] uppercase tracking-wider">Budget Health</p>
                     <h3 className="text-xl font-black text-[#17212F] mt-1">
-                        ${b.actual?.toLocaleString()} / ${b.approved?.toLocaleString()}
+                        {formatCurrency(b.actual, p.currency || "USD")} / {formatCurrency(b.approved, p.currency || "USD")}
                     </h3>
                     <p className={`text-xs font-semibold mt-1 ${b.variance < 0 ? "text-red-600" : "text-emerald-700"}`}>
-                        Variance: ${b.variance?.toLocaleString()} ({b.burnRate}% consumed)
+                        Variance: {formatCurrency(b.variance, p.currency || "USD")} ({b.burnRate}% consumed)
                     </p>
                     {exp && exp.claim_count > 0 && (
                         <p className="text-[11px] text-slate-600 mt-1">
-                            Approved Expenses: <span className="font-bold">${exp.total_approved_expenses.toLocaleString()}</span> ({exp.claim_count} claims, ${exp.billable_expenses.toLocaleString()} billable)
+                            Approved Expenses: <span className="font-bold">{formatCurrency(exp.total_approved_expenses, p.currency || "USD")}</span> ({exp.claim_count} claim{Number(exp.claim_count) === 1 ? "" : "s"}, {formatCurrency(exp.billable_expenses, p.currency || "USD")} billable)
                         </p>
                     )}
                 </div>
