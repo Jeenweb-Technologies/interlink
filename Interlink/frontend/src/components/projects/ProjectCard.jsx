@@ -162,6 +162,24 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
                         <i className="fa-solid fa-list-check text-slate-400"></i>
                         <span>{project.completed_tasks_count || 0}/{project.tasks_count || 0}</span>
                     </span>
+                    {Number(project.overdue_milestones_count || 0) > 0 && (
+                        <span
+                            className="flex items-center gap-1 text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200"
+                            title={`${project.overdue_milestones_count} Overdue Milestone${Number(project.overdue_milestones_count) > 1 ? "s" : ""}`}
+                        >
+                            <i className="fa-solid fa-flag-checkered"></i>
+                            <span>{project.overdue_milestones_count}</span>
+                        </span>
+                    )}
+                    {Number(project.upcoming_milestones_count || 0) > 0 && (
+                        <span
+                            className="flex items-center gap-1 text-[#2878C7] bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200"
+                            title={`${project.upcoming_milestones_count} Upcoming Milestone${Number(project.upcoming_milestones_count) > 1 ? "s" : ""}`}
+                        >
+                            <i className="fa-regular fa-flag"></i>
+                            <span>{project.upcoming_milestones_count}</span>
+                        </span>
+                    )}
                     {project.open_risks_count > 0 && (
                         <span className="flex items-center gap-1 text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200" title={`${project.open_risks_count} Open Risks`}>
                             <i className="fa-solid fa-shield-halved"></i>

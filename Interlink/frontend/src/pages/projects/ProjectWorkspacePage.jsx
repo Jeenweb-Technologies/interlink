@@ -19,6 +19,8 @@ import ProjectWorkloadView from "../../components/projects/ProjectWorkloadView";
 import ProjectDocumentsView from "../../components/projects/ProjectDocumentsView";
 import ProjectReportView from "../../components/projects/ProjectReportView";
 
+const VALID_WORKSPACE_TABS = ["overview", "tasks", "subprojects", "gantt", "milestones_risks", "workload", "documents", "meetings", "report"];
+
 export default function ProjectWorkspacePage() {
     const { id } = useParams();
     const [searchParams, setSearchParams] = useSearchParams();
@@ -48,7 +50,8 @@ export default function ProjectWorkspacePage() {
     };
 
     // Active workspace tab
-    const [activeTab, setActiveTab] = useState("tasks"); // 'overview' | 'tasks' | 'subprojects' | 'gantt' | 'milestones_risks' | 'workload' | 'documents' | 'report'
+    const initialTabParam = searchParams.get("tab");
+    const [activeTab, setActiveTab] = useState(VALID_WORKSPACE_TABS.includes(initialTabParam) ? initialTabParam : "tasks");
 
     // Data states
     const [project, setProject] = useState(null);
@@ -163,11 +166,15 @@ export default function ProjectWorkspacePage() {
         if (id) loadProject();
     }, [id, loadProject]);
 
-    // Handle deep-linked task opening
+    // Handle deep-linked task or tab opening
     useEffect(() => {
         const qTaskId = searchParams.get("taskId");
         if (qTaskId) {
             setSelectedTaskIdForDetail(Number(qTaskId));
+        }
+        const qTab = searchParams.get("tab");
+        if (qTab && VALID_WORKSPACE_TABS.includes(qTab)) {
+            setActiveTab(qTab);
         }
     }, [searchParams]);
 

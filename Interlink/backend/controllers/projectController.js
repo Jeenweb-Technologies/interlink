@@ -52,7 +52,7 @@ exports.getPortfolioMetrics = async (req, res) => {
                 SUM(approved_budget) as total_approved_budget,
                 SUM(actual_cost) as total_actual_cost
             FROM projects p
-            WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL
+            WHERE p.tenant_id = ? AND COALESCE(p.company_id, 1) = ? AND p.deleted_at IS NULL
             ${memberFilter}
         `, [tenantId, companyId, ...memberParams]);
 
@@ -62,9 +62,9 @@ exports.getPortfolioMetrics = async (req, res) => {
                    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.deleted_at IS NULL) as total_tasks,
                    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done' AND t.deleted_at IS NULL) as completed_tasks,
                    (SELECT COUNT(*) FROM project_risks r WHERE r.project_id = p.id AND r.severity_score >= 12 AND r.status != 'closed') as high_risks_count,
-                   (SELECT COUNT(*) FROM project_milestones m WHERE m.project_id = p.id AND m.status != 'achieved' AND m.due_date < CURDATE()) as overdue_milestones_count
+                   (SELECT COUNT(*) FROM project_milestones m WHERE m.project_id = p.id AND COALESCE(m.status, 'pending') != 'achieved' AND m.due_date < CURDATE()) as overdue_milestones_count
             FROM projects p
-            WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL AND p.status IN ('active', 'planning')
+            WHERE p.tenant_id = ? AND COALESCE(p.company_id, 1) = ? AND p.deleted_at IS NULL AND p.status IN ('active', 'planning')
             ${memberFilter}
         `, [tenantId, companyId, ...memberParams]);
 
@@ -95,29 +95,44 @@ exports.getPortfolioMetrics = async (req, res) => {
             }
         });
 
-        // Upcoming milestones in next 30 days & overdue count
-        const [[upcomingMilestones], [overdueRows]] = await Promise.all([
+        // Upcoming & overdue milestones across permitted live projects
+        const [[upcomingMilestones], [overdueMilestones]] = await Promise.all([
             db.execute(`
-                SELECT m.id, m.title, m.due_date, m.status, p.id as project_id, p.name as project_name, p.code as project_code
+                SELECT m.id, m.title, m.due_date, m.status,
+                       DATEDIFF(m.due_date, CURDATE()) as days_remaining,
+                       ph.name as phase_name,
+                       p.id as project_id, p.name as project_name, p.code as project_code
                 FROM project_milestones m
                 JOIN projects p ON m.project_id = p.id
-                WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL
-                  AND m.status != 'achieved'
-                  AND m.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
-                ORDER BY m.due_date ASC
-                LIMIT 5
-            `, [tenantId, companyId]),
+                LEFT JOIN project_phases ph ON m.phase_id = ph.id
+                WHERE p.tenant_id = ? AND COALESCE(p.company_id, 1) = ? AND p.deleted_at IS NULL
+                  AND COALESCE(p.status, 'planning') NOT IN ('completed', 'archived', 'cancelled')
+                  AND COALESCE(m.status, 'pending') != 'achieved'
+                  AND m.due_date >= CURDATE()
+                  ${memberFilter}
+                ORDER BY m.due_date ASC, m.sort_order ASC
+            `, [tenantId, companyId, ...memberParams]),
             db.execute(`
-                SELECT COUNT(*) as cnt
+                SELECT m.id, m.title, m.due_date, m.status,
+                       DATEDIFF(CURDATE(), m.due_date) as days_overdue,
+                       ph.name as phase_name,
+                       p.id as project_id, p.name as project_name, p.code as project_code
                 FROM project_milestones m
                 JOIN projects p ON m.project_id = p.id
-                WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL
-                  AND m.status != 'achieved'
+                LEFT JOIN project_phases ph ON m.phase_id = ph.id
+                WHERE p.tenant_id = ? AND COALESCE(p.company_id, 1) = ? AND p.deleted_at IS NULL
+                  AND COALESCE(p.status, 'planning') NOT IN ('completed', 'archived', 'cancelled')
+                  AND COALESCE(m.status, 'pending') != 'achieved'
                   AND m.due_date < CURDATE()
                   ${memberFilter}
+                ORDER BY m.due_date ASC, m.sort_order ASC
             `, [tenantId, companyId, ...memberParams])
         ]);
-        const overdueMilestonesCount = Number(overdueRows[0]?.cnt || 0);
+        const upcomingMilestonesCount = upcomingMilestones.length;
+        const upcoming30DaysCount = upcomingMilestones.filter(
+            (m) => Number(m.days_remaining) >= 0 && Number(m.days_remaining) <= 30
+        ).length;
+        const overdueMilestonesCount = overdueMilestones.length;
 
         const rawSummary = counts[0] || {};
         const summary = {
@@ -144,6 +159,9 @@ exports.getPortfolioMetrics = async (req, res) => {
                     totalActive: projects.length
                 },
                 upcomingMilestones,
+                upcomingMilestonesCount,
+                upcoming30DaysCount,
+                overdueMilestones,
                 overdueMilestonesCount
             }
         });
@@ -173,12 +191,14 @@ exports.getProjects = async (req, res) => {
                    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done' AND t.deleted_at IS NULL) as completed_tasks_count,
                    (SELECT COUNT(*) FROM project_members pm WHERE pm.project_id = p.id) as members_count,
                    (SELECT COUNT(*) FROM project_risks pr WHERE pr.project_id = p.id AND pr.status != 'closed') as open_risks_count,
+                   (SELECT COUNT(*) FROM project_milestones pm_up WHERE pm_up.project_id = p.id AND COALESCE(pm_up.status, 'pending') != 'achieved' AND pm_up.due_date >= CURDATE()) as upcoming_milestones_count,
+                   (SELECT COUNT(*) FROM project_milestones pm_od WHERE pm_od.project_id = p.id AND COALESCE(pm_od.status, 'pending') != 'achieved' AND pm_od.due_date < CURDATE()) as overdue_milestones_count,
                    (SELECT COUNT(*) FROM projects sub WHERE sub.parent_project_id = p.id AND sub.deleted_at IS NULL) as subprojects_count
             FROM projects p
             LEFT JOIN users u_owner ON p.owner_id = u_owner.id AND u_owner.organization_id = p.tenant_id AND LOWER(u_owner.role) NOT IN ('developer', 'super_admin')
             LEFT JOIN users u_sponsor ON p.sponsor_id = u_sponsor.id AND u_sponsor.organization_id = p.tenant_id AND LOWER(u_sponsor.role) NOT IN ('developer', 'super_admin')
             LEFT JOIN projects parent ON p.parent_project_id = parent.id
-            WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL
+            WHERE p.tenant_id = ? AND COALESCE(p.company_id, 1) = ? AND p.deleted_at IS NULL
         `;
 
         const params = [tenantId, companyId];
@@ -708,7 +728,8 @@ exports.getTemplates = async (req, res) => {
 
 exports.createProjectFromTemplate = async (req, res) => {
     try {
-        const tenantId = req.user?.tenant_id || 1;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        const companyId = req.user?.company_id || 1;
         const userId = req.user?.id || 1;
         const { template_id, name, code, start_date, end_date, owner_id, sponsor_id, estimated_budget, members = [] } = req.body;
 
@@ -727,11 +748,11 @@ exports.createProjectFromTemplate = async (req, res) => {
 
         const [resProj] = await db.execute(`
             INSERT INTO projects (
-                tenant_id, code, name, description, status, priority, visibility, owner_id, sponsor_id,
+                tenant_id, company_id, code, name, description, status, priority, visibility, owner_id, sponsor_id,
                 start_date, end_date, estimated_budget, approved_budget, is_budget_approved
-            ) VALUES (?, ?, ?, ?, 'planning', 'high', 'public', ?, ?, ?, ?, ?, ?, TRUE)
+            ) VALUES (?, ?, ?, ?, ?, 'planning', 'high', 'public', ?, ?, ?, ?, ?, ?, TRUE)
         `, [
-            tenantId, projectCode, name, tpl.description, owner_id || userId, sponsor_id || null,
+            tenantId, companyId, projectCode, name, tpl.description, owner_id || userId, sponsor_id || null,
             start_date || new Date().toISOString().slice(0, 10),
             end_date || null,
             estimated_budget || 50000,
