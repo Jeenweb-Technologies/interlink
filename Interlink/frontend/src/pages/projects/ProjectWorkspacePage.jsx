@@ -371,7 +371,12 @@ export default function ProjectWorkspacePage() {
                             {/* 5. Milestones & Risks Tab */}
                             {activeTab === "milestones_risks" && (
                                 <div className="animate-in fade-in duration-150">
-                                    <ProjectMilestonesAndRisksView projectId={id} phases={project.phases} />
+                                    <ProjectMilestonesAndRisksView
+                                        projectId={id}
+                                        project={project}
+                                        phases={project.phases}
+                                        onUpdated={loadProject}
+                                    />
                                 </div>
                             )}
 
