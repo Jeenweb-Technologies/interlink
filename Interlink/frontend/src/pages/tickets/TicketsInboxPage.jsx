@@ -130,6 +130,12 @@ export default function TicketsInboxPage() {
 
     const s = queueSummary.summary || {};
 
+    const autoAssignEmptyQueues = (queueSummary.queues || []).filter(
+        (q) =>
+            (q.assignment_strategy === "round_robin" || q.assignment_strategy === "least_loaded") &&
+            Number(q.agent_count || 0) === 0
+    );
+
     const kpiCards = [
         { label: "Unassigned", value: Number(s.unassigned || 0), scopeKey: "unassigned", color: "text-amber-600", bg: "bg-amber-50", icon: "fa-inbox" },
         { label: "Open", value: Number(s.open_count || 0), statusKey: "open", color: "text-[#2878C7]", bg: "bg-blue-50", icon: "fa-envelope-open" },
@@ -172,6 +178,30 @@ export default function TicketsInboxPage() {
                     </button>
                 </div>
             </div>
+
+            {/* Auto-assign warning banner when active queues have 0 agents */}
+            {isAgent && autoAssignEmptyQueues.length > 0 && (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-amber-950">
+                    <div className="flex items-start gap-2.5">
+                        <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0" />
+                        <div>
+                            <p className="font-bold">
+                                Auto-assign inactive on {autoAssignEmptyQueues.length} queue{autoAssignEmptyQueues.length === 1 ? "" : "s"} (0 agents)
+                            </p>
+                            <p className="text-amber-800">
+                                {autoAssignEmptyQueues.map((q) => q.name).join(", ")} {autoAssignEmptyQueues.length === 1 ? "uses" : "use"} Round Robin or Least Loaded with 0 available agents, so new tickets remain unassigned.
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => navigate("/tickets/settings")}
+                        className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0 cursor-pointer self-start sm:self-center"
+                    >
+                        Configure Queue Agents
+                    </button>
+                </div>
+            )}
 
             {/* KPI Strip */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -263,6 +293,10 @@ export default function TicketsInboxPage() {
                             <div className="space-y-1">
                                 {queueSummary.queues.map((q) => {
                                     const active = String(selectedQueueId) === String(q.id);
+                                    const missingAgents =
+                                        isAgent &&
+                                        (q.assignment_strategy === "round_robin" || q.assignment_strategy === "least_loaded") &&
+                                        Number(q.agent_count || 0) === 0;
                                     return (
                                         <button
                                             key={q.id}
@@ -271,13 +305,19 @@ export default function TicketsInboxPage() {
                                                 setScope("all");
                                                 setPage(1);
                                             }}
+                                            title={missingAgents ? "Auto-assign enabled with 0 available agents" : q.name}
                                             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                                                 active
                                                     ? "bg-blue-50 text-[#2878C7] font-semibold border border-blue-200"
                                                     : "text-[#17212F] hover:bg-[#F6F8FB]"
                                             }`}
                                         >
-                                            <span className="truncate">{q.name}</span>
+                                            <span className="truncate flex items-center gap-1.5">
+                                                <span className="truncate">{q.name}</span>
+                                                {missingAgents && (
+                                                    <i className="fa-solid fa-triangle-exclamation text-[10px] text-amber-500 shrink-0" />
+                                                )}
+                                            </span>
                                             <span className="text-[11px] font-bold text-[#5B6573]">
                                                 {Number(q.active_count || 0)}
                                             </span>

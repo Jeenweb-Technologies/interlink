@@ -201,7 +201,7 @@ exports.getTicketMetadata = async (req, res) => {
                 [ctx.tenantId, ctx.companyId]
             ),
             db.execute(
-                `SELECT tqm.*, u.name, u.email, u.designation
+                `SELECT tqm.*, u.name, u.email, u.designation, u.active
                  FROM ticket_queue_members tqm
                  JOIN ticket_queues tq ON tq.id = tqm.queue_id
                  JOIN users u ON u.id = tqm.user_id
@@ -335,13 +335,16 @@ exports.getTicketQueueSummary = async (req, res) => {
         );
 
         const [queueCounts] = await db.execute(
-            `SELECT q.id, q.name, q.slug,
+            `SELECT q.id, q.name, q.slug, q.assignment_strategy, q.default_assignee_id,
+                    (SELECT COUNT(*) FROM ticket_queue_members tqm
+                     JOIN users u ON u.id = tqm.user_id AND u.active = 1
+                     WHERE tqm.queue_id = q.id AND tqm.is_available = 1) AS agent_count,
                     COUNT(CASE WHEN t.status NOT IN ('resolved', 'closed', 'merged') THEN 1 END) AS active_count,
                     COUNT(CASE WHEN t.assignee_id IS NULL AND t.status IN ('open', 'in_progress', 'escalated') THEN 1 END) AS unassigned_count
              FROM ticket_queues q
              LEFT JOIN tickets t ON t.queue_id = q.id AND ${scopeSql}
              WHERE q.tenant_id = ? AND q.company_id = ? AND q.is_active = 1
-             GROUP BY q.id, q.name, q.slug
+             GROUP BY q.id, q.name, q.slug, q.assignment_strategy, q.default_assignee_id
              ORDER BY q.is_default DESC, q.name ASC`,
             [...params, ctx.tenantId, ctx.companyId]
         );
@@ -872,6 +875,7 @@ exports.createTicket = async (req, res) => {
         return res.status(201).json({
             success: true,
             message: `Ticket ${ticketCode} created successfully.`,
+            warning: routing.autoAssignWarning || null,
             ticket: {
                 id: ticketId,
                 ticket_code: ticketCode,
@@ -2215,16 +2219,31 @@ exports.saveQueue = async (req, res) => {
             for (const m of members) {
                 const uid = Number(m.user_id || m);
                 if (!uid) continue;
+                const isAvail = m.is_available === false || m.is_available === 0 ? 0 : 1;
                 await db.execute(
                     `INSERT INTO ticket_queue_members (queue_id, user_id, member_role, is_available)
                      VALUES (?, ?, ?, ?)`,
-                    [queueId, uid, m.member_role === "lead" ? "lead" : "agent", m.is_available === false ? 0 : 1]
+                    [queueId, uid, m.member_role === "lead" ? "lead" : "agent", isAvail]
                 );
             }
         }
 
+        const [availRows] = await db.execute(
+            `SELECT COUNT(*) AS cnt
+             FROM ticket_queue_members tqm
+             JOIN users u ON u.id = tqm.user_id AND u.active = 1
+             WHERE tqm.queue_id = ? AND tqm.is_available = 1`,
+            [queueId]
+        );
+        const availableAgentCount = Number(availRows[0]?.cnt || 0);
+        const usesAutoAssign = assignment_strategy === "round_robin" || assignment_strategy === "least_loaded";
+        const warning =
+            is_active && usesAutoAssign && availableAgentCount === 0
+                ? `Queue "${name.trim()}" uses ${assignment_strategy === "round_robin" ? "Round Robin" : "Least Loaded"} auto-assign but has 0 available agents. Incoming tickets will remain unassigned until agents are added.`
+                : null;
+
         await createAuditLog(ctx.userId, req.user?.username, null, "Ticket Queues", id ? "UPDATE" : "CREATE", null, { name, assignment_strategy }, null, ctx.companyId);
-        return res.status(200).json({ success: true, message: `Queue ${id ? "updated" : "created"}.`, queueId });
+        return res.status(200).json({ success: true, message: `Queue ${id ? "updated" : "created"}.`, queueId, warning });
     } catch (err) {
         console.error("[Tickets] saveQueue error:", err);
         return res.status(500).json({ success: false, message: "Failed to save queue." });
