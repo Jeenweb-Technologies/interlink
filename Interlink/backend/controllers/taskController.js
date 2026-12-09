@@ -148,6 +148,27 @@ const syncProjectDurationAndCompletion = async (projectId) => {
     }
 };
 
+const isTaskAdmin = (user) => {
+    const role = String(user?.role || "").toLowerCase();
+    return role === "admin" || role === "super admin" || role === "super_admin" || role === "developer";
+};
+
+const buildTaskScopeFilter = (user, alias = "t", projectAlias = "p") => {
+    const base = ` AND (${alias}.project_id IS NULL OR ${projectAlias}.deleted_at IS NULL)`;
+    if (!user || isTaskAdmin(user)) {
+        return { clause: base, params: [] };
+    }
+    const uid = user.id;
+    return {
+        clause: `${base} AND (
+            ${alias}.owner_id = ?
+            OR ${alias}.id IN (SELECT task_id FROM task_assignees WHERE user_id = ?)
+            OR ${alias}.id IN (SELECT task_id FROM task_watchers WHERE user_id = ?)
+        )`,
+        params: [uid, uid, uid]
+    };
+};
+
 // GET /api/tasks - List tasks with filtering, search, sorting & dependency blockers
 exports.getTasks = async (req, res) => {
     try {
@@ -184,15 +205,9 @@ exports.getTasks = async (req, res) => {
 
         const params = [tenantId, companyId];
 
-        // Scope check for non-admins
-        if (req.user && req.user.role !== 'admin' && req.user.role !== 'super admin') {
-            query += ` AND (
-                t.owner_id = ? 
-                OR t.id IN (SELECT task_id FROM task_assignees WHERE user_id = ?)
-                OR t.id IN (SELECT task_id FROM task_watchers WHERE user_id = ?)
-            )`;
-            params.push(req.user.id, req.user.id, req.user.id);
-        }
+        const scope = buildTaskScopeFilter(req.user, "t", "p");
+        query += scope.clause;
+        params.push(...scope.params);
 
         if (status) {
             query += ` AND t.status = ?`;
@@ -263,12 +278,12 @@ exports.getTasks = async (req, res) => {
             WHERE tlm.task_id IN (?)
         `, [taskIds]);
 
-        // Fetch blocker dependencies (who is blocking each task)
+        // Fetch blocker dependencies (who is blocking each task, excluding deleted predecessors)
         const [blockers] = await db.query(`
             SELECT td.successor_id AS task_id, td.predecessor_id, pred.task_code AS pred_code, pred.title AS pred_title, pred.status AS pred_status
             FROM task_dependencies td
             JOIN tasks pred ON td.predecessor_id = pred.id
-            WHERE td.successor_id IN (?)
+            WHERE td.successor_id IN (?) AND pred.deleted_at IS NULL
         `, [taskIds]);
 
         // Group metadata by task_id
@@ -293,8 +308,8 @@ exports.getTasks = async (req, res) => {
         // Attach enriched data
         const enrichedTasks = tasks.map(t => {
             const myBlockers = blockerMap[t.id] || [];
-            // A task is considered actively blocked if any predecessor is not 'done'
-            const activeBlockers = myBlockers.filter(b => b.pred_status !== 'done');
+            // A task is considered actively blocked if any predecessor is not 'done' or 'cancelled'
+            const activeBlockers = myBlockers.filter(b => b.pred_status !== 'done' && b.pred_status !== 'cancelled');
             const isBlocked = activeBlockers.length > 0;
 
             return {
@@ -394,7 +409,7 @@ exports.getTaskById = async (req, res) => {
                    p.id, p.task_code, p.title, p.status, p.priority, p.due_date
             FROM task_dependencies td
             JOIN tasks p ON td.predecessor_id = p.id
-            WHERE td.successor_id = ?
+            WHERE td.successor_id = ? AND p.deleted_at IS NULL
         `, [id]);
 
         // Dependencies: Blocks (successors)
@@ -403,7 +418,7 @@ exports.getTaskById = async (req, res) => {
                    s.id, s.task_code, s.title, s.status, s.priority, s.due_date
             FROM task_dependencies td
             JOIN tasks s ON td.successor_id = s.id
-            WHERE td.predecessor_id = ?
+            WHERE td.predecessor_id = ? AND s.deleted_at IS NULL
         `, [id]);
 
         // Comments
@@ -664,7 +679,7 @@ exports.updateTask = async (req, res) => {
                 SELECT pred.task_code, pred.title 
                 FROM task_dependencies td
                 JOIN tasks pred ON td.predecessor_id = pred.id
-                WHERE td.successor_id = ? AND pred.status != 'done'
+                WHERE td.successor_id = ? AND pred.deleted_at IS NULL AND pred.status NOT IN ('done', 'cancelled')
             `, [id]);
 
             if (blockers.length > 0) {
@@ -865,35 +880,42 @@ exports.bulkUpdateTasks = async (req, res) => {
 // GET /api/tasks/dashboard - Metrics for TASK-01
 exports.getDashboardMetrics = async (req, res) => {
     try {
-        const tenantId = req.user?.organization_id || 1;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
         const companyId = req.user?.company_id || 1;
+        const scope = buildTaskScopeFilter(req.user, "t", "p");
 
         const [counts] = await db.execute(`
             SELECT 
                 COUNT(*) AS total,
-                SUM(CASE WHEN status NOT IN ('done', 'cancelled') AND due_date < NOW() THEN 1 ELSE 0 END) AS overdue_count,
-                SUM(CASE WHEN DATE(due_date) = CURDATE() THEN 1 ELSE 0 END) AS due_today_count,
-                SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress_count,
-                SUM(CASE WHEN status = 'done' AND YEARWEEK(updated_at, 1) = YEARWEEK(CURDATE(), 1) THEN 1 ELSE 0 END) AS completed_this_week
-            FROM tasks
-            WHERE deleted_at IS NULL AND tenant_id = ? AND company_id = ?
-        `, [tenantId, companyId]);
+                SUM(CASE WHEN t.status NOT IN ('done', 'cancelled') AND t.due_date < NOW() THEN 1 ELSE 0 END) AS overdue_count,
+                SUM(CASE WHEN DATE(t.due_date) = CURDATE() THEN 1 ELSE 0 END) AS due_today_count,
+                SUM(CASE WHEN t.status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress_count,
+                SUM(CASE WHEN t.status = 'done' AND YEARWEEK(t.updated_at, 1) = YEARWEEK(CURDATE(), 1) THEN 1 ELSE 0 END) AS completed_this_week
+            FROM tasks t
+            LEFT JOIN projects p ON t.project_id = p.id
+            WHERE t.deleted_at IS NULL AND t.tenant_id = ? AND t.company_id = ?
+            ${scope.clause}
+        `, [tenantId, companyId, ...scope.params]);
 
         // Priority breakdown
         const [priorities] = await db.execute(`
-            SELECT priority, COUNT(*) AS count
-            FROM tasks
-            WHERE deleted_at IS NULL AND tenant_id = ? AND company_id = ?
-            GROUP BY priority
-        `, [tenantId, companyId]);
+            SELECT t.priority, COUNT(*) AS count
+            FROM tasks t
+            LEFT JOIN projects p ON t.project_id = p.id
+            WHERE t.deleted_at IS NULL AND t.tenant_id = ? AND t.company_id = ?
+            ${scope.clause}
+            GROUP BY t.priority
+        `, [tenantId, companyId, ...scope.params]);
 
         // Status breakdown
         const [statuses] = await db.execute(`
-            SELECT status, COUNT(*) AS count
-            FROM tasks
-            WHERE deleted_at IS NULL AND tenant_id = ? AND company_id = ?
-            GROUP BY status
-        `, [tenantId, companyId]);
+            SELECT t.status, COUNT(*) AS count
+            FROM tasks t
+            LEFT JOIN projects p ON t.project_id = p.id
+            WHERE t.deleted_at IS NULL AND t.tenant_id = ? AND t.company_id = ?
+            ${scope.clause}
+            GROUP BY t.status
+        `, [tenantId, companyId, ...scope.params]);
 
         // Workload distribution by user
         const [workload] = await db.execute(`
@@ -906,26 +928,56 @@ exports.getDashboardMetrics = async (req, res) => {
                 COALESCE(SUM(t.actual_hours), 0) AS total_logged_hours
             FROM users u
             LEFT JOIN task_assignees ta ON u.id = ta.user_id
-            LEFT JOIN tasks t ON ta.task_id = t.id AND t.deleted_at IS NULL AND t.status NOT IN ('done', 'cancelled') AND t.tenant_id = ? AND t.company_id = ?
-            WHERE u.active = 1 AND u.organization_id = ? AND u.company_id = ?
+            LEFT JOIN tasks t ON ta.task_id = t.id
+                AND t.deleted_at IS NULL
+                AND t.status NOT IN ('done', 'cancelled')
+                AND t.tenant_id = ?
+                AND t.company_id = ?
+                AND (t.project_id IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.deleted_at IS NULL))
+            WHERE u.active = 1 AND u.organization_id = ? AND (u.company_id = ? OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = ?))
             GROUP BY u.id, u.name, u.email
             ORDER BY total_estimated_hours DESC
             LIMIT 10
-        `, [tenantId, companyId, tenantId, companyId]);
+        `, [tenantId, companyId, tenantId, companyId, companyId]);
 
-        // Critical / Blocked tasks stream
+        // Critical / Blocked tasks stream (strictly scoped to live, accessible, non-deleted tasks & blockers)
         const [blockedStream] = await db.execute(`
             SELECT 
                 t.id, t.task_code, t.title, t.priority, t.due_date,
                 pred.id AS blocker_id, pred.task_code AS blocker_code, pred.title AS blocker_title, pred.status AS blocker_status
             FROM tasks t
+            LEFT JOIN projects p ON t.project_id = p.id
             JOIN task_dependencies td ON t.id = td.successor_id
             JOIN tasks pred ON td.predecessor_id = pred.id
-            WHERE t.deleted_at IS NULL AND t.status NOT IN ('done', 'cancelled') AND pred.status != 'done'
+            LEFT JOIN projects pred_p ON pred.project_id = pred_p.id
+            WHERE t.deleted_at IS NULL
+              AND t.tenant_id = ?
+              AND t.company_id = ?
+              AND t.status NOT IN ('done', 'cancelled')
+              AND pred.deleted_at IS NULL
+              AND pred.tenant_id = t.tenant_id
+              AND pred.company_id = t.company_id
+              AND pred.status NOT IN ('done', 'cancelled')
+              AND (pred.project_id IS NULL OR pred_p.deleted_at IS NULL)
+              ${scope.clause}
+            ORDER BY t.due_date ASC, t.id DESC
             LIMIT 5
-        `);
+        `, [tenantId, companyId, ...scope.params]);
 
-        // Project Durations & Logged Hours (Tracking time durations in which projects completed)
+        // Project Durations & Logged Hours (scoped to tenant, company, and accessible projects)
+        const isAdminUser = isTaskAdmin(req.user);
+        const uid = req.user?.id || 0;
+        let projectScopeClause = "";
+        const projectDurationParams = [tenantId, companyId];
+        if (!isAdminUser) {
+            projectScopeClause = ` AND (
+                p.owner_id = ?
+                OR p.sponsor_id = ?
+                OR p.id IN (SELECT project_id FROM project_members WHERE user_id = ?)
+            )`;
+            projectDurationParams.push(uid, uid, uid);
+        }
+
         const [projectDurations] = await db.execute(`
             SELECT 
                 p.id,
@@ -943,10 +995,11 @@ exports.getDashboardMetrics = async (req, res) => {
                 COALESCE(SUM(t.actual_hours), 0) AS total_actual_hours
             FROM projects p
             LEFT JOIN tasks t ON p.id = t.project_id AND t.deleted_at IS NULL
-            WHERE p.deleted_at IS NULL
+            WHERE p.deleted_at IS NULL AND p.tenant_id = ? AND COALESCE(p.company_id, 1) = ?
+            ${projectScopeClause}
             GROUP BY p.id
             ORDER BY (p.status = 'completed') DESC, p.id ASC
-        `);
+        `, projectDurationParams);
 
         const completedProjects = projectDurations.filter(p => p.status === 'completed');
         const totalDurationDays = completedProjects.reduce((acc, p) => acc + (parseFloat(p.actual_completion_duration_days) || 0), 0);

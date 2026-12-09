@@ -7,7 +7,9 @@ const COLUMNS = [
     { key: "todo", label: "To Do", bg: "bg-blue-50/40", border: "border-blue-200" },
     { key: "in_progress", label: "In Progress", bg: "bg-sky-50/50", border: "border-sky-200" },
     { key: "in_review", label: "In Review", bg: "bg-amber-50/40", border: "border-amber-200" },
-    { key: "done", label: "Done", bg: "bg-emerald-50/40", border: "border-emerald-200" }
+    { key: "blocked", label: "Blocked", bg: "bg-red-50/40", border: "border-red-200" },
+    { key: "done", label: "Done", bg: "bg-emerald-50/40", border: "border-emerald-200" },
+    { key: "cancelled", label: "Cancelled", bg: "bg-slate-100/80", border: "border-slate-300" }
 ];
 
 export default function TaskKanbanView({
@@ -96,7 +98,7 @@ export default function TaskKanbanView({
                                 </div>
                             ) : (
                                 colTasks.map((t) => {
-                                    const isOverdue = t.due_date && new Date(t.due_date) < new Date() && t.status !== "done";
+                                    const isOverdue = t.due_date && new Date(t.due_date) < new Date() && t.status !== "done" && t.status !== "cancelled";
 
                                     return (
                                         <div
