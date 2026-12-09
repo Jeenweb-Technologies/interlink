@@ -4,7 +4,7 @@ import { usePermission } from "../context/PermissionContext";
 export default function ProtectedRoute({ allowedRole, allowedModule, requiredMaster, requiredMasters, requiredAction = "read" }) {
     const token = localStorage.getItem("token");
     const user = JSON.parse(localStorage.getItem("user") || "null");
-    const { hasPermission, loading } = usePermission();
+    const { hasPermission, hasModule, loading } = usePermission();
 
     if (!token || !user) {
         return <Navigate to="/" replace />;
@@ -19,6 +19,15 @@ export default function ProtectedRoute({ allowedRole, allowedModule, requiredMas
                 </div>
             </div>
         );
+    }
+
+    const isDeveloper = user.role === "super admin" || user.role === "super_admin" || user.role === "developer";
+
+    // Tenant-level module check applies to ALL tenant users (including tenant admin)
+    if (allowedModule && !isDeveloper) {
+        if (!hasModule(allowedModule)) {
+            return <Navigate to="/user/home" replace />;
+        }
     }
 
     // Role check (admin, developer, or specific master permission)
@@ -40,17 +49,6 @@ export default function ProtectedRoute({ allowedRole, allowedModule, requiredMas
     }
     if (requiredMasters && !requiredMasters.some(m => hasPermission(m, requiredAction))) {
         return <Navigate to="/user/home" replace />;
-    }
-
-    // Module check
-    if (allowedModule) {
-        // Admin or developer has access to everything
-        if (user.role !== "admin" && user.role !== "super admin" && user.role !== "super_admin" && user.role !== "developer") {
-            const hasModule = user.modules && user.modules.includes(allowedModule);
-            if (!hasModule) {
-                return <Navigate to="/user/home" replace />;
-            }
-        }
     }
 
     return <Outlet />;

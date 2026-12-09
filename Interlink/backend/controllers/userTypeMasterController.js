@@ -6,6 +6,22 @@ const {
     getUserTypeById
 } = require('../models/userTypeModel.js');
 const { createAuditLog } = require('../models/auditLogModel.js');
+const { getModuleForMaster } = require('../config/moduleRegistry.js');
+const { getEnabledModulesForOrg } = require('../services/moduleService.js');
+
+const filterPermissionsByTenantModules = async (req, permissions) => {
+    if (!Array.isArray(permissions) || permissions.length === 0) return [];
+    const role = String(req.user?.role || '').toLowerCase();
+    if (role === 'super_admin' || role === 'super admin' || role === 'developer') {
+        return permissions;
+    }
+    const orgId = req.user?.organization_id || 1;
+    const enabled = new Set(await getEnabledModulesForOrg(orgId));
+    return permissions.filter((p) => {
+        const modKey = getModuleForMaster(p?.masterName);
+        return !modKey || enabled.has(modKey);
+    });
+};
 
 const addUserType = async (req, res) => {
     try {
@@ -17,7 +33,8 @@ const addUserType = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Type name is required' });
         }
 
-        const userType = await createUserType(typeName, addedBy, deviceId, permissions || []);
+        const filteredPermissions = await filterPermissionsByTenantModules(req, permissions || []);
+        const userType = await createUserType(typeName, addedBy, deviceId, filteredPermissions);
         await createAuditLog(
             addedBy,
             req.user?.name || req.user?.username || 'Unknown',
@@ -28,7 +45,7 @@ const addUserType = async (req, res) => {
             {
                 id: userType.insertId,
                 type_name: typeName,
-                permissions: permissions || [],
+                permissions: filteredPermissions,
                 added_by: addedBy,
                 device_id: deviceId
             }
@@ -81,7 +98,8 @@ const updateUserTypeController = async (req, res) => {
             return res.status(404).json({ success: false, message: 'User type not found' });
         }
 
-        await updateUserType(id, typeName, permissions || []);
+        const filteredPermissions = await filterPermissionsByTenantModules(req, permissions || []);
+        await updateUserType(id, typeName, filteredPermissions);
         await createAuditLog(
             req.user?.id,
             req.user?.name || req.user?.username || 'Unknown',
@@ -92,7 +110,7 @@ const updateUserTypeController = async (req, res) => {
             {
                 ...beforeData,
                 type_name: typeName,
-                permissions: permissions || []
+                permissions: filteredPermissions
             }
         );
 

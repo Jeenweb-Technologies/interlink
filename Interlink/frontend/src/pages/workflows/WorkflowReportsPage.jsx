@@ -1,0 +1,285 @@
+import { useState, useEffect, useCallback, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
+import DataTable from "../../components/DataTable";
+import { Search, BarChart3, Clock, CheckCircle2, AlertTriangle } from "lucide-react";
+import {
+    getWorkflowHistory,
+    getWorkflowReportsSummary
+} from "../../api/workflowApi";
+import { PROCESS_TYPE_META } from "../../components/workflows/workflowTokens";
+import {
+    ProcessBadge,
+    WorkflowStatusBadge,
+    WorkflowLoadingSkeleton,
+    WorkflowEmptyState,
+    WorkflowNoSearchResults,
+    WorkflowErrorState,
+    WorkflowPermissionDenied,
+    WorkflowNavHeader
+} from "../../components/workflows/workflowUi";
+
+export default function WorkflowReportsPage() {
+    const navigate = useNavigate();
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+    const [permissionDenied, setPermissionDenied] = useState(false);
+
+    const [filters, setFilters] = useState({
+        process_type: "",
+        status: "",
+        search: "",
+        start_date: "",
+        end_date: ""
+    });
+
+    const [history, setHistory] = useState([]);
+    const [summary, setSummary] = useState({});
+
+    const historyColumns = useMemo(() => [
+        {
+            key: "instance_code",
+            label: "Code",
+            render: (row) => (
+                <button
+                    type="button"
+                    onClick={() => navigate(`/workflows/requests/${row.id}`)}
+                    className="font-mono font-bold text-[#17365D] hover:underline cursor-pointer"
+                >
+                    {row.instance_code}
+                </button>
+            )
+        },
+        { key: "process_type", label: "Process", render: (row) => <ProcessBadge processType={row.process_type} /> },
+        {
+            key: "request_title",
+            label: "Title",
+            render: (row) => (
+                <button
+                    type="button"
+                    onClick={() => navigate(`/workflows/requests/${row.id}`)}
+                    className="font-semibold text-[#17212F] hover:text-[#2878C7] text-left cursor-pointer"
+                >
+                    {row.request_title}
+                </button>
+            )
+        },
+        { key: "requester_name", label: "Requester" },
+        { key: "version_number", label: "Version", render: (row) => `v${row.version_number}` },
+        { key: "status", label: "Status", render: (row) => <WorkflowStatusBadge status={row.status} /> },
+        {
+            key: "duration_minutes",
+            label: "Duration",
+            render: (row) => (row.duration_minutes !== null ? `${Math.round((row.duration_minutes / 60) * 10) / 10}h` : "—")
+        },
+        { key: "started_at", label: "Started", render: (row) => new Date(row.started_at).toLocaleDateString() }
+    ], [navigate]);
+    const [byProcess, setByProcess] = useState([]);
+    const [bottlenecks, setBottlenecks] = useState([]);
+
+    const loadReports = useCallback(async () => {
+        try {
+            setLoading(true);
+            setError("");
+            setPermissionDenied(false);
+            const cleanParams = Object.fromEntries(
+                Object.entries(filters).filter(([, v]) => String(v || "").trim() !== "")
+            );
+            const [histRes, sumRes] = await Promise.all([
+                getWorkflowHistory(cleanParams),
+                getWorkflowReportsSummary(cleanParams)
+            ]);
+            setHistory(histRes.data?.history || []);
+            setSummary(sumRes.data?.summary || {});
+            setByProcess(sumRes.data?.byProcess || []);
+            setBottlenecks(sumRes.data?.bottlenecks || []);
+        } catch (err) {
+            if (err.response?.status === 403) setPermissionDenied(true);
+            else setError(err.response?.data?.message || "Failed to load workflow history & reports.");
+        } finally {
+            setLoading(false);
+        }
+    }, [filters]);
+
+    useEffect(() => {
+        const t = setTimeout(() => loadReports(), 150);
+        return () => clearTimeout(t);
+    }, [loadReports]);
+
+    if (permissionDenied) {
+        return <WorkflowPermissionDenied onBack={() => navigate("/workflows/inbox")} />;
+    }
+
+    const hasFilters = Object.values(filters).some((v) => String(v || "").trim() !== "");
+
+    return (
+        <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 space-y-4" data-screen-id="WF-06">
+            <WorkflowNavHeader
+                title="Approval History & Reports"
+                subtitle="Track past approvals, turnaround time, overdue rates, and bottleneck stages."
+                activePath="/workflows/reports"
+                onNavigate={navigate}
+            />
+
+            {/* Filter Bar */}
+            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 flex flex-wrap items-center gap-2.5 text-xs">
+                <div className="relative flex-1 min-w-[200px]">
+                    <Search className="w-3.5 h-3.5 text-[#5B6573] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                        type="text"
+                        value={filters.search}
+                        onChange={(e) => setFilters({ ...filters, search: e.target.value })}
+                        placeholder="Search ID, title, or person..."
+                        className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#E2E8F0] bg-[#F6F8FB]"
+                    />
+                </div>
+                <select
+                    value={filters.process_type}
+                    onChange={(e) => setFilters({ ...filters, process_type: e.target.value })}
+                    className="px-3 py-2 rounded-xl border border-[#E2E8F0] bg-[#F6F8FB]"
+                >
+                    <option value="">All Categories</option>
+                    {Object.values(PROCESS_TYPE_META).map((p) => (
+                        <option key={p.key} value={p.key}>{p.label}</option>
+                    ))}
+                </select>
+                <select
+                    value={filters.status}
+                    onChange={(e) => setFilters({ ...filters, status: e.target.value })}
+                    className="px-3 py-2 rounded-xl border border-[#E2E8F0] bg-[#F6F8FB]"
+                >
+                    <option value="">All Statuses</option>
+                    <option value="IN_PROGRESS">Pending Review</option>
+                    <option value="CHANGES_REQUESTED">Needs Changes</option>
+                    <option value="ESCALATED">Overdue</option>
+                    <option value="APPROVED">Approved</option>
+                    <option value="REJECTED">Rejected</option>
+                </select>
+                <input
+                    type="date"
+                    value={filters.start_date}
+                    onChange={(e) => setFilters({ ...filters, start_date: e.target.value })}
+                    className="px-3 py-2 rounded-xl border border-[#E2E8F0] bg-[#F6F8FB]"
+                />
+                <input
+                    type="date"
+                    value={filters.end_date}
+                    onChange={(e) => setFilters({ ...filters, end_date: e.target.value })}
+                    className="px-3 py-2 rounded-xl border border-[#E2E8F0] bg-[#F6F8FB]"
+                />
+            </div>
+
+            {loading ? (
+                <WorkflowLoadingSkeleton count={4} />
+            ) : error ? (
+                <WorkflowErrorState message={error} onRetry={loadReports} />
+            ) : (
+                <>
+                    {/* KPI Summary Cards */}
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4">
+                            <div className="flex items-center justify-between text-xs text-[#5B6573] font-semibold">
+                                <span>Total Requests</span>
+                                <BarChart3 className="w-4 h-4 text-[#2878C7]" />
+                            </div>
+                            <div className="text-2xl font-bold text-[#17212F] mt-2">{summary.total_requests || 0}</div>
+                        </div>
+                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4">
+                            <div className="flex items-center justify-between text-xs text-[#5B6573] font-semibold">
+                                <span>On-Time Rate</span>
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                            </div>
+                            <div className="text-2xl font-bold text-[#17212F] mt-2">
+                                {summary.sla_compliance_pct !== null && summary.sla_compliance_pct !== undefined ? `${summary.sla_compliance_pct}%` : "100%"}
+                            </div>
+                        </div>
+                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4">
+                            <div className="flex items-center justify-between text-xs text-[#5B6573] font-semibold">
+                                <span>Avg Turnaround</span>
+                                <Clock className="w-4 h-4 text-indigo-600" />
+                            </div>
+                            <div className="text-2xl font-bold text-[#17212F] mt-2">
+                                {summary.avg_turnaround_hours ? `${summary.avg_turnaround_hours}h` : "—"}
+                            </div>
+                        </div>
+                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4">
+                            <div className="flex items-center justify-between text-xs text-[#5B6573] font-semibold">
+                                <span>Overdue</span>
+                                <AlertTriangle className="w-4 h-4 text-rose-600" />
+                            </div>
+                            <div className="text-2xl font-bold text-[#17212F] mt-2">{summary.escalated_count || 0}</div>
+                        </div>
+                    </div>
+
+                    {/* Breakdown & Bottlenecks */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 space-y-3">
+                            <h3 className="text-sm font-bold text-[#17212F]">Requests by Category</h3>
+                            {byProcess.length === 0 ? (
+                                <p className="text-xs text-[#5B6573]">No process breakdown available yet.</p>
+                            ) : (
+                                <div className="space-y-2">
+                                    {byProcess.map((row) => (
+                                        <div key={row.process_type} className="flex items-center justify-between text-xs bg-[#F6F8FB] rounded-xl px-3 py-2 border border-[#E2E8F0]">
+                                            <ProcessBadge processType={row.process_type} />
+                                            <div className="flex items-center gap-4 text-[#5B6573]">
+                                                <span>Total: <strong className="text-[#17212F]">{row.total}</strong></span>
+                                                <span>Approved: <strong className="text-emerald-700">{row.approved}</strong></span>
+                                                <span>Avg: <strong className="text-[#17212F]">{row.avg_hours || 0}h</strong></span>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 space-y-3">
+                            <h3 className="text-sm font-bold text-[#17212F]">Slowest Approval Stages</h3>
+                            {bottlenecks.length === 0 ? (
+                                <p className="text-xs text-[#5B6573]">No stage timing records available yet.</p>
+                            ) : (
+                                <div className="space-y-2">
+                                    {bottlenecks.map((b, i) => (
+                                        <div key={i} className="flex items-center justify-between text-xs bg-[#F6F8FB] rounded-xl px-3 py-2 border border-[#E2E8F0]">
+                                            <div className="space-y-1">
+                                                <div className="font-bold text-[#17212F]">{b.step_name}</div>
+                                                <ProcessBadge processType={b.process_type} />
+                                            </div>
+                                            <div className="flex items-center gap-3">
+                                                <span className="text-rose-600 font-semibold">{b.breach_count} overdue</span>
+                                                <span className="font-bold text-[#17365D]">{b.avg_step_hours || 0}h avg</span>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* History Table */}
+                    {history.length === 0 ? (
+                        hasFilters ? (
+                            <WorkflowNoSearchResults
+                                query={filters.search}
+                                onClear={() => setFilters({ process_type: "", status: "", search: "", start_date: "", end_date: "" })}
+                            />
+                        ) : (
+                            <WorkflowEmptyState
+                                title="No approval history yet"
+                                description="Submitted expense, timesheet, document, access, and admin requests will appear here."
+                                icon={BarChart3}
+                            />
+                        )
+                    ) : (
+                        <DataTable
+                            title="Approval History"
+                            tableId="workflow_reports_history"
+                            columns={historyColumns}
+                            data={history}
+                            searchPlaceholder="Search approval history..."
+                        />
+                    )}
+                </>
+            )}
+        </div>
+    );
+}

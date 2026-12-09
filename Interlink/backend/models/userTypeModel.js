@@ -20,11 +20,25 @@ const MASTERS = [
     { key: 'notes', label: 'Notes & Scratchpad' },
     { key: 'chat', label: 'Chat & Communication' },
     { key: 'meetings', label: 'Meetings & Whiteboard' },
+    { key: 'mail', label: 'Business Email & Unified Mailbox' },
+    { key: 'mail_connections', label: 'Mailbox Connections & Auto-Reply' },
+    { key: 'mail_rules', label: 'Email CC/BCC & Automation Rules' },
+    { key: 'mail_directory', label: 'Company Mail Directory' },
+    { key: 'mail_audit', label: 'Mailbox Activity, Sync Health & Policy' },
     { key: 'knowledge_base', label: 'Knowledge Base Center' },
+    { key: 'documents', label: 'Enterprise Documents' },
+    { key: 'document_policies', label: 'Document Classification & Policies' },
+    { key: 'document_approvals', label: 'Document Approvals' },
+    { key: 'document_retention', label: 'Document Retention & Legal Hold' },
+    { key: 'document_audit', label: 'Document Audit, DLP & Reports' },
 
     // Operations & HR
     { key: 'attendance', label: 'Attendance & Shifts' },
     { key: 'timesheets', label: 'Timesheets' },
+    { key: 'performance', label: 'Performance & Goals' },
+    { key: 'performance_reviews', label: 'Performance Manager Reviews' },
+    { key: 'performance_admin', label: 'Performance Cycles, KPIs & Policies' },
+    { key: 'performance_reports', label: 'Performance Reports' },
 
     // Finance & Expenses
     { key: 'expenses', label: 'Expenses & Claims' },
@@ -32,6 +46,10 @@ const MASTERS = [
     { key: 'expense_finance', label: 'Expense Finance & Payouts' },
     { key: 'expense_settings', label: 'Allowance & Expense Settings' },
     { key: 'expense_reports', label: 'Expense Reports' },
+
+    // Reporting & Analytics
+    { key: 'analytics_reports', label: 'Reporting & Analytics Dashboards' },
+    { key: 'scheduled_reports', label: 'Scheduled Reports & Delivery' },
 ];
 
 // ─── Table creation ──────────────────────────────────────────────────────────
@@ -107,6 +125,36 @@ const createUserTypePermissionsTable = async () => {
             await db.execute(
                 `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
                  VALUES (?, 'expenses', 1, 1, 1, 1)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'documents', 1, 1, 1, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'performance', 1, 1, 1, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'analytics_reports', 1, 0, 0, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'mail', 1, 1, 1, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'mail_connections', 1, 1, 1, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'mail_directory', 1, 0, 0, 0)`,
                 [ut.id]
             );
         }

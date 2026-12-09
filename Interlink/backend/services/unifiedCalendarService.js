@@ -197,7 +197,7 @@ const getUnifiedFeed = async ({
         }
     }
 
-    // 2. Scheduled Meetings (LiveKit / Video Meetings from `meetings` table)
+    // 2. Scheduled Meetings (WebRTC Video Meetings from `meetings` table)
     if (includeMeetings) {
         const [meetings] = await db.execute(`
             SELECT 

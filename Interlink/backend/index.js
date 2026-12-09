@@ -9,6 +9,7 @@ const uploadConfig = require("./config/uploadConfig.js");
 const db = require("./config/db.js");
 const { connectDB } = require("./config/db.js");
 const { initSocket } = require("./socket.js");
+const { verifyToken, requireModule } = require("./middleware/authMiddleware.js");
 
 // Routes
 const authRoutes = require("./routes/authRoutes.js");
@@ -33,6 +34,11 @@ const notificationRoutes = require("./routes/notificationRoutes.js");
 const knowledgeBaseRoutes = require("./routes/knowledgeBaseRoutes.js");
 const ticketRoutes = require("./routes/ticketRoutes.js");
 const expenseRoutes = require("./routes/expenseRoutes.js");
+const documentRoutes = require("./routes/documentRoutes.js");
+const workflowRoutes = require("./routes/workflowRoutes.js");
+const performanceRoutes = require("./routes/performanceRoutes.js");
+const analyticsRoutes = require("./routes/analyticsRoutes.js");
+const { mailRoutes, mailPublicRoutes } = require("./routes/mailRoutes.js");
 
 // Model Initializations
 const { initCompanyModel } = require("./models/companyModel.js");
@@ -56,6 +62,14 @@ const { initNotificationTables } = require("./models/notificationModel.js");
 const { initKnowledgeBaseTables } = require("./models/knowledgeBaseModel.js");
 const { initTicketTables } = require("./models/ticketModel.js");
 const { initExpenseTables } = require("./models/expenseModel.js");
+const { initDocumentTables } = require("./models/documentModel.js");
+const { initDocGovernanceTables } = require("./models/docGovernanceModel.js");
+const { initDocLifecycleTables } = require("./models/docLifecycleModel.js");
+const { initDocAuditDlpTables } = require("./models/docAuditDlpModel.js");
+const { initWorkflowTables } = require("./models/workflowModel.js");
+const { initPerformanceTables } = require("./models/performanceModel.js");
+const { initAnalyticsTables } = require("./models/analyticsModel.js");
+const { initMailTables } = require("./models/mailModel.js");
 const { startReminderDaemon } = require("./services/reminderDaemon.js");
 
 
@@ -82,7 +96,18 @@ app.use(cors({
         return callback(new Error("Not allowed by CORS"));
     },
     credentials: true,
-    allowedHeaders: ["Content-Type", "Authorization", "X-HTTP-Method-Override", "x-device-id", "device-id", "x-company-id", "company-id"],
+    allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "X-HTTP-Method-Override",
+        "x-device-id",
+        "device-id",
+        "x-company-id",
+        "company-id",
+        "x-viewer-token",
+        "X-Viewer-Token",
+        "x-client-platform"
+    ],
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
 }));
 app.use(express.json());
@@ -122,23 +147,29 @@ app.use(["/api/companies", "/companies"], companyRoutes);
 app.use(["/api/superadmin", "/superadmin"], superadminRoutes);
 app.use(["/api/admin", "/admin"], adminRoutes);
 app.use(["/api/usertypes", "/usertypes"], userTypeMasterRoutes);
-app.use(["/api/tasks", "/tasks"], taskRoutes);
-app.use(["/api/projects", "/projects"], projectRoutes);
+app.use(["/api/tasks", "/tasks"], verifyToken, requireModule("tasks"), taskRoutes);
+app.use(["/api/projects", "/projects"], verifyToken, requireModule("projects"), projectRoutes);
 app.use(["/api/search", "/search"], searchRoutes);
 app.use(["/api/departments", "/departments", "/api/admin/departments", "/admin/departments"], departmentRoutes);
-app.use(["/api/chat", "/chat"], chatRoutes);
-app.use(["/api/notes", "/notes"], noteRoutes);
+app.use(["/api/chat", "/chat"], verifyToken, requireModule("chat"), chatRoutes);
+app.use(["/api/notes", "/notes"], verifyToken, requireModule("notes"), noteRoutes);
 app.use(["/api/meetings", "/meetings"], meetingRoutes);
-app.use(["/api/attendance", "/attendance"], attendanceRoutes);
-app.use(["/api/timesheets", "/timesheets"], timesheetRoutes);
-app.use(["/api/calendar", "/calendar"], calendarRoutes);
-app.use(["/api/reminders", "/reminders"], reminderRoutes);
-app.use(["/api/announcements", "/announcements"], announcementRoutes);
-app.use(["/api/polls", "/polls"], pollRoutes);
+app.use(["/api/attendance", "/attendance"], verifyToken, requireModule("attendance"), attendanceRoutes);
+app.use(["/api/timesheets", "/timesheets"], verifyToken, requireModule("timesheets"), timesheetRoutes);
+app.use(["/api/calendar", "/calendar"], verifyToken, requireModule("calendar"), calendarRoutes);
+app.use(["/api/reminders", "/reminders"], verifyToken, requireModule("reminders"), reminderRoutes);
+app.use(["/api/announcements", "/announcements"], verifyToken, requireModule("announcements"), announcementRoutes);
+app.use(["/api/polls", "/polls"], verifyToken, requireModule("polls"), pollRoutes);
 app.use(["/api/notifications", "/notifications"], notificationRoutes);
-app.use(["/api/kb", "/kb"], knowledgeBaseRoutes);
-app.use(["/api/tickets", "/tickets"], ticketRoutes);
-app.use(["/api/expenses", "/expenses"], expenseRoutes);
+app.use(["/api/kb", "/kb"], verifyToken, requireModule("knowledge_base"), knowledgeBaseRoutes);
+app.use(["/api/tickets", "/tickets"], verifyToken, requireModule("tickets"), ticketRoutes);
+app.use(["/api/expenses", "/expenses"], verifyToken, requireModule("expenses"), expenseRoutes);
+app.use(["/api/documents", "/documents"], verifyToken, requireModule("documents"), documentRoutes);
+app.use(["/api/workflows", "/workflows"], verifyToken, requireModule("workflows"), workflowRoutes);
+app.use(["/api/performance", "/performance"], verifyToken, requireModule("performance"), performanceRoutes);
+app.use(["/api/analytics", "/analytics"], verifyToken, requireModule("analytics"), analyticsRoutes);
+app.use(["/api/mail", "/mail"], mailPublicRoutes);
+app.use(["/api/mail", "/mail"], verifyToken, requireModule("mail"), mailRoutes);
 
 
 // Global 404 handler (must remain after all routes and Socket.IO handler)
@@ -202,6 +233,14 @@ const startServer = () => {
                         await initKnowledgeBaseTables();
                         await initTicketTables();
                         await initExpenseTables();
+                        await initDocumentTables();
+                        await initDocGovernanceTables();
+                        await initDocLifecycleTables();
+                        await initDocAuditDlpTables();
+                        await initWorkflowTables();
+                        await initPerformanceTables();
+                        await initAnalyticsTables();
+                        await initMailTables();
 
                         await db.execute("SET FOREIGN_KEY_CHECKS = 1");
                         console.log("All database tables are initialized and ready.");

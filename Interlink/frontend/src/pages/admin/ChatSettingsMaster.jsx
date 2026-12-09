@@ -7,7 +7,9 @@ import {
     getChatUserTypePermissions,
     saveChatUserTypePermission,
     getAllUserChatPermissions,
-    saveUserChatPermission
+    saveUserChatPermission,
+    getChatReports,
+    moderateChatReport
 } from "../../api/chatApi";
 import { getDepartments } from "../../api/departmentApi";
 
@@ -16,7 +18,7 @@ export default function ChatSettingsMaster() {
     const activeCompanyId = localStorage.getItem("active_company_id") || user.company_id || "1";
     const activeCompanyName = user.companies?.find(c => String(c.id) === String(activeCompanyId))?.name || "Active Workspace";
 
-    // Toggle Component Helper
+    // Branded Toggle Switch Helper
     const ToggleSwitch = ({ checked, onChange, disabled = false, ariaLabel = "toggle" }) => (
         <button
             type="button"
@@ -37,6 +39,7 @@ export default function ChatSettingsMaster() {
             />
         </button>
     );
+
     const [loading, setLoading] = useState(true);
     const [savingSettings, setSavingSettings] = useState(false);
     const [activeTab, setActiveTab] = useState("policies");
@@ -52,8 +55,12 @@ export default function ChatSettingsMaster() {
         cross_department_chat: true,
         read_receipts_enabled: true,
         typing_indicators_enabled: true,
+        presence_enabled: true,
+        chat_watermark_enabled: true,
+        default_historic_access: "VISIBLE",
         message_retention_days: 0,
         legal_hold_enabled: false,
+        allow_chat_export: false,
         allow_message_editing: true,
         allow_message_deletion: true
     });
@@ -69,6 +76,11 @@ export default function ChatSettingsMaster() {
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
     const [savingScope, setSavingScope] = useState(false);
 
+    // Tab 4: Moderation & Reported Messages
+    const [reports, setReports] = useState([]);
+    const [reportStatusFilter, setReportStatusFilter] = useState("ALL");
+    const [moderatingReportId, setModeratingReportId] = useState(null);
+
     // Edit Modal Scope Form State
     const [scopeFormData, setScopeFormData] = useState({
         chat_scope: "DEPARTMENT_ONLY",
@@ -80,26 +92,47 @@ export default function ChatSettingsMaster() {
         can_download_files: true
     });
 
+    const loadReports = useCallback(async (status = reportStatusFilter) => {
+        try {
+            const res = await getChatReports(status);
+            if (res.data?.success && Array.isArray(res.data.reports)) {
+                setReports(res.data.reports);
+            }
+        } catch (err) {
+            console.error("Error loading chat reports:", err);
+        }
+    }, [reportStatusFilter]);
+
     // Load initial master data
     const loadData = useCallback(async () => {
         try {
             setLoading(true);
-            const [settingsRes, permsRes, userScopesRes, deptRes] = await Promise.all([
+            const [settingsRes, permsRes, userScopesRes, deptRes, reportsRes] = await Promise.all([
                 getChatSettings().catch(err => { console.error("Error loading chat settings:", err); return null; }),
                 getChatUserTypePermissions().catch(err => { console.error("Error loading chat perms:", err); return null; }),
                 getAllUserChatPermissions().catch(err => { console.error("Error loading user scopes:", err); return null; }),
-                getDepartments(false, activeCompanyId).catch(err => { console.error("Error loading depts:", err); return null; })
+                getDepartments(false, activeCompanyId).catch(err => { console.error("Error loading depts:", err); return null; }),
+                getChatReports("ALL").catch(err => { console.error("Error loading reports:", err); return null; })
             ]);
 
             if (settingsRes?.data?.success && settingsRes.data.settings) {
+                const s = settingsRes.data.settings;
                 setSettings({
-                    ...settingsRes.data.settings,
-                    allow_direct_messaging: Boolean(settingsRes.data.settings.allow_direct_messaging),
-                    allow_file_sharing: Boolean(settingsRes.data.settings.allow_file_sharing),
-                    allow_file_downloads: Boolean(settingsRes.data.settings.allow_file_downloads !== 0),
-                    cross_department_chat: Boolean(settingsRes.data.settings.cross_department_chat),
-                    read_receipts_enabled: Boolean(settingsRes.data.settings.read_receipts_enabled),
-                    typing_indicators_enabled: Boolean(settingsRes.data.settings.typing_indicators_enabled)
+                    ...s,
+                    allow_direct_messaging: Boolean(s.allow_direct_messaging),
+                    allow_file_sharing: Boolean(s.allow_file_sharing),
+                    allow_file_downloads: s.allow_file_downloads !== false && s.allow_file_downloads !== 0,
+                    cross_department_chat: Boolean(s.cross_department_chat),
+                    read_receipts_enabled: Boolean(s.read_receipts_enabled),
+                    typing_indicators_enabled: Boolean(s.typing_indicators_enabled),
+                    presence_enabled: s.presence_enabled !== false && s.presence_enabled !== 0,
+                    chat_watermark_enabled: s.chat_watermark_enabled !== false && s.chat_watermark_enabled !== 0,
+                    default_historic_access: s.default_historic_access || "VISIBLE",
+                    message_retention_days: Number(s.message_retention_days || 0),
+                    legal_hold_enabled: Boolean(s.legal_hold_enabled),
+                    allow_chat_export: Boolean(s.allow_chat_export),
+                    allow_message_editing: s.allow_message_editing !== false && s.allow_message_editing !== 0,
+                    allow_message_deletion: s.allow_message_deletion !== false && s.allow_message_deletion !== 0
                 });
             }
 
@@ -114,6 +147,10 @@ export default function ChatSettingsMaster() {
             if (deptRes?.data?.success && Array.isArray(deptRes.data.departments)) {
                 setDepartments(deptRes.data.departments);
             }
+
+            if (reportsRes?.data?.success && Array.isArray(reportsRes.data.reports)) {
+                setReports(reportsRes.data.reports);
+            }
         } catch (error) {
             console.error("Failed to load chat governance data:", error);
             toast.error("Failed to load chat settings");
@@ -126,7 +163,6 @@ export default function ChatSettingsMaster() {
         loadData();
     }, [loadData]);
 
-    // Save Global Governance Settings
     const handleSaveSettings = async (e) => {
         if (e) e.preventDefault();
         setSavingSettings(true);
@@ -145,7 +181,6 @@ export default function ChatSettingsMaster() {
         }
     };
 
-    // Toggle Permission in Local State for User Types
     const handleTogglePerm = (userTypeId, field) => {
         setUserTypePerms(prev => prev.map(p => {
             if (p.user_type_id === userTypeId) {
@@ -155,7 +190,6 @@ export default function ChatSettingsMaster() {
         }));
     };
 
-    // Save Single User Type Permission
     const handleSaveUserTypePerm = async (perm) => {
         setSavingPermId(perm.user_type_id);
         try {
@@ -176,7 +210,6 @@ export default function ChatSettingsMaster() {
         }
     };
 
-    // Open User Scope Edit Modal
     const handleOpenEditUserScope = (u) => {
         setEditModalUser(u);
         setScopeFormData({
@@ -191,7 +224,6 @@ export default function ChatSettingsMaster() {
         setIsEditModalOpen(true);
     };
 
-    // Toggle Multi-Department Allowed Dept Selection
     const handleToggleAllowedDepartment = (deptId) => {
         setScopeFormData(prev => {
             const current = prev.allowed_department_ids || [];
@@ -205,7 +237,6 @@ export default function ChatSettingsMaster() {
         });
     };
 
-    // Save User Scope Form
     const handleSaveUserScopeSubmit = async (e) => {
         e.preventDefault();
         if (!editModalUser) return;
@@ -227,7 +258,6 @@ export default function ChatSettingsMaster() {
             if (res.data?.success) {
                 toast.success(`Chat scope updated for ${editModalUser.name}`);
                 setIsEditModalOpen(false);
-                // Refresh user list
                 const refreshed = await getAllUserChatPermissions();
                 if (refreshed.data?.success && Array.isArray(refreshed.data.users)) {
                     setUserScopes(refreshed.data.users);
@@ -243,7 +273,22 @@ export default function ChatSettingsMaster() {
         }
     };
 
-    // Department map lookup for labels
+    const handleModerateReport = async (reportId, action) => {
+        if (action === "DELETED" && !window.confirm("Delete the reported message and resolve this report?")) return;
+        setModeratingReportId(reportId);
+        try {
+            const res = await moderateChatReport(reportId, action);
+            if (res.data?.success) {
+                toast.success(`Report marked as ${action}`);
+                await loadReports(reportStatusFilter);
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to moderate report");
+        } finally {
+            setModeratingReportId(null);
+        }
+    };
+
     const departmentMap = useMemo(() => {
         const map = {};
         departments.forEach(d => {
@@ -252,6 +297,15 @@ export default function ChatSettingsMaster() {
         return map;
     }, [departments]);
 
+    const pendingReportsCount = useMemo(() => {
+        return reports.filter(r => r.status === "PENDING").length;
+    }, [reports]);
+
+    const filteredReports = useMemo(() => {
+        if (reportStatusFilter === "ALL") return reports;
+        return reports.filter(r => r.status === reportStatusFilter);
+    }, [reports, reportStatusFilter]);
+
     // Columns for User Type Permissions Table
     const permColumns = useMemo(() => [
         {
@@ -259,11 +313,11 @@ export default function ChatSettingsMaster() {
             label: "User Role",
             render: (row) => (
                 <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#2878C7] flex items-center justify-center font-bold text-xs shrink-0">
+                    <div className="w-8 h-8 rounded-lg bg-[#f0f7ff] border border-[#bcdbff] text-[#0056cf] flex items-center justify-center font-bold text-xs shrink-0">
                         <i className="fa-solid fa-user-shield"></i>
                     </div>
                     <div>
-                        <span className="font-semibold text-slate-800 text-sm block">{row.type_name}</span>
+                        <span className="font-bold text-slate-800 text-sm block">{row.type_name}</span>
                         <span className="text-[11px] text-slate-400">ID #{row.user_type_id}</span>
                     </div>
                 </div>
@@ -356,7 +410,11 @@ export default function ChatSettingsMaster() {
                 <button
                     onClick={() => handleSaveUserTypePerm(row)}
                     disabled={savingPermId === row.user_type_id}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#17365D] text-white hover:bg-[#1f477a] transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-sm"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    style={{
+                        background: "linear-gradient(135deg,#0056cf,#0040a1)",
+                        boxShadow: "0 2px 6px rgba(0, 86, 207,0.28)"
+                    }}
                 >
                     {savingPermId === row.user_type_id ? (
                         <i className="fa-solid fa-spinner fa-spin"></i>
@@ -367,7 +425,7 @@ export default function ChatSettingsMaster() {
                 </button>
             )
         }
-    ], [userTypePerms, savingPermId]);
+    ], [savingPermId]);
 
     // Columns for User Chat Scope & Department Cross-Communication Table
     const userScopeColumns = useMemo(() => [
@@ -376,11 +434,11 @@ export default function ChatSettingsMaster() {
             label: "User / Employee",
             render: (row) => (
                 <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-full bg-slate-100 text-[#17365D] border border-slate-200 flex items-center justify-center font-bold text-xs shrink-0">
+                    <div className="w-8 h-8 rounded-full bg-[#f0f7ff] text-[#0056cf] border border-[#bcdbff] flex items-center justify-center font-bold text-xs shrink-0">
                         {row.name ? row.name.charAt(0).toUpperCase() : "U"}
                     </div>
                     <div>
-                        <span className="font-semibold text-slate-800 text-sm block leading-snug">{row.name}</span>
+                        <span className="font-bold text-slate-800 text-sm block leading-snug">{row.name}</span>
                         <span className="text-[11px] text-slate-400">@{row.username || "user"}</span>
                     </div>
                 </div>
@@ -412,7 +470,7 @@ export default function ChatSettingsMaster() {
                 if (scope === "MULTI_DEPARTMENT") {
                     const count = Array.isArray(row.allowed_department_ids) ? row.allowed_department_ids.length : 0;
                     return (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-50 text-[#2878C7] border border-blue-200">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#f0f7ff] text-[#0056cf] border border-[#bcdbff]">
                             <i className="fa-solid fa-network-wired text-[10px]"></i>
                             Multi-Department ({count + (row.department_id ? 1 : 0)})
                         </span>
@@ -439,13 +497,16 @@ export default function ChatSettingsMaster() {
                 }
                 const ids = Array.isArray(row.allowed_department_ids) ? row.allowed_department_ids : [];
                 if (ids.length === 0) {
-                    return <span className="text-xs text-slate-400 italic">None selected</span>;
+                    return <span className="text-xs text-slate-400 italic">Own department only</span>;
                 }
-                const names = ids.map(id => departmentMap[id] || `Dept #${id}`).join(", ");
                 return (
-                    <span className="text-xs text-slate-700 line-clamp-1 max-w-xs font-medium" title={names}>
-                        + {names}
-                    </span>
+                    <div className="flex flex-wrap gap-1">
+                        {ids.map(id => (
+                            <span key={id} className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-medium border border-slate-200">
+                                {departmentMap[id] || `Dept #${id}`}
+                            </span>
+                        ))}
+                    </div>
                 );
             }
         },
@@ -455,43 +516,127 @@ export default function ChatSettingsMaster() {
             render: (row) => (
                 <button
                     onClick={() => handleOpenEditUserScope(row)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#0056cf] bg-[#f0f7ff] border border-[#bcdbff] hover:bg-blue-100/70 transition-colors cursor-pointer"
                 >
-                    <i className="fa-solid fa-sliders text-slate-500"></i>
-                    <span>Configure</span>
+                    <i className="fa-solid fa-sliders"></i>
+                    <span>Configure Scope</span>
                 </button>
             )
         }
     ], [departmentMap]);
 
-    return (
-        <div className="p-4 sm:p-6 lg:p-8 space-y-6 bg-[#F6F8FB] min-h-screen">
-            {/* Standard Master Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    // Columns for Moderation Reports Table
+    const reportColumns = useMemo(() => [
+        {
+            key: "created_at",
+            label: "Reported At",
+            render: (row) => (
+                <span className="text-xs text-slate-600 font-medium">
+                    {new Date(row.created_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
+                </span>
+            )
+        },
+        {
+            key: "channel_title",
+            label: "Channel",
+            render: (row) => (
+                <span className="text-xs font-bold text-slate-800">
+                    {row.channel_title || (row.channel_type === "DIRECT" ? "Direct Chat" : `Conv #${row.conversation_id}`)}
+                </span>
+            )
+        },
+        {
+            key: "author_name",
+            label: "Message Author",
+            render: (row) => (
                 <div>
-                    <div className="flex items-center gap-3">
-                        <h1 className="text-xl sm:text-2xl font-black text-[#17365D] tracking-tight flex items-center gap-2.5">
-                            <i className="fa-solid fa-comments text-[#2878C7]"></i>
-                            <span>Chat Settings & Governance</span>
-                        </h1>
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[#2878C7] text-xs font-bold">
-                            <i className="fa-solid fa-building text-[10px]"></i>
-                            {activeCompanyName}
-                        </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                        Configure corporate chat policies, role permissions, and cross-department communication scopes for {activeCompanyName}
-                    </p>
+                    <span className="text-xs font-bold text-slate-800 block">{row.author_name}</span>
+                    <span className="text-[10px] text-slate-400">@{row.author_username}</span>
                 </div>
-            </div>
+            )
+        },
+        {
+            key: "message_text",
+            label: "Reported Content",
+            render: (row) => (
+                <div className="max-w-xs text-xs text-slate-700">
+                    {row.message_is_deleted ? (
+                        <span className="italic text-slate-400">Message deleted</span>
+                    ) : (
+                        <p className="line-clamp-2">{row.message_text || (row.file_name ? `📎 ${row.file_name}` : "—")}</p>
+                    )}
+                </div>
+            )
+        },
+        {
+            key: "reason",
+            label: "Reason / Reporter",
+            render: (row) => (
+                <div className="max-w-xs">
+                    <span className="text-xs font-semibold text-rose-700 block">{row.reason}</span>
+                    <span className="text-[10px] text-slate-400">By {row.reporter_name}</span>
+                </div>
+            )
+        },
+        {
+            key: "status",
+            label: "Status",
+            render: (row) => {
+                const map = {
+                    PENDING: "bg-amber-50 text-amber-700 border-amber-200",
+                    REVIEWED: "bg-blue-50 text-[#0056cf] border-blue-200",
+                    DISMISSED: "bg-slate-100 text-slate-600 border-slate-200",
+                    DELETED: "bg-rose-50 text-rose-700 border-rose-200"
+                };
+                return (
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${map[row.status] || map.PENDING}`}>
+                        {row.status}
+                    </span>
+                );
+            }
+        },
+        {
+            key: "actions",
+            label: "Moderation",
+            sortable: false,
+            render: (row) => (
+                <div className="flex items-center gap-1.5">
+                    {row.status === "PENDING" ? (
+                        <>
+                            <button
+                                onClick={() => handleModerateReport(row.id, "DISMISSED")}
+                                disabled={moderatingReportId === row.id}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 cursor-pointer"
+                            >
+                                Dismiss
+                            </button>
+                            <button
+                                onClick={() => handleModerateReport(row.id, "DELETED")}
+                                disabled={moderatingReportId === row.id}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 cursor-pointer"
+                            >
+                                Delete Msg
+                            </button>
+                        </>
+                    ) : (
+                        <span className="text-[11px] text-slate-400">
+                            {row.moderator_name ? `By ${row.moderator_name}` : "Resolved"}
+                        </span>
+                    )}
+                </div>
+            )
+        }
+    ], [moderatingReportId]);
 
-            {/* Standard Nav Tabs matching AdminDashboard & masters */}
-            <div className="border-b border-slate-200">
-                <nav className="-mb-px flex space-x-6 sm:space-x-8">
+    return (
+        <div className="w-full mx-auto py-8 px-4 sm:px-6 lg:px-8">
+            {/* Standard Nav Tabs matching AdminDashboard & User Type Master */}
+            <div className="border-b border-slate-200 mb-6">
+                <nav className="-mb-px flex space-x-8 overflow-x-auto">
                     <button
                         type="button"
                         onClick={() => setActiveTab("policies")}
-                        className={`whitespace-nowrap pb-3 px-1 border-b-2 font-semibold text-xs sm:text-sm transition-colors cursor-pointer flex items-center gap-2 ${
+                        className={`whitespace-nowrap pb-4 px-1 border-b-2 font-medium text-sm transition-colors cursor-pointer flex items-center gap-2 ${
                             activeTab === "policies"
                                 ? "border-[#0056cf] text-[#0056cf]"
                                 : "border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300"
@@ -504,7 +649,7 @@ export default function ChatSettingsMaster() {
                     <button
                         type="button"
                         onClick={() => setActiveTab("user_types")}
-                        className={`whitespace-nowrap pb-3 px-1 border-b-2 font-semibold text-xs sm:text-sm transition-colors cursor-pointer flex items-center gap-2 ${
+                        className={`whitespace-nowrap pb-4 px-1 border-b-2 font-medium text-sm transition-colors cursor-pointer flex items-center gap-2 ${
                             activeTab === "user_types"
                                 ? "border-[#0056cf] text-[#0056cf]"
                                 : "border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300"
@@ -517,7 +662,7 @@ export default function ChatSettingsMaster() {
                     <button
                         type="button"
                         onClick={() => setActiveTab("user_scopes")}
-                        className={`whitespace-nowrap pb-3 px-1 border-b-2 font-semibold text-xs sm:text-sm transition-colors cursor-pointer flex items-center gap-2 ${
+                        className={`whitespace-nowrap pb-4 px-1 border-b-2 font-medium text-sm transition-colors cursor-pointer flex items-center gap-2 ${
                             activeTab === "user_scopes"
                                 ? "border-[#0056cf] text-[#0056cf]"
                                 : "border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300"
@@ -526,18 +671,40 @@ export default function ChatSettingsMaster() {
                         <i className="fa-solid fa-building-user text-xs"></i>
                         <span>User Department Permissions</span>
                     </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab("moderation")}
+                        className={`whitespace-nowrap pb-4 px-1 border-b-2 font-medium text-sm transition-colors cursor-pointer flex items-center gap-2 ${
+                            activeTab === "moderation"
+                                ? "border-[#0056cf] text-[#0056cf]"
+                                : "border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300"
+                        }`}
+                    >
+                        <i className="fa-solid fa-shield-halved text-xs"></i>
+                        <span>Moderation &amp; Reports</span>
+                        {pendingReportsCount > 0 && (
+                            <span className="bg-orange-100 text-orange-600 py-0.5 px-2 rounded-full text-xs font-bold">
+                                {pendingReportsCount}
+                            </span>
+                        )}
+                    </button>
                 </nav>
             </div>
 
             {/* Tab 1: Global Governance Policies */}
             {activeTab === "policies" && (
-                <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 shadow-sm space-y-5">
-                    <div>
-                        <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Company-Wide Chat Governance</h2>
-                        <p className="text-xs text-slate-500 mt-1">Control global communication rules and sharing parameters for all workspace users.</p>
+                <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
+                        <div>
+                            <h2 className="text-base font-bold text-slate-900">Chat Settings Master — {activeCompanyName}</h2>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                                Configure corporate messaging, attachment security, diagonal watermarks, presence, retention, and legal hold policies.
+                            </p>
+                        </div>
                     </div>
 
-                    <form onSubmit={handleSaveSettings} className="space-y-4">
+                    <form onSubmit={handleSaveSettings} className="space-y-5">
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             {/* Allow Direct Messaging */}
                             <div className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between gap-4">
@@ -555,7 +722,7 @@ export default function ChatSettingsMaster() {
                             {/* Allow File Sharing */}
                             <div className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between gap-4">
                                 <div className="space-y-0.5">
-                                    <h3 className="text-xs font-bold text-slate-800">File & Document Attachments</h3>
+                                    <h3 className="text-xs font-bold text-slate-800">File &amp; Document Attachments</h3>
                                     <p className="text-xs text-slate-500">Permit sharing documents, images, and audio files in chat.</p>
                                 </div>
                                 <ToggleSwitch
@@ -568,13 +735,68 @@ export default function ChatSettingsMaster() {
                             {/* Allow File Downloads */}
                             <div className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between gap-4">
                                 <div className="space-y-0.5">
-                                    <h3 className="text-xs font-bold text-slate-800">File & Document Downloads</h3>
-                                    <p className="text-xs text-slate-500">Permit downloading raw attachments. When disabled, users can only preview in-app.</p>
+                                    <h3 className="text-xs font-bold text-slate-800">File &amp; Document Downloads</h3>
+                                    <p className="text-xs text-slate-500">Permit downloading raw attachments. When disabled, users get controlled in-app preview only.</p>
                                 </div>
                                 <ToggleSwitch
                                     checked={settings.allow_file_downloads !== false}
                                     onChange={(val) => setSettings({ ...settings, allow_file_downloads: val })}
                                     ariaLabel="Toggle File & Document Downloads"
+                                />
+                            </div>
+
+                            {/* Dynamic Diagonal Chat & Preview Watermark */}
+                            <div className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between gap-4">
+                                <div className="space-y-0.5">
+                                    <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                        <i className="fa-solid fa-shield-halved text-[#0056cf]"></i>
+                                        <span>Anti-Leak Diagonal Watermark</span>
+                                    </h3>
+                                    <p className="text-xs text-slate-500">Display diagonal viewer, device ID &amp; timestamp watermark inside chat threads and previews.</p>
+                                </div>
+                                <ToggleSwitch
+                                    checked={settings.chat_watermark_enabled !== false}
+                                    onChange={(val) => setSettings({ ...settings, chat_watermark_enabled: val })}
+                                    ariaLabel="Toggle Anti-Leak Diagonal Watermark"
+                                />
+                            </div>
+
+                            {/* Live Online Presence Indicators */}
+                            <div className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between gap-4">
+                                <div className="space-y-0.5">
+                                    <h3 className="text-xs font-bold text-slate-800">Live Presence Indicators</h3>
+                                    <p className="text-xs text-slate-500">Show online/offline status dots across chat threads and user picker.</p>
+                                </div>
+                                <ToggleSwitch
+                                    checked={settings.presence_enabled !== false}
+                                    onChange={(val) => setSettings({ ...settings, presence_enabled: val })}
+                                    ariaLabel="Toggle Live Presence Indicators"
+                                />
+                            </div>
+
+                            {/* Read Receipts */}
+                            <div className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between gap-4">
+                                <div className="space-y-0.5">
+                                    <h3 className="text-xs font-bold text-slate-800">Read Receipts &amp; Double Checks</h3>
+                                    <p className="text-xs text-slate-500">Show read status checkmarks when recipients read sent messages.</p>
+                                </div>
+                                <ToggleSwitch
+                                    checked={settings.read_receipts_enabled}
+                                    onChange={(val) => setSettings({ ...settings, read_receipts_enabled: val })}
+                                    ariaLabel="Toggle Read Receipts"
+                                />
+                            </div>
+
+                            {/* Typing Indicators */}
+                            <div className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between gap-4">
+                                <div className="space-y-0.5">
+                                    <h3 className="text-xs font-bold text-slate-800">Typing Indicators</h3>
+                                    <p className="text-xs text-slate-500">Show live &ldquo;typing...&rdquo; activity in active chats.</p>
+                                </div>
+                                <ToggleSwitch
+                                    checked={settings.typing_indicators_enabled}
+                                    onChange={(val) => setSettings({ ...settings, typing_indicators_enabled: val })}
+                                    ariaLabel="Toggle Typing Indicators"
                                 />
                             </div>
 
@@ -598,7 +820,7 @@ export default function ChatSettingsMaster() {
                             {/* Broadcast Creation Policy */}
                             <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-1.5">
                                 <label className="block text-xs font-bold text-slate-800">Broadcast Channel Creation</label>
-                                <p className="text-xs text-slate-500">Who is authorized to post corporate-wide announcements.</p>
+                                <p className="text-xs text-slate-500">Who is authorized to launch corporate-wide broadcast channels.</p>
                                 <div className="pt-1">
                                     <select
                                         value={settings.allow_broadcast_creation}
@@ -612,10 +834,26 @@ export default function ChatSettingsMaster() {
                                 </div>
                             </div>
 
+                            {/* Default Historic Access on Removal */}
+                            <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-1.5">
+                                <label className="block text-xs font-bold text-slate-800">Default Removed Member Historic Access</label>
+                                <p className="text-xs text-slate-500">Controls whether users removed from a group can still read pre-removal messages.</p>
+                                <div className="pt-1">
+                                    <select
+                                        value={settings.default_historic_access || "VISIBLE"}
+                                        onChange={(e) => setSettings({ ...settings, default_historic_access: e.target.value })}
+                                        className="w-full text-xs rounded-lg border border-slate-300 bg-white py-2 px-3 text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0056cf] focus:border-[#0056cf]"
+                                    >
+                                        <option value="VISIBLE">Keep Pre-Removal Messages Readable (Default)</option>
+                                        <option value="HIDDEN">Revoke All Historic Access Immediately</option>
+                                    </select>
+                                </div>
+                            </div>
+
                             {/* Max File Size */}
                             <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-1.5">
                                 <label className="block text-xs font-bold text-slate-800">Maximum Attachment Size (MB)</label>
-                                <p className="text-xs text-slate-500">Limit individual file upload size per message.</p>
+                                <p className="text-xs text-slate-500">Limit individual file upload size per message (1–100 MB).</p>
                                 <div className="pt-1">
                                     <input
                                         type="number"
@@ -628,23 +866,10 @@ export default function ChatSettingsMaster() {
                                 </div>
                             </div>
 
-                            {/* Read Receipts */}
-                            <div className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between gap-4">
-                                <div className="space-y-0.5">
-                                    <h3 className="text-xs font-bold text-slate-800">Read Receipts & Double Checks</h3>
-                                    <p className="text-xs text-slate-500">Show read status checkmarks for sent messages.</p>
-                                </div>
-                                <ToggleSwitch
-                                    checked={settings.read_receipts_enabled}
-                                    onChange={(val) => setSettings({ ...settings, read_receipts_enabled: val })}
-                                    ariaLabel="Toggle Read Receipts"
-                                />
-                            </div>
-
                             {/* Message Retention Policy */}
                             <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-1.5">
                                 <label className="block text-xs font-bold text-slate-800">Message Retention (Days)</label>
-                                <p className="text-xs text-slate-500">Auto-delete messages older than N days (0 = retain indefinitely).</p>
+                                <p className="text-xs text-slate-500">Hide/expire messages older than N days (0 = retain indefinitely).</p>
                                 <div className="pt-1">
                                     <input
                                         type="number"
@@ -664,12 +889,28 @@ export default function ChatSettingsMaster() {
                                         <i className="fa-solid fa-scale-balanced text-amber-600"></i>
                                         <span>Corporate Legal Hold</span>
                                     </h3>
-                                    <p className="text-xs text-slate-500">Freezes message retention & deletion policies for audit compliance.</p>
+                                    <p className="text-xs text-slate-500">Freezes message edits, deletions &amp; retention expiry for compliance.</p>
                                 </div>
                                 <ToggleSwitch
                                     checked={settings.legal_hold_enabled}
                                     onChange={(val) => setSettings({ ...settings, legal_hold_enabled: val })}
                                     ariaLabel="Toggle Corporate Legal Hold"
+                                />
+                            </div>
+
+                            {/* Compliance Chat History Export */}
+                            <div className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between gap-4">
+                                <div className="space-y-0.5">
+                                    <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                        <i className="fa-solid fa-file-export text-[#0056cf]"></i>
+                                        <span>Allow Chat History Export (CSV/JSON)</span>
+                                    </h3>
+                                    <p className="text-xs text-slate-500">Permit authorized participants to export conversation logs for audit &amp; compliance.</p>
+                                </div>
+                                <ToggleSwitch
+                                    checked={Boolean(settings.allow_chat_export)}
+                                    onChange={(val) => setSettings({ ...settings, allow_chat_export: val })}
+                                    ariaLabel="Toggle Allow Chat History Export"
                                 />
                             </div>
 
@@ -690,7 +931,7 @@ export default function ChatSettingsMaster() {
                             <div className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between gap-4">
                                 <div className="space-y-0.5">
                                     <h3 className="text-xs font-bold text-slate-800">Allow Message Deletion</h3>
-                                    <p className="text-xs text-slate-500">Permit senders and group admins to recall/soft-delete messages.</p>
+                                    <p className="text-xs text-slate-500">Permit senders and group admins to soft-delete messages.</p>
                                 </div>
                                 <ToggleSwitch
                                     checked={settings.allow_message_deletion}
@@ -700,22 +941,26 @@ export default function ChatSettingsMaster() {
                             </div>
                         </div>
 
-                        <div className="flex justify-end pt-2">
+                        <div className="flex justify-end pt-4 border-t border-slate-100">
                             <button
                                 type="submit"
                                 disabled={savingSettings}
-                                className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#17365D] hover:bg-[#102642] text-white transition-all flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-50"
+                                className={`py-2.5 px-7 rounded-[9px] border-none text-white font-bold text-sm transition-all duration-200 ${savingSettings ? "bg-slate-400 cursor-not-allowed" : "cursor-pointer"}`}
+                                style={{
+                                    background: savingSettings ? undefined : "linear-gradient(135deg,#0056cf,#0040a1)",
+                                    boxShadow: savingSettings ? "none" : "0 2px 8px rgba(0, 86, 207,0.35)"
+                                }}
                             >
                                 {savingSettings ? (
-                                    <>
+                                    <span className="flex items-center gap-2">
                                         <i className="fa-solid fa-spinner fa-spin"></i>
                                         <span>Saving Policies...</span>
-                                    </>
+                                    </span>
                                 ) : (
-                                    <>
+                                    <span className="flex items-center gap-2">
                                         <i className="fa-solid fa-check"></i>
                                         <span>Save Global Policies</span>
-                                    </>
+                                    </span>
                                 )}
                             </button>
                         </div>
@@ -725,10 +970,10 @@ export default function ChatSettingsMaster() {
 
             {/* Tab 2: User Type Permissions Matrix */}
             {activeTab === "user_types" && (
-                <div className="space-y-4">
+                <div className="flex-1 flex flex-col mb-8">
                     <DataTable
                         tableId="chat_user_types_matrix"
-                        title="Role & User Type Permissions"
+                        title={`Role & User Type Permissions — ${activeCompanyName}`}
                         data={userTypePerms}
                         columns={permColumns}
                         loading={loading}
@@ -739,14 +984,46 @@ export default function ChatSettingsMaster() {
 
             {/* Tab 3: User Chat & Department Communication Scope */}
             {activeTab === "user_scopes" && (
-                <div className="space-y-4">
+                <div className="flex-1 flex flex-col mb-8">
                     <DataTable
                         tableId="chat_user_department_scopes"
-                        title="User Chat & Department Permissions"
+                        title={`User Department Permissions — ${activeCompanyName}`}
                         data={userScopes}
                         columns={userScopeColumns}
                         loading={loading}
                         searchPlaceholder="Search employee by name, username or department..."
+                    />
+                </div>
+            )}
+
+            {/* Tab 4: Moderation & Reported Messages Queue */}
+            {activeTab === "moderation" && (
+                <div className="flex-1 flex flex-col mb-8">
+                    <DataTable
+                        tableId="chat_moderation_reports"
+                        title={`Moderation & Reported Messages — ${activeCompanyName}`}
+                        data={filteredReports}
+                        columns={reportColumns}
+                        loading={loading}
+                        searchPlaceholder="Search reported messages, reason, or author..."
+                        toggleActions={
+                            <div className="flex items-center gap-1.5 text-xs">
+                                {["ALL", "PENDING", "DELETED", "DISMISSED"].map(st => (
+                                    <button
+                                        key={st}
+                                        type="button"
+                                        onClick={() => setReportStatusFilter(st)}
+                                        className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer transition-colors ${
+                                            reportStatusFilter === st
+                                                ? "bg-[#0056cf] text-white"
+                                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                        }`}
+                                    >
+                                        {st}
+                                    </button>
+                                ))}
+                            </div>
+                        }
                     />
                 </div>
             )}
@@ -765,7 +1042,7 @@ export default function ChatSettingsMaster() {
                             </div>
                             <button
                                 onClick={() => setIsEditModalOpen(false)}
-                                className="text-slate-400 hover:text-slate-600 transition-colors p-1"
+                                className="text-slate-400 hover:text-slate-600 transition-colors p-1 cursor-pointer"
                             >
                                 <i className="fa-solid fa-xmark text-base"></i>
                             </button>
@@ -773,15 +1050,13 @@ export default function ChatSettingsMaster() {
 
                         {/* Modal Body */}
                         <form onSubmit={handleSaveUserScopeSubmit} className="p-6 space-y-5">
-                            {/* Chat Scope Selector */}
                             <div>
                                 <label className="block text-xs font-bold text-slate-800 mb-2">Department Communication Scope</label>
                                 <div className="space-y-2">
-                                    {/* Option 1: Department Only (Default) */}
                                     <label
                                         className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                             scopeFormData.chat_scope === "DEPARTMENT_ONLY"
-                                                ? "border-[#2878C7] bg-blue-50/30"
+                                                ? "border-[#0056cf] bg-[#f0f7ff]"
                                                 : "border-slate-200 hover:bg-slate-50"
                                         }`}
                                     >
@@ -791,7 +1066,7 @@ export default function ChatSettingsMaster() {
                                             value="DEPARTMENT_ONLY"
                                             checked={scopeFormData.chat_scope === "DEPARTMENT_ONLY"}
                                             onChange={() => setScopeFormData({ ...scopeFormData, chat_scope: "DEPARTMENT_ONLY" })}
-                                            className="mt-0.5 text-[#2878C7] focus:ring-[#2878C7]"
+                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
                                         />
                                         <div>
                                             <span className="text-xs font-bold text-slate-800 block">Department Only (Default)</span>
@@ -801,11 +1076,10 @@ export default function ChatSettingsMaster() {
                                         </div>
                                     </label>
 
-                                    {/* Option 2: Multi-Department (Custom Cross Chat) */}
                                     <label
                                         className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                             scopeFormData.chat_scope === "MULTI_DEPARTMENT"
-                                                ? "border-[#2878C7] bg-blue-50/30"
+                                                ? "border-[#0056cf] bg-[#f0f7ff]"
                                                 : "border-slate-200 hover:bg-slate-50"
                                         }`}
                                     >
@@ -815,7 +1089,7 @@ export default function ChatSettingsMaster() {
                                             value="MULTI_DEPARTMENT"
                                             checked={scopeFormData.chat_scope === "MULTI_DEPARTMENT"}
                                             onChange={() => setScopeFormData({ ...scopeFormData, chat_scope: "MULTI_DEPARTMENT" })}
-                                            className="mt-0.5 text-[#2878C7] focus:ring-[#2878C7]"
+                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
                                         />
                                         <div>
                                             <span className="text-xs font-bold text-slate-800 block">Multi-Department (Designated Cross-Chat)</span>
@@ -825,11 +1099,10 @@ export default function ChatSettingsMaster() {
                                         </div>
                                     </label>
 
-                                    {/* Option 3: Company-Wide */}
                                     <label
                                         className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                             scopeFormData.chat_scope === "COMPANY_WIDE"
-                                                ? "border-[#2878C7] bg-blue-50/30"
+                                                ? "border-[#0056cf] bg-[#f0f7ff]"
                                                 : "border-slate-200 hover:bg-slate-50"
                                         }`}
                                     >
@@ -839,7 +1112,7 @@ export default function ChatSettingsMaster() {
                                             value="COMPANY_WIDE"
                                             checked={scopeFormData.chat_scope === "COMPANY_WIDE"}
                                             onChange={() => setScopeFormData({ ...scopeFormData, chat_scope: "COMPANY_WIDE" })}
-                                            className="mt-0.5 text-[#2878C7] focus:ring-[#2878C7]"
+                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
                                         />
                                         <div>
                                             <span className="text-xs font-bold text-slate-800 block">Company-Wide (All Departments)</span>
@@ -851,7 +1124,6 @@ export default function ChatSettingsMaster() {
                                 </div>
                             </div>
 
-                            {/* Department Multi-Select (Only visible when MULTI_DEPARTMENT is selected) */}
                             {scopeFormData.chat_scope === "MULTI_DEPARTMENT" && (
                                 <div className="p-3.5 rounded-lg border border-blue-200 bg-blue-50/20 space-y-2">
                                     <div className="flex items-center justify-between">
@@ -882,7 +1154,7 @@ export default function ChatSettingsMaster() {
                                                                 checked={isChecked}
                                                                 disabled={isOwnDept}
                                                                 onChange={() => handleToggleAllowedDepartment(dept.id)}
-                                                                className="w-3.5 h-3.5 rounded text-[#2878C7] border-slate-300 focus:ring-[#2878C7]"
+                                                                className="w-3.5 h-3.5 rounded text-[#0056cf] border-slate-300 focus:ring-[#0056cf]"
                                                             />
                                                             <span className="font-medium text-slate-800">{dept.department_name}</span>
                                                         </div>
@@ -903,7 +1175,7 @@ export default function ChatSettingsMaster() {
                             <div className="space-y-2 border-t border-slate-100 pt-3">
                                 <label className="block text-xs font-bold text-slate-800">Feature Access for this User</label>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors">
+                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white">
                                         <span className="text-xs font-medium text-slate-700">1-on-1 Direct Chat</span>
                                         <ToggleSwitch
                                             checked={scopeFormData.can_direct_chat}
@@ -912,7 +1184,7 @@ export default function ChatSettingsMaster() {
                                         />
                                     </div>
 
-                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors">
+                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white">
                                         <span className="text-xs font-medium text-slate-700">Create Groups</span>
                                         <ToggleSwitch
                                             checked={scopeFormData.can_create_group}
@@ -921,7 +1193,7 @@ export default function ChatSettingsMaster() {
                                         />
                                     </div>
 
-                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors">
+                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white">
                                         <span className="text-xs font-medium text-slate-700">Create Broadcasts</span>
                                         <ToggleSwitch
                                             checked={scopeFormData.can_create_broadcast}
@@ -930,7 +1202,7 @@ export default function ChatSettingsMaster() {
                                         />
                                     </div>
 
-                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors">
+                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white">
                                         <span className="text-xs font-medium text-slate-700">Send Attachments</span>
                                         <ToggleSwitch
                                             checked={scopeFormData.can_send_files}
@@ -939,7 +1211,7 @@ export default function ChatSettingsMaster() {
                                         />
                                     </div>
 
-                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors">
+                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white">
                                         <span className="text-xs font-medium text-slate-700">Download Files</span>
                                         <ToggleSwitch
                                             checked={scopeFormData.can_download_files !== false}
@@ -951,30 +1223,24 @@ export default function ChatSettingsMaster() {
                             </div>
 
                             {/* Modal Actions */}
-                            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
+                            <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
                                 <button
                                     type="button"
                                     onClick={() => setIsEditModalOpen(false)}
-                                    className="px-4 py-2 rounded-lg text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
+                                    className="py-2 px-5 rounded-[9px] border-[1.5px] border-slate-300 text-slate-600 bg-white font-semibold text-xs cursor-pointer transition-colors duration-150 hover:bg-slate-50"
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={savingScope}
-                                    className="px-4 py-2 rounded-lg text-xs font-medium bg-[#17365D] text-white hover:bg-[#1f477a] transition-all flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
+                                    className={`py-2 px-6 rounded-[9px] border-none text-white font-bold text-xs transition-all duration-200 ${savingScope ? "bg-slate-400 cursor-not-allowed" : "cursor-pointer"}`}
+                                    style={{
+                                        background: savingScope ? undefined : "linear-gradient(135deg,#0056cf,#0040a1)",
+                                        boxShadow: savingScope ? "none" : "0 2px 8px rgba(0, 86, 207,0.35)"
+                                    }}
                                 >
-                                    {savingScope ? (
-                                        <>
-                                            <i className="fa-solid fa-spinner fa-spin"></i>
-                                            <span>Saving...</span>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <i className="fa-solid fa-check"></i>
-                                            <span>Save Permissions</span>
-                                        </>
-                                    )}
+                                    {savingScope ? "Saving…" : "Save Permissions"}
                                 </button>
                             </div>
                         </form>

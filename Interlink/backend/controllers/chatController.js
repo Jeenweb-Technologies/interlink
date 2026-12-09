@@ -1,4 +1,7 @@
+const fs = require("fs");
+const path = require("path");
 const db = require("../config/db.js");
+const uploadConfig = require("../config/uploadConfig.js");
 const {
     getUserConversations,
     getConversationMessages,
@@ -17,14 +20,30 @@ const {
     deleteMessage,
     togglePinMessage,
     acknowledgeAnnouncement,
+    getAnnouncementAcks,
     reportChatMessage,
+    getChatReports,
+    moderateChatReport,
     addChannelParticipant,
     removeChannelParticipant,
+    updateParticipantRole,
+    updateChannelSettings,
+    updateConversationPreferences,
     getChannelParticipants,
-    getMyUserChatPermissions
+    getMyUserChatPermissions,
+    getAttachmentAccessInfo,
+    toggleBookmarkMessage,
+    getUserBookmarkedMessages,
+    searchChatMessages,
+    exportConversationMessages
 } = require("../models/chatModel.js");
-const { getIO } = require("../socket.js");
+const { getIO, getOnlineUserIds } = require("../socket.js");
 const { getUserAclContext, canUserAccessArticle, safeJsonParse } = require("../models/knowledgeBaseModel.js");
+
+const isGlobalAdminUser = (user) => {
+    const r = (user?.role || "").toLowerCase();
+    return r === "admin" || r === "super admin" || r === "super_admin" || r === "developer";
+};
 
 /**
  * Get all conversations for current user
@@ -107,8 +126,10 @@ const hydrateKbMessageForUser = async (ctx, msg) => {
 const getMessages = async (req, res) => {
     try {
         const { conversationId } = req.params;
+        const userId = req.user.id;
+        const companyId = req.user.company_id || 1;
         const { limit, before } = req.query;
-        const messages = await getConversationMessages(conversationId, limit, before);
+        const messages = await getConversationMessages(conversationId, userId, companyId, limit, before);
         const ctx = await getUserAclContext(req.user);
 
         const hydrated = await Promise.all(
@@ -122,7 +143,8 @@ const getMessages = async (req, res) => {
         return res.status(200).json({ success: true, messages: hydrated });
     } catch (err) {
         console.error("Get Messages Error:", err);
-        return res.status(500).json({ success: false, message: "Failed to fetch messages" });
+        const status = err.message.includes("not a member") || err.message.includes("no longer have access") ? 403 : 500;
+        return res.status(status).json({ success: false, message: err.message || "Failed to fetch messages" });
     }
 };
 
@@ -133,6 +155,7 @@ const postMessage = async (req, res) => {
     try {
         const { conversationId } = req.params;
         const senderId = req.user.id;
+        const companyId = req.user.company_id || 1;
         const {
             messageText,
             messageType = 'TEXT',
@@ -142,6 +165,8 @@ const postMessage = async (req, res) => {
             fileMime,
             parentMessageId,
             isAnnouncement,
+            announcementPriority,
+            publishAt,
             kbArticleId
         } = req.body;
 
@@ -180,15 +205,18 @@ const postMessage = async (req, res) => {
         const newMsg = await sendMessage({
             conversationId,
             senderId,
+            companyId,
             messageText: kbArticleRow && !messageText ? `Shared a Knowledge Base ${kbArticleRow.article_type === "faq" ? "FAQ" : "article"}` : messageText,
             messageType: resolvedType,
-            fileUrl: req.file ? `/uploads/${req.file.filename}` : fileUrl,
+            fileUrl: req.file ? `private://chat/${req.file.filename}` : fileUrl,
             fileName: req.file ? req.file.originalname : fileName,
             fileSize: req.file ? req.file.size : fileSize,
             fileMime: req.file ? req.file.mimetype : fileMime,
-            parentMessageId,
-            isAnnouncement: !!isAnnouncement,
+            parentMessageId: parentMessageId ? parseInt(parentMessageId, 10) : null,
+            isAnnouncement: isAnnouncement === true || isAnnouncement === "true",
             announcementTitle: req.body.announcementTitle || null,
+            announcementPriority: announcementPriority || 'COMPANY_UPDATE',
+            publishAt: publishAt || null,
             announcementExpiry: req.body.announcementExpiry || null,
             mentions: req.body.mentions ? (typeof req.body.mentions === 'string' ? JSON.parse(req.body.mentions) : req.body.mentions) : null,
             metadata
@@ -213,7 +241,6 @@ const postMessage = async (req, res) => {
             };
             responseMsg = { ...newMsg, kb_card: fullCard };
 
-            // For restricted/scoped articles, do NOT broadcast title/summary over room socket; clients verify via /api/kb/articles/:id/card
             const isPublicOrgOrCompany = ["organization", "company"].includes(kbArticleRow.visibility) && kbArticleRow.status === "published";
             socketMsg = isPublicOrgOrCompany
                 ? responseMsg
@@ -224,9 +251,10 @@ const postMessage = async (req, res) => {
                   };
         }
 
-        // Emit through socket.io if initialized
+        // Only broadcast immediately via socket if not scheduled for the future
+        const isScheduledFuture = publishAt && new Date(publishAt).getTime() > Date.now();
         const io = getIO();
-        if (io) {
+        if (io && !isScheduledFuture) {
             io.to(`conv_${conversationId}`).emit("new_message", socketMsg);
         }
 
@@ -259,7 +287,7 @@ const startDirectChat = async (req, res) => {
 };
 
 /**
- * Create group or broadcast channel
+ * Create group, department/project channel, or broadcast channel
  */
 const createChannel = async (req, res) => {
     try {
@@ -272,6 +300,8 @@ const createChannel = async (req, res) => {
             isAdminOnly,
             broadcastPriority,
             targetDepartmentId,
+            projectId,
+            historicAccessOnRemove,
             memberIds = []
         } = req.body;
 
@@ -287,6 +317,8 @@ const createChannel = async (req, res) => {
             isAdminOnly,
             broadcastPriority,
             targetDepartmentId: targetDepartmentId ? parseInt(targetDepartmentId, 10) : null,
+            projectId: projectId ? parseInt(projectId, 10) : null,
+            historicAccessOnRemove: historicAccessOnRemove || null,
             creatorId,
             memberIds
         });
@@ -349,7 +381,6 @@ const reactMessage = async (req, res) => {
 
 /**
  * Fetch available users from User Master to chat with
- * Filtered by user's Chat Scope & Department Permissions
  */
 const getAvailableUsers = async (req, res) => {
     try {
@@ -358,7 +389,6 @@ const getAvailableUsers = async (req, res) => {
         const isSuper = req.user?.role === "super_admin" || req.user?.role === "super admin" || req.user?.role === "developer";
         const isAdmin = isSuper || req.user?.role === "admin";
 
-        // Check user's communication scope
         let userScope = "DEPARTMENT_ONLY";
         let allowedDepts = [];
         let canDirectChat = true;
@@ -410,13 +440,11 @@ const getAvailableUsers = async (req, res) => {
             params.push(companyId, companyId);
         }
 
-        // Apply Scope Filtering if not Company-Wide
         if (!isAdmin && userScope === "DEPARTMENT_ONLY") {
             if (currentUserDept) {
                 query += " AND u.department_id = ?";
                 params.push(currentUserDept);
             } else {
-                // If user has no department, they can only chat with others who also have no department or none
                 query += " AND u.department_id IS NULL";
             }
         } else if (!isAdmin && userScope === "MULTI_DEPARTMENT") {
@@ -477,12 +505,13 @@ const editMessageController = async (req, res) => {
         const { messageId } = req.params;
         const { messageText } = req.body;
         const senderId = req.user.id;
+        const companyId = req.user.company_id || 1;
 
         if (!messageText || !messageText.trim()) {
             return res.status(400).json({ success: false, message: "Message text is required" });
         }
 
-        const result = await editMessage(messageId, senderId, messageText);
+        const result = await editMessage(messageId, senderId, messageText, companyId);
 
         const io = getIO();
         if (io) {
@@ -505,9 +534,10 @@ const deleteMessageController = async (req, res) => {
     try {
         const { messageId } = req.params;
         const userId = req.user.id;
-        const isGlobalAdmin = req.user.role === 'admin' || req.user.role === 'super admin';
+        const companyId = req.user.company_id || 1;
+        const isGlobalAdmin = isGlobalAdminUser(req.user);
 
-        const result = await deleteMessage(messageId, userId, isGlobalAdmin);
+        const result = await deleteMessage(messageId, userId, isGlobalAdmin, companyId);
 
         const io = getIO();
         if (io) {
@@ -546,7 +576,7 @@ const togglePinMessageController = async (req, res) => {
 };
 
 /**
- * Acknowledge announcement
+ * Acknowledge announcement & fetch acknowledgers audit list
  */
 const acknowledgeAnnouncementController = async (req, res) => {
     try {
@@ -565,8 +595,18 @@ const acknowledgeAnnouncementController = async (req, res) => {
     }
 };
 
+const getAnnouncementAcksController = async (req, res) => {
+    try {
+        const { messageId } = req.params;
+        const acknowledgements = await getAnnouncementAcks(messageId);
+        return res.status(200).json({ success: true, acknowledgements });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: "Failed to fetch acknowledgements" });
+    }
+};
+
 /**
- * Report message
+ * Report message & Moderation Queue
  */
 const reportChatMessageController = async (req, res) => {
     try {
@@ -580,8 +620,40 @@ const reportChatMessageController = async (req, res) => {
     }
 };
 
+const getChatReportsController = async (req, res) => {
+    try {
+        const companyId = req.user.company_id || 1;
+        const { status = 'ALL' } = req.query;
+        const reports = await getChatReports(companyId, status);
+        return res.status(200).json({ success: true, reports });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: "Failed to fetch reported messages" });
+    }
+};
+
+const moderateChatReportController = async (req, res) => {
+    try {
+        const { reportId } = req.params;
+        const { action, resolutionNote } = req.body;
+        const moderatorId = req.user.id;
+
+        const result = await moderateChatReport(reportId, moderatorId, action, resolutionNote);
+
+        if (result.status === 'DELETED') {
+            const io = getIO();
+            if (io) {
+                io.emit("message_deleted", { messageId: result.messageId, conversationId: result.conversationId, isDeleted: true });
+            }
+        }
+
+        return res.status(200).json({ success: true, result, message: `Report marked as ${result.status}` });
+    } catch (err) {
+        return res.status(400).json({ success: false, message: err.message });
+    }
+};
+
 /**
- * Channel participants management
+ * Channel participants, roles, settings, and preferences management
  */
 const getChannelParticipantsController = async (req, res) => {
     try {
@@ -597,7 +669,8 @@ const addChannelParticipantController = async (req, res) => {
     try {
         const { conversationId } = req.params;
         const { userId, role } = req.body;
-        const result = await addChannelParticipant(conversationId, userId, role);
+        const isGlobalAdmin = isGlobalAdminUser(req.user);
+        const result = await addChannelParticipant(conversationId, userId, role, req.user.id, isGlobalAdmin);
         return res.status(200).json({ success: true, result, message: "Member added" });
     } catch (err) {
         return res.status(400).json({ success: false, message: err.message });
@@ -607,10 +680,112 @@ const addChannelParticipantController = async (req, res) => {
 const removeChannelParticipantController = async (req, res) => {
     try {
         const { conversationId, userId } = req.params;
-        const result = await removeChannelParticipant(conversationId, userId);
+        const isGlobalAdmin = isGlobalAdminUser(req.user);
+        const result = await removeChannelParticipant(conversationId, parseInt(userId, 10), req.user.id, isGlobalAdmin);
         return res.status(200).json({ success: true, result, message: "Member removed" });
     } catch (err) {
         return res.status(400).json({ success: false, message: err.message });
+    }
+};
+
+const updateParticipantRoleController = async (req, res) => {
+    try {
+        const { conversationId, userId } = req.params;
+        const { role } = req.body;
+        const isGlobalAdmin = isGlobalAdminUser(req.user);
+        const result = await updateParticipantRole(conversationId, parseInt(userId, 10), role, req.user.id, isGlobalAdmin);
+        return res.status(200).json({ success: true, result, message: `Role updated to ${role}` });
+    } catch (err) {
+        return res.status(400).json({ success: false, message: err.message });
+    }
+};
+
+const updateChannelSettingsController = async (req, res) => {
+    try {
+        const { conversationId } = req.params;
+        const isGlobalAdmin = isGlobalAdminUser(req.user);
+        const channel = await updateChannelSettings(conversationId, req.user.id, isGlobalAdmin, req.body);
+
+        const io = getIO();
+        if (io) {
+            io.to(`conv_${conversationId}`).emit("channel_settings_updated", channel);
+        }
+
+        return res.status(200).json({ success: true, channel, message: "Channel settings updated" });
+    } catch (err) {
+        return res.status(400).json({ success: false, message: err.message });
+    }
+};
+
+const updateConversationPreferencesController = async (req, res) => {
+    try {
+        const { conversationId } = req.params;
+        const userId = req.user.id;
+        const result = await updateConversationPreferences(conversationId, userId, req.body);
+        return res.status(200).json({ success: true, result });
+    } catch (err) {
+        return res.status(400).json({ success: false, message: err.message });
+    }
+};
+
+/**
+ * Permission-enforced attachment preview / download endpoint
+ */
+const getAttachmentFileController = async (req, res) => {
+    try {
+        const { messageId } = req.params;
+        const { mode = "preview" } = req.query;
+        const userId = req.user.id;
+        const companyId = req.user.company_id || 1;
+
+        const info = await getAttachmentAccessInfo(parseInt(messageId, 10), userId, companyId);
+
+        if (mode === "download" && !info.can_download_files) {
+            return res.status(403).json({ success: false, message: "File download is restricted by workspace policy." });
+        }
+
+        const fileNameOnDisk = path.basename(info.file_url);
+        const candidatePaths = [
+            path.join(uploadConfig.privateChatDir, fileNameOnDisk),
+            path.join(uploadConfig.uploadDir, fileNameOnDisk)
+        ];
+        const fullPath = candidatePaths.find((p) => fs.existsSync(p));
+        if (!fullPath) {
+            return res.status(404).json({ success: false, message: "Attachment file not found on server." });
+        }
+
+        res.setHeader("Cache-Control", "no-store, private");
+        if (info.file_mime) {
+            res.setHeader("Content-Type", info.file_mime);
+        }
+
+        const safeName = (info.file_name || fileNameOnDisk).replace(/["\r\n]/g, "");
+        if (mode === "download") {
+            res.setHeader("Content-Disposition", `attachment; filename="${safeName}"`);
+        } else {
+            res.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
+        }
+
+        return res.sendFile(fullPath);
+    } catch (err) {
+        const status = err.message.includes("Access denied") ? 403 : 404;
+        return res.status(status).json({ success: false, message: err.message || "Unable to access attachment" });
+    }
+};
+
+/**
+ * Online Presence List (respects tenant presence_enabled setting)
+ */
+const getOnlineUsersController = async (req, res) => {
+    try {
+        const companyId = req.user.company_id || 1;
+        const settings = await getChatSettings(companyId);
+        if (!settings.presence_enabled) {
+            return res.status(200).json({ success: true, presenceEnabled: false, userIds: [] });
+        }
+        return res.status(200).json({ success: true, presenceEnabled: true, userIds: getOnlineUserIds() });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: "Failed to fetch online presence" });
     }
 };
 
@@ -636,6 +811,7 @@ const updateSettings = async (req, res) => {
         const updated = await updateChatSettings(companyId, req.body);
         return res.status(200).json({ success: true, settings: updated, message: "Chat settings updated successfully" });
     } catch (err) {
+        console.error("Update Chat Settings Error:", err);
         return res.status(500).json({ success: false, message: "Failed to update chat settings" });
     }
 };
@@ -678,6 +854,100 @@ const getMyChatPermissionsController = async (req, res) => {
     }
 };
 
+/**
+ * Toggle personal bookmark on a chat message
+ */
+const toggleBookmarkController = async (req, res) => {
+    try {
+        const messageId = parseInt(req.params.messageId, 10);
+        const userId = req.user.id;
+        const companyId = req.user.company_id || 1;
+        const result = await toggleBookmarkMessage(messageId, userId, companyId);
+        return res.status(200).json({ success: true, ...result });
+    } catch (err) {
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message });
+    }
+};
+
+/**
+ * Get current user's bookmarked messages
+ */
+const getBookmarksController = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const companyId = req.user.company_id || 1;
+        const limit = req.query.limit ? parseInt(req.query.limit, 10) : 100;
+        const bookmarks = await getUserBookmarkedMessages(userId, companyId, limit);
+        return res.status(200).json({ success: true, bookmarks });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: "Failed to fetch bookmarked messages" });
+    }
+};
+
+/**
+ * Search chat messages across authorized conversations
+ */
+const searchChatMessagesController = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const companyId = req.user.company_id || 1;
+        const q = (req.query.q || req.query.query || "").trim();
+        const limit = req.query.limit ? parseInt(req.query.limit, 10) : 30;
+        const messages = await searchChatMessages(userId, companyId, q, limit);
+        return res.status(200).json({ success: true, query: q, messages });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: "Failed to search chat messages" });
+    }
+};
+
+const escapeCsvField = (val) => {
+    const str = val === null || val === undefined ? "" : String(val);
+    if (/[",\r\n]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+};
+
+/**
+ * Export conversation history as CSV or JSON (enforces allow_chat_export policy)
+ */
+const exportChatMessagesController = async (req, res) => {
+    try {
+        const conversationId = parseInt(req.params.conversationId, 10);
+        const userId = req.user.id;
+        const companyId = req.user.company_id || 1;
+        const format = String(req.query.format || "json").toLowerCase();
+
+        const data = await exportConversationMessages(conversationId, userId, companyId);
+
+        if (format === "csv") {
+            const headers = ["Message ID", "Timestamp", "Sender", "Username", "Type", "Message", "Attachment Name", "Pinned", "Announcement"];
+            const rows = data.messages.map((m) => [
+                m.id,
+                m.created_at ? new Date(m.created_at).toISOString() : "",
+                m.sender_name || "",
+                m.sender_username || "",
+                m.message_type || "TEXT",
+                m.message_text || "",
+                m.file_name || "",
+                m.is_pinned ? "YES" : "NO",
+                m.is_announcement ? "YES" : "NO"
+            ].map(escapeCsvField).join(","));
+            const csvBody = [headers.join(","), ...rows].join("\r\n");
+
+            res.setHeader("Content-Type", "text/csv; charset=utf-8");
+            res.setHeader("Content-Disposition", `attachment; filename="chat-export-${conversationId}.csv"`);
+            return res.status(200).send(csvBody);
+        }
+
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="chat-export-${conversationId}.json"`);
+        return res.status(200).json({ success: true, ...data });
+    } catch (err) {
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message });
+    }
+};
+
 module.exports = {
     getConversations,
     getMessages,
@@ -697,9 +967,21 @@ module.exports = {
     deleteMessageController,
     togglePinMessageController,
     acknowledgeAnnouncementController,
+    getAnnouncementAcksController,
     reportChatMessageController,
+    getChatReportsController,
+    moderateChatReportController,
     getChannelParticipantsController,
     addChannelParticipantController,
     removeChannelParticipantController,
-    getMyChatPermissionsController
+    updateParticipantRoleController,
+    updateChannelSettingsController,
+    updateConversationPreferencesController,
+    getAttachmentFileController,
+    getOnlineUsersController,
+    getMyChatPermissionsController,
+    toggleBookmarkController,
+    getBookmarksController,
+    searchChatMessagesController,
+    exportChatMessagesController
 };

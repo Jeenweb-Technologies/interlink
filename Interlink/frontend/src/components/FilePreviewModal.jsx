@@ -1,12 +1,21 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import * as XLSX from "xlsx";
 import mammoth from "mammoth";
+import { fetchProtectedAttachmentBlobUrl } from "../api/chatApi";
+import DiagonalWatermarkOverlay from "./chat/DiagonalWatermarkOverlay";
 
-export default function FilePreviewModal({ file, canDownload = true, onClose }) {
+export default function FilePreviewModal({
+    file,
+    canDownload = true,
+    watermarkEnabled = true,
+    watermarkProps = null,
+    onClose
+}) {
     if (!file) return null;
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const [resolvedUrl, setResolvedUrl] = useState("");
     const [textContent, setTextContent] = useState("");
     const [docxHtml, setDocxHtml] = useState("");
     const [sheetsData, setSheetsData] = useState([]); // [{ name: "Sheet1", rows: [[]] }]
@@ -14,7 +23,18 @@ export default function FilePreviewModal({ file, canDownload = true, onClose }) 
     const [filterQuery, setFilterQuery] = useState("");
 
     const fileName = file.name || "Attachment";
-    const fileUrl = file.url;
+    const fileUrl = useMemo(() => {
+        const raw = file.url || "";
+        if (!raw) return "";
+        if (
+            typeof window !== "undefined" &&
+            (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") &&
+            /^https?:\/\/interlink\.jeenhost\.in\/uploads\//i.test(raw)
+        ) {
+            return raw.replace(/^https?:\/\/interlink\.jeenhost\.in\/uploads\//i, "http://localhost:5000/uploads/");
+        }
+        return raw;
+    }, [file.url]);
     const fileExt = useMemo(() => {
         const parts = fileName.split(".");
         return parts.length > 1 ? parts.pop().toLowerCase() : "";
@@ -79,31 +99,40 @@ export default function FilePreviewModal({ file, canDownload = true, onClose }) 
         }
     };
 
-    // Load and parse file content based on type
+    // Load and parse file content securely (via permission-checked attachment endpoint when messageId exists)
     useEffect(() => {
         let isMounted = true;
+        let createdBlobUrl = null;
         setLoading(true);
         setError(null);
+        setResolvedUrl("");
         setTextContent("");
         setDocxHtml("");
         setSheetsData([]);
         setActiveSheetIndex(0);
         setFilterQuery("");
 
-        if (!fileUrl) {
-            setLoading(false);
-            return;
-        }
-
-        // Images, PDFs, Audio, Video don't require pre-fetch decoding
-        if (isImage || isPdf || isVideo || isAudio || isOtherOffice) {
-            setLoading(false);
-            return;
-        }
-
-        const fetchAndParse = async () => {
+        const loadAndParse = async () => {
             try {
-                const response = await fetch(fileUrl);
+                let targetUrl = file.url;
+                if (file.messageId) {
+                    createdBlobUrl = await fetchProtectedAttachmentBlobUrl(file.messageId, "preview");
+                    targetUrl = createdBlobUrl;
+                    if (isMounted) setResolvedUrl(createdBlobUrl);
+                }
+
+                if (!targetUrl) {
+                    if (isMounted) setLoading(false);
+                    return;
+                }
+
+                // Images, PDFs, Audio, Video render directly from resolved blob/URL
+                if (isImage || isPdf || isVideo || isAudio || isOtherOffice) {
+                    if (isMounted) setLoading(false);
+                    return;
+                }
+
+                const response = await fetch(targetUrl);
                 if (!response.ok) throw new Error(`HTTP ${response.status}: Failed to fetch file`);
 
                 if (isExcel) {
@@ -140,7 +169,6 @@ export default function FilePreviewModal({ file, canDownload = true, onClose }) 
                         setLoading(false);
                     }
                 } else {
-                    // Fallback to text attempt
                     const text = await response.text();
                     if (isMounted) {
                         setTextContent(text);
@@ -150,27 +178,31 @@ export default function FilePreviewModal({ file, canDownload = true, onClose }) 
             } catch (err) {
                 console.error("In-app file viewer error:", err);
                 if (isMounted) {
-                    setError(err.message || "Failed to parse document content for preview.");
+                    setError(err?.response?.data?.message || err.message || "Failed to parse document content for preview.");
                     setLoading(false);
                 }
             }
         };
 
-        fetchAndParse();
+        loadAndParse();
 
         return () => {
             isMounted = false;
+            if (createdBlobUrl) URL.revokeObjectURL(createdBlobUrl);
         };
-    }, [fileUrl, fileExt, isImage, isPdf, isExcel, isDocx, isTextOrCode, isVideo, isAudio, isOtherOffice]);
+    }, [file.messageId, file.url, fileExt, isImage, isPdf, isExcel, isDocx, isTextOrCode, isVideo, isAudio, isOtherOffice]);
 
-    // Keyboard shortcut to close (ESC)
+    // Keyboard shortcut to close (ESC) + disable Ctrl+P/Ctrl+S/Ctrl+C when downloads restricted
     useEffect(() => {
         const handleKeyDown = (e) => {
             if (e.key === "Escape") onClose();
+            if (!canDownload && (e.ctrlKey || e.metaKey) && ["p", "s", "c"].includes(e.key.toLowerCase())) {
+                e.preventDefault();
+            }
         };
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [onClose]);
+    }, [onClose, canDownload]);
 
     // Filtered rows for Excel spreadsheet view
     const currentSheet = sheetsData[activeSheetIndex] || null;
@@ -324,13 +356,26 @@ export default function FilePreviewModal({ file, canDownload = true, onClose }) 
                     </div>
                 )}
 
-                {/* Main Content Body */}
+                {/* Main Content Body with Watermark */}
                 <div
-                    className={`flex-1 overflow-auto bg-slate-100/70 p-4 sm:p-6 flex flex-col ${
+                    className={`relative flex-1 overflow-auto bg-slate-100/70 p-4 sm:p-6 flex flex-col ${
                         !canDownload ? "select-none" : ""
                     }`}
                     onContextMenu={canDownload ? undefined : (e) => e.preventDefault()}
+                    onCopy={canDownload ? undefined : (e) => e.preventDefault()}
                 >
+                    {watermarkEnabled && (
+                        <DiagonalWatermarkOverlay
+                            enabled={watermarkEnabled}
+                            userName={watermarkProps?.userName}
+                            userHandle={watermarkProps?.userHandle}
+                            userId={watermarkProps?.userId}
+                            userEmail={watermarkProps?.userEmail}
+                            deviceId={watermarkProps?.deviceId}
+                            companyName={watermarkProps?.companyName}
+                            contextRef={fileName}
+                        />
+                    )}
                     {loading ? (
                         <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400 m-auto">
                             <i className="fa-solid fa-spinner fa-spin text-2xl text-[#2878C7]"></i>
@@ -363,9 +408,9 @@ export default function FilePreviewModal({ file, canDownload = true, onClose }) 
                         </div>
                     ) : isPdf ? (
                         <iframe
-                            src={fileUrl}
+                            src={canDownload ? fileUrl : `${fileUrl}#toolbar=0&navpanes=0&scrollbar=1`}
                             title={fileName}
-                            className="w-full h-full min-h-[500px] rounded-xl border border-slate-200 bg-white shadow-xs"
+                            className="w-full h-full min-h-[500px] rounded-xl border border-slate-200 bg-white shadow-xs relative z-[2]"
                         />
                     ) : isExcel ? (
                         <div className="w-full h-full overflow-auto bg-white rounded-xl border border-slate-200 shadow-xs">
@@ -503,6 +548,19 @@ export default function FilePreviewModal({ file, canDownload = true, onClose }) 
                             )}
                         </div>
                     )}
+                </div>
+
+                {/* Honest Security Notice Bar */}
+                <div className="px-4 py-2 bg-slate-50 border-t border-slate-200 text-[10px] text-slate-400 flex items-center justify-between gap-2 shrink-0">
+                    <span className="flex items-center gap-1.5">
+                        <i className="fa-solid fa-shield-halved text-[#2878C7]"></i>
+                        <span>
+                            {canDownload
+                                ? "Document rendered via authenticated session with dynamic watermark."
+                                : "Controlled preview active (downloads, print & clipboard disabled by policy). Web browsers cannot guarantee 100% prevention of screenshots or external cameras."}
+                        </span>
+                    </span>
+                    <span className="font-mono hidden sm:inline">{watermarkProps?.deviceId ? `DEV:${String(watermarkProps.deviceId).slice(0, 12)}` : ""}</span>
                 </div>
             </div>
         </div>

@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 const path = require("path");
 const multer = require("multer");
-const { verifyToken, verifyAdmin } = require("../middleware/authMiddleware.js");
+const { verifyToken, verifyPermission } = require("../middleware/authMiddleware.js");
 const uploadConfig = require("../config/uploadConfig.js");
 const {
     getConversations,
@@ -23,17 +23,29 @@ const {
     deleteMessageController,
     togglePinMessageController,
     acknowledgeAnnouncementController,
+    getAnnouncementAcksController,
     reportChatMessageController,
+    getChatReportsController,
+    moderateChatReportController,
     getChannelParticipantsController,
     addChannelParticipantController,
     removeChannelParticipantController,
-    getMyChatPermissionsController
+    updateParticipantRoleController,
+    updateChannelSettingsController,
+    updateConversationPreferencesController,
+    getAttachmentFileController,
+    getOnlineUsersController,
+    getMyChatPermissionsController,
+    toggleBookmarkController,
+    getBookmarksController,
+    searchChatMessagesController,
+    exportChatMessagesController
 } = require("../controllers/chatController.js");
 
-// Configure Multer for chat file attachments
+// Configure Multer for private chat file attachments (served exclusively via permission-checked route)
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
-        cb(null, uploadConfig.uploadDir);
+        cb(null, uploadConfig.privateChatDir);
     },
     filename: (req, file, cb) => {
         const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
@@ -42,7 +54,7 @@ const storage = multer.diskStorage({
 });
 const upload = multer({
     storage,
-    limits: { fileSize: 50 * 1024 * 1024 } // 50MB max
+    limits: { fileSize: 100 * 1024 * 1024 } // Global max limit validated per company policy in sendMessage
 });
 
 // All chat routes require token
@@ -52,8 +64,14 @@ router.use(verifyToken);
 router.get("/conversations", getConversations);
 router.post("/direct", startDirectChat);
 router.post("/channels", createChannel);
+router.put("/conversations/:conversationId/settings", updateChannelSettingsController);
+router.post("/conversations/:conversationId/preferences", updateConversationPreferencesController);
 
-// Message handling
+// Message handling & Bookmarks / Search / Export
+router.get("/search", searchChatMessagesController);
+router.get("/bookmarks", getBookmarksController);
+router.post("/messages/:messageId/bookmark", toggleBookmarkController);
+router.get("/conversations/:conversationId/export", exportChatMessagesController);
 router.get("/conversations/:conversationId/messages", getMessages);
 router.post("/conversations/:conversationId/messages", upload.single("file"), postMessage);
 router.post("/conversations/:conversationId/read", markRead);
@@ -62,25 +80,33 @@ router.put("/messages/:messageId", editMessageController);
 router.delete("/messages/:messageId", deleteMessageController);
 router.post("/messages/:messageId/pin", togglePinMessageController);
 router.post("/messages/:messageId/acknowledge", acknowledgeAnnouncementController);
+router.get("/messages/:messageId/acknowledgements", getAnnouncementAcksController);
 router.post("/messages/:messageId/report", reportChatMessageController);
+
+// Secure permission-checked attachment streaming
+router.get("/attachments/:messageId", getAttachmentFileController);
 
 // Channel participants management
 router.get("/conversations/:conversationId/participants", getChannelParticipantsController);
 router.post("/conversations/:conversationId/participants", addChannelParticipantController);
+router.put("/conversations/:conversationId/participants/:userId/role", updateParticipantRoleController);
 router.delete("/conversations/:conversationId/participants/:userId", removeChannelParticipantController);
 
-// User Master Directory & My Effective Permissions for Chat
+// User Master Directory, Online Presence & My Effective Permissions for Chat
 router.get("/users", getAvailableUsers);
+router.get("/online-users", getOnlineUsersController);
 router.get("/my-permissions", getMyChatPermissionsController);
 
-// Chat Settings Master (Company Governance)
-router.get("/settings", getSettings);
-router.put("/settings", updateSettings);
-router.get("/permissions", getUserTypePermissions);
-router.put("/permissions/:userTypeId", saveUserTypePermission);
+// Chat Settings Master (Company Governance & Moderation - Protected by chat_settings_master permission)
+router.get("/settings", verifyPermission("chat_settings_master", "read"), getSettings);
+router.put("/settings", verifyPermission("chat_settings_master", "update"), updateSettings);
+router.get("/permissions", verifyPermission("chat_settings_master", "read"), getUserTypePermissions);
+router.put("/permissions/:userTypeId", verifyPermission("chat_settings_master", "update"), saveUserTypePermission);
+router.get("/reports", verifyPermission("chat_settings_master", "read"), getChatReportsController);
+router.put("/reports/:reportId", verifyPermission("chat_settings_master", "update"), moderateChatReportController);
 
 // User Chat Scope & Department Cross-Communication Permissions
-router.get("/user-permissions", getAllUserPermissionsController);
-router.put("/user-permissions/:userId", saveUserPermissionController);
+router.get("/user-permissions", verifyPermission("chat_settings_master", "read"), getAllUserPermissionsController);
+router.put("/user-permissions/:userId", verifyPermission("chat_settings_master", "update"), saveUserPermissionController);
 
 module.exports = router;

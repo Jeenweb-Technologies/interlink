@@ -1,0 +1,220 @@
+import { useEffect, useState, useCallback, useMemo } from "react";
+import DataTable from "../../components/DataTable";
+import {
+    getPerformanceReportsSummary,
+    getPerformanceMeta,
+    listReviewCycles
+} from "../../api/performanceApi";
+import PerformanceSubNav from "../../components/performance/PerformanceSubNav";
+import StateContainer from "../../components/performance/StateContainer";
+import GoalProgressSlider from "../../components/performance/GoalProgressSlider";
+import { REVIEW_STATUS_LABELS, formatLabel } from "../../components/performance/perfLabels";
+
+export default function PerformanceReportsPage() {
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [permissionDenied, setPermissionDenied] = useState(false);
+
+    const [report, setReport] = useState(null);
+    const [meta, setMeta] = useState(null);
+    const [cycles, setCycles] = useState([]);
+    const [filters, setFilters] = useState({
+        employeeId: "",
+        managerId: "",
+        departmentId: "",
+        cycleId: ""
+    });
+
+    const loadAll = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        setPermissionDenied(false);
+        try {
+            const cleanFilters = Object.fromEntries(
+                Object.entries(filters).filter(([, v]) => v !== "")
+            );
+            const [repRes, metaRes, cycRes] = await Promise.all([
+                getPerformanceReportsSummary(cleanFilters),
+                getPerformanceMeta(),
+                listReviewCycles()
+            ]);
+            if (repRes.data?.success) setReport(repRes.data.data);
+            if (metaRes.data?.success) setMeta(metaRes.data.data);
+            if (cycRes.data?.success) setCycles(cycRes.data.data || []);
+        } catch (err) {
+            if (err.response?.status === 403) setPermissionDenied(true);
+            else setError(err.response?.data?.message || "Failed to load performance reports.");
+        } finally {
+            setLoading(false);
+        }
+    }, [filters]);
+
+    useEffect(() => {
+        const timer = setTimeout(() => { loadAll(); }, 0);
+        return () => clearTimeout(timer);
+    }, [loadAll]);
+
+    const s = report?.summary || {};
+    const hasFilter = Object.values(filters).some(Boolean);
+
+    const employeeColumns = useMemo(() => [
+        { key: "employee_name", label: "Employee", render: (r) => <span className="font-semibold text-[#17212F]">{r.employee_name}</span> },
+        { key: "department_name", label: "Department", render: (r) => r.department_name || "—" },
+        { key: "manager_name", label: "Manager", render: (r) => r.manager_name || "—" },
+        { key: "cycle_name", label: "Cycle" },
+        { key: "status", label: "Review Status", render: (r) => formatLabel(REVIEW_STATUS_LABELS, r.status) },
+        { key: "calculated_score", label: "Final Score", render: (r) => <span className="font-bold text-[#2878C7]">{r.calculated_score ?? "—"}</span> },
+        { key: "avg_goal_progress", label: "Goal Progress", render: (r) => <span className="font-semibold">{r.avg_goal_progress ?? 0}%</span> }
+    ], []);
+
+    return (
+        <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
+            <div className="max-w-7xl mx-auto">
+                <PerformanceSubNav screenId="PERF-04" />
+
+                <div className="mb-5">
+                    <h1 className="text-xl font-bold text-[#17212F]">Performance Reports</h1>
+                    <p className="text-xs text-[#5B6573] mt-0.5">
+                        Slice appraisal completion, goal attainment, and competency gaps by employee, team, department, and cycle.
+                    </p>
+                </div>
+
+                {/* Filter Bar */}
+                <div className="bg-white border border-[#E2E8F0] rounded-xl p-3 mb-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <select
+                        value={filters.cycleId}
+                        onChange={(e) => setFilters({ ...filters, cycleId: e.target.value })}
+                        className="px-3 py-2 border border-[#E2E8F0] rounded-lg text-xs bg-white"
+                    >
+                        <option value="">All Review Cycles</option>
+                        {cycles.map((c) => (
+                            <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                    </select>
+                    <select
+                        value={filters.departmentId}
+                        onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}
+                        className="px-3 py-2 border border-[#E2E8F0] rounded-lg text-xs bg-white"
+                    >
+                        <option value="">All Departments</option>
+                        {(meta?.departments || []).map((d) => (
+                            <option key={d.id} value={d.id}>{d.department_name}</option>
+                        ))}
+                    </select>
+                    <select
+                        value={filters.managerId}
+                        onChange={(e) => setFilters({ ...filters, managerId: e.target.value })}
+                        className="px-3 py-2 border border-[#E2E8F0] rounded-lg text-xs bg-white"
+                    >
+                        <option value="">All Teams (Managers)</option>
+                        {(meta?.users || []).map((u) => (
+                            <option key={u.id} value={u.id}>{u.name}</option>
+                        ))}
+                    </select>
+                    <select
+                        value={filters.employeeId}
+                        onChange={(e) => setFilters({ ...filters, employeeId: e.target.value })}
+                        className="px-3 py-2 border border-[#E2E8F0] rounded-lg text-xs bg-white"
+                    >
+                        <option value="">All Employees</option>
+                        {(meta?.users || []).map((u) => (
+                            <option key={u.id} value={u.id}>{u.name}</option>
+                        ))}
+                    </select>
+                </div>
+
+                <StateContainer
+                    loading={loading}
+                    error={error}
+                    permissionDenied={permissionDenied}
+                    isEmpty={!hasFilter && (report?.employees?.length || 0) === 0 && (s.total_goals || 0) === 0}
+                    isNoSearchResults={hasFilter && (report?.employees?.length || 0) === 0}
+                    onRetry={loadAll}
+                    onClearSearch={() => setFilters({ employeeId: "", managerId: "", departmentId: "", cycleId: "" })}
+                    emptyTitle="No Performance Report Data Yet"
+                    emptyDescription="Launch a review cycle or create employee goals to generate organization analytics."
+                >
+                    {/* Summary KPI Cards */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                        <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
+                            <div className="text-xs font-semibold text-[#5B6573]">Total Reviews</div>
+                            <div className="text-2xl font-bold text-[#17212F] mt-1">{s.total_reviews ?? 0}</div>
+                            <div className="text-[11px] text-emerald-600 font-semibold mt-1">
+                                {s.released_reviews ?? 0} Released
+                            </div>
+                        </div>
+                        <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
+                            <div className="text-xs font-semibold text-[#5B6573]">Avg Review Score</div>
+                            <div className="text-2xl font-bold text-[#2878C7] mt-1">
+                                {s.avg_review_score ?? "—"} <span className="text-xs text-[#5B6573]">/ 5.0</span>
+                            </div>
+                        </div>
+                        <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
+                            <div className="text-xs font-semibold text-[#5B6573]">Avg Goal Attainment</div>
+                            <div className="text-2xl font-bold text-[#17212F] mt-1">{s.avg_goal_progress ?? 0}%</div>
+                            <div className="text-[11px] text-[#5B6573] mt-1">{s.total_goals ?? 0} Active Goals</div>
+                        </div>
+                        <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
+                            <div className="text-xs font-semibold text-[#5B6573]">Goals Needing Attention</div>
+                            <div className="text-2xl font-bold text-amber-600 mt-1">{s.at_risk_goals ?? 0}</div>
+                            <div className="text-[11px] text-[#5B6573] mt-1">Marked At Risk or Behind</div>
+                        </div>
+                    </div>
+
+                    {/* Department & Competency Breakdown */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                        <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
+                            <h2 className="text-sm font-bold text-[#17212F]">Department Comparison</h2>
+                            {(report?.departments || []).length === 0 ? (
+                                <p className="text-xs text-[#5B6573]">No department records found.</p>
+                            ) : (
+                                report.departments.map((d) => (
+                                    <div key={d.department_name} className="p-3 rounded-lg bg-[#F6F8FB] border border-[#E2E8F0] space-y-2">
+                                        <div className="flex justify-between text-xs font-bold text-[#17212F]">
+                                            <span>{d.department_name}</span>
+                                            <span className="text-[#2878C7]">
+                                                Avg Score: {d.avg_score ?? "—"} · {d.review_count} Review(s)
+                                            </span>
+                                        </div>
+                                        <GoalProgressSlider value={d.avg_goal_progress} label="Avg Goal Attainment" />
+                                    </div>
+                                ))
+                            )}
+                        </div>
+
+                        <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
+                            <h2 className="text-sm font-bold text-[#17212F]">Skill Gap Overview</h2>
+                            {(report?.competencyGaps || []).length === 0 ? (
+                                <p className="text-xs text-[#5B6573]">No skills assessment data recorded yet.</p>
+                            ) : (
+                                report.competencyGaps.map((cg) => (
+                                    <div key={cg.competency_name} className="p-3 rounded-lg border border-[#E2E8F0] flex items-center justify-between text-xs">
+                                        <div>
+                                            <div className="font-bold text-[#17212F]">{cg.competency_name}</div>
+                                            <div className="text-[#5B6573]">{cg.category} · {cg.sample_count} profile(s)</div>
+                                        </div>
+                                        <div className="text-right">
+                                            <div className="font-bold text-[#17212F]">{cg.avg_current} / {cg.avg_target}</div>
+                                            <div className={`text-[11px] font-semibold ${cg.gap > 0 ? "text-amber-600" : "text-emerald-600"}`}>
+                                                {cg.gap > 0 ? `Gap: -${cg.gap}` : "On Target"}
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Employee Drilldown Table */}
+                    <DataTable
+                        title="Employee Appraisal & Goal Drilldown"
+                        tableId="performance_reports_employees"
+                        columns={employeeColumns}
+                        data={report?.employees || []}
+                        searchPlaceholder="Search employees..."
+                    />
+                </StateContainer>
+            </div>
+        </div>
+    );
+}

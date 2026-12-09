@@ -48,6 +48,24 @@ apiClient.interceptors.request.use(async (config) => {
     return Promise.reject(error);
 });
 
+let lastModuleSyncAt = 0;
+apiClient.interceptors.response.use(
+    (response) => response,
+    (error) => {
+        if (
+            error?.response?.status === 403 &&
+            error?.response?.data?.code === "MODULE_NOT_ENABLED"
+        ) {
+            const now = Date.now();
+            if (now - lastModuleSyncAt > 3000) {
+                lastModuleSyncAt = now;
+                window.dispatchEvent(new Event("auth-change"));
+            }
+        }
+        return Promise.reject(error);
+    }
+);
+
 export const loginUser = async (data) => {
     return apiClient.post("/auth/login", data);
 };

@@ -69,11 +69,21 @@ export default function TicketSettingsPage() {
     }, [loadMeta]);
 
     // ─── Queue Handlers ───
+    const isAutoAssignStrategy = (strategy) => strategy === "round_robin" || strategy === "least_loaded";
+
+    const getAvailableAgentCount = (members = []) =>
+        (members || []).filter(
+            (m) => m.is_available !== false && m.is_available !== 0 && m.active !== 0
+        ).length;
+
     const handleSaveQueue = async (e) => {
         e.preventDefault();
         try {
-            await saveTicketQueue(queueForm, queueForm.id || null);
+            const res = await saveTicketQueue(queueForm, queueForm.id || null);
             toast.success("Queue saved");
+            if (res.data?.warning) {
+                toast(res.data.warning, { icon: "⚠️", duration: 6000 });
+            }
             setQueueForm(null);
             loadMeta();
         } catch (err) {
@@ -210,9 +220,18 @@ export default function TicketSettingsPage() {
                     </div>
 
                     {/* TAB 1: QUEUES */}
-                    {activeTab === "queues" && (
+                    {activeTab === "queues" && (() => {
+                        const queuesMissingAgents = metadata.queues.filter(
+                            (q) =>
+                                q.is_active !== 0 &&
+                                q.is_active !== false &&
+                                isAutoAssignStrategy(q.assignment_strategy) &&
+                                getAvailableAgentCount(q.members) === 0
+                        );
+
+                        return (
                         <div className="p-5 space-y-4">
-                            <div className="flex items-center justify-between">
+                            <div className="flex items-center justify-between gap-3 flex-wrap">
                                 <p className="text-xs text-[#5B6573]">
                                     Queues group support agents and distribute incoming tickets via Round Robin, Least Loaded, or Manual triage.
                                 </p>
@@ -237,30 +256,67 @@ export default function TicketSettingsPage() {
                                 </button>
                             </div>
 
+                            {queuesMissingAgents.length > 0 && (
+                                <div className="p-3.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 flex items-start gap-3">
+                                    <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0" />
+                                    <div className="text-xs space-y-1">
+                                        <p className="font-bold">
+                                            Auto-assign is enabled on {queuesMissingAgents.length} queue{queuesMissingAgents.length === 1 ? "" : "s"} with 0 available agents
+                                        </p>
+                                        <p className="text-amber-800">
+                                            Round Robin and Least Loaded cannot assign incoming tickets without queue agents ({queuesMissingAgents.map((q) => q.name).join(", ")}). Add at least one agent to each queue or switch its strategy to Manual Triage.
+                                        </p>
+                                    </div>
+                                </div>
+                            )}
+
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                {metadata.queues.map((q) => (
-                                    <div key={q.id} className="p-4 rounded-xl border border-[#E2E8F0] bg-[#F6F8FB]/50 space-y-2">
+                                {metadata.queues.map((q) => {
+                                    const totalAgents = q.members?.length || 0;
+                                    const availableAgents = getAvailableAgentCount(q.members);
+                                    const needsAgentsWarning =
+                                        q.is_active !== 0 &&
+                                        q.is_active !== false &&
+                                        isAutoAssignStrategy(q.assignment_strategy) &&
+                                        availableAgents === 0;
+
+                                    const openEditQueue = () =>
+                                        setQueueForm({
+                                            ...q,
+                                            department_id: q.department_id || "",
+                                            default_assignee_id: q.default_assignee_id || "",
+                                            escalation_user_id: q.escalation_user_id || "",
+                                            members: q.members || []
+                                        });
+
+                                    return (
+                                    <div
+                                        key={q.id}
+                                        className={`p-4 rounded-xl border space-y-2 ${
+                                            needsAgentsWarning
+                                                ? "border-amber-300 bg-amber-50/40"
+                                                : "border-[#E2E8F0] bg-[#F6F8FB]/50"
+                                        }`}
+                                    >
                                         <div className="flex items-start justify-between gap-2">
                                             <div>
-                                                <div className="flex items-center gap-2">
+                                                <div className="flex items-center gap-2 flex-wrap">
                                                     <h3 className="text-sm font-bold text-[#17212F]">{q.name}</h3>
                                                     {q.is_default ? (
                                                         <span className="px-2 py-0.5 rounded bg-blue-100 text-[#2878C7] text-[10px] font-bold">Default</span>
                                                     ) : null}
+                                                    {needsAgentsWarning && (
+                                                        <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
+                                                            <i className="fa-solid fa-triangle-exclamation text-[9px]" />
+                                                            No Agents
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 <p className="text-xs text-[#5B6573] mt-0.5">{q.description || "No description"}</p>
                                             </div>
                                             <div className="flex items-center gap-1.5">
                                                 <button
-                                                    onClick={() =>
-                                                        setQueueForm({
-                                                            ...q,
-                                                            department_id: q.department_id || "",
-                                                            default_assignee_id: q.default_assignee_id || "",
-                                                            escalation_user_id: q.escalation_user_id || "",
-                                                            members: q.members || []
-                                                        })
-                                                    }
+                                                    onClick={openEditQueue}
                                                     className="px-2.5 py-1 rounded border border-[#E2E8F0] bg-white text-xs font-semibold cursor-pointer"
                                                 >
                                                     Edit
@@ -281,14 +337,39 @@ export default function TicketSettingsPage() {
 
                                         <div className="flex flex-wrap gap-2 text-[11px] text-[#5B6573] pt-1">
                                             <span>Strategy: <strong className="text-[#17212F] capitalize">{q.assignment_strategy.replace("_", " ")}</strong></span>
-                                            <span>• Agents: <strong className="text-[#17212F]">{q.members?.length || 0}</strong></span>
+                                            <span>
+                                                • Agents:{" "}
+                                                <strong className={needsAgentsWarning ? "text-amber-700" : "text-[#17212F]"}>
+                                                    {totalAgents}
+                                                </strong>
+                                                {totalAgents > 0 && availableAgents < totalAgents && (
+                                                    <span className="text-amber-700 ml-1">({availableAgents} available)</span>
+                                                )}
+                                            </span>
                                             {q.department_name && <span>• Dept: <strong>{q.department_name}</strong></span>}
                                         </div>
+
+                                        {needsAgentsWarning && (
+                                            <div className="pt-1.5 flex items-center justify-between gap-2 border-t border-amber-200/80 text-[11px] text-amber-800">
+                                                <span>
+                                                    Auto-assign ({q.assignment_strategy === "round_robin" ? "Round Robin" : "Least Loaded"}) won&apos;t assign tickets until an agent is added.
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={openEditQueue}
+                                                    className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0 cursor-pointer"
+                                                >
+                                                    Add Agents
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         </div>
-                    )}
+                        );
+                    })()}
 
                     {/* TAB 2: ASSIGNMENT RULES */}
                     {activeTab === "rules" && (
@@ -581,7 +662,20 @@ export default function TicketSettingsPage() {
                             </div>
                         </div>
                         <div>
-                            <label className="block text-[11px] font-bold text-[#5B6573] mb-1">Queue Agents &amp; Leads</label>
+                            <div className="flex items-center justify-between mb-1">
+                                <label className="block text-[11px] font-bold text-[#5B6573]">
+                                    Queue Agents &amp; Leads ({(queueForm.members || []).length} selected)
+                                </label>
+                            </div>
+                            {isAutoAssignStrategy(queueForm.assignment_strategy) &&
+                                getAvailableAgentCount(queueForm.members) === 0 && (
+                                    <div className="mb-2 p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-[11px] flex items-start gap-2">
+                                        <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0" />
+                                        <span>
+                                            <strong>{queueForm.assignment_strategy === "round_robin" ? "Round Robin" : "Least Loaded"}</strong> auto-assign cannot assign tickets while 0 available agents are selected. Select at least one agent below or switch to <strong>Manual Triage</strong>.
+                                        </span>
+                                    </div>
+                                )}
                             <div className="max-h-40 overflow-y-auto border border-[#E2E8F0] rounded-lg divide-y divide-[#EDF2F7]">
                                 {metadata.users.map((u) => {
                                     const member = (queueForm.members || []).find((m) => Number(m.user_id) === Number(u.id));

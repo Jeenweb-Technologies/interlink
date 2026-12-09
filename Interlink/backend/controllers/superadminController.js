@@ -1,6 +1,16 @@
 const db = require("../config/db.js");
 const { createAuditLog } = require("../models/auditLogModel.js");
 const bcrypt = require("bcryptjs");
+const {
+    TENANT_MODULES,
+    ALL_MODULE_KEYS,
+    normalizeModuleKeys
+} = require("../config/moduleRegistry.js");
+const {
+    getEnabledModulesForOrg,
+    setOrganizationModules,
+    getModulesMapForOrgs
+} = require("../services/moduleService.js");
 
 // 1. Get Platform Developer Statistics
 const getDeveloperStats = async (req, res) => {
@@ -75,10 +85,22 @@ const getAllOrganizations = async (req, res) => {
         query += " ORDER BY CASE WHEN o.status = 'pending' THEN 0 ELSE 1 END, o.created_at DESC";
 
         const [organizations] = await db.execute(query, params);
+        const orgIds = organizations.map((o) => o.id);
+        const modulesMap = await getModulesMapForOrgs(orgIds);
+
+        const enriched = organizations.map((o) => {
+            const enabled = modulesMap[o.id] || [...ALL_MODULE_KEYS];
+            return {
+                ...o,
+                enabled_modules: enabled,
+                enabled_modules_count: enabled.length,
+                total_modules_count: ALL_MODULE_KEYS.length
+            };
+        });
 
         return res.status(200).json({
             success: true,
-            organizations
+            organizations: enriched
         });
     } catch (error) {
         console.error("Error in getAllOrganizations:", error);
@@ -164,6 +186,8 @@ const updateOrganizationStatus = async (req, res) => {
 
 // 4. Create Organization for Client (Developer Provisioning)
 const createOrganization = async (req, res) => {
+    const conn = await db.getConnection();
+    let txActive = false;
     try {
         const {
             orgName,
@@ -173,7 +197,8 @@ const createOrganization = async (req, res) => {
             email,
             password,
             mob_no,
-            status = 'approved'
+            status = 'approved',
+            modules
         } = req.body;
 
         if (!orgName || !name || !email || !password) {
@@ -197,25 +222,29 @@ const createOrganization = async (req, res) => {
             });
         }
 
-        const orgStatus = ['approved', 'pending'].includes(status) ? status : 'approved';
+        const orgStatus = ['approved', 'suspended'].includes(status) ? status : 'approved';
+        const assignedModules = Array.isArray(modules)
+            ? normalizeModuleKeys(modules)
+            : [...ALL_MODULE_KEYS];
+
+        await conn.beginTransaction();
+        txActive = true;
 
         // 1. Create Organization
         let orgId;
         try {
-            const [orgResult] = await db.execute(
+            const [orgResult] = await conn.execute(
                 "INSERT INTO organizations (name, email, status) VALUES (?, ?, ?)",
                 [orgName.trim(), email.trim(), orgStatus]
             );
             orgId = orgResult.insertId;
         } catch (orgErr) {
             if (orgErr.code === 'ER_BAD_FIELD_ERROR') {
-                const [orgResult] = await db.execute(
+                const [orgResult] = await conn.execute(
                     "INSERT INTO organizations (name) VALUES (?)",
                     [orgName.trim()]
                 );
                 orgId = orgResult.insertId;
-                await db.execute("ALTER TABLE organizations ADD COLUMN email VARCHAR(150) DEFAULT NULL").catch(() => {});
-                await db.execute("ALTER TABLE organizations ADD COLUMN status VARCHAR(50) DEFAULT 'approved'").catch(() => {});
             } else {
                 throw orgErr;
             }
@@ -225,14 +254,14 @@ const createOrganization = async (req, res) => {
         const compName = (companyName && companyName.trim()) ? companyName.trim() : `${orgName.trim()} Main`;
         let companyId;
         try {
-            const [compResult] = await db.execute(
+            const [compResult] = await conn.execute(
                 "INSERT INTO companies (organization_id, name, email, phone) VALUES (?, ?, ?, ?)",
                 [orgId, compName, email.trim(), mob_no ? mob_no.trim() : null]
             );
             companyId = compResult.insertId;
         } catch (compErr) {
             if (compErr.code === 'ER_BAD_FIELD_ERROR') {
-                const [compResult] = await db.execute(
+                const [compResult] = await conn.execute(
                     "INSERT INTO companies (organization_id, name) VALUES (?, ?)",
                     [orgId, compName]
                 );
@@ -246,7 +275,7 @@ const createOrganization = async (req, res) => {
         const hashedPassword = await bcrypt.hash(password, 10);
         const isActive = orgStatus === 'approved' ? 1 : 0;
 
-        const [userResult] = await db.execute(`
+        const [userResult] = await conn.execute(`
             INSERT INTO users (
                 name, username, email, password, role,
                 organization_id, company_id,
@@ -267,13 +296,19 @@ const createOrganization = async (req, res) => {
 
         // 4. Link user to company in user_companies
         try {
-            await db.execute(
+            await conn.execute(
                 "INSERT IGNORE INTO user_companies (user_id, company_id) VALUES (?, ?)",
                 [newUserId, companyId]
             );
         } catch (_) {}
 
-        // 5. Audit Log
+        // 5. Assign Tenant Modules
+        await setOrganizationModules(orgId, assignedModules, conn);
+
+        await conn.commit();
+        txActive = false;
+
+        // 6. Audit Log
         try {
             await createAuditLog(
                 req.user?.id,
@@ -290,7 +325,8 @@ const createOrganization = async (req, res) => {
                     adminId: newUserId,
                     adminEmail: email.trim(),
                     adminUsername: finalUsername,
-                    status: orgStatus
+                    status: orgStatus,
+                    modules: assignedModules
                 })
             );
         } catch (logErr) {
@@ -313,6 +349,9 @@ const createOrganization = async (req, res) => {
                 admin_email: email.trim(),
                 admin_phone: mob_no ? mob_no.trim() : null,
                 admin_active: isActive,
+                enabled_modules: assignedModules,
+                enabled_modules_count: assignedModules.length,
+                total_modules_count: ALL_MODULE_KEYS.length,
                 created_at: new Date()
             },
             credentials: {
@@ -321,14 +360,85 @@ const createOrganization = async (req, res) => {
                 email: email.trim(),
                 username: finalUsername,
                 password: password,
-                status: orgStatus
+                status: orgStatus,
+                modules: assignedModules
             }
         });
     } catch (error) {
+        if (txActive) {
+            try { await conn.rollback(); } catch (_) {}
+        }
         console.error("Error in createOrganization:", error);
         return res.status(500).json({
             success: false,
             message: "Failed to create organization for client",
+            error: error.message
+        });
+    } finally {
+        conn.release();
+    }
+};
+
+// 5. Get Canonical Module Catalog
+const getAvailableModules = async (req, res) => {
+    return res.status(200).json({
+        success: true,
+        modules: TENANT_MODULES
+    });
+};
+
+// 6. Update Assigned Modules for an Existing Organization
+const updateOrganizationModules = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { modules } = req.body;
+
+        if (!Array.isArray(modules)) {
+            return res.status(400).json({
+                success: false,
+                message: "modules must be an array of module keys"
+            });
+        }
+
+        const [orgRows] = await db.execute(
+            "SELECT id, name FROM organizations WHERE id = ?",
+            [id]
+        );
+        if (orgRows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Organization not found"
+            });
+        }
+        const org = orgRows[0];
+
+        const previousModules = await getEnabledModulesForOrg(id);
+        const updatedModules = await setOrganizationModules(id, modules);
+
+        try {
+            await createAuditLog(
+                req.user?.id,
+                req.user?.name || req.user?.username || 'Developer',
+                req.headers['x-device-id'] || 'PLATFORM_PANEL',
+                'Organization Modules',
+                'UPDATE',
+                JSON.stringify({ orgId: id, modules: previousModules }),
+                JSON.stringify({ orgId: id, orgName: org.name, modules: updatedModules })
+            );
+        } catch (logErr) {
+            console.warn("Audit log notice:", logErr.message);
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: `Updated module access for "${org.name}".`,
+            modules: updatedModules
+        });
+    } catch (error) {
+        console.error("Error in updateOrganizationModules:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to update organization modules",
             error: error.message
         });
     }
@@ -338,5 +448,7 @@ module.exports = {
     getDeveloperStats,
     getAllOrganizations,
     updateOrganizationStatus,
-    createOrganization
+    createOrganization,
+    getAvailableModules,
+    updateOrganizationModules
 };

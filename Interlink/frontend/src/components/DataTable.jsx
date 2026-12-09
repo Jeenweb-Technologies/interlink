@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 
 // Save and retrieve table column preferences locally in localStorage
 const getTablePreference = async (tableId) => {
@@ -74,6 +74,7 @@ export default function DataTable({
   actionButton = null,
   toggleActions = null,
   searchPlaceholder = "Search...",
+  emptyMessage = "No records found",
   tableId = null,
 }) {
   // Full ordered list (visible + hidden). Visible ones come first.
@@ -454,7 +455,7 @@ export default function DataTable({
               ) : (
                 <tr>
                   <td colSpan={visibleColumns.length} className="px-6 py-8 text-center text-slate-500 text-sm">
-                    No records found
+                    {emptyMessage}
                   </td>
                 </tr>
               )}

@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
+import DataTable from "../../components/DataTable";
 import { getTicketReports, getTicketMetadata } from "../../api/ticketApi";
 import { TicketStateWrapper } from "../../components/tickets/TicketBadges";
 import { formatDurationCompact } from "../../components/tickets/ticketConstants";
@@ -16,6 +17,7 @@ export default function TicketReportsPage() {
     const [categoryId, setCategoryId] = useState("");
     const [metadata, setMetadata] = useState({ queues: [], categories: [] });
     const [reports, setReports] = useState(null);
+    const [activeTable, setActiveTable] = useState("queues");
 
     const loadReports = useCallback(async () => {
         setLoading(true);
@@ -77,6 +79,21 @@ export default function TicketReportsPage() {
     };
 
     const kpi = reports?.kpi || {};
+
+    const queueColumns = useMemo(() => [
+        { key: "name", label: "Queue", render: (q) => <span className="font-semibold text-[#17212F]">{q.name}</span> },
+        { key: "total", label: "Total" },
+        { key: "resolved", label: "Resolved", render: (q) => <span className="text-emerald-600 font-semibold">{q.resolved}</span> },
+        { key: "breached", label: "Breached", render: (q) => <span className="text-rose-600 font-semibold">{q.breached}</span> }
+    ], []);
+
+    const agentColumns = useMemo(() => [
+        { key: "name", label: "Agent", render: (ag) => <span className="font-semibold text-[#17212F]">{ag.name}</span> },
+        { key: "assigned_count", label: "Assigned" },
+        { key: "resolved_count", label: "Resolved", render: (ag) => <span className="text-emerald-600 font-semibold">{ag.resolved_count}</span> },
+        { key: "breached_count", label: "SLA Breached", render: (ag) => <span className="text-rose-600 font-semibold">{ag.breached_count}</span> },
+        { key: "avg_resolution_mins", label: "Avg Resolution", render: (ag) => <span className="text-[#5B6573]">{formatDurationCompact(ag.avg_resolution_mins)}</span> }
+    ], []);
 
     return (
         <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 space-y-5">
@@ -162,100 +179,65 @@ export default function TicketReportsPage() {
                             ))}
                         </div>
 
-                        {/* Breakdowns Grid */}
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                            {/* By Category */}
-                            <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs space-y-3">
-                                <h3 className="text-sm font-bold text-[#17212F]">Volume &amp; Breaches by Category</h3>
-                                {reports.byCategory.length === 0 ? (
-                                    <p className="text-xs text-[#94A3B8] py-4">No ticket activity in selected window.</p>
-                                ) : (
-                                    <div className="space-y-2.5">
-                                        {reports.byCategory.map((row) => {
-                                            const maxTotal = Math.max(...reports.byCategory.map((x) => Number(x.total || 1)), 1);
-                                            const pct = Math.round((Number(row.total) / maxTotal) * 100);
-                                            return (
-                                                <div key={row.name} className="space-y-1 text-xs">
-                                                    <div className="flex justify-between">
-                                                        <span className="font-semibold text-[#17212F]">{row.name}</span>
-                                                        <span className="text-[#5B6573]">
-                                                            {row.total} total • <span className="text-rose-600">{row.breached} breached</span>
-                                                        </span>
-                                                    </div>
-                                                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                                                        <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: row.color || "#2878C7" }} />
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* By Queue */}
-                            <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs space-y-3">
-                                <h3 className="text-sm font-bold text-[#17212F]">Queue Workload &amp; Resolution</h3>
-                                {reports.byQueue.length === 0 ? (
-                                    <p className="text-xs text-[#94A3B8] py-4">No queue data in selected window.</p>
-                                ) : (
-                                    <div className="overflow-x-auto">
-                                        <table className="w-full text-left text-xs border-collapse">
-                                            <thead>
-                                                <tr className="border-b border-[#E2E8F0] text-[11px] font-bold uppercase text-[#5B6573]">
-                                                    <th className="py-2">Queue</th>
-                                                    <th className="py-2 text-right">Total</th>
-                                                    <th className="py-2 text-right">Resolved</th>
-                                                    <th className="py-2 text-right">Breached</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-[#EDF2F7]">
-                                                {reports.byQueue.map((q) => (
-                                                    <tr key={q.name}>
-                                                        <td className="py-2 font-semibold text-[#17212F]">{q.name}</td>
-                                                        <td className="py-2 text-right">{q.total}</td>
-                                                        <td className="py-2 text-right text-emerald-600 font-semibold">{q.resolved}</td>
-                                                        <td className="py-2 text-right text-rose-600 font-semibold">{q.breached}</td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Agent Resolution Leaderboard */}
+                        {/* By Category */}
                         <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs space-y-3">
-                            <h3 className="text-sm font-bold text-[#17212F]">Agent Performance</h3>
-                            {reports.agentLeaderboard.length === 0 ? (
-                                <p className="text-xs text-[#94A3B8] py-4">No assigned agent activity in selected window.</p>
+                            <h3 className="text-sm font-bold text-[#17212F]">Volume &amp; Breaches by Category</h3>
+                            {reports.byCategory.length === 0 ? (
+                                <p className="text-xs text-[#94A3B8] py-4">No ticket activity in selected window.</p>
                             ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-left text-xs border-collapse">
-                                        <thead>
-                                            <tr className="bg-[#F6F8FB] border-b border-[#E2E8F0] text-[11px] font-bold uppercase text-[#5B6573]">
-                                                <th className="py-2.5 px-3">Agent</th>
-                                                <th className="py-2.5 px-3 text-right">Assigned</th>
-                                                <th className="py-2.5 px-3 text-right">Resolved</th>
-                                                <th className="py-2.5 px-3 text-right">SLA Breached</th>
-                                                <th className="py-2.5 px-3 text-right">Avg Resolution</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-[#EDF2F7]">
-                                            {reports.agentLeaderboard.map((ag) => (
-                                                <tr key={ag.id}>
-                                                    <td className="py-2.5 px-3 font-semibold text-[#17212F]">{ag.name}</td>
-                                                    <td className="py-2.5 px-3 text-right">{ag.assigned_count}</td>
-                                                    <td className="py-2.5 px-3 text-right text-emerald-600 font-semibold">{ag.resolved_count}</td>
-                                                    <td className="py-2.5 px-3 text-right text-rose-600 font-semibold">{ag.breached_count}</td>
-                                                    <td className="py-2.5 px-3 text-right text-[#5B6573]">{formatDurationCompact(ag.avg_resolution_mins)}</td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
+                                <div className="space-y-2.5">
+                                    {reports.byCategory.map((row) => {
+                                        const maxTotal = Math.max(...reports.byCategory.map((x) => Number(x.total || 1)), 1);
+                                        const pct = Math.round((Number(row.total) / maxTotal) * 100);
+                                        return (
+                                            <div key={row.name} className="space-y-1 text-xs">
+                                                <div className="flex justify-between">
+                                                    <span className="font-semibold text-[#17212F]">{row.name}</span>
+                                                    <span className="text-[#5B6573]">
+                                                        {row.total} total • <span className="text-rose-600">{row.breached} breached</span>
+                                                    </span>
+                                                </div>
+                                                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                                                    <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: row.color || "#2878C7" }} />
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             )}
                         </div>
+
+                        {/* Single DataTable with Dataset Switcher */}
+                        <DataTable
+                            key={activeTable}
+                            title={activeTable === "queues" ? "Queue Workload & Resolution" : "Agent Performance"}
+                            tableId={activeTable === "queues" ? "ticket_reports_queue" : "ticket_reports_agents"}
+                            columns={activeTable === "queues" ? queueColumns : agentColumns}
+                            data={activeTable === "queues" ? (reports.byQueue || []) : (reports.agentLeaderboard || [])}
+                            searchPlaceholder={activeTable === "queues" ? "Search queues..." : "Search agents..."}
+                            toggleActions={
+                                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+                                    <button
+                                        type="button"
+                                        onClick={() => setActiveTable("queues")}
+                                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                                            activeTable === "queues" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
+                                        }`}
+                                    >
+                                        Queue Workload ({(reports.byQueue || []).length})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setActiveTable("agents")}
+                                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                                            activeTable === "agents" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
+                                        }`}
+                                    >
+                                        Agent Performance ({(reports.agentLeaderboard || []).length})
+                                    </button>
+                                </div>
+                            }
+                        />
                     </>
                 )}
             </TicketStateWrapper>

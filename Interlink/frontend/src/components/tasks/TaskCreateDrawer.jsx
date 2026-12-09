@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import toast from "react-hot-toast";
-import { createTask } from "../../api/taskApi";
+import { createTask, getTaskMetadata } from "../../api/taskApi";
 import { getProjectMembers } from "../../api/projectApi";
 import AssigneeMultiSelect from "./AssigneeMultiSelect";
 
@@ -29,9 +29,43 @@ export default function TaskCreateDrawer({
     const [submitting, setSubmitting] = useState(false);
     const [isDirty, setIsDirty] = useState(false);
 
-    // Project-specific member state
+    // Project-specific and standalone member state
     const [projectMembers, setProjectMembers] = useState([]);
     const [loadingProjectMembers, setLoadingProjectMembers] = useState(false);
+    const [fetchedStandaloneUsers, setFetchedStandaloneUsers] = useState(null);
+
+    // Load all active company users for standalone tasks (needed if parent metadata was project-scoped)
+    useEffect(() => {
+        if (!isOpen || projectId) return;
+        if (!defaultProjectId && Array.isArray(metadata.users) && metadata.users.length > 0) return;
+
+        let isMounted = true;
+        getTaskMetadata()
+            .then((res) => {
+                if (isMounted && res.data?.success && res.data.data) {
+                    const users = (res.data.data.users || []).map((u) => ({
+                        ...u,
+                        id: Number(u.id || u.user_id)
+                    }));
+                    setFetchedStandaloneUsers(users);
+                }
+            })
+            .catch((err) => {
+                console.error("Error loading standalone users for TaskCreateDrawer:", err);
+            });
+
+        return () => {
+            isMounted = false;
+        };
+    }, [isOpen, projectId, defaultProjectId, metadata.users]);
+
+    const standaloneUsers = useMemo(() => {
+        if (Array.isArray(fetchedStandaloneUsers)) return fetchedStandaloneUsers;
+        return (metadata.users || []).map((u) => ({
+            ...u,
+            id: Number(u.id || u.user_id)
+        }));
+    }, [fetchedStandaloneUsers, metadata.users]);
 
     // Filter assignees to only users enrolled in the selected project
     useEffect(() => {
@@ -58,9 +92,14 @@ export default function TaskCreateDrawer({
                 if (isMounted && res.data?.success) {
                     const members = (res.data.data || []).map((m) => ({
                         ...m,
-                        id: m.id || m.user_id
+                        id: Number(m.id || m.user_id)
                     }));
                     setProjectMembers(members);
+                    const validIds = new Set(members.map((m) => m.id));
+                    setSelectedAssignees((prev) => {
+                        const validSelected = prev.filter((id) => validIds.has(Number(id)));
+                        return validSelected.length !== prev.length ? validSelected : prev;
+                    });
                 }
             })
             .catch((err) => {
@@ -74,19 +113,6 @@ export default function TaskCreateDrawer({
             isMounted = false;
         };
     }, [projectId, metadata.project_members, metadata.users]);
-
-    // Prune any selected assignees that do not belong to the selected project
-    useEffect(() => {
-        if (projectId && projectMembers.length > 0) {
-            const validIds = new Set(projectMembers.map((m) => Number(m.id || m.user_id)));
-            setSelectedAssignees((prev) => {
-                const validSelected = prev.filter((id) => validIds.has(Number(id)));
-                return validSelected.length !== prev.length ? validSelected : prev;
-            });
-        } else if (!projectId) {
-            setSelectedAssignees([]);
-        }
-    }, [projectId, projectMembers]);
 
     useEffect(() => {
         if (isOpen) {
@@ -368,22 +394,21 @@ export default function TaskCreateDrawer({
                             placeholder={
                                 projectId
                                     ? (loadingProjectMembers ? "Loading project members..." : "Select members from this project...")
-                                    : "Please select a project first"
+                                    : "Select team members..."
                             }
-                            users={projectMembers}
+                            users={projectId ? projectMembers : standaloneUsers}
                             selectedUserIds={selectedAssignees}
                             onChange={(ids) => {
                                 setIsDirty(true);
                                 setSelectedAssignees(ids);
                             }}
-                            disabled={!projectId}
                             companies={metadata.companies}
                             departments={metadata.departments}
                         />
                         <p className="text-[11px] text-slate-400">
                             {projectId
                                 ? "Only members enrolled in the selected project can be assigned to this task."
-                                : "Please select a project above to assign members."}
+                                : "Standalone task: any active company member can be assigned."}
                         </p>
                     </div>
 

@@ -34,6 +34,14 @@ export const denyParticipant = async (roomCode, participantId) => {
     return apiClient.put(`/meetings/${roomCode}/participants/${participantId}/deny`);
 };
 
+export const inviteMeetingParticipants = async (roomCode, data) => {
+    return apiClient.post(`/meetings/${roomCode}/invite`, data);
+};
+
+export const respondMeetingInvite = async (roomCode, response) => {
+    return apiClient.post(`/meetings/${roomCode}/invite-response`, { response });
+};
+
 export const cancelMeeting = async (roomCode) => {
     return apiClient.post(`/meetings/${roomCode}/cancel`);
 };
@@ -48,6 +56,12 @@ export const getMeetingWhiteboard = async (meetingId) => {
 
 export const saveMeetingWhiteboard = async (meetingId, data) => {
     return apiClient.post(`/meetings/${meetingId}/whiteboard`, data);
+};
+
+export const uploadWhiteboardImage = async (meetingId, formData) => {
+    return apiClient.post(`/meetings/${meetingId}/whiteboard/image`, formData, {
+        headers: { "Content-Type": "multipart/form-data" }
+    });
 };
 
 export const getMeetingNotes = async (meetingId) => {

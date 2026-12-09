@@ -3,7 +3,7 @@ import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getProjectById, createProjectBaseline } from "../../api/projectApi";
 import { getTasks, getTaskMetadata, updateTask, bulkUpdateTasks } from "../../api/taskApi";
-import { createInstantMeeting } from "../../api/meetingApi";
+import { createInstantMeeting, getMeetings } from "../../api/meetingApi";
 import ProjectStateWrapper from "../../components/projects/ProjectStateWrapper";
 import ProjectHeader from "../../components/projects/ProjectHeader";
 import ProjectEmailTeamModal from "../../components/projects/ProjectEmailTeamModal";
@@ -29,10 +29,17 @@ export default function ProjectWorkspacePage() {
         try {
             const res = await createInstantMeeting({
                 title: `${project.name} - Project Sync`,
-                project_id: project.id
+                project_id: project.id,
+                is_private: true,
+                invite_project_members: true
             });
             if (res.data?.success && res.data.meeting) {
-                toast.success("Project meeting started!");
+                const count = Number(res.data.invitedCount || 0);
+                toast.success(
+                    count > 0
+                        ? `Private project meeting started! Invited ${count} project member${count === 1 ? "" : "s"}.`
+                        : "Private project meeting started!"
+                );
                 navigate(`/meetings/join/${res.data.meeting.room_code}`);
             }
         } catch (err) {
@@ -46,6 +53,7 @@ export default function ProjectWorkspacePage() {
     // Data states
     const [project, setProject] = useState(null);
     const [tasks, setTasks] = useState([]);
+    const [projectMeetings, setProjectMeetings] = useState([]);
     const [metadata, setMetadata] = useState({ projects: [], users: [], labels: [], statuses: [], priorities: [] });
 
     // UI states
@@ -120,10 +128,11 @@ export default function ProjectWorkspacePage() {
             setError(null);
             setPermissionDenied(false);
 
-            const [pRes, tRes, mRes] = await Promise.all([
+            const [pRes, tRes, mRes, mtgRes] = await Promise.all([
                 getProjectById(id),
                 getTasks({ project_id: id }),
-                getTaskMetadata({ project_id: id })
+                getTaskMetadata({ project_id: id }),
+                getMeetings({ project_id: id }).catch(() => ({ data: { meetings: [] } }))
             ]);
 
             if (pRes.data?.success) {
@@ -134,6 +143,9 @@ export default function ProjectWorkspacePage() {
             }
             if (mRes.data?.success) {
                 setMetadata(mRes.data.data || {});
+            }
+            if (mtgRes.data?.success) {
+                setProjectMeetings(mtgRes.data.meetings || []);
             }
         } catch (err) {
             console.error("Workspace load error:", err);
@@ -201,6 +213,7 @@ export default function ProjectWorkspacePage() {
         { id: "milestones_risks", label: "Milestones & Risks" },
         { id: "workload", label: "Team Workload" },
         { id: "documents", label: `Files (${project?.metrics?.total_documents || 0})` },
+        { id: "meetings", label: `Meetings (${projectMeetings.length})` },
         { id: "report", label: "Status Report" }
     ];
 
@@ -226,14 +239,14 @@ export default function ProjectWorkspacePage() {
                             onDeleteProject={canDeleteProject(project) ? () => setDeleteModalOpen(true) : null}
                         />
 
-                        {/* Navigation Filter / Workspace Tabs Bar: Full width, strictly equal spacing, clean typography without icons */}
-                        <div className="w-full bg-white rounded-xl border border-[#E2E8F0] shadow-sm overflow-x-auto scrollbar-none">
-                            <div className="grid grid-cols-8 w-full min-w-[800px] text-xs font-bold">
+                        {/* Navigation Filter / Workspace Tabs Bar: Horizontally scrollable with uniform gap */}
+                        <div className="w-full bg-white rounded-xl border border-[#E2E8F0] shadow-sm overflow-x-auto thin-scrollbar">
+                            <div className="flex items-center gap-2 px-2 w-max min-w-full text-xs font-bold">
                                 {tabs.map((tab) => (
                                     <button
                                         key={tab.id}
                                         onClick={() => setActiveTab(tab.id)}
-                                        className={`py-3.5 px-2 border-b-2 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap text-center ${
+                                        className={`shrink-0 py-3.5 px-4 border-b-2 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap text-center ${
                                             activeTab === tab.id
                                                 ? "border-b-[#17365D] text-[#17365D] bg-blue-50/20"
                                                 : "border-b-transparent text-[#5B6573] hover:text-[#17212F] hover:bg-slate-50/50"
@@ -332,7 +345,12 @@ export default function ProjectWorkspacePage() {
                             {/* 3. Sub-projects Tab */}
                             {activeTab === "subprojects" && (
                                 <div className="animate-in fade-in duration-150">
-                                    <ProjectSubprojectsView projectId={id} projectCode={project.code} parentProject={project} />
+                                    <ProjectSubprojectsView
+                                        projectId={id}
+                                        projectCode={project.code}
+                                        parentProject={project}
+                                        onSubprojectCreated={loadProject}
+                                    />
                                 </div>
                             )}
 
@@ -364,7 +382,119 @@ export default function ProjectWorkspacePage() {
                                 </div>
                             )}
 
-                            {/* 8. Executive Report Tab */}
+                            {/* 8. Project Meetings History Tab (Teams Channel Meetings) */}
+                            {activeTab === "meetings" && (
+                                <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 shadow-sm space-y-4 animate-in fade-in duration-150">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                        <div>
+                                            <h3 className="text-sm font-bold text-[#17212F] flex items-center gap-2">
+                                                <i className="fa-solid fa-video text-emerald-600"></i>
+                                                <span>Project Sync &amp; Meeting History</span>
+                                            </h3>
+                                            <p className="text-xs text-[#5B6573] mt-0.5">
+                                                Private meetings &amp; recaps scoped to this project&apos;s enrolled team members.
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => navigate(`/meetings?projectId=${id}`)}
+                                                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                                            >
+                                                Open in Meetings Studio
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handleStartProjectMeeting}
+                                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                            >
+                                                <i className="fa-solid fa-bolt"></i>
+                                                <span>Start Private Sync</span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {projectMeetings.length === 0 ? (
+                                        <div className="py-10 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50/50 space-y-2">
+                                            <i className="fa-solid fa-video-slash text-2xl text-slate-400"></i>
+                                            <p className="text-xs font-semibold text-slate-600">
+                                                No meetings recorded for this project yet.
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden">
+                                            {projectMeetings.map((m) => {
+                                                const isLive = m.status === "live";
+                                                const isEnded = m.status === "ended";
+                                                return (
+                                                    <div
+                                                        key={m.id}
+                                                        className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                                                    >
+                                                        <div className="min-w-0 space-y-1">
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <span
+                                                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                                                        isLive
+                                                                            ? "bg-rose-50 text-rose-600 border border-rose-200"
+                                                                            : isEnded
+                                                                            ? "bg-slate-100 text-slate-600 border border-slate-200"
+                                                                            : "bg-blue-50 text-blue-600 border border-blue-200"
+                                                                    }`}
+                                                                >
+                                                                    {isLive ? "Live Now" : isEnded ? "Completed" : m.meeting_type === "instant" ? "Green Room" : "Scheduled"}
+                                                                </span>
+                                                                {Boolean(m.is_private) && (
+                                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                                                        <i className="fa-solid fa-lock text-[9px]"></i>
+                                                                        Private
+                                                                    </span>
+                                                                )}
+                                                                <span className="font-mono text-[11px] text-slate-400">{m.room_code}</span>
+                                                            </div>
+                                                            <div className="text-sm font-bold text-slate-900 truncate">
+                                                                {m.title}
+                                                            </div>
+                                                            <div className="text-[11px] text-slate-500">
+                                                                Hosted by <span className="font-semibold text-slate-700">{m.host_name || "Host"}</span>
+                                                                {m.scheduled_start
+                                                                    ? ` • ${new Date(m.scheduled_start).toLocaleDateString([], { month: "short", day: "numeric" })} at ${new Date(m.scheduled_start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                                                                    : ""}
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex items-center gap-2 shrink-0">
+                                                            {isEnded ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => navigate(`/meetings/history/${m.id}`)}
+                                                                    className="px-3.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                                                >
+                                                                    <i className="fa-solid fa-file-lines text-blue-600"></i>
+                                                                    <span>View Recap</span>
+                                                                </button>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => navigate(`/meetings/join/${m.room_code}`)}
+                                                                    className={`px-3.5 py-1.5 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                                                                        isLive ? "bg-rose-600 hover:bg-rose-700" : "bg-blue-600 hover:bg-blue-700"
+                                                                    }`}
+                                                                >
+                                                                    <i className="fa-solid fa-arrow-right-to-bracket"></i>
+                                                                    <span>{isLive ? "Join Live" : "Enter Room"}</span>
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {/* 9. Executive Report Tab */}
                             {activeTab === "report" && (
                                 <div className="animate-in fade-in duration-150">
                                     <ProjectReportView projectId={id} />
