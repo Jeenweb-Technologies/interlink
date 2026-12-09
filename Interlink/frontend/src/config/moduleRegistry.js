@@ -53,6 +53,14 @@ export const TENANT_MODULES = [
         masters: ["meetings"],
     },
     {
+        key: "mail",
+        label: "Business Email & Integrations",
+        category: "Workspace & Collaboration",
+        description: "Connected mailboxes (Google, Microsoft 365, Zoho, cPanel/IMAP), directory, CC/BCC rules, and sync health.",
+        icon: "fa-solid fa-envelope",
+        masters: ["mail", "mail_connections", "mail_rules", "mail_directory", "mail_audit"],
+    },
+    {
         key: "knowledge_base",
         label: "Knowledge Base",
         category: "Workspace & Collaboration",

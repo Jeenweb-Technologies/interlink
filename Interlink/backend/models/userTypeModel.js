@@ -20,6 +20,11 @@ const MASTERS = [
     { key: 'notes', label: 'Notes & Scratchpad' },
     { key: 'chat', label: 'Chat & Communication' },
     { key: 'meetings', label: 'Meetings & Whiteboard' },
+    { key: 'mail', label: 'Business Email & Unified Mailbox' },
+    { key: 'mail_connections', label: 'Mailbox Connections & Auto-Reply' },
+    { key: 'mail_rules', label: 'Email CC/BCC & Automation Rules' },
+    { key: 'mail_directory', label: 'Company Mail Directory' },
+    { key: 'mail_audit', label: 'Mailbox Activity, Sync Health & Policy' },
     { key: 'knowledge_base', label: 'Knowledge Base Center' },
     { key: 'documents', label: 'Enterprise Documents' },
     { key: 'document_policies', label: 'Document Classification & Policies' },
@@ -135,6 +140,21 @@ const createUserTypePermissionsTable = async () => {
             await db.execute(
                 `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
                  VALUES (?, 'analytics_reports', 1, 0, 0, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'mail', 1, 1, 1, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'mail_connections', 1, 1, 1, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'mail_directory', 1, 0, 0, 0)`,
                 [ut.id]
             );
         }

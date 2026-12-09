@@ -11,6 +11,7 @@ const { runTicketSlaSweep } = require("./ticketDaemon.js");
 const { runDocumentGovernanceSweep } = require("./docGovernanceSweepService.js");
 const { runWorkflowSlaSweep } = require("./workflowSlaService.js");
 const { runScheduledReportsSweep } = require("./scheduledReportService.js");
+const { runMailSyncAndRetentionSweep } = require("./mailDaemon.js");
 
 let daemonInterval = null;
 
@@ -146,6 +147,8 @@ const startReminderDaemon = (io) => {
             await runWorkflowSlaSweep(io, false);
             // 7. Throttled 60s Scheduled Reports delivery sweep
             await runScheduledReportsSweep(io, false);
+            // 8. Throttled 60s Mailbox sync & body-cache retention sweep
+            await runMailSyncAndRetentionSweep(io, false);
         } catch (err) {
             if (err.code === 'ER_NO_SUCH_TABLE') {
                 return; // Suppress logs while tables are being established

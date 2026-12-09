@@ -294,6 +294,13 @@ export function TopBar({ onMenuClick = () => { } }) {
         { id: "p-tickets-set", title: "Ticket SLA & Routing Settings", category: "Masters", path: "/tickets/settings", icon: "fa-solid fa-sliders text-slate-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "update")) },
         { id: "p-notes", title: "Notes & Scratchpad", category: "Navigation", path: "/notes", icon: "fa-solid fa-note-sticky text-amber-500", visible: hasModule("notes") && (isAdmin || hasPermission("notes", "read")) },
         { id: "p-chat", title: "Chat & Communication", category: "Navigation", path: "/chat", icon: "fa-solid fa-comments text-cyan-500", visible: hasModule("chat") && (isAdmin || hasPermission("chat", "read")) },
+        { id: "p-mail", title: "Business Email (Unified Mailbox)", category: "Navigation", path: "/mail", icon: "fa-solid fa-envelope text-blue-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail", "read")) },
+        { id: "p-mail-compose", title: "Compose Email", category: "Navigation", path: "/mail/compose", icon: "fa-solid fa-pen-to-square text-sky-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail", "write")) },
+        { id: "p-mail-conn", title: "Mailbox Connections", category: "Navigation", path: "/mail/connections", icon: "fa-solid fa-plug text-emerald-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail_connections", "read")) },
+        { id: "p-mail-rules", title: "Email CC/BCC & Automation Rules", category: "Navigation", path: "/mail/rules", icon: "fa-solid fa-code-branch text-indigo-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail", "read")) },
+        { id: "p-mail-ar", title: "Auto-Reply Settings", category: "Navigation", path: "/mail/auto-reply", icon: "fa-solid fa-clock text-amber-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail_connections", "read")) },
+        { id: "p-mail-dir", title: "Company Mail Directory", category: "Navigation", path: "/mail/directory", icon: "fa-solid fa-address-book text-teal-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail_directory", "read")) },
+        { id: "p-mail-act", title: "Mailbox Activity & Sync Health", category: "Analytics", path: "/mail/activity", icon: "fa-solid fa-heart-pulse text-rose-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail", "read")) },
         { id: "p-att", title: "Attendance & Shifts", category: "Navigation", path: "/attendance", icon: "fa-solid fa-user-clock text-blue-500", visible: hasModule("attendance") && (isAdmin || hasPermission("attendance", "read")) },
         { id: "p-time", title: "Timesheets", category: "Navigation", path: "/timesheets", icon: "fa-solid fa-business-time text-indigo-500", visible: hasModule("timesheets") && (isAdmin || hasPermission("timesheets", "read")) },
         { id: "p-perf", title: "Performance Dashboard", category: "Performance", path: "/performance", icon: "fa-solid fa-chart-line text-blue-600", visible: hasModule("performance") && (isAdmin || hasPermission("performance", "read")) },
@@ -362,6 +369,14 @@ export function TopBar({ onMenuClick = () => { } }) {
 
     const getPageTitle = (path) => {
         if (path === "/user/home") return { title: "User Dashboard", category: "Overview" };
+        if (path.startsWith("/mail/compose")) return { title: "Compose Email", category: "Business Email" };
+        if (path.startsWith("/mail/connections")) return { title: "Mailbox Connections", category: "Business Email" };
+        if (path.startsWith("/mail/rules")) return { title: "Email Automation Rules", category: "Business Email" };
+        if (path.startsWith("/mail/auto-reply")) return { title: "Auto-Reply Settings", category: "Business Email" };
+        if (path.startsWith("/mail/directory")) return { title: "Company Mail Directory", category: "Business Email" };
+        if (path.startsWith("/mail/activity")) return { title: "Mailbox Activity & Sync Health", category: "Business Email" };
+        if (path.startsWith("/mail/messages")) return { title: "Message Detail", category: "Business Email" };
+        if (path.startsWith("/mail")) return { title: "Unified Mailbox", category: "Business Email" };
         if (path.startsWith("/chat")) return { title: "Chat & Communication", category: "Collaboration" };
         if (path.startsWith("/projects")) return { title: "Projects & Portfolio", category: "Governance" };
         if (path.startsWith("/tasks")) return { title: "Task Management", category: "Productivity" };
@@ -1336,6 +1351,7 @@ export default function Sidebar({
     const canReadDocuments = hasModule("documents") && (isAdmin || hasPermission("documents", "read"));
     const canReadDocAudit = hasModule("documents") && (isAdmin || hasPermission("document_audit", "read"));
     const canReadChat = hasModule("chat") && (isAdmin || hasPermission("chat", "read"));
+    const canReadMail = hasModule("mail") && (isAdmin || hasPermission("mail", "read"));
     const canReadMeetings = hasModule("meetings") && (isAdmin || hasPermission("meetings", "read"));
     const canReadAttendance = hasModule("attendance") && (isAdmin || hasPermission("attendance", "read"));
     const canReadTimesheets = hasModule("timesheets") && (isAdmin || hasPermission("timesheets", "read"));
@@ -1829,6 +1845,25 @@ export default function Sidebar({
                                             </span>
                                             {!isCollapsed && (
                                                 <span className="truncate">Chat &amp; Communication</span>
+                                            )}
+                                        </button>
+                                    )}
+
+                                    {canReadMail && (
+                                        <button
+                                            onClick={() => handleNav("/mail")}
+                                            title={isCollapsed ? "Business Email" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/mail")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/mail") ? "text-white" : "text-slate-400 group-hover:text-sky-400"
+                                                }`}>
+                                                <i className="fa-solid fa-envelope"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Business Email</span>
                                             )}
                                         </button>
                                     )}
