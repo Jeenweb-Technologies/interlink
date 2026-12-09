@@ -2,12 +2,12 @@ import { apiClient } from "./authApi";
 
 // ─── Polls, Forms & Surveys API Client ───────────────────────────────────────
 
-export const getPolls = async (params = {}) => {
-    return apiClient.get("/polls", { params });
+export const getPolls = async (params = {}, config = {}) => {
+    return apiClient.get("/polls", { timeout: 15000, ...config, params });
 };
 
-export const getPollStats = async () => {
-    return apiClient.get("/polls/stats");
+export const getPollStats = async (config = {}) => {
+    return apiClient.get("/polls/stats", { timeout: 15000, ...config });
 };
 
 export const getPollById = async (id) => {
