@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
-import { useParams, useNavigate, useLocation } from "react-router-dom";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import toast from "react-hot-toast";
 import {
     getMeetingDetails,
@@ -7,6 +6,9 @@ import {
     saveMeetingRecording
 } from "../../api/meetingApi";
 import { getMeetingSocket } from "../../utils/meetingSocket";
+import { useActiveMeeting } from "../../context/ActiveMeetingContext";
+import { RemoteParticipantAudio, ParticipantVideo } from "../../components/meetings/MeetingMediaPrimitives";
+import FloatingMeetingWindow from "../../components/meetings/FloatingMeetingWindow";
 import MeetingWhiteboard from "../../components/meetings/MeetingWhiteboard";
 import HostControlsDrawer from "../../components/meetings/HostControlsDrawer";
 import MeetingChatDrawer from "../../components/meetings/MeetingChatDrawer";
@@ -14,137 +16,24 @@ import MeetingNotesDrawer from "../../components/meetings/MeetingNotesDrawer";
 import RecordingConsentModal from "../../components/meetings/RecordingConsentModal";
 import ParticipantsInviteDrawer from "../../components/meetings/ParticipantsInviteDrawer";
 
-function RemoteParticipantAudio({ stream, onAutoplayBlocked }) {
-    const audioRef = useRef(null);
+export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimized = false }) {
+    const {
+        minimizeMeeting,
+        maximizeMeeting,
+        clearActiveMeeting,
+        drawerTarget,
+        setDrawerTarget
+    } = useActiveMeeting();
 
-    useEffect(() => {
-        const audioEl = audioRef.current;
-        if (!audioEl || !stream) return;
-
-        if (audioEl.srcObject !== stream) {
-            audioEl.srcObject = stream;
+    const user = useMemo(() => {
+        try {
+            return JSON.parse(localStorage.getItem("user") || "{}");
+        } catch {
+            return {};
         }
-
-        const tryPlay = () => {
-            if (audioEl) {
-                audioEl.play().then(() => {
-                    if (onAutoplayBlocked) onAutoplayBlocked(false);
-                }).catch((err) => {
-                    console.warn("[RemoteAudio] Autoplay pending user interaction:", err.message);
-                    if (onAutoplayBlocked) onAutoplayBlocked(true);
-                });
-            }
-        };
-
-        tryPlay();
-
-        const onAddTrack = () => tryPlay();
-        stream.addEventListener("addtrack", onAddTrack);
-
-        stream.getAudioTracks().forEach((track) => {
-            track.addEventListener("unmute", tryPlay);
-        });
-
-        const onUserInteraction = () => {
-            tryPlay();
-        };
-
-        window.addEventListener("click", onUserInteraction);
-        window.addEventListener("touchstart", onUserInteraction);
-        window.addEventListener("keydown", onUserInteraction);
-
-        return () => {
-            stream.removeEventListener("addtrack", onAddTrack);
-            stream.getAudioTracks().forEach((track) => {
-                track.removeEventListener("unmute", tryPlay);
-            });
-            window.removeEventListener("click", onUserInteraction);
-            window.removeEventListener("touchstart", onUserInteraction);
-            window.removeEventListener("keydown", onUserInteraction);
-        };
-    }, [stream, onAutoplayBlocked]);
-
-    return (
-        <audio
-            ref={audioRef}
-            autoPlay
-            playsInline
-            style={{ display: "none" }}
-        />
-    );
-}
-
-function ParticipantVideo({ stream, isLocal = false, contain = false, videoRefOut = null }) {
-    const internalRef = useRef(null);
-
-    useEffect(() => {
-        const el = internalRef.current;
-        if (!el) return;
-        el.muted = true;
-        el.defaultMuted = true;
-
-        if (!stream) {
-            el.srcObject = null;
-            return;
-        }
-
-        if (el.srcObject !== stream) {
-            el.srcObject = stream;
-        }
-
-        const tryPlay = () => {
-            if (el && el.paused) {
-                el.play().catch(() => {});
-            }
-        };
-
-        tryPlay();
-
-        const onTrackEvent = () => tryPlay();
-        stream.addEventListener("addtrack", onTrackEvent);
-        stream.getVideoTracks().forEach((track) => {
-            track.addEventListener("unmute", onTrackEvent);
-        });
-
-        return () => {
-            stream.removeEventListener("addtrack", onTrackEvent);
-            stream.getVideoTracks().forEach((track) => {
-                track.removeEventListener("unmute", onTrackEvent);
-            });
-        };
-    }, [stream]);
-
-    return (
-        <video
-            ref={(el) => {
-                internalRef.current = el;
-                if (videoRefOut) videoRefOut.current = el;
-                if (el) {
-                    el.muted = true;
-                    el.defaultMuted = true;
-                    if (stream && el.srcObject !== stream) {
-                        el.srcObject = stream;
-                    }
-                    if (stream && el.paused) {
-                        el.play().catch(() => {});
-                    }
-                }
-            }}
-            autoPlay
-            playsInline
-            muted
-            className={`w-full h-full ${contain ? "object-contain" : "object-cover"} ${isLocal ? "-scale-x-100" : ""}`}
-        />
-    );
-}
-
-export default function MeetingRoom() {
-    const { roomCode } = useParams();
-    const navigate = useNavigate();
-    const location = useLocation();
-
-    const user = JSON.parse(localStorage.getItem("user") || "{}");
-    const preJoinState = location.state || {};
+    }, []);
+    const isAuthenticated = Boolean(localStorage.getItem("token") && user?.id);
+    const preJoinState = initialJoinState || {};
 
     // Meeting & Token State
     const [meeting, setMeeting] = useState(null);
@@ -206,6 +95,16 @@ export default function MeetingRoom() {
     const isMicMutedRef = useRef(isMicMuted);
     const isCamOffRef = useRef(isCamOff);
     const isScreenSharingRef = useRef(isScreenSharing);
+    const isMinimizedRef = useRef(isMinimized);
+    const clearActiveMeetingRef = useRef(clearActiveMeeting);
+
+    useEffect(() => {
+        isMinimizedRef.current = isMinimized;
+    }, [isMinimized]);
+
+    useEffect(() => {
+        clearActiveMeetingRef.current = clearActiveMeeting;
+    }, [clearActiveMeeting]);
 
     useEffect(() => {
         permissionsRef.current = permissions;
@@ -256,13 +155,27 @@ export default function MeetingRoom() {
         }
     }, [isMicMuted, isCamOff, isScreenSharing, screenStream, localStream, roomCode]);
 
-    const toggleDrawer = (drawer) => {
+    const toggleDrawer = useCallback((drawer) => {
         setIsHostDrawerOpen(drawer === "host" ? (prev) => !prev : false);
         setIsChatDrawerOpen(drawer === "chat" ? (prev) => !prev : false);
         setIsNotesDrawerOpen(drawer === "notes" ? (prev) => !prev : false);
         setIsInviteDrawerOpen(drawer === "invite" ? (prev) => !prev : false);
         if (drawer === "chat") setUnreadChatCount(0);
-    };
+    }, []);
+
+    // Open target drawer if user maximized from a floating notification badge (e.g. unread chat or waiting lobby)
+    useEffect(() => {
+        if (!isMinimized && drawerTarget) {
+            queueMicrotask(() => {
+                setIsHostDrawerOpen(drawerTarget === "host");
+                setIsChatDrawerOpen(drawerTarget === "chat");
+                setIsNotesDrawerOpen(drawerTarget === "notes");
+                setIsInviteDrawerOpen(drawerTarget === "invite");
+                if (drawerTarget === "chat") setUnreadChatCount(0);
+                setDrawerTarget(null);
+            });
+        }
+    }, [isMinimized, drawerTarget, setDrawerTarget]);
 
     const formatDuration = (secs) => {
         const hrs = Math.floor(secs / 3600);
@@ -518,7 +431,7 @@ export default function MeetingRoom() {
                     setWaitingParticipants((res.data.participants || []).filter((p) => p.status === "waiting_room"));
                 } else {
                     toast.error("Meeting not found");
-                    navigate("/meetings");
+                    clearActiveMeetingRef.current("/meetings", { replace: true });
                     return;
                 }
 
@@ -850,16 +763,37 @@ export default function MeetingRoom() {
                     if (localStreamRef.current) {
                         localStreamRef.current.getTracks().forEach((t) => t.stop());
                     }
-                    toast("The meeting has concluded.", {
-                        icon: "👋",
-                        style: {
-                            borderRadius: "12px",
-                            background: "#0f172a",
-                            color: "#f8fafc",
-                            border: "1px solid rgba(255, 255, 255, 0.1)"
-                        }
-                    });
-                    navigate(`/meetings/history/${res.data.meeting.id}`, { replace: true });
+                    if (screenStreamRef.current) {
+                        screenStreamRef.current.getTracks().forEach((t) => t.stop());
+                    }
+                    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+                        try { mediaRecorderRef.current.stop(); } catch (_) {}
+                    }
+
+                    const historyPath = res.data?.meeting?.id ? `/meetings/history/${res.data.meeting.id}` : "/meetings";
+                    if (isMinimizedRef.current) {
+                        toast("The meeting has concluded.", {
+                            icon: "👋",
+                            style: {
+                                borderRadius: "12px",
+                                background: "#0f172a",
+                                color: "#f8fafc",
+                                border: "1px solid rgba(255, 255, 255, 0.1)"
+                            }
+                        });
+                        clearActiveMeetingRef.current();
+                    } else {
+                        toast("The meeting has concluded.", {
+                            icon: "👋",
+                            style: {
+                                borderRadius: "12px",
+                                background: "#0f172a",
+                                color: "#f8fafc",
+                                border: "1px solid rgba(255, 255, 255, 0.1)"
+                            }
+                        });
+                        clearActiveMeetingRef.current(historyPath, { replace: true });
+                    }
                 });
 
                 socket.on("host_control_action", ({ action, targetParticipantId, payload }) => {
@@ -870,8 +804,18 @@ export default function MeetingRoom() {
                         handleMuteLocal();
                         toast("You have been muted by the host.");
                     } else if (action === "kick_participant" && targetParticipantId === (user.id || myIdentity)) {
+                        if (localStreamRef.current) {
+                            localStreamRef.current.getTracks().forEach((t) => t.stop());
+                        }
+                        if (screenStreamRef.current) {
+                            screenStreamRef.current.getTracks().forEach((t) => t.stop());
+                        }
                         toast.error("You have been removed from the meeting.");
-                        navigate("/meetings");
+                        if (isMinimizedRef.current) {
+                            clearActiveMeetingRef.current();
+                        } else {
+                            clearActiveMeetingRef.current("/meetings", { replace: true });
+                        }
                     } else if (action === "update_permissions" && payload) {
                         setPermissions(payload);
                         if (payload.canTurnOnVideo === false && !userIsHost) {
@@ -910,7 +854,7 @@ export default function MeetingRoom() {
             });
             peersRef.current = {};
         };
-    }, [roomCode, user.id, navigate]);
+    }, [roomCode, user.id]);
 
     // 2. Initialize Camera & Mic Stream
     useEffect(() => {
@@ -1398,23 +1342,56 @@ export default function MeetingRoom() {
             }
         }
 
-        if (localStream) {
-            localStream.getTracks().forEach((t) => t.stop());
+        const camStream = localStreamRef.current || localStream;
+        if (camStream) {
+            camStream.getTracks().forEach((t) => t.stop());
         }
-        if (screenStream) {
-            screenStream.getTracks().forEach((t) => t.stop());
+        const curScreen = screenStreamRef.current || screenStream;
+        if (curScreen) {
+            curScreen.getTracks().forEach((t) => t.stop());
+        }
+
+        if (isMinimizedRef.current) {
+            toast(endForAll && isHost ? "Meeting ended" : "Left meeting", { icon: "👋" });
+            clearActiveMeeting();
+            return;
         }
 
         if (meeting?.id) {
-            navigate(`/meetings/history/${meeting.id}`, { replace: true });
+            clearActiveMeeting(`/meetings/history/${meeting.id}`, { replace: true });
         } else {
-            navigate("/meetings", { replace: true });
+            clearActiveMeeting("/meetings", { replace: true });
         }
     };
 
     if (loading) {
+        if (isMinimized) {
+            return (
+                <FloatingMeetingWindow
+                    meeting={meeting}
+                    roomCode={roomCode}
+                    elapsedSeconds={elapsedSeconds}
+                    formatDuration={formatDuration}
+                    participantCount={1}
+                    isHost={isHost}
+                    isMicMuted={isMicMuted}
+                    isCamOff={isCamOff}
+                    isScreenSharing={isScreenSharing}
+                    isRecording={isRecording}
+                    unreadChatCount={0}
+                    waitingCount={0}
+                    previewTile={null}
+                    localSelfTile={null}
+                    onToggleMic={handleToggleMic}
+                    onToggleCam={handleToggleCam}
+                    onToggleScreenShare={handleToggleScreenShare}
+                    onMaximize={maximizeMeeting}
+                    onLeave={() => handleLeaveRoom(isHost)}
+                />
+            );
+        }
         return (
-            <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white gap-3">
+            <div className="fixed inset-0 z-[70] min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white gap-3">
                 <i className="fa-solid fa-circle-notch fa-spin text-4xl text-blue-500"></i>
                 <p className="text-sm font-medium text-slate-300">Entering meeting room...</p>
             </div>
@@ -1423,7 +1400,7 @@ export default function MeetingRoom() {
 
     if (isAccessRestricted) {
         return (
-            <div className="min-h-screen w-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
+            <div className="fixed inset-0 z-[70] min-h-screen w-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
                 <div className="max-w-md w-full bg-slate-900 border border-amber-500/20 rounded-3xl p-8 text-center shadow-2xl space-y-6">
                     <div className="w-20 h-20 mx-auto rounded-3xl bg-amber-500/10 border border-amber-500/25 text-amber-400 flex items-center justify-center text-3xl shadow-inner">
                         <i className="fa-solid fa-lock"></i>
@@ -1440,7 +1417,7 @@ export default function MeetingRoom() {
                         </p>
                     </div>
                     <button
-                        onClick={() => navigate("/meetings", { replace: true })}
+                        onClick={() => clearActiveMeeting("/meetings", { replace: true })}
                         className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer"
                     >
                         <i className="fa-solid fa-arrow-left"></i>
@@ -1453,7 +1430,7 @@ export default function MeetingRoom() {
 
     if (isMeetingEnded || (meeting && (meeting.status === "ended" || meeting.status === "cancelled"))) {
         return (
-            <div className="min-h-screen w-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
+            <div className="fixed inset-0 z-[70] min-h-screen w-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
                 <div className="max-w-md w-full bg-slate-900 border border-white/10 rounded-3xl p-8 text-center shadow-2xl space-y-6">
                     <div className="w-20 h-20 mx-auto rounded-3xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center text-3xl shadow-inner">
                         <i className="fa-solid fa-circle-check"></i>
@@ -1489,7 +1466,7 @@ export default function MeetingRoom() {
                     <div className="pt-2 flex flex-col gap-3">
                         {meeting?.id && (
                             <button
-                                onClick={() => navigate(`/meetings/history/${meeting.id}`, { replace: true })}
+                                onClick={() => clearActiveMeeting(`/meetings/history/${meeting.id}`, { replace: true })}
                                 className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer"
                             >
                                 <i className="fa-solid fa-file-lines"></i>
@@ -1497,7 +1474,7 @@ export default function MeetingRoom() {
                             </button>
                         )}
                         <button
-                            onClick={() => navigate("/meetings", { replace: true })}
+                            onClick={() => clearActiveMeeting("/meetings", { replace: true })}
                             className="w-full py-3 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-slate-300 font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
                         >
                             <i className="fa-solid fa-arrow-left"></i>
@@ -1509,8 +1486,222 @@ export default function MeetingRoom() {
         );
     }
 
+    const resolvePeerStreams = (p) => {
+        if (!p) return { cameraStream: null, screenStream: null };
+        const rm = peerMediaStates[p.socketId] || peerMediaStates[p.id] || p.mediaState || {};
+        const streamsMap =
+            (p.socketId && remoteStreamsByPeer[p.socketId]) ||
+            (p.id && remoteStreamsByPeer[p.id]) ||
+            (p.identity && remoteStreamsByPeer[p.identity]) ||
+            (p.user_id && remoteStreamsByPeer[`user_${p.user_id}`]) ||
+            {};
+        const streamList = Object.values(streamsMap).filter(Boolean);
+
+        let resolvedScreen = null;
+        if (rm.isScreenSharing) {
+            if (rm.screenStreamId && streamsMap[rm.screenStreamId]) {
+                resolvedScreen = streamsMap[rm.screenStreamId];
+            } else if (rm.screenTrackId) {
+                resolvedScreen = streamList.find((s) =>
+                    s.getVideoTracks().some((t) => t.id === rm.screenTrackId)
+                ) || null;
+            } else {
+                const videoStreams = streamList.filter((s) => s.getVideoTracks().length > 0);
+                if (videoStreams.length > 1) {
+                    resolvedScreen = videoStreams[videoStreams.length - 1];
+                }
+            }
+        }
+
+        const fallbackPrimary =
+            (p.socketId && remoteStreams[p.socketId]) ||
+            (p.id && remoteStreams[p.id]) ||
+            (p.identity && remoteStreams[p.identity]) ||
+            (p.user_id && remoteStreams[`user_${p.user_id}`]) ||
+            null;
+
+        const hasLiveVideo = (s) =>
+            Boolean(s && s !== resolvedScreen && s.getVideoTracks().some((t) => t.readyState !== "ended"));
+
+        const resolvedCamera =
+            (rm.cameraStreamId && streamsMap[rm.cameraStreamId] && streamsMap[rm.cameraStreamId] !== resolvedScreen
+                ? streamsMap[rm.cameraStreamId]
+                : null) ||
+            (rm.cameraTrackId
+                ? streamList.find((s) => s !== resolvedScreen && s.getVideoTracks().some((t) => t.id === rm.cameraTrackId))
+                : null) ||
+            streamList.find((s) => hasLiveVideo(s)) ||
+            (hasLiveVideo(fallbackPrimary) ? fallbackPrimary : null) ||
+            streamList.find((s) => s !== resolvedScreen && (s.getAudioTracks().length > 0 || s.getVideoTracks().length > 0)) ||
+            (fallbackPrimary && fallbackPrimary !== resolvedScreen ? fallbackPrimary : null);
+
+        return { cameraStream: resolvedCamera, screenStream: resolvedScreen };
+    };
+
+    const remoteScreenSharer = participants.find((p) => {
+        const rm = peerMediaStates[p.socketId] || peerMediaStates[p.id] || p.mediaState || {};
+        return rm.isScreenSharing;
+    });
+    const remoteScreenStream = remoteScreenSharer
+        ? resolvePeerStreams(remoteScreenSharer).screenStream
+        : null;
+    const hasRemoteScreen = Boolean(remoteScreenSharer && remoteScreenStream);
+    const isPresenting = isScreenSharing || hasRemoteScreen;
+    const isAnyDrawerOpen = isHostDrawerOpen || isChatDrawerOpen || isNotesDrawerOpen || isInviteDrawerOpen;
+    const hasWhiteboard = whiteboardMode !== "off";
+    const isFullscreenWb = whiteboardMode === "fullscreen";
+    const useHorizontalFilmstrip = isFullscreenWb || ((hasWhiteboard || isPresenting) && isAnyDrawerOpen);
+    const useVerticalSideStrip = (whiteboardMode === "split" || (!hasWhiteboard && isPresenting)) && !isAnyDrawerOpen;
+
+    const localTile = {
+        tileId: "me",
+        isLocal: true,
+        displayName: user.name || preJoinState.displayName || "You",
+        isHostTile: isHost,
+        micMuted: isMicMuted,
+        camOff: isCamOff,
+        isHandRaised: handRaised,
+        isSharingScreen: isScreenSharing,
+        isActiveSpeaker: activeSpeakerId === "me",
+        stream: localStreamRef.current || localStream
+    };
+
+    const remoteTiles = participants.map((p) => {
+        const pId = p.socketId || p.id || p.identity;
+        const remoteMedia = peerMediaStates[p.socketId] || peerMediaStates[p.id] || p.mediaState || {};
+        const { cameraStream: remoteCamStream } = resolvePeerStreams(p);
+        const hasVideo =
+            !remoteMedia.camOff &&
+            remoteCamStream &&
+            remoteCamStream.getVideoTracks().length > 0 &&
+            remoteCamStream.getVideoTracks().some((t) => t.enabled);
+
+        return {
+            tileId: pId,
+            isLocal: false,
+            displayName: p.display_name || p.user_name || p.name || p.guest_name || "Participant",
+            isHostTile: p.role === "host",
+            micMuted: Boolean(remoteMedia.micMuted),
+            camOff: !hasVideo,
+            isHandRaised: raisedHands.has(pId) || (p.id && raisedHands.has(p.id)),
+            isSharingScreen: Boolean(remoteMedia.isScreenSharing),
+            isActiveSpeaker: activeSpeakerId === pId,
+            stream: remoteCamStream
+        };
+    });
+
+    const allTiles = [localTile, ...remoteTiles];
+    const activePinnedTile =
+        !hasWhiteboard && !isPresenting && pinnedTileId
+            ? allTiles.find((t) => t.tileId === pinnedTileId) || null
+            : null;
+    const remainingTiles = activePinnedTile
+        ? allTiles.filter((t) => t.tileId !== activePinnedTile.tileId)
+        : allTiles;
+    const totalCount = allTiles.length;
+
+    const getFloatingPreviewTile = () => {
+        if (hasRemoteScreen) {
+            const sharerName = remoteScreenSharer.display_name || remoteScreenSharer.name || "Participant";
+            return {
+                displayName: sharerName,
+                subtitle: `${sharerName} • Screen`,
+                isLocal: false,
+                isScreenShare: true,
+                camOff: false,
+                stream: remoteScreenStream
+            };
+        }
+        if (isScreenSharing && screenStream) {
+            return {
+                displayName: "You",
+                subtitle: "You are sharing screen",
+                isLocal: true,
+                isScreenShare: true,
+                camOff: false,
+                stream: screenStream
+            };
+        }
+        if (activePinnedTile) {
+            return { ...activePinnedTile, isScreenShare: false };
+        }
+        if (activeSpeakerId) {
+            const speaker = allTiles.find((t) => t.tileId === activeSpeakerId);
+            if (speaker) return { ...speaker, isScreenShare: false };
+        }
+        const remoteWithVideo = remoteTiles.find((t) => !t.camOff && t.stream);
+        if (remoteWithVideo) return { ...remoteWithVideo, isScreenShare: false };
+        if (remoteTiles.length > 0) return { ...remoteTiles[0], isScreenShare: false };
+        return { ...localTile, subtitle: `${localTile.displayName} (You)`, isScreenShare: false };
+    };
+
+    const uniqueRemoteAudioStreams = Object.entries(remoteStreams).reduce((acc, [, s]) => {
+        if (s && s.getAudioTracks && s.getAudioTracks().length > 0 && !acc.some((item) => item.id === s.id)) {
+            acc.push(s);
+        }
+        return acc;
+    }, []);
+
     return (
-        <div className="h-screen w-screen bg-slate-950 text-white flex flex-col overflow-hidden select-none relative font-sans">
+        <>
+            {/* Global Dedicated Remote Audio Sink: always mounted in both Fullscreen and Floating modes so audio never cuts out */}
+            {uniqueRemoteAudioStreams.map((stream) => (
+                <RemoteParticipantAudio
+                    key={stream.id}
+                    stream={stream}
+                    onAutoplayBlocked={setIsAutoplayBlocked}
+                />
+            ))}
+
+            {/* Autoplay Unlock Banner for participants whose browsers suspended unmuted audio */}
+            {isAutoplayBlocked && (
+                <div
+                    onClick={() => {
+                        document.querySelectorAll("audio").forEach((el) => {
+                            el.play?.().catch(() => {});
+                        });
+                        setIsAutoplayBlocked(false);
+                    }}
+                    className="fixed top-16 left-1/2 -translate-x-1/2 z-[80] bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2 cursor-pointer transition-all animate-pulse border border-amber-300"
+                >
+                    <i className="fa-solid fa-volume-high"></i>
+                    <span>Click anywhere to enable meeting audio</span>
+                </div>
+            )}
+
+            {/* Floating / Minimized Window (shown when user navigates to other modules) */}
+            {isMinimized && (
+                <FloatingMeetingWindow
+                    meeting={meeting}
+                    roomCode={roomCode}
+                    elapsedSeconds={elapsedSeconds}
+                    formatDuration={formatDuration}
+                    participantCount={totalCount}
+                    isHost={isHost}
+                    isMicMuted={isMicMuted}
+                    isCamOff={isCamOff}
+                    isScreenSharing={isScreenSharing}
+                    isRecording={isRecording}
+                    unreadChatCount={unreadChatCount}
+                    waitingCount={waitingParticipants.length}
+                    previewTile={getFloatingPreviewTile()}
+                    localSelfTile={localTile}
+                    onToggleMic={handleToggleMic}
+                    onToggleCam={handleToggleCam}
+                    onToggleScreenShare={handleToggleScreenShare}
+                    onMaximize={maximizeMeeting}
+                    onLeave={() => handleLeaveRoom(isHost)}
+                />
+            )}
+
+            {/* Fullscreen Meeting Container (hidden rather than unmounted when minimized so Whiteboard & UI state persist) */}
+            <div
+                className={
+                    isMinimized
+                        ? "hidden"
+                        : "fixed inset-0 z-[70] h-screen w-screen bg-slate-950 text-white flex flex-col overflow-hidden select-none font-sans"
+                }
+            >
             {/* 1. Flashing Recording Legal Banner (Section 5.3) */}
             {isRecording && (
                 <div className="bg-rose-600 text-white px-4 py-1.5 flex items-center justify-between text-xs font-bold shadow-lg shrink-0 z-40 animate-pulse">
@@ -1625,128 +1816,24 @@ export default function MeetingRoom() {
                             </button>
                         )}
                     </div>
+
+                    {/* Minimize to Floating Window (Authenticated Users) */}
+                    {isAuthenticated && (
+                        <button
+                            type="button"
+                            onClick={minimizeMeeting}
+                            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-bold text-slate-200 hover:text-white transition-all flex items-center gap-1.5 cursor-pointer"
+                            title="Minimize meeting to floating window and open other modules"
+                        >
+                            <i className="fa-solid fa-window-minimize text-[11px] -translate-y-0.5"></i>
+                            <span className="hidden sm:inline">Minimize</span>
+                        </button>
+                    )}
                 </div>
             </div>
 
             {/* 3. Main Stage & Video Layout Grid */}
             {(() => {
-                const resolvePeerStreams = (p) => {
-                    if (!p) return { cameraStream: null, screenStream: null };
-                    const rm = peerMediaStates[p.socketId] || peerMediaStates[p.id] || p.mediaState || {};
-                    const streamsMap =
-                        (p.socketId && remoteStreamsByPeer[p.socketId]) ||
-                        (p.id && remoteStreamsByPeer[p.id]) ||
-                        (p.identity && remoteStreamsByPeer[p.identity]) ||
-                        (p.user_id && remoteStreamsByPeer[`user_${p.user_id}`]) ||
-                        {};
-                    const streamList = Object.values(streamsMap).filter(Boolean);
-
-                    let resolvedScreen = null;
-                    if (rm.isScreenSharing) {
-                        if (rm.screenStreamId && streamsMap[rm.screenStreamId]) {
-                            resolvedScreen = streamsMap[rm.screenStreamId];
-                        } else if (rm.screenTrackId) {
-                            resolvedScreen = streamList.find((s) =>
-                                s.getVideoTracks().some((t) => t.id === rm.screenTrackId)
-                            ) || null;
-                        } else {
-                            // Fallback: if 2+ video streams exist, the secondary stream is screen share
-                            const videoStreams = streamList.filter((s) => s.getVideoTracks().length > 0);
-                            if (videoStreams.length > 1) {
-                                resolvedScreen = videoStreams[videoStreams.length - 1];
-                            }
-                        }
-                    }
-
-                    const fallbackPrimary =
-                        (p.socketId && remoteStreams[p.socketId]) ||
-                        (p.id && remoteStreams[p.id]) ||
-                        (p.identity && remoteStreams[p.identity]) ||
-                        (p.user_id && remoteStreams[`user_${p.user_id}`]) ||
-                        null;
-
-                    const hasLiveVideo = (s) =>
-                        Boolean(s && s !== resolvedScreen && s.getVideoTracks().some((t) => t.readyState !== "ended"));
-
-                    const resolvedCamera =
-                        (rm.cameraStreamId && streamsMap[rm.cameraStreamId] && streamsMap[rm.cameraStreamId] !== resolvedScreen
-                            ? streamsMap[rm.cameraStreamId]
-                            : null) ||
-                        (rm.cameraTrackId
-                            ? streamList.find((s) => s !== resolvedScreen && s.getVideoTracks().some((t) => t.id === rm.cameraTrackId))
-                            : null) ||
-                        streamList.find((s) => hasLiveVideo(s)) ||
-                        (hasLiveVideo(fallbackPrimary) ? fallbackPrimary : null) ||
-                        streamList.find((s) => s !== resolvedScreen && (s.getAudioTracks().length > 0 || s.getVideoTracks().length > 0)) ||
-                        (fallbackPrimary && fallbackPrimary !== resolvedScreen ? fallbackPrimary : null);
-
-                    return { cameraStream: resolvedCamera, screenStream: resolvedScreen };
-                };
-
-                const remoteScreenSharer = participants.find((p) => {
-                    const rm = peerMediaStates[p.socketId] || peerMediaStates[p.id] || p.mediaState || {};
-                    return rm.isScreenSharing;
-                });
-                const remoteScreenStream = remoteScreenSharer
-                    ? resolvePeerStreams(remoteScreenSharer).screenStream
-                    : null;
-                const hasRemoteScreen = Boolean(remoteScreenSharer && remoteScreenStream);
-                const isPresenting = isScreenSharing || hasRemoteScreen;
-                const isAnyDrawerOpen = isHostDrawerOpen || isChatDrawerOpen || isNotesDrawerOpen || isInviteDrawerOpen;
-                const hasWhiteboard = whiteboardMode !== "off";
-                const isFullscreenWb = whiteboardMode === "fullscreen";
-                // Use compact bottom horizontal filmstrip when whiteboard/screen share is active AND a right drawer/tab is open, OR in fullscreen whiteboard
-                const useHorizontalFilmstrip = isFullscreenWb || ((hasWhiteboard || isPresenting) && isAnyDrawerOpen);
-                const useVerticalSideStrip = (whiteboardMode === "split" || (!hasWhiteboard && isPresenting)) && !isAnyDrawerOpen;
-
-                // Build unified tile descriptors (Local + Remotes)
-                const localTile = {
-                    tileId: "me",
-                    isLocal: true,
-                    displayName: user.name || preJoinState.displayName || "You",
-                    isHostTile: isHost,
-                    micMuted: isMicMuted,
-                    camOff: isCamOff,
-                    isHandRaised: handRaised,
-                    isSharingScreen: isScreenSharing,
-                    isActiveSpeaker: activeSpeakerId === "me",
-                    stream: localStreamRef.current || localStream
-                };
-
-                const remoteTiles = participants.map((p) => {
-                    const pId = p.socketId || p.id || p.identity;
-                    const remoteMedia = peerMediaStates[p.socketId] || peerMediaStates[p.id] || p.mediaState || {};
-                    const { cameraStream: remoteCamStream } = resolvePeerStreams(p);
-                    const hasVideo =
-                        !remoteMedia.camOff &&
-                        remoteCamStream &&
-                        remoteCamStream.getVideoTracks().length > 0 &&
-                        remoteCamStream.getVideoTracks().some((t) => t.enabled);
-
-                    return {
-                        tileId: pId,
-                        isLocal: false,
-                        displayName: p.display_name || p.user_name || p.name || p.guest_name || "Participant",
-                        isHostTile: p.role === "host",
-                        micMuted: Boolean(remoteMedia.micMuted),
-                        camOff: !hasVideo,
-                        isHandRaised: raisedHands.has(pId) || (p.id && raisedHands.has(p.id)),
-                        isSharingScreen: Boolean(remoteMedia.isScreenSharing),
-                        isActiveSpeaker: activeSpeakerId === pId,
-                        stream: remoteCamStream
-                    };
-                });
-
-                const allTiles = [localTile, ...remoteTiles];
-                const activePinnedTile =
-                    !hasWhiteboard && !isPresenting && pinnedTileId
-                        ? allTiles.find((t) => t.tileId === pinnedTileId) || null
-                        : null;
-                const remainingTiles = activePinnedTile
-                    ? allTiles.filter((t) => t.tileId !== activePinnedTile.tileId)
-                    : allTiles;
-
-                const totalCount = allTiles.length;
                 const getGalleryGridClass = () => {
                     if (totalCount === 1) return "grid-cols-1 max-w-3xl mx-auto";
                     if (totalCount === 2) return `grid-cols-1 ${isAnyDrawerOpen ? "lg:grid-cols-2" : "md:grid-cols-2"} max-w-6xl mx-auto`;
@@ -1802,7 +1889,7 @@ export default function MeetingRoom() {
                                 <ParticipantVideo
                                     stream={tile.stream}
                                     isLocal={tile.isLocal}
-                                    videoRefOut={tile.isLocal ? localVideoRef : null}
+                                    onVideoElement={tile.isLocal ? (el) => { localVideoRef.current = el; } : null}
                                 />
                             )}
 
@@ -1914,7 +2001,7 @@ export default function MeetingRoom() {
                                 stream={screenStream}
                                 isLocal={false}
                                 contain={true}
-                                videoRefOut={screenVideoRef}
+                                onVideoElement={(el) => { screenVideoRef.current = el; }}
                             />
                             <div className="absolute top-4 left-4 bg-black/70 backdrop-blur-md px-3 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-2 border border-white/15 shadow-lg">
                                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -1982,36 +2069,6 @@ export default function MeetingRoom() {
                         </div>
                     ) : null}
                 </div>
-
-                {/* Global Dedicated Remote Audio Sink: ensures all remote audio streams (host & participants) are decoded and played seamlessly, avoiding mute conflicts and tile unmount issues */}
-                {Object.entries(remoteStreams).reduce((acc, [, s]) => {
-                    if (s && s.getAudioTracks && s.getAudioTracks().length > 0 && !acc.some((item) => item.id === s.id)) {
-                        acc.push(s);
-                    }
-                    return acc;
-                }, []).map((stream) => (
-                    <RemoteParticipantAudio
-                        key={stream.id}
-                        stream={stream}
-                        onAutoplayBlocked={setIsAutoplayBlocked}
-                    />
-                ))}
-
-                {/* Autoplay Unlock Banner for participants whose browsers suspended unmuted audio */}
-                {isAutoplayBlocked && (
-                    <div
-                        onClick={() => {
-                            document.querySelectorAll("audio").forEach((el) => {
-                                el.play?.().catch(() => {});
-                            });
-                            setIsAutoplayBlocked(false);
-                        }}
-                        className="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2 cursor-pointer transition-all animate-pulse border border-amber-300"
-                    >
-                        <i className="fa-solid fa-volume-high"></i>
-                        <span>Click anywhere to enable meeting audio</span>
-                    </div>
-                )}
 
                 {/* Drawers */}
                 <HostControlsDrawer
@@ -2245,5 +2302,6 @@ export default function MeetingRoom() {
                 onConfirmStart={handleStartRecording}
             />
         </div>
+        </>
     );
 }

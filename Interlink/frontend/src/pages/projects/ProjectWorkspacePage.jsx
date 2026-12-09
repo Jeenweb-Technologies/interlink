@@ -18,11 +18,13 @@ import ProjectMilestonesAndRisksView from "../../components/projects/ProjectMile
 import ProjectWorkloadView from "../../components/projects/ProjectWorkloadView";
 import ProjectDocumentsView from "../../components/projects/ProjectDocumentsView";
 import ProjectReportView from "../../components/projects/ProjectReportView";
+import { useActiveMeeting } from "../../context/ActiveMeetingContext";
 
 export default function ProjectWorkspacePage() {
     const { id } = useParams();
     const [searchParams, setSearchParams] = useSearchParams();
     const navigate = useNavigate();
+    const { activeRoomCode, maximizeMeeting } = useActiveMeeting();
 
     const handleStartProjectMeeting = async () => {
         if (!project) return;
@@ -472,6 +474,15 @@ export default function ProjectWorkspacePage() {
                                                                 >
                                                                     <i className="fa-solid fa-file-lines text-blue-600"></i>
                                                                     <span>View Recap</span>
+                                                                </button>
+                                                            ) : activeRoomCode === m.room_code ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => maximizeMeeting()}
+                                                                    className="px-3.5 py-1.5 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer bg-emerald-600 hover:bg-emerald-700"
+                                                                >
+                                                                    <i className="fa-solid fa-expand"></i>
+                                                                    <span>Resume Call</span>
                                                                 </button>
                                                             ) : (
                                                                 <button
