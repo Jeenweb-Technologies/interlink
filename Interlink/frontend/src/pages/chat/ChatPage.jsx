@@ -516,10 +516,17 @@ export default function ChatPage() {
             path: socketPath,
             auth: { token },
             withCredentials: true,
-            transports: ["polling", "websocket"],
-            reconnectionAttempts: 10,
-            reconnectionDelay: 2000,
+            transports: ["websocket", "polling"],
+            reconnectionAttempts: 3,
+            reconnectionDelay: 4000,
             timeout: 20000
+        });
+        socket.on("connect_error", (err) => {
+            const status = err?.description?.status || err?.context?.status;
+            if (status === 403 || String(err?.message || "").includes("403")) {
+                socket.io.opts.reconnection = false;
+                socket.disconnect();
+            }
         });
         socketRef.current = socket;
 

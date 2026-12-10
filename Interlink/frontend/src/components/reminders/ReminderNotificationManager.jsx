@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { io } from "socket.io-client";
 import toast from "react-hot-toast";
 import { getReminders, snoozeReminder, completeReminder } from "../../api/reminderApi";
+import { usePermission } from "../../context/PermissionContext";
+import { createInterlinkSocket } from "../../utils/socketConfig";
 
 // Play a pleasant 2-tone melodic notification chime using Web Audio API
 const playChime = () => {
@@ -51,6 +52,8 @@ const showDesktopNotification = (alertData) => {
 
 export default function ReminderNotificationManager() {
     const navigate = useNavigate();
+    const { hasModule, loading: permissionLoading } = usePermission();
+    const canReminders = !permissionLoading && hasModule("reminders");
     const [alerts, setAlerts] = useState([]);
     const shownIdsRef = useRef(new Set());
     const socketRef = useRef(null);
@@ -77,21 +80,7 @@ export default function ReminderNotificationManager() {
         const token = localStorage.getItem("token");
         if (!token) return;
 
-        const socketUrl =
-            import.meta.env.VITE_SOCKET_URL ||
-            (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "") : null) ||
-            "http://localhost:5000";
-
-        const socketPath = import.meta.env.VITE_SOCKET_PATH || "/api/socket.io";
-
-        const socket = io(socketUrl, {
-            path: socketPath,
-            auth: { token },
-            withCredentials: true,
-            transports: ["polling", "websocket"],
-            reconnectionAttempts: 10,
-            reconnectionDelay: 3000
-        });
+        const socket = createInterlinkSocket();
 
         socketRef.current = socket;
 
@@ -124,7 +113,7 @@ export default function ReminderNotificationManager() {
     // 2. High-precision fallback polling (every 25 seconds + on window focus)
     const checkDueReminders = useCallback(async () => {
         const token = localStorage.getItem("token");
-        if (!token) return;
+        if (!token || !canReminders) return;
 
         try {
             const res = await getReminders({ status: "overdue", limit: 10 });
@@ -146,9 +135,10 @@ export default function ReminderNotificationManager() {
                 });
             }
         } catch (_) { }
-    }, [triggerAlert]);
+    }, [triggerAlert, canReminders]);
 
     useEffect(() => {
+        if (!canReminders) return;
         // Initial check after 3 seconds
         const initTimeout = setTimeout(checkDueReminders, 3000);
 
@@ -164,7 +154,7 @@ export default function ReminderNotificationManager() {
             clearInterval(interval);
             window.removeEventListener("focus", handleFocus);
         };
-    }, [checkDueReminders]);
+    }, [checkDueReminders, canReminders]);
 
     // Action handlers for alert card
     const handleSnooze = async (id, minutes) => {

@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import toast from "react-hot-toast";
-import { io } from "socket.io-client";
 import { getAnnouncements, acknowledgeAnnouncement } from "../../api/announcementApi";
 import ViewAnnouncementModal from "../../pages/announcements/ViewAnnouncementModal";
 import { getCategoryTheme } from "../../utils/announcementColors";
+import { usePermission } from "../../context/PermissionContext";
+import { createInterlinkSocket } from "../../utils/socketConfig";
 
 // Pure Web Audio chime for real-time notification alerts
 const playAnnouncementChime = () => {
@@ -88,8 +89,12 @@ export default function GlobalAnnouncementBanner() {
         return true;
     }, []);
 
+    const { hasModule, loading: permissionLoading } = usePermission();
+    const canAnnouncements = !permissionLoading && hasModule("announcements");
+
     // Fetch active high-impact announcements for the banner
     const loadBannerAnnouncements = useCallback(async () => {
+        if (!canAnnouncements) return;
         try {
             const res = await getAnnouncements({ is_archived: false });
             if (res.data?.success) {
@@ -136,15 +141,15 @@ export default function GlobalAnnouncementBanner() {
                 }
             }
         } catch (_) {}
-    }, [dismissedIds, currentIndex]);
+    }, [dismissedIds, currentIndex, canAnnouncements]);
 
     // Initial load
     useEffect(() => {
         const myId = getCurrentUserId();
-        if (myId) {
+        if (myId && canAnnouncements) {
             loadBannerAnnouncements();
         }
-    }, [loadBannerAnnouncements]);
+    }, [loadBannerAnnouncements, canAnnouncements]);
 
     // Auto-rotate multiple announcements if not hovering
     useEffect(() => {
@@ -159,20 +164,9 @@ export default function GlobalAnnouncementBanner() {
     useEffect(() => {
         const token = localStorage.getItem("token");
         const myId = getCurrentUserId();
-        if (!token || !myId) return;
+        if (!token || !myId || !canAnnouncements) return;
 
-        const socketUrl =
-            import.meta.env.VITE_SOCKET_URL ||
-            (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "") : null) ||
-            "http://localhost:5000";
-        const socketPath = import.meta.env.VITE_SOCKET_PATH || "/api/socket.io";
-
-        const socket = io(socketUrl, {
-            path: socketPath,
-            auth: { token },
-            withCredentials: true,
-            transports: ["polling", "websocket"]
-        });
+        const socket = createInterlinkSocket();
 
         socketRef.current = socket;
 
