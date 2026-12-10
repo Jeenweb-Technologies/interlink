@@ -1530,6 +1530,13 @@ exports.deleteDocument = async (req, res) => {
 exports.getProjectReport = async (req, res) => {
     try {
         const { id } = req.params;
+        const access = await canAccessProject(req, id);
+        if (!access.found) {
+            return res.status(404).json({ success: false, message: "Project not found" });
+        }
+        if (!access.allowed) {
+            return res.status(403).json({ success: false, message: "Access denied to project report" });
+        }
 
         const [projRows] = await db.execute(`
             SELECT p.*,
@@ -1537,7 +1544,7 @@ exports.getProjectReport = async (req, res) => {
             FROM projects p
             LEFT JOIN users u_owner ON p.owner_id = u_owner.id AND u_owner.organization_id = p.tenant_id AND LOWER(u_owner.role) NOT IN ('developer', 'super_admin')
             LEFT JOIN users u_sponsor ON p.sponsor_id = u_sponsor.id AND u_sponsor.organization_id = p.tenant_id AND LOWER(u_sponsor.role) NOT IN ('developer', 'super_admin')
-            WHERE p.id = ?
+            WHERE p.id = ? AND p.deleted_at IS NULL
         `, [id]);
 
         if (projRows.length === 0) return res.status(404).json({ success: false, message: "Project not found" });

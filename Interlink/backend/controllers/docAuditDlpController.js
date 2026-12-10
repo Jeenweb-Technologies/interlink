@@ -263,7 +263,7 @@ exports.getDocumentReportHandler = async (req, res) => {
                         COUNT(DISTINCT CASE WHEN d.deleted_at IS NULL THEN d.id END) AS doc_count
                  FROM doc_spaces s
                  LEFT JOIN documents d ON d.space_id = s.id
-                 LEFT JOIN document_versions v ON v.document_id = d.id
+                 LEFT JOIN document_versions v ON v.id = d.current_version_id
                  WHERE s.organization_id = ? AND s.company_id = ?
                  GROUP BY s.id
                  ORDER BY used_bytes DESC`,

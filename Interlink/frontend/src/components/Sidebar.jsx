@@ -1355,7 +1355,7 @@ export default function Sidebar({
     const canReadDepartment = isAdmin || hasPermission("department_master", "read");
     const canReadChatSettings = hasModule("chat") && (isAdmin || hasPermission("chat_settings_master", "read"));
     const canReadRoles = isAdmin || hasPermission("user_type", "read");
-    const canViewReport = isAdmin || hasPermission("activity_report", "read");
+    const canViewReport = isAdmin || hasPermission("activity_report", "read") || hasPermission("closed_inquiry_report", "read");
     const canReadAnalytics = hasModule("analytics") && (isAdmin || hasPermission("analytics_reports", "read"));
     const canReadScheduledReports = hasModule("analytics") && (isAdmin || hasPermission("scheduled_reports", "read"));
 

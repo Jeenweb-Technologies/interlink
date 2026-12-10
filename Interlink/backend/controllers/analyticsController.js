@@ -164,10 +164,19 @@ exports.createSchedule = async (req, res) => {
     }
 };
 
+const parsePositiveIntParam = (val) => {
+    const n = Number(val);
+    return Number.isInteger(n) && n > 0 ? n : null;
+};
+
 exports.updateSchedule = async (req, res) => {
     try {
+        const scheduleId = parsePositiveIntParam(req.params.id);
+        if (!scheduleId) {
+            return res.status(400).json({ success: false, message: "Invalid schedule ID." });
+        }
         const ctx = await resolveAnalyticsContext(req.user);
-        await updateScheduledReport(ctx, Number(req.params.id), req.body || {});
+        await updateScheduledReport(ctx, scheduleId, req.body || {});
         return res.status(200).json({ success: true, message: "Scheduled report updated." });
     } catch (err) {
         return res.status(err.statusCode || 500).json({
@@ -179,8 +188,12 @@ exports.updateSchedule = async (req, res) => {
 
 exports.deleteSchedule = async (req, res) => {
     try {
+        const scheduleId = parsePositiveIntParam(req.params.id);
+        if (!scheduleId) {
+            return res.status(400).json({ success: false, message: "Invalid schedule ID." });
+        }
         const ctx = await resolveAnalyticsContext(req.user);
-        await deleteScheduledReport(ctx, Number(req.params.id));
+        await deleteScheduledReport(ctx, scheduleId);
         return res.status(200).json({ success: true, message: "Scheduled report deleted." });
     } catch (err) {
         return res.status(err.statusCode || 500).json({
@@ -192,8 +205,12 @@ exports.deleteSchedule = async (req, res) => {
 
 exports.getScheduleRuns = async (req, res) => {
     try {
+        const scheduleId = parsePositiveIntParam(req.params.id);
+        if (!scheduleId) {
+            return res.status(400).json({ success: false, message: "Invalid schedule ID." });
+        }
         const ctx = await resolveAnalyticsContext(req.user);
-        const runs = await listScheduleRuns(ctx, Number(req.params.id));
+        const runs = await listScheduleRuns(ctx, scheduleId);
         return res.status(200).json({ success: true, data: runs });
     } catch (err) {
         return res.status(err.statusCode || 500).json({
