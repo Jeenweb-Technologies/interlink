@@ -6,7 +6,8 @@ import { getTaskStatusLabel } from "./TaskBadges";
 export default function TaskGanttView({
     tasks = [],
     onOpenDetail,
-    onTaskUpdated
+    onTaskUpdated,
+    canUpdate = true
 }) {
     const [zoom, setZoom] = useState("day"); // 'day' | 'week'
     const [autoCascade, setAutoCascade] = useState(true);
@@ -82,7 +83,6 @@ export default function TaskGanttView({
     const dayWidth = zoom === "day" ? 44 : 24;
     const rowHeight = 44;
     const headerHeight = 56;
-    const leftWidth = 280;
 
     // Helper: calculate X offset for date
     const getXForDate = (date) => {
@@ -145,13 +145,15 @@ export default function TaskGanttView({
                         const predDue = parseLocalDate(pred.due_date) || new Date(predStart.getFullYear(), predStart.getMonth(), predStart.getDate() + 2);
                         const succStart = parseLocalDate(succ.start_date) || parseLocalDate(succ.created_at) || todayLocal;
 
-                        const startX = getXForDate(predDue);
+                        const predStartX = getXForDate(predStart);
+                        const predRightX = getXForDate(predDue);
+                        const startX = predStartX + Math.max(dayWidth, predRightX - predStartX);
                         const startY = headerHeight + pred.index * rowHeight + rowHeight / 2;
 
                         const endX = getXForDate(succStart);
                         const endY = headerHeight + succIndex * rowHeight + rowHeight / 2;
 
-                        const isBlocked = pred.status !== "done";
+                        const isBlocked = pred.status !== "done" && pred.status !== "cancelled";
 
                         links.push({
                             id: `${pred.id}-${succ.id}`,
@@ -246,24 +248,23 @@ export default function TaskGanttView({
                 </div>
             </div>
 
-            {/* Split Gantt Container */}
-            <div className="flex-1 flex overflow-hidden">
-                {/* Left Task Hierarchy Column */}
+            {/* Unified Split Gantt Container (keeps left rows & right bars vertically synchronized) */}
+            <div className="flex-1 overflow-auto max-h-[calc(100vh-240px)] bg-[#F6F8FB] relative flex">
+                {/* Sticky Left Task Hierarchy Column */}
                 <div
-                    style={{ width: `${leftWidth}px` }}
-                    className="border-r border-slate-200 bg-white flex flex-col shrink-0 z-20 shadow-xs"
+                    className="w-52 sm:w-64 lg:w-72 border-r border-slate-200 bg-white flex flex-col shrink-0 sticky left-0 z-20 shadow-xs"
                 >
                     {/* Header */}
                     <div
                         style={{ height: `${headerHeight}px` }}
-                        className="px-4 border-b border-slate-200 flex items-center justify-between font-bold text-xs uppercase tracking-wider text-[#17212F] bg-slate-100/70"
+                        className="sticky top-0 z-30 px-3 sm:px-4 border-b border-slate-200 flex items-center justify-between font-bold text-xs uppercase tracking-wider text-[#17212F] bg-slate-100"
                     >
                         <span>Tasks ({tasks.length})</span>
-                        <span className="text-[11px] text-slate-400">Reschedule</span>
+                        {canUpdate && <span className="text-[11px] text-slate-400">Reschedule</span>}
                     </div>
 
                     {/* Rows */}
-                    <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+                    <div className="divide-y divide-slate-100 bg-white">
                         {tasks.map((t) => {
                             const isOverdue = Boolean(t.due_date) && new Date(t.due_date) < new Date() && t.status !== "done" && t.status !== "cancelled";
                             return (
@@ -283,32 +284,34 @@ export default function TaskGanttView({
                                             {t.title}
                                         </span>
                                         {isOverdue && (
-                                            <span className="px-1.5 py-0.2 rounded bg-red-100 text-red-700 border border-red-200 text-[9px] font-bold uppercase shrink-0">
+                                            <span className="hidden sm:inline-block px-1.5 py-0.2 rounded bg-red-100 text-red-700 border border-red-200 text-[9px] font-bold uppercase shrink-0">
                                                 Overdue
                                             </span>
                                         )}
                                     </div>
 
                                     {/* Quick +/- Day Shift Controls */}
-                                    <div
-                                        className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
-                                        onClick={(e) => e.stopPropagation()}
-                                    >
-                                        <button
-                                            onClick={() => handleShiftTask(t, -1)}
-                                            className="w-5 h-5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-[10px] cursor-pointer"
-                                            title="Shift -1 day"
+                                    {canUpdate && (
+                                        <div
+                                            className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0"
+                                            onClick={(e) => e.stopPropagation()}
                                         >
-                                            -1d
-                                        </button>
-                                        <button
-                                            onClick={() => handleShiftTask(t, 1)}
-                                            className="w-5 h-5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-[10px] cursor-pointer"
-                                            title="Shift +1 day"
-                                        >
-                                            +1d
-                                        </button>
-                                    </div>
+                                            <button
+                                                onClick={() => handleShiftTask(t, -1)}
+                                                className="w-5 h-5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-[10px] cursor-pointer"
+                                                title="Shift -1 day"
+                                            >
+                                                -1d
+                                            </button>
+                                            <button
+                                                onClick={() => handleShiftTask(t, 1)}
+                                                className="w-5 h-5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-[10px] cursor-pointer"
+                                                title="Shift +1 day"
+                                            >
+                                                +1d
+                                            </button>
+                                        </div>
+                                    )}
                                 </div>
                             );
                         })}
@@ -316,7 +319,7 @@ export default function TaskGanttView({
                 </div>
 
                 {/* Right Interactive SVG Timeline Canvas */}
-                <div className="flex-1 overflow-auto bg-[#F6F8FB] relative">
+                <div className="flex-1 min-w-0 relative">
                     <div
                         className="relative"
                         style={{ width: `${datesList.length * dayWidth}px`, height: `${headerHeight + tasks.length * rowHeight}px` }}

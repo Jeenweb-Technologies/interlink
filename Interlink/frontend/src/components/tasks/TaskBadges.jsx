@@ -70,7 +70,7 @@ export function BlockedWorkBadge({ blockers = [], className = "" }) {
             )}
 
             {/* Hover Tooltip */}
-            <div className="absolute left-0 bottom-full mb-1.5 hidden group-hover:block z-50 w-64 p-2 bg-[#17212F] text-white text-[11px] rounded-lg shadow-xl pointer-events-none">
+            <div className="absolute left-0 top-full mt-1.5 hidden group-hover:block z-20 w-64 p-2 bg-[#17212F] text-white text-[11px] rounded-lg shadow-xl pointer-events-none">
                 <div className="font-bold border-b border-slate-700 pb-1 mb-1 text-red-300 flex items-center justify-between">
                     <span>Active Blocker Prerequisites</span>
                     <span>{count}</span>

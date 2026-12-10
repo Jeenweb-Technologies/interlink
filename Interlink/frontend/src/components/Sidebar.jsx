@@ -478,10 +478,10 @@ export function TopBar({
                     setSearchResults(res.data.results);
                     setSearchTotal(res.data.total || 0);
                 } else {
-                    // Fallback to parallel project & task search
+                    // Fallback to parallel project & task search (only for enabled modules)
                     const [projRes, taskRes] = await Promise.allSettled([
-                        getProjects({ search: searchQuery.trim() }),
-                        getTasks({ search: searchQuery.trim() })
+                        hasModule("projects") ? getProjects({ search: searchQuery.trim() }) : Promise.resolve(null),
+                        hasModule("tasks") ? getTasks({ search: searchQuery.trim() }) : Promise.resolve(null)
                     ]);
                     const projs = projRes.status === "fulfilled" && projRes.value?.data ? (projRes.value.data.projects || (Array.isArray(projRes.value.data) ? projRes.value.data : [])) : [];
                     const tsks = taskRes.status === "fulfilled" && taskRes.value?.data ? (taskRes.value.data.tasks || (Array.isArray(taskRes.value.data) ? taskRes.value.data : [])) : [];
@@ -526,6 +526,7 @@ export function TopBar({
         }
         localStorage.removeItem("user");
         localStorage.removeItem("token");
+        localStorage.removeItem("interlink_active_task_timer");
         sessionStorage.removeItem("loginTime");
         window.dispatchEvent(new Event("auth-change"));
         navigate("/");
@@ -1341,6 +1342,7 @@ export default function Sidebar({
         }
         localStorage.removeItem("user");
         localStorage.removeItem("token");
+        localStorage.removeItem("interlink_active_task_timer");
         sessionStorage.removeItem("loginTime");
         window.dispatchEvent(new Event("auth-change"));
         navigate("/");

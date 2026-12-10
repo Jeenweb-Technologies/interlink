@@ -16,22 +16,27 @@ export default function TaskKanbanView({
     tasks = [],
     onOpenDetail,
     onStatusChange,
-    onOpenCreate
+    onOpenCreate,
+    canUpdate = true,
+    projectsEnabled = true
 }) {
     const [draggingTaskId, setDraggingTaskId] = useState(null);
 
     const handleDragStart = (e, taskId) => {
+        if (!canUpdate) return;
         setDraggingTaskId(taskId);
         e.dataTransfer.setData("text/plain", String(taskId));
         e.dataTransfer.effectAllowed = "move";
     };
 
     const handleDragOver = (e) => {
+        if (!canUpdate) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
     };
 
     const handleDrop = (e, targetStatus) => {
+        if (!canUpdate) return;
         e.preventDefault();
         const taskIdStr = e.dataTransfer.getData("text/plain");
         const taskId = Number(taskIdStr) || draggingTaskId;
@@ -103,10 +108,10 @@ export default function TaskKanbanView({
                                     return (
                                         <div
                                             key={t.id}
-                                            draggable
+                                            draggable={canUpdate}
                                             onDragStart={(e) => handleDragStart(e, t.id)}
                                             onClick={() => onOpenDetail(t.id)}
-                                            className={`p-3.5 rounded-xl bg-white border border-slate-200 hover:border-[#2878C7] hover:shadow-md transition-all cursor-grab active:cursor-grabbing space-y-2.5 ${
+                                            className={`p-3.5 rounded-xl bg-white border border-slate-200 hover:border-[#2878C7] hover:shadow-md transition-all ${canUpdate ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} space-y-2.5 ${
                                                 t.is_blocked ? "border-l-4 border-l-[#EF4444]" : ""
                                             }`}
                                         >
@@ -116,7 +121,7 @@ export default function TaskKanbanView({
                                                     <span className="font-mono text-[11px] font-bold text-[#17365D]">
                                                         #{t.task_code}
                                                     </span>
-                                                    {t.project_code && (
+                                                    {projectsEnabled && t.project_code && (
                                                         <span className="text-[10px] text-slate-400 font-semibold truncate max-w-[80px]">
                                                             {t.project_code}
                                                         </span>
