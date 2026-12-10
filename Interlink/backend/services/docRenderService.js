@@ -109,7 +109,7 @@ const getRenderManifest = async ({ storageKey, extension, mimeType, isPreviewSup
         return { mode: "pdf", pageCount: pdfDoc.getPageCount() };
     }
 
-    if (mime.startsWith("image/") || [".png", ".jpg", ".jpeg", ".gif", ".webp"].includes(ext)) {
+    if ((mime.startsWith("image/") && mime !== "image/svg+xml") || [".png", ".jpg", ".jpeg", ".gif", ".webp"].includes(ext)) {
         return { mode: "image", pageCount: 1 };
     }
 
@@ -157,6 +157,14 @@ const chunkHtmlString = (html, maxChars = 3200) => {
     return pages.length ? pages : [html];
 };
 
+const toWinAnsiSafeText = (text = "") =>
+    String(text || "")
+        .replace(/[\u2022\u2023\u25E6]/g, "-")
+        .replace(/[\u2013\u2014]/g, "-")
+        .replace(/[\u2018\u2019]/g, "'")
+        .replace(/[\u201C\u201D]/g, '"')
+        .replace(/[^\x20-\x7E\xA0-\xFF]/g, "?");
+
 const stampWatermarkOnPdfPage = (page, font, watermarkSpec) => {
     if (!watermarkSpec?.active || !watermarkSpec.text) return;
     const { width, height } = page.getSize();
@@ -166,10 +174,11 @@ const stampWatermarkOnPdfPage = (page, font, watermarkSpec) => {
     const angle = Number(watermarkSpec.rotation_deg ?? -30);
     const stepY = watermarkSpec.density === "high" ? 130 : watermarkSpec.density === "low" ? 260 : 185;
     const stepX = watermarkSpec.density === "high" ? 280 : 380;
+    const safeText = toWinAnsiSafeText(watermarkSpec.text).slice(0, 90);
 
     for (let y = 40; y < height + 100; y += stepY) {
         for (let x = -60; x < width + 80; x += stepX) {
-            page.drawText(watermarkSpec.text.slice(0, 90), {
+            page.drawText(safeText, {
                 x,
                 y,
                 size: fontSize,
@@ -229,7 +238,7 @@ const renderControlledPage = async ({
     }
 
     // 2. Images -> EXIF-stripped image wrapped in watermarked SVG frame when watermark is active
-    if (mime.startsWith("image/") || [".png", ".jpg", ".jpeg", ".gif", ".webp"].includes(ext)) {
+    if ((mime.startsWith("image/") && mime !== "image/svg+xml") || [".png", ".jpg", ".jpeg", ".gif", ".webp"].includes(ext)) {
         const cleanBuf = stripImageMetadata(buf, ext);
         if (watermarkSpec?.active && watermarkSpec.text) {
             const b64 = cleanBuf.toString("base64");

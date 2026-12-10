@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getMeetingSocket } from "../../utils/meetingSocket";
 import { respondMeetingInvite } from "../../api/meetingApi";
+import { useActiveMeeting } from "../../context/ActiveMeetingContext";
 
 // Play a pleasant Microsoft Teams-inspired 3-note incoming meeting chime
 const playTeamsRingChime = () => {
@@ -68,6 +69,7 @@ const showDesktopMeetingNotification = (invite, onOpen) => {
 export default function MeetingInviteManager() {
     const navigate = useNavigate();
     const location = useLocation();
+    const { activeRoomCode, maximizeMeeting } = useActiveMeeting();
     const [invites, setInvites] = useState([]);
     const [ringMuted, setRingMuted] = useState(false);
 
@@ -76,18 +78,24 @@ export default function MeetingInviteManager() {
     const ringIntervalRef = useRef(null);
     const ringTimeoutRef = useRef(null);
     const locationPathRef = useRef(location.pathname);
+    const activeRoomCodeRef = useRef(activeRoomCode);
+
+    useEffect(() => {
+        activeRoomCodeRef.current = activeRoomCode;
+    }, [activeRoomCode]);
 
     useEffect(() => {
         locationPathRef.current = location.pathname;
-        // Auto-dismiss any invite whose room the user just navigated into
+        // Auto-dismiss any invite whose room the user just navigated into or is currently active in
         setInvites((prev) =>
             prev.filter(
                 (inv) =>
+                    inv.roomCode !== activeRoomCode &&
                     !location.pathname.includes(`/meetings/room/${inv.roomCode}`) &&
                     !location.pathname.includes(`/meetings/join/${inv.roomCode}`)
             )
         );
-    }, [location.pathname]);
+    }, [location.pathname, activeRoomCode]);
 
     const stopRinging = useCallback(() => {
         if (ringIntervalRef.current) {
@@ -148,9 +156,10 @@ export default function MeetingInviteManager() {
         socket.on("meeting_invite_ring", (data) => {
             if (!data || !data.roomCode) return;
 
-            // Skip popup if user is already in that meeting room or pre-join screen
+            // Skip popup if user is already in that meeting room (fullscreen or minimized) or pre-join screen
             const curPath = locationPathRef.current || "";
             if (
+                activeRoomCodeRef.current === data.roomCode ||
                 curPath.includes(`/meetings/room/${data.roomCode}`) ||
                 curPath.includes(`/meetings/join/${data.roomCode}`)
             ) {
@@ -208,7 +217,11 @@ export default function MeetingInviteManager() {
         try {
             await respondMeetingInvite(invite.roomCode, "accepted");
         } catch (_) {}
-        navigate(`/meetings/join/${invite.roomCode}`);
+        if (activeRoomCodeRef.current === invite.roomCode) {
+            maximizeMeeting();
+        } else {
+            navigate(`/meetings/join/${invite.roomCode}`);
+        }
     };
 
     const handleDecline = async (invite) => {

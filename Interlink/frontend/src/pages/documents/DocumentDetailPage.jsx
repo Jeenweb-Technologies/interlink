@@ -469,15 +469,17 @@ export default function DocumentDetailPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={() => navigate(`/documents/${doc.id}/view`)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#2878C7] hover:bg-[#17365D] text-white text-xs font-bold cursor-pointer"
-                    >
-                        <Eye className="w-3.5 h-3.5" />
-                        Secure Viewer
-                    </button>
-                    {canShare && (
+                    {!doc.deleted_at && (
+                        <button
+                            type="button"
+                            onClick={() => navigate(`/documents/${doc.id}/view`)}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#2878C7] hover:bg-[#17365D] text-white text-xs font-bold cursor-pointer"
+                        >
+                            <Eye className="w-3.5 h-3.5" />
+                            Secure Viewer
+                        </button>
+                    )}
+                    {canShare && !doc.deleted_at && (
                         <button
                             type="button"
                             onClick={() => setShowShareModal(true)}
@@ -487,7 +489,7 @@ export default function DocumentDetailPage() {
                             Share
                         </button>
                     )}
-                    {canDownload && (
+                    {canDownload && !doc.deleted_at && (
                         <button
                             type="button"
                             onClick={handleDownload}
@@ -511,9 +513,13 @@ export default function DocumentDetailPage() {
                         <button
                             type="button"
                             onClick={async () => {
-                                await archiveDocument(doc.id, !doc.is_archived);
-                                toast.success(doc.is_archived ? "Restored from archive." : "Archived.");
-                                loadDetail();
+                                try {
+                                    await archiveDocument(doc.id, !doc.is_archived);
+                                    toast.success(doc.is_archived ? "Restored from archive." : "Archived.");
+                                    loadDetail();
+                                } catch (err) {
+                                    toast.error(err.response?.data?.message || "Failed to update archive status.");
+                                }
                             }}
                             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white text-xs font-bold text-[#17212F] cursor-pointer"
                         >
@@ -525,9 +531,13 @@ export default function DocumentDetailPage() {
                         <button
                             type="button"
                             onClick={async () => {
-                                await trashDocument(doc.id);
-                                toast.success("Moved to trash.");
-                                navigate("/documents");
+                                try {
+                                    await trashDocument(doc.id);
+                                    toast.success("Moved to trash.");
+                                    navigate("/documents");
+                                } catch (err) {
+                                    toast.error(err.response?.data?.message || "Failed to move document to trash.");
+                                }
                             }}
                             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-xs font-bold text-rose-700 cursor-pointer"
                         >
@@ -540,9 +550,13 @@ export default function DocumentDetailPage() {
                             <button
                                 type="button"
                                 onClick={async () => {
-                                    await restoreDocument(doc.id);
-                                    toast.success("Document restored.");
-                                    loadDetail();
+                                    try {
+                                        await restoreDocument(doc.id);
+                                        toast.success("Document restored.");
+                                        loadDetail();
+                                    } catch (err) {
+                                        toast.error(err.response?.data?.message || "Failed to restore document.");
+                                    }
                                 }}
                                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
                             >
@@ -553,9 +567,13 @@ export default function DocumentDetailPage() {
                                 <button
                                     type="button"
                                     onClick={async () => {
-                                        await purgeDocument(doc.id);
-                                        toast.success("Permanently destroyed.");
-                                        navigate("/documents");
+                                        try {
+                                            await purgeDocument(doc.id);
+                                            toast.success("Permanently destroyed.");
+                                            navigate("/documents");
+                                        } catch (err) {
+                                            toast.error(err.response?.data?.message || "Failed to purge document.");
+                                        }
                                     }}
                                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer"
                                 >
@@ -609,27 +627,39 @@ export default function DocumentDetailPage() {
 
             {activeTab === "permissions" ? (
                 <div className="bg-white rounded-2xl border border-[#E2E8F0] p-5">
-                    <DocumentPermissionsMatrix documentId={doc.id} canManage={canManagePermissions} />
+                    <DocumentPermissionsMatrix documentId={doc.id} canManage={canManagePermissions && !doc.deleted_at} />
                 </div>
             ) : activeTab === "versions" ? (
                 <div className="bg-white rounded-2xl border border-[#E2E8F0] p-5">
                     <VersionHistoryPanel
                         documentId={doc.id}
-                        canUploadVersion={canUploadVersion}
-                        canRestore={canEdit || canUploadVersion}
+                        canUploadVersion={canUploadVersion && !doc.deleted_at}
+                        canRestore={(canEdit || canUploadVersion) && !doc.deleted_at}
                         onVersionChanged={loadDetail}
                     />
                 </div>
             ) : activeTab === "comments" ? (
                 <div className="bg-white rounded-2xl border border-[#E2E8F0] p-5">
-                    <DocumentCommentsPanel documentId={doc.id} canComment={canComment} />
+                    <DocumentCommentsPanel documentId={doc.id} canComment={canComment && !doc.deleted_at} />
                 </div>
             ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                     {/* Preview Pane */}
                     <div className="lg:col-span-8 bg-white rounded-2xl border border-[#E2E8F0] p-4 space-y-3">
                         <h2 className="text-sm font-bold text-[#17212F]">Protected Preview</h2>
-                        <DocumentPreviewPane documentItem={doc} onDownload={canDownload ? handleDownload : null} />
+                        {doc.deleted_at ? (
+                            <div className="h-64 flex flex-col items-center justify-center bg-[#F6F8FB] rounded-2xl border border-[#E2E8F0] p-6 text-center space-y-2">
+                                <p className="text-sm font-bold text-[#17212F]">Document is in Trash</p>
+                                <p className="text-xs text-[#5B6573]">Restore this document to preview or edit its contents.</p>
+                            </div>
+                        ) : (
+                            <DocumentPreviewPane
+                                documentItem={doc}
+                                permissions={permissions}
+                                policy={policy}
+                                onDownload={canDownload ? handleDownload : null}
+                            />
+                        )}
                     </div>
 
                     {/* Metadata & Lifecycle Inspector */}
@@ -747,7 +777,7 @@ export default function DocumentDetailPage() {
                                     className="w-full px-3 py-2 text-xs rounded-xl border border-[#E2E8F0] disabled:bg-slate-50"
                                 />
                             </div>
-                            {canEdit && (
+                            {canEdit && !doc.deleted_at && (
                                 <button
                                     type="submit"
                                     disabled={saving}
@@ -765,7 +795,7 @@ export default function DocumentDetailPage() {
                             <p className="text-xs text-[#5B6573]">
                                 Current expiry: <strong>{doc.expires_at ? new Date(doc.expires_at).toLocaleDateString() : "None"}</strong>
                             </p>
-                            {canEdit && (
+                            {canEdit && !doc.deleted_at && (
                                 <div className="flex gap-2">
                                     <select
                                         value={selectedPolicyId}

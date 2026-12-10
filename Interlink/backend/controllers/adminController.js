@@ -314,7 +314,8 @@ const fetchUserAuditLogs = async (req, res) => {
 
 const fetchActivityLogs = async (req, res) => {
     try {
-        const isAdmin = req.user.role === "admin" || req.user.role === "super admin";
+        const roleLower = String(req.user.role || "").toLowerCase();
+        const isAdmin = ["admin", "super admin", "super_admin", "developer"].includes(roleLower);
         const companyId = req.user?.company_id || 1;
         let logs = [];
 

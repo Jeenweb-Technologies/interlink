@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import * as XLSX from "xlsx";
 import mammoth from "mammoth";
+import DOMPurify from "dompurify";
 import { fetchProtectedAttachmentBlobUrl } from "../api/chatApi";
 import DiagonalWatermarkOverlay from "./chat/DiagonalWatermarkOverlay";
 
@@ -11,9 +12,7 @@ export default function FilePreviewModal({
     watermarkProps = null,
     onClose
 }) {
-    if (!file) return null;
-
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(Boolean(file));
     const [error, setError] = useState(null);
     const [resolvedUrl, setResolvedUrl] = useState("");
     const [textContent, setTextContent] = useState("");
@@ -22,9 +21,9 @@ export default function FilePreviewModal({
     const [activeSheetIndex, setActiveSheetIndex] = useState(0);
     const [filterQuery, setFilterQuery] = useState("");
 
-    const fileName = file.name || "Attachment";
+    const fileName = file?.name || "Attachment";
     const fileUrl = useMemo(() => {
-        const raw = file.url || "";
+        const raw = file?.url || "";
         if (!raw) return "";
         if (
             typeof window !== "undefined" &&
@@ -34,19 +33,19 @@ export default function FilePreviewModal({
             return raw.replace(/^https?:\/\/interlink\.jeenhost\.in\/uploads\//i, "http://localhost:5000/uploads/");
         }
         return raw;
-    }, [file.url]);
+    }, [file?.url]);
     const fileExt = useMemo(() => {
         const parts = fileName.split(".");
         return parts.length > 1 ? parts.pop().toLowerCase() : "";
     }, [fileName]);
 
     const isImage = useMemo(() => {
-        return ["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp"].includes(fileExt) || Boolean(file.isImage);
-    }, [fileExt, file.isImage]);
+        return ["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp"].includes(fileExt) || Boolean(file?.isImage);
+    }, [fileExt, file?.isImage]);
 
     const isPdf = useMemo(() => {
-        return fileExt === "pdf" || Boolean(file.isPdf);
-    }, [fileExt, file.isPdf]);
+        return fileExt === "pdf" || Boolean(file?.isPdf);
+    }, [fileExt, file?.isPdf]);
 
     const isExcel = useMemo(() => {
         return ["xlsx", "xls", "csv", "tsv"].includes(fileExt);
@@ -68,10 +67,6 @@ export default function FilePreviewModal({
         return ["mp3", "wav", "ogg", "m4a", "aac"].includes(fileExt);
     }, [fileExt]);
 
-    const isOtherOffice = useMemo(() => {
-        return ["doc", "ppt", "pptx"].includes(fileExt);
-    }, [fileExt]);
-
     // Format raw XML with basic indentation
     const formatXml = (xmlStr) => {
         try {
@@ -85,7 +80,7 @@ export default function FilePreviewModal({
                     indent = 0;
                 } else if (node.match(/^<\/\w/)) {
                     if (pad !== 0) pad -= 1;
-                } else if (node.match(/^<\w[^>]*[^\/]>.*$/)) {
+                } else if (node.match(/^<\w[^>]*[^/]>.*$/)) {
                     indent = 1;
                 } else {
                     indent = 0;
@@ -94,27 +89,29 @@ export default function FilePreviewModal({
                 pad += indent;
             });
             return formatted.trim();
-        } catch (_) {
+        } catch {
             return xmlStr;
         }
     };
 
     // Load and parse file content securely (via permission-checked attachment endpoint when messageId exists)
     useEffect(() => {
+        if (!file) return;
         let isMounted = true;
         let createdBlobUrl = null;
-        setLoading(true);
-        setError(null);
-        setResolvedUrl("");
-        setTextContent("");
-        setDocxHtml("");
-        setSheetsData([]);
-        setActiveSheetIndex(0);
-        setFilterQuery("");
 
         const loadAndParse = async () => {
+            setLoading(true);
+            setError(null);
+            setResolvedUrl("");
+            setTextContent("");
+            setDocxHtml("");
+            setSheetsData([]);
+            setActiveSheetIndex(0);
+            setFilterQuery("");
+
             try {
-                let targetUrl = file.url;
+                let targetUrl = fileUrl;
                 if (file.messageId) {
                     createdBlobUrl = await fetchProtectedAttachmentBlobUrl(file.messageId, "preview");
                     targetUrl = createdBlobUrl;
@@ -126,8 +123,8 @@ export default function FilePreviewModal({
                     return;
                 }
 
-                // Images, PDFs, Audio, Video render directly from resolved blob/URL
-                if (isImage || isPdf || isVideo || isAudio || isOtherOffice) {
+                // Images, PDFs, Audio, Video render directly from resolved blob/URL; unknown binaries show fallback card
+                if (isImage || isPdf || isVideo || isAudio || (!isExcel && !isDocx && !isTextOrCode)) {
                     if (isMounted) setLoading(false);
                     return;
                 }
@@ -151,7 +148,7 @@ export default function FilePreviewModal({
                     const arrayBuffer = await response.arrayBuffer();
                     const result = await mammoth.convertToHtml({ arrayBuffer });
                     if (isMounted) {
-                        setDocxHtml(result.value);
+                        setDocxHtml(DOMPurify.sanitize(result.value || ""));
                         setLoading(false);
                     }
                 } else if (isTextOrCode) {
@@ -160,18 +157,14 @@ export default function FilePreviewModal({
                     if (fileExt === "json") {
                         try {
                             formattedText = JSON.stringify(JSON.parse(text), null, 2);
-                        } catch (_) {}
+                        } catch {
+                            // keep raw text if invalid JSON
+                        }
                     } else if (fileExt === "xml") {
                         formattedText = formatXml(text);
                     }
                     if (isMounted) {
                         setTextContent(formattedText);
-                        setLoading(false);
-                    }
-                } else {
-                    const text = await response.text();
-                    if (isMounted) {
-                        setTextContent(text);
                         setLoading(false);
                     }
                 }
@@ -190,10 +183,11 @@ export default function FilePreviewModal({
             isMounted = false;
             if (createdBlobUrl) URL.revokeObjectURL(createdBlobUrl);
         };
-    }, [file.messageId, file.url, fileExt, isImage, isPdf, isExcel, isDocx, isTextOrCode, isVideo, isAudio, isOtherOffice]);
+    }, [file, fileUrl, fileExt, isImage, isPdf, isExcel, isDocx, isTextOrCode, isVideo, isAudio]);
 
     // Keyboard shortcut to close (ESC) + disable Ctrl+P/Ctrl+S/Ctrl+C when downloads restricted
     useEffect(() => {
+        if (!file) return;
         const handleKeyDown = (e) => {
             if (e.key === "Escape") onClose();
             if (!canDownload && (e.ctrlKey || e.metaKey) && ["p", "s", "c"].includes(e.key.toLowerCase())) {
@@ -202,7 +196,7 @@ export default function FilePreviewModal({
         };
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [onClose, canDownload]);
+    }, [file, onClose, canDownload]);
 
     // Filtered rows for Excel spreadsheet view
     const currentSheet = sheetsData[activeSheetIndex] || null;
@@ -220,6 +214,10 @@ export default function FilePreviewModal({
         if (!textContent) return [];
         return textContent.split("\n");
     }, [textContent]);
+
+    if (!file) return null;
+
+    const effectiveUrl = resolvedUrl || fileUrl;
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-2 sm:p-4 animate-in fade-in duration-150">
@@ -271,7 +269,7 @@ export default function FilePreviewModal({
                     <div className="flex items-center gap-2 shrink-0">
                         {canDownload ? (
                             <a
-                                href={fileUrl}
+                                href={effectiveUrl}
                                 download={fileName}
                                 target="_blank"
                                 rel="noreferrer"
@@ -390,7 +388,7 @@ export default function FilePreviewModal({
                             <p className="text-xs text-slate-500 mb-4">{error}</p>
                             {canDownload && (
                                 <a
-                                    href={fileUrl}
+                                    href={effectiveUrl}
                                     download={fileName}
                                     className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2878C7] text-white text-xs font-semibold hover:bg-[#1e63a8] transition-colors"
                                 >
@@ -401,14 +399,14 @@ export default function FilePreviewModal({
                     ) : isImage ? (
                         <div className="m-auto flex items-center justify-center max-w-full max-h-full">
                             <img
-                                src={fileUrl}
+                                src={effectiveUrl}
                                 alt={fileName}
                                 className="max-h-[75vh] max-w-full rounded-xl object-contain shadow-md border border-slate-200 bg-white"
                             />
                         </div>
                     ) : isPdf ? (
                         <iframe
-                            src={canDownload ? fileUrl : `${fileUrl}#toolbar=0&navpanes=0&scrollbar=1`}
+                            src={canDownload ? effectiveUrl : `${effectiveUrl}#toolbar=0&navpanes=0&scrollbar=1`}
                             title={fileName}
                             className="w-full h-full min-h-[500px] rounded-xl border border-slate-200 bg-white shadow-xs relative z-[2]"
                         />
@@ -489,7 +487,7 @@ export default function FilePreviewModal({
                     ) : isVideo ? (
                         <div className="m-auto flex items-center justify-center max-w-full">
                             <video
-                                src={fileUrl}
+                                src={effectiveUrl}
                                 controls
                                 controlsList={canDownload ? undefined : "nodownload"}
                                 className="max-h-[70vh] max-w-full rounded-xl shadow-lg border border-slate-200 bg-black"
@@ -507,21 +505,13 @@ export default function FilePreviewModal({
                                 <p className="text-xs text-slate-400 mt-0.5">Audio Attachment</p>
                             </div>
                             <audio
-                                src={fileUrl}
+                                src={effectiveUrl}
                                 controls
                                 controlsList={canDownload ? undefined : "nodownload"}
                                 className="w-full"
                             >
                                 Your browser does not support the audio tag.
                             </audio>
-                        </div>
-                    ) : isOtherOffice ? (
-                        <div className="w-full h-full flex flex-col rounded-xl overflow-hidden border border-slate-200 shadow-xs bg-white">
-                            <iframe
-                                src={`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(fileUrl)}`}
-                                title={fileName}
-                                className="w-full flex-1 border-0"
-                            />
                         </div>
                     ) : (
                         <div className="m-auto text-center p-8 bg-white rounded-2xl border border-slate-200 shadow-xs max-w-md">
@@ -534,7 +524,7 @@ export default function FilePreviewModal({
                             </p>
                             {canDownload ? (
                                 <a
-                                    href={fileUrl}
+                                    href={effectiveUrl}
                                     download={fileName}
                                     className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2878C7] text-white text-xs font-semibold hover:bg-[#1e63a8] transition-colors"
                                 >

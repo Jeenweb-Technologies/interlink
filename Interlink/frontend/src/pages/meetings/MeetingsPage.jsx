@@ -5,10 +5,12 @@ import { getMeetings } from "../../api/meetingApi";
 import { getProjects } from "../../api/projectApi";
 import MeetingSchedulerModal from "../../components/meetings/MeetingSchedulerModal";
 import InstantMeetingModal from "../../components/meetings/InstantMeetingModal";
+import { useActiveMeeting } from "../../context/ActiveMeetingContext";
 
 export default function MeetingsPage() {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
+    const { activeRoomCode, maximizeMeeting } = useActiveMeeting();
     const user = useMemo(() => {
         try {
             return JSON.parse(localStorage.getItem("user") || "{}");
@@ -499,6 +501,14 @@ export default function MeetingsPage() {
                                                 <i className="fa-solid fa-clipboard-check text-blue-600"></i>
                                                 <span>View Summary</span>
                                             </button>
+                                        ) : activeRoomCode === m.room_code ? (
+                                            <button
+                                                onClick={() => maximizeMeeting()}
+                                                className="px-4 py-1.5 rounded-xl text-white text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/25"
+                                            >
+                                                <i className="fa-solid fa-expand"></i>
+                                                <span>Resume Call</span>
+                                            </button>
                                         ) : (
                                             <button
                                                 onClick={() => navigate(`/meetings/join/${m.room_code}`)}
@@ -681,6 +691,14 @@ export default function MeetingsPage() {
                                                             >
                                                                 <i className="fa-solid fa-clipboard-check text-blue-600 text-[10px]"></i>
                                                                 <span>Summary</span>
+                                                            </button>
+                                                        ) : activeRoomCode === m.room_code ? (
+                                                            <button
+                                                                onClick={() => maximizeMeeting()}
+                                                                className="px-3 py-1 rounded-lg text-white font-semibold transition-all shadow-xs flex items-center gap-1 cursor-pointer bg-emerald-600 hover:bg-emerald-700"
+                                                            >
+                                                                <i className="fa-solid fa-expand text-[10px]"></i>
+                                                                <span>Resume</span>
                                                             </button>
                                                         ) : (
                                                             <button

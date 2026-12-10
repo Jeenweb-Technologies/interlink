@@ -175,12 +175,20 @@ const getTimesheetReports = async (req, res) => {
         const organizationId = req.user.organization_id || 1;
         const companyId = req.user.company_id || 1;
         const { startDate, endDate, projectId, userId } = req.query;
+        const roleLower = String(req.user.role || "").toLowerCase();
+        const isAdmin = ["admin", "super admin", "super_admin", "developer"].includes(roleLower);
+
+        if (!isAdmin && userId !== undefined && userId !== "" && Number(userId) !== Number(req.user.id)) {
+            return res.status(403).json({ success: false, message: "Access denied: you can only view your own timesheet report." });
+        }
+
+        const scopedUserId = isAdmin ? userId : req.user.id;
 
         const report = await timesheetModel.getTimesheetReports(organizationId, companyId, {
             startDate,
             endDate,
             projectId,
-            userId
+            userId: scopedUserId
         });
 
         return res.status(200).json({ success: true, report });

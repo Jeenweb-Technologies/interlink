@@ -128,9 +128,22 @@ export const getDocumentReport = (reportType) => apiClient.get(`/documents/repor
 /**
  * Fetch authenticated binary content into an in-memory Blob (zero public URLs).
  */
-export const fetchDocumentStreamBlob = async (id, mode = "preview") => {
-    return apiClient.get(`/documents/${id}/stream`, {
-        params: { mode },
-        responseType: "blob"
-    });
+export const fetchDocumentStreamBlob = async (id, mode = "preview", { shareToken = "" } = {}) => {
+    try {
+        return await apiClient.get(`/documents/${id}/stream`, {
+            params: { mode },
+            headers: shareToken ? { "x-share-token": shareToken } : undefined,
+            responseType: "blob"
+        });
+    } catch (err) {
+        if (err?.response?.data instanceof Blob && err.response.data.type?.includes("application/json")) {
+            try {
+                const text = await err.response.data.text();
+                err.response.data = JSON.parse(text);
+            } catch {
+                // keep original blob if JSON parse fails
+            }
+        }
+        throw err;
+    }
 };

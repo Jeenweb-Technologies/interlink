@@ -22,6 +22,7 @@ export default function TicketReportsPage() {
     const loadReports = useCallback(async () => {
         setLoading(true);
         setError("");
+        setPermissionDenied(false);
         try {
             const [repRes, metaRes] = await Promise.all([
                 getTicketReports({
@@ -68,7 +69,12 @@ export default function TicketReportsPage() {
             ["KB Deflections", reports.kpi.deflected_count],
             ["KB Deflection Rate (%)", reports.kpi.deflection_rate_pct]
         ];
-        const csv = rows.map((r) => r.join(",")).join("\n");
+        const escapeCsvCell = (val) => {
+            const raw = val === null || val === undefined ? "" : String(val);
+            const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+            return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+        };
+        const csv = rows.map((r) => r.map(escapeCsvCell).join(",")).join("\n");
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");

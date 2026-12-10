@@ -14,8 +14,11 @@ const {
     createAnnouncementComment,
     deleteAnnouncementComment,
     getAudienceTargets,
-    getAnnouncementStats
+    getAnnouncementStats,
+    mirrorAnnouncementToChat,
+    mapAnnouncementPriorityToChat
 } = require("../models/announcementModel.js");
+const db = require("../config/db.js");
 const { getIO } = require("../socket.js");
 
 const checkIsAdminOrManager = (user) => {
@@ -195,6 +198,9 @@ const create = async (req, res) => {
             attachments
         });
 
+        // Mirror company/department announcements to Chat's Broadcast channel
+        const mirroredChat = await mirrorAnnouncementToChat(newAnnouncement);
+
         // Broadcast real-time announcement via Socket.IO
         const io = getIO();
         if (io) {
@@ -202,6 +208,27 @@ const create = async (req, res) => {
                 announcement: newAnnouncement,
                 company_id: companyId
             });
+            if (mirroredChat?.conversationId) {
+                const isScheduledFuture = publish_at && new Date(publish_at).getTime() > Date.now();
+                if (!isScheduledFuture) {
+                    io.to(`conv_${mirroredChat.conversationId}`).emit("new_message", {
+                        id: mirroredChat.messageId,
+                        conversation_id: mirroredChat.conversationId,
+                        sender_id: userId,
+                        sender_name: req.user?.name || "Admin",
+                        sender_role: req.user?.role || "admin",
+                        message_text: newAnnouncement.content,
+                        message_type: "TEXT",
+                        is_pinned: Boolean(newAnnouncement.is_pinned),
+                        is_announcement: true,
+                        announcement_title: newAnnouncement.title,
+                        announcement_priority: mapAnnouncementPriorityToChat(newAnnouncement.priority, newAnnouncement.category),
+                        publish_at: newAnnouncement.publish_at,
+                        announcement_expiry: newAnnouncement.expires_at,
+                        created_at: newAnnouncement.created_at || new Date().toISOString()
+                    });
+                }
+            }
         }
 
         return res.status(201).json({
@@ -297,6 +324,24 @@ const update = async (req, res) => {
 
         const updated = await updateAnnouncement(id, updateData);
 
+        if (updated?.chat_message_id) {
+            try {
+                const chatPriority = mapAnnouncementPriorityToChat(updated.priority, updated.category);
+                await db.execute(
+                    `UPDATE chat_messages
+                     SET announcement_title = ?, message_text = ?, announcement_priority = ?, is_pinned = ?, is_edited = TRUE, edited_at = NOW()
+                     WHERE id = ? AND is_deleted = FALSE`,
+                    [
+                        String(updated.title || "").slice(0, 200),
+                        updated.content || updated.title,
+                        chatPriority,
+                        updated.is_pinned ? 1 : 0,
+                        updated.chat_message_id
+                    ]
+                );
+            } catch (_) {}
+        }
+
         const io = getIO();
         if (io) {
             io.emit("announcement_updated", {
@@ -345,6 +390,33 @@ const remove = async (req, res) => {
         await deleteAnnouncement(id);
 
         const io = getIO();
+        if (existing.chat_message_id) {
+            try {
+                if (existing.source === "chat") {
+                    await db.execute(
+                        "UPDATE chat_messages SET synced_announcement_id = -1 WHERE id = ?",
+                        [existing.chat_message_id]
+                    );
+                } else {
+                    const [chatRows] = await db.execute(
+                        "SELECT conversation_id FROM chat_messages WHERE id = ? LIMIT 1",
+                        [existing.chat_message_id]
+                    );
+                    await db.execute(
+                        "UPDATE chat_messages SET is_deleted = TRUE, deleted_at = NOW() WHERE id = ?",
+                        [existing.chat_message_id]
+                    );
+                    if (io && chatRows[0]?.conversation_id) {
+                        io.to(`conv_${chatRows[0].conversation_id}`).emit("message_deleted", {
+                            messageId: Number(existing.chat_message_id),
+                            conversationId: chatRows[0].conversation_id,
+                            isDeleted: true
+                        });
+                    }
+                }
+            } catch (_) {}
+        }
+
         if (io) {
             io.emit("announcement_deleted", {
                 id: Number(id),
@@ -381,6 +453,15 @@ const togglePin = async (req, res) => {
         }
 
         const updated = await togglePinAnnouncement(id, is_pinned);
+
+        if (updated?.chat_message_id) {
+            try {
+                await db.execute("UPDATE chat_messages SET is_pinned = ? WHERE id = ?", [
+                    updated.is_pinned ? 1 : 0,
+                    updated.chat_message_id
+                ]);
+            } catch (_) {}
+        }
 
         const io = getIO();
         if (io) {
