@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { getProjectById, createProjectBaseline } from "../../api/projectApi";
+import { getProjectById, getProjectMetadata, createProjectBaseline } from "../../api/projectApi";
 import { getTasks, getTaskMetadata, updateTask, bulkUpdateTasks } from "../../api/taskApi";
 import { createInstantMeeting, getMeetings } from "../../api/meetingApi";
+import { usePermission } from "../../context/PermissionContext";
 import ProjectStateWrapper from "../../components/projects/ProjectStateWrapper";
 import ProjectHeader from "../../components/projects/ProjectHeader";
 import ProjectEmailTeamModal from "../../components/projects/ProjectEmailTeamModal";
@@ -27,6 +28,13 @@ export default function ProjectWorkspacePage() {
     const [searchParams, setSearchParams] = useSearchParams();
     const navigate = useNavigate();
     const { activeRoomCode, maximizeMeeting } = useActiveMeeting();
+    const { hasModule, hasPermission } = usePermission();
+    const canTasksModule = hasModule("tasks") && hasPermission("tasks", "read");
+    const canCreateTask = hasModule("tasks") && hasPermission("tasks", "write");
+    const canMeetingsModule = hasModule("meetings") && hasPermission("meetings", "read");
+    const canStartMeeting = hasModule("meetings") && hasPermission("meetings", "write");
+    const canUpdateProject = hasPermission("projects", "update");
+    const canWriteProject = hasPermission("projects", "write");
 
     const handleStartProjectMeeting = async () => {
         if (!project) return;
@@ -72,6 +80,8 @@ export default function ProjectWorkspacePage() {
     const [emailTeamModalOpen, setEmailTeamModalOpen] = useState(false);
     const [editModalOpen, setEditModalOpen] = useState(false);
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+    const [ganttRefreshKey, setGanttRefreshKey] = useState(0);
+    const [openMilestoneModalSignal, setOpenMilestoneModalSignal] = useState(0);
 
     // Current user & admin / owner permission check for deletion
     const currentUser = React.useMemo(() => {
@@ -133,24 +143,35 @@ export default function ProjectWorkspacePage() {
             setError(null);
             setPermissionDenied(false);
 
-            const [pRes, tRes, mRes, mtgRes] = await Promise.all([
-                getProjectById(id),
-                getTasks({ project_id: id }),
-                getTaskMetadata({ project_id: id }),
-                getMeetings({ project_id: id }).catch(() => ({ data: { meetings: [] } }))
-            ]);
-
+            const pRes = await getProjectById(id);
             if (pRes.data?.success) {
                 setProject(pRes.data.data);
             }
-            if (tRes.data?.success) {
+
+            const [tRes, mRes, mtgRes] = await Promise.all([
+                canTasksModule
+                    ? getTasks({ project_id: id }).catch(() => ({ data: { data: [] } }))
+                    : Promise.resolve({ data: { data: [] } }),
+                canTasksModule
+                    ? getTaskMetadata({ project_id: id }).catch(() => null)
+                    : getProjectMetadata().catch(() => null),
+                canMeetingsModule
+                    ? getMeetings({ project_id: id }).catch(() => ({ data: { meetings: [] } }))
+                    : Promise.resolve({ data: { meetings: [] } })
+            ]);
+
+            if (tRes?.data?.success) {
                 setTasks(tRes.data.data || []);
+            } else {
+                setTasks([]);
             }
-            if (mRes.data?.success) {
+            if (mRes?.data?.success) {
                 setMetadata(mRes.data.data || {});
             }
-            if (mtgRes.data?.success) {
+            if (mtgRes?.data?.success) {
                 setProjectMeetings(mtgRes.data.meetings || []);
+            } else {
+                setProjectMeetings([]);
             }
         } catch (err) {
             console.error("Workspace load error:", err);
@@ -162,7 +183,7 @@ export default function ProjectWorkspacePage() {
         } finally {
             setLoading(false);
         }
-    }, [id]);
+    }, [id, canTasksModule, canMeetingsModule]);
 
     useEffect(() => {
         if (id) {
@@ -211,6 +232,7 @@ export default function ProjectWorkspacePage() {
             });
             if (res.data?.success) {
                 toast.success(res.data.message || "Baseline frozen!");
+                setGanttRefreshKey((k) => k + 1);
                 loadProject();
             }
         } catch (err) {
@@ -220,13 +242,13 @@ export default function ProjectWorkspacePage() {
 
     const tabs = [
         { id: "overview", label: "Overview" },
-        { id: "tasks", label: `Tasks (${tasks.length})` },
+        ...(canTasksModule ? [{ id: "tasks", label: `Tasks (${tasks.length})` }] : []),
         { id: "subprojects", label: `Sub-projects (${project?.metrics?.subprojects_count || 0})` },
         { id: "gantt", label: "Gantt & Timeline" },
         { id: "milestones_risks", label: "Milestones & Risks" },
         { id: "workload", label: "Team Workload" },
         { id: "documents", label: `Files (${project?.metrics?.total_documents || 0})` },
-        { id: "meetings", label: `Meetings (${projectMeetings.length})` },
+        ...(canMeetingsModule ? [{ id: "meetings", label: `Meetings (${projectMeetings.length})` }] : []),
         { id: "report", label: "Status Report" }
     ];
 
@@ -243,23 +265,30 @@ export default function ProjectWorkspacePage() {
                         {/* Project Header Banner */}
                         <ProjectHeader
                             project={project}
-                            onOpenCreateTask={() => setCreateTaskDrawerOpen(true)}
-                            onOpenCreateMilestone={() => setActiveTab("milestones_risks")}
-                            onOpenBaselineModal={handleFreezeBaseline}
-                            onStartMeeting={handleStartProjectMeeting}
-                            onOpenEmailTeamModal={() => setEmailTeamModalOpen(true)}
-                            onOpenEditModal={() => setEditModalOpen(true)}
+                            onOpenCreateTask={canCreateTask ? () => setCreateTaskDrawerOpen(true) : null}
+                            onOpenCreateMilestone={
+                                canUpdateProject || canWriteProject
+                                    ? () => {
+                                          setActiveTab("milestones_risks");
+                                          setOpenMilestoneModalSignal((s) => s + 1);
+                                      }
+                                    : null
+                            }
+                            onOpenBaselineModal={canUpdateProject ? handleFreezeBaseline : null}
+                            onStartMeeting={canStartMeeting ? handleStartProjectMeeting : null}
+                            onOpenEmailTeamModal={canUpdateProject || canWriteProject ? () => setEmailTeamModalOpen(true) : null}
+                            onOpenEditModal={canUpdateProject ? () => setEditModalOpen(true) : null}
                             onDeleteProject={canDeleteProject(project) ? () => setDeleteModalOpen(true) : null}
                         />
 
-                        {/* Navigation Filter / Workspace Tabs Bar: Horizontally scrollable with uniform gap */}
-                        <div className="w-full bg-white rounded-xl border border-[#E2E8F0] shadow-sm overflow-x-auto thin-scrollbar">
-                            <div className="flex items-center gap-2 px-2 w-max min-w-full text-xs font-bold">
+                        {/* Navigation Filter / Workspace Tabs Bar: Wraps cleanly across sidebar open/close */}
+                        <div className="w-full bg-white rounded-xl border border-[#E2E8F0] shadow-sm">
+                            <div className="flex flex-wrap items-center gap-1 px-2 text-xs font-bold">
                                 {tabs.map((tab) => (
                                     <button
                                         key={tab.id}
                                         onClick={() => setActiveTab(tab.id)}
-                                        className={`shrink-0 py-3.5 px-4 border-b-2 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap text-center ${
+                                        className={`shrink-0 py-3 px-3 border-b-2 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap text-center ${
                                             activeTab === tab.id
                                                 ? "border-b-[#17365D] text-[#17365D] bg-blue-50/20"
                                                 : "border-b-transparent text-[#5B6573] hover:text-[#17212F] hover:bg-slate-50/50"
@@ -380,7 +409,11 @@ export default function ProjectWorkspacePage() {
                             {/* 4. Gantt & Timeline Tab */}
                             {activeTab === "gantt" && (
                                 <div className="animate-in fade-in duration-150">
-                                    <ProjectGanttView projectId={id} />
+                                    <ProjectGanttView
+                                        projectId={id}
+                                        refreshKey={ganttRefreshKey}
+                                        canFreezeBaseline={canUpdateProject}
+                                    />
                                 </div>
                             )}
 
@@ -392,6 +425,7 @@ export default function ProjectWorkspacePage() {
                                         project={project}
                                         phases={project.phases}
                                         onUpdated={loadProject}
+                                        openCreateSignal={openMilestoneModalSignal}
                                     />
                                 </div>
                             )}

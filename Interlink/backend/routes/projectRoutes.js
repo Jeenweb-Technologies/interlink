@@ -38,8 +38,9 @@ const upload = multer({
 // Require authenticated user for all project endpoints
 router.use(verifyToken);
 
-// ─── Portfolio & Template Endpoints (Must be before /:id) ───────────────────
+// ─── Portfolio, Metadata & Template Endpoints (Must be before /:id) ─────────
 router.get("/portfolio", projectController.getPortfolioMetrics);
+router.get("/metadata", projectController.getProjectMetadata);
 router.get("/templates", projectController.getTemplates);
 router.post("/from-template", projectController.createProjectFromTemplate);
 

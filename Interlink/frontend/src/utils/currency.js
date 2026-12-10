@@ -3,11 +3,11 @@
  * Uses locale-aware currency symbols (e.g. "$75,000" for USD, "₹75,000" for INR)
  * and preserves fractional cents/paise only when non-zero.
  */
-export function formatCurrency(amount, currency = "USD") {
+export function formatCurrency(amount, currency = "INR") {
     const num = Number(amount) || 0;
-    const rawCode = String(currency || "USD").trim().toUpperCase();
+    const rawCode = String(currency || "INR").trim().toUpperCase();
     const symbolToCode = { $: "USD", "₹": "INR", "€": "EUR", "£": "GBP" };
-    const code = symbolToCode[rawCode] || rawCode || "USD";
+    const code = symbolToCode[rawCode] || rawCode || "INR";
     const locale = code === "INR" ? "en-IN" : "en-US";
     const hasFraction = Math.abs(num % 1) > 0.001;
 

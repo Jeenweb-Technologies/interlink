@@ -13,6 +13,52 @@ const computeProjectProgress = ({ totalTasks = 0, completedTasks = 0, fallbackPr
     return Math.min(Math.max(Math.round(Number(fallbackProgress) || 0), 0), 100);
 };
 
+// ─── 0. Project Metadata (Independent of Tasks Module) ─────────────────────────
+exports.getProjectMetadata = async (req, res) => {
+    try {
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        const companyId = req.user?.company_id || 1;
+
+        const [users] = await db.execute(
+            `SELECT DISTINCT
+                u.id, u.name, u.username, u.email, u.role, u.company_id, u.department_id,
+                COALESCE(c.name, 'Default Company') AS company_name,
+                COALESCE(dept.department_name, 'General') AS department_name
+             FROM users u
+             LEFT JOIN user_companies uc ON uc.user_id = u.id AND uc.company_id = ?
+             LEFT JOIN companies c ON u.company_id = c.id
+             LEFT JOIN departments dept ON u.department_id = dept.id
+             WHERE u.organization_id = ?
+               AND (u.company_id = ? OR uc.company_id IS NOT NULL)
+               AND u.active = 1
+               AND LOWER(COALESCE(u.role, 'user')) NOT IN ('developer', 'super_admin')
+             ORDER BY u.name ASC`,
+            [companyId, tenantId, companyId]
+        );
+
+        const [companies] = await db.execute(
+            "SELECT id, name FROM companies WHERE organization_id = ? ORDER BY name ASC",
+            [tenantId]
+        );
+        const [departments] = await db.execute(
+            "SELECT id, department_name, company_id FROM departments WHERE company_id = ? AND status = 'ACTIVE' ORDER BY department_name ASC",
+            [companyId]
+        );
+
+        return res.json({
+            success: true,
+            data: {
+                users,
+                companies,
+                departments
+            }
+        });
+    } catch (err) {
+        console.error("Error fetching project metadata:", err);
+        return res.status(500).json({ success: false, message: "Failed to load project metadata" });
+    }
+};
+
 // ─── 1. Portfolio Metrics (PROJ-01) ──────────────────────────────────────────
 exports.getPortfolioMetrics = async (req, res) => {
     try {
@@ -51,8 +97,8 @@ exports.getPortfolioMetrics = async (req, res) => {
                 SUM(estimated_budget) as total_estimated_budget,
                 SUM(approved_budget) as total_approved_budget,
                 SUM(actual_cost) as total_actual_cost,
-                COUNT(DISTINCT COALESCE(currency, 'USD')) as currency_count,
-                MAX(COALESCE(currency, 'USD')) as single_currency
+                COUNT(DISTINCT COALESCE(currency, 'INR')) as currency_count,
+                MAX(COALESCE(currency, 'INR')) as single_currency
             FROM projects p
             WHERE p.tenant_id = ? AND COALESCE(p.company_id, 1) = ? AND p.deleted_at IS NULL
             ${memberFilter}
@@ -148,7 +194,7 @@ exports.getPortfolioMetrics = async (req, res) => {
             total_estimated_budget: Number(rawSummary.total_estimated_budget || 0),
             total_approved_budget: Number(rawSummary.total_approved_budget || 0),
             total_actual_cost: Number(rawSummary.total_actual_cost || 0),
-            currency: Number(rawSummary.currency_count) === 1 ? (rawSummary.single_currency || 'USD') : 'USD'
+            currency: Number(rawSummary.currency_count) === 1 ? (rawSummary.single_currency || 'INR') : 'INR'
         };
 
         res.json({
@@ -432,7 +478,7 @@ exports.createProject = async (req, res) => {
             sponsor_id,
             start_date,
             end_date,
-            currency = 'USD',
+            currency = 'INR',
             estimated_budget = 0,
             approved_budget = 0,
             is_budget_approved = false,
@@ -1429,6 +1475,10 @@ exports.getGanttData = async (req, res) => {
 
         const [phases] = await db.execute("SELECT * FROM project_phases WHERE project_id = ? ORDER BY sort_order ASC", [id]);
         const [milestones] = await db.execute("SELECT * FROM project_milestones WHERE project_id = ? ORDER BY due_date ASC", [id]);
+        const [baselineRows] = await db.execute(
+            "SELECT id, name, created_at, created_by FROM project_baselines WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT 1",
+            [id]
+        );
         
         // Fetch tasks with dependencies
         const [tasks] = await db.execute(`
@@ -1448,7 +1498,8 @@ exports.getGanttData = async (req, res) => {
                 project,
                 phases,
                 milestones,
-                tasks
+                tasks,
+                latestBaseline: baselineRows[0] || null
             }
         });
     } catch (err) {
@@ -1461,7 +1512,16 @@ exports.createBaselineSnapshot = async (req, res) => {
     try {
         const { id } = req.params;
         const userId = req.user?.id || 1;
-        const { name = 'Approved Baseline Plan' } = req.body;
+        const { name = 'Approved Baseline Plan' } = req.body || {};
+
+        const [projRows] = await db.execute(
+            "SELECT id, start_date, end_date FROM projects WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+            [id]
+        );
+        if (projRows.length === 0) {
+            return res.status(404).json({ success: false, message: "Project not found" });
+        }
+        const proj = projRows[0];
 
         const [phases] = await db.execute("SELECT id, start_date, end_date FROM project_phases WHERE project_id = ?", [id]);
         const [milestones] = await db.execute("SELECT id, due_date FROM project_milestones WHERE project_id = ?", [id]);
@@ -1469,25 +1529,43 @@ exports.createBaselineSnapshot = async (req, res) => {
 
         const snapshot = {
             timestamp: new Date().toISOString(),
+            project: { start_date: proj.start_date, end_date: proj.end_date },
             phases,
             milestones,
             tasks
         };
 
-        await db.execute(`
+        const [insRes] = await db.execute(`
             INSERT INTO project_baselines (project_id, name, snapshot_data, created_by)
             VALUES (?, ?, ?, ?)
         `, [id, name, JSON.stringify(snapshot), userId]);
 
-        // Copy dates to baseline fields
-        const [proj] = await db.execute("SELECT start_date, end_date FROM projects WHERE id = ?", [id]);
-        if (proj.length > 0) {
-            await db.execute(`
-                UPDATE projects SET baseline_start_date = ?, baseline_end_date = ? WHERE id = ?
-            `, [proj[0].start_date, proj[0].end_date, id]);
-        }
+        // Copy project dates to baseline fields
+        await db.execute(
+            `UPDATE projects SET baseline_start_date = ?, baseline_end_date = ? WHERE id = ?`,
+            [proj.start_date, proj.end_date, id]
+        );
 
-        res.json({ success: true, message: "Schedule baseline snapshot frozen successfully." });
+        // Copy task dates to task baseline fields so Gantt drift bars render immediately
+        const [taskUpdateRes] = await db.execute(
+            `UPDATE tasks
+             SET baseline_start_date = DATE(COALESCE(start_date, ?)),
+                 baseline_due_date = DATE(COALESCE(due_date, ?))
+             WHERE project_id = ? AND deleted_at IS NULL`,
+            [proj.start_date, proj.end_date, id]
+        );
+
+        res.json({
+            success: true,
+            message: "Schedule baseline snapshot frozen successfully.",
+            data: {
+                id: insRes.insertId,
+                name,
+                baseline_start_date: proj.start_date,
+                baseline_end_date: proj.end_date,
+                tasksUpdated: taskUpdateRes.affectedRows || 0
+            }
+        });
     } catch (err) {
         console.error("Error creating baseline:", err);
         res.status(500).json({ success: false, message: "Failed to snapshot baseline" });

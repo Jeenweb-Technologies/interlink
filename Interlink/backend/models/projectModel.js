@@ -40,7 +40,7 @@ const createProjectTables = async () => {
             end_date DATE NULL,
             baseline_start_date DATE NULL,
             baseline_end_date DATE NULL,
-            currency VARCHAR(10) DEFAULT 'USD',
+            currency VARCHAR(10) DEFAULT 'INR',
             estimated_budget DECIMAL(12,2) DEFAULT 0.00,
             approved_budget DECIMAL(12,2) DEFAULT 0.00,
             is_budget_approved BOOLEAN DEFAULT FALSE,
@@ -63,7 +63,7 @@ const createProjectTables = async () => {
     await ensureColumn("projects", "sponsor_id", "INT NULL");
     await ensureColumn("projects", "baseline_start_date", "DATE NULL");
     await ensureColumn("projects", "baseline_end_date", "DATE NULL");
-    await ensureColumn("projects", "currency", "VARCHAR(10) DEFAULT 'USD'");
+    await ensureColumn("projects", "currency", "VARCHAR(10) DEFAULT 'INR'");
     await ensureColumn("projects", "estimated_budget", "DECIMAL(12,2) DEFAULT 0.00");
     await ensureColumn("projects", "approved_budget", "DECIMAL(12,2) DEFAULT 0.00");
     await ensureColumn("projects", "is_budget_approved", "BOOLEAN DEFAULT FALSE");
@@ -86,6 +86,17 @@ const createProjectTables = async () => {
         await db.execute(`
             ALTER TABLE \`projects\`
             MODIFY COLUMN \`owner_id\` INT NULL DEFAULT NULL
+        `);
+    } catch (_) {}
+    try {
+        await db.execute(`
+            ALTER TABLE \`projects\`
+            MODIFY COLUMN \`currency\` VARCHAR(10) DEFAULT 'INR'
+        `);
+        await db.execute(`
+            UPDATE \`projects\`
+            SET \`currency\` = 'INR'
+            WHERE \`currency\` IS NULL OR \`currency\` = '' OR \`currency\` = 'USD'
         `);
     } catch (_) {}
 
@@ -413,7 +424,7 @@ const seedProjectTemplatesAndDemos = async () => {
                             sponsor_id = IFNULL(sponsor_id, ?),
                             priority = IFNULL(priority, 'high'),
                             visibility = IFNULL(visibility, 'public'),
-                            currency = IFNULL(currency, 'USD'),
+                            currency = IFNULL(currency, 'INR'),
                             estimated_budget = IF(estimated_budget > 0, estimated_budget, 75000.00),
                             approved_budget = IF(approved_budget > 0, approved_budget, 75000.00),
                             is_budget_approved = TRUE,

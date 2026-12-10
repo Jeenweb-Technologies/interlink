@@ -9,9 +9,12 @@ import ProjectCreateModal from "../../components/projects/ProjectCreateModal";
 import ProjectEditModal from "../../components/projects/ProjectEditModal";
 import ProjectDeleteConfirmModal from "../../components/projects/ProjectDeleteConfirmModal";
 import { formatCurrency } from "../../utils/currency";
+import { usePermission } from "../../context/PermissionContext";
 
 export default function ProjectsPortfolioPage() {
     const navigate = useNavigate();
+    const { hasPermission } = usePermission();
+    const canWriteProject = hasPermission("projects", "write");
 
     // Data States
     const [metrics, setMetrics] = useState(null);
@@ -295,11 +298,11 @@ export default function ProjectsPortfolioPage() {
             render: (row) => (
                 <div className="text-xs">
                     <span className="font-bold text-[#17212F]">
-                        {formatCurrency(row.approved_budget || 0, row.currency || "USD")}
+                        {formatCurrency(row.approved_budget || 0, row.currency || "INR")}
                     </span>
                     {Number(row.actual_cost) > 0 && (
                         <p className="text-[10px] text-slate-400">
-                            Spent: {formatCurrency(row.actual_cost || 0, row.currency || "USD")}
+                            Spent: {formatCurrency(row.actual_cost || 0, row.currency || "INR")}
                         </p>
                     )}
                 </div>
@@ -387,7 +390,7 @@ export default function ProjectsPortfolioPage() {
     );
 
     // Far-right addition button: Exactly like in Task Management
-    const createButton = (
+    const createButton = canWriteProject ? (
         <button
             type="button"
             onClick={() => setCreateModalOpen(true)}
@@ -396,7 +399,7 @@ export default function ProjectsPortfolioPage() {
         >
             <i className="fa-solid fa-plus"></i>
         </button>
-    );
+    ) : null;
 
     // View By dropdown + View Switcher (Grid/Table)
     const viewByDropdown = (
@@ -498,7 +501,7 @@ export default function ProjectsPortfolioPage() {
     return (
         <div className="min-h-screen bg-[#F6F8FB] p-4 sm:p-6 lg:p-8 space-y-6">
             {/* Portfolio Executive KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 {/* Active Projects */}
                 <div className="bg-white rounded-xl border border-[#E2E8F0] p-4 shadow-sm flex items-center justify-between">
                     <div>
@@ -547,10 +550,10 @@ export default function ProjectsPortfolioPage() {
                     <div>
                         <p className="text-[11px] font-bold text-[#5B6573] uppercase tracking-wider">Total Approved Budget</p>
                         <h3 className="text-2xl font-black text-[#17212F] mt-1">
-                            {formatCurrency(totalApproved, summary.currency || "USD")}
+                            {formatCurrency(totalApproved, summary.currency || "INR")}
                         </h3>
                         <p className="text-[11px] text-[#5B6573] mt-0.5">
-                            Spent: <span className="font-semibold text-[#17212F]">{formatCurrency(totalActual, summary.currency || "USD")}</span>
+                            Spent: <span className="font-semibold text-[#17212F]">{formatCurrency(totalActual, summary.currency || "INR")}</span>
                         </p>
                     </div>
                     <div className="w-11 h-11 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center text-lg border border-purple-100">
