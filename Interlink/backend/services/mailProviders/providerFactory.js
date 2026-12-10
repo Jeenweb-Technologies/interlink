@@ -6,6 +6,11 @@ const googleMailAdapter = require("./googleMailAdapter.js");
 const microsoftGraphAdapter = require("./microsoftGraphAdapter.js");
 const zohoMailAdapter = require("./zohoMailAdapter.js");
 const imapSmtpAdapter = require("./imapSmtpAdapter.js");
+const dummyAdapter = require("./dummyAdapter.js");
+
+function isMailDummyMode() {
+    return process.env.MAIL_DUMMY_MODE !== "false";
+}
 
 function getAdapter(providerType) {
     switch (providerType) {
@@ -28,14 +33,19 @@ function getAdapter(providerType) {
  * Proactively refreshes OAuth tokens expiring within 5 minutes and persists updates.
  */
 async function getConnectionRuntimeContext(conn, { forceRefresh = false } = {}) {
-    const adapter = getAdapter(conn.provider_type);
     const config = safeJsonParse(conn.imap_smtp_config_json, {}) || {};
     let secrets = null;
     try {
         secrets = decryptSecret(conn.encrypted_secrets_json);
     } catch (err) {
-        throw new MailProviderError("Stored mailbox credentials could not be decrypted.", "DECRYPT_FAILED", { status: 500 });
+        if (!isMailDummyMode()) {
+            throw new MailProviderError("Stored mailbox credentials could not be decrypted.", "DECRYPT_FAILED", { status: 500 });
+        }
+        secrets = { is_dummy: true };
     }
+
+    const useDummy = Boolean(secrets?.is_dummy) || isMailDummyMode();
+    const adapter = useDummy ? dummyAdapter : getAdapter(conn.provider_type);
 
     if (conn.auth_method === "OAUTH2" && typeof adapter.refreshAccessToken === "function") {
         const expiresMs = conn.token_expires_at ? new Date(conn.token_expires_at).getTime() : 0;
@@ -90,5 +100,6 @@ async function getConnectionRuntimeContext(conn, { forceRefresh = false } = {}) 
 module.exports = {
     getAdapter,
     getConnectionRuntimeContext,
+    isMailDummyMode,
     PROVIDER_METADATA
 };

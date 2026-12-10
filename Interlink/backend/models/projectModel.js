@@ -34,7 +34,7 @@ const createProjectTables = async () => {
             status ENUM('planning', 'active', 'on_hold', 'completed', 'archived', 'cancelled') DEFAULT 'planning',
             priority ENUM('low', 'medium', 'high', 'urgent') DEFAULT 'medium',
             visibility ENUM('public', 'private', 'restricted') DEFAULT 'public',
-            owner_id INT NOT NULL DEFAULT 1,
+            owner_id INT NULL DEFAULT NULL,
             sponsor_id INT NULL,
             start_date DATE NULL,
             end_date DATE NULL,
@@ -59,7 +59,7 @@ const createProjectTables = async () => {
     await ensureColumn("projects", "parent_project_id", "INT NULL");
     await ensureColumn("projects", "priority", "ENUM('low', 'medium', 'high', 'urgent') DEFAULT 'medium'");
     await ensureColumn("projects", "visibility", "ENUM('public', 'private', 'restricted') DEFAULT 'public'");
-    await ensureColumn("projects", "owner_id", "INT NOT NULL DEFAULT 1");
+    await ensureColumn("projects", "owner_id", "INT NULL DEFAULT NULL");
     await ensureColumn("projects", "sponsor_id", "INT NULL");
     await ensureColumn("projects", "baseline_start_date", "DATE NULL");
     await ensureColumn("projects", "baseline_end_date", "DATE NULL");
@@ -75,11 +75,17 @@ const createProjectTables = async () => {
     await ensureColumn("projects", "notes", "LONGTEXT NULL");
     await ensureColumn("projects", "deleted_at", "TIMESTAMP NULL");
 
-    // Ensure status ENUM supports all enterprise statuses
+    // Ensure status ENUM supports all enterprise statuses & owner_id allows NULL when clearing invalid owners
     try {
         await db.execute(`
             ALTER TABLE \`projects\` 
             MODIFY COLUMN \`status\` ENUM('planning', 'active', 'on_hold', 'completed', 'archived', 'cancelled') DEFAULT 'planning'
+        `);
+    } catch (_) {}
+    try {
+        await db.execute(`
+            ALTER TABLE \`projects\`
+            MODIFY COLUMN \`owner_id\` INT NULL DEFAULT NULL
         `);
     } catch (_) {}
 
