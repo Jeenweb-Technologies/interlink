@@ -1,17 +1,28 @@
 import React from "react";
 
-export function TaskStatusBadge({ status, className = "" }) {
-    const config = {
-        backlog: { label: "Backlog", bg: "bg-slate-100", text: "text-slate-700", border: "border-slate-200", icon: "fa-regular fa-circle" },
-        todo: { label: "To Do", bg: "bg-blue-50", text: "text-blue-700", border: "border-blue-200", icon: "fa-solid fa-circle-dot" },
-        in_progress: { label: "In Progress", bg: "bg-sky-50", text: "text-[#2878C7]", border: "border-sky-200", icon: "fa-solid fa-circle-half-stroke" },
-        in_review: { label: "In Review", bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-200", icon: "fa-solid fa-magnifying-glass" },
-        done: { label: "Completed", bg: "bg-emerald-50", text: "text-[#10B981]", border: "border-emerald-200", icon: "fa-solid fa-circle-check" },
-        cancelled: { label: "Cancelled", bg: "bg-slate-100", text: "text-slate-500", border: "border-slate-300", icon: "fa-solid fa-ban" },
-        blocked: { label: "Blocked", bg: "bg-red-50", text: "text-[#EF4444]", border: "border-red-200", icon: "fa-solid fa-hand" }
-    };
+export const TASK_STATUS_META = {
+    backlog: { label: "Backlog", bg: "bg-slate-100", text: "text-slate-700", border: "border-slate-200", icon: "fa-regular fa-circle" },
+    todo: { label: "To Do", bg: "bg-blue-50", text: "text-blue-700", border: "border-blue-200", icon: "fa-solid fa-circle-dot" },
+    in_progress: { label: "In Progress", bg: "bg-sky-50", text: "text-[#2878C7]", border: "border-sky-200", icon: "fa-solid fa-circle-half-stroke" },
+    in_review: { label: "In Review", bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-200", icon: "fa-solid fa-magnifying-glass" },
+    blocked: { label: "Blocked", bg: "bg-red-50", text: "text-[#EF4444]", border: "border-red-200", icon: "fa-solid fa-hand" },
+    done: { label: "Completed", bg: "bg-emerald-50", text: "text-[#10B981]", border: "border-emerald-200", icon: "fa-solid fa-circle-check" },
+    cancelled: { label: "Cancelled", bg: "bg-slate-100", text: "text-slate-500", border: "border-slate-300", icon: "fa-solid fa-ban" }
+};
 
-    const s = config[status] || config.todo;
+export const TASK_STATUS_OPTIONS = Object.entries(TASK_STATUS_META).map(([value, meta]) => ({
+    value,
+    label: meta.label
+}));
+
+export function getTaskStatusLabel(status) {
+    if (!status) return TASK_STATUS_META.todo.label;
+    const key = String(status).toLowerCase();
+    return TASK_STATUS_META[key]?.label || String(status).replace(/_/g, " ");
+}
+
+export function TaskStatusBadge({ status, className = "" }) {
+    const s = TASK_STATUS_META[status] || TASK_STATUS_META.todo;
 
     return (
         <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${s.bg} ${s.text} ${s.border} ${className}`}>

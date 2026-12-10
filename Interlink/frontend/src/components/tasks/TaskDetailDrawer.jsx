@@ -15,7 +15,15 @@ import {
     deleteDependency
 } from "../../api/taskApi";
 import { getProjectMembers } from "../../api/projectApi";
-import { TaskStatusBadge, TaskPriorityBadge, BlockedWorkBadge, TaskLabelChip, AssigneeAvatarGroup } from "./TaskBadges";
+import {
+    TaskStatusBadge,
+    TaskPriorityBadge,
+    BlockedWorkBadge,
+    TaskLabelChip,
+    AssigneeAvatarGroup,
+    TASK_STATUS_OPTIONS,
+    getTaskStatusLabel
+} from "./TaskBadges";
 import AssigneeMultiSelect from "./AssigneeMultiSelect";
 
 export default function TaskDetailDrawer({
@@ -461,13 +469,11 @@ export default function TaskDetailDrawer({
                                         onChange={(e) => handleStatusChange(e.target.value)}
                                         className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 text-[#17212F] focus:outline-hidden focus:border-[#2878C7] cursor-pointer"
                                     >
-                                        <option value="todo">To Do</option>
-                                        <option value="in_progress">In Progress</option>
-                                        <option value="in_review">In Review</option>
-                                        <option value="done">Completed</option>
-                                        <option value="blocked">Blocked</option>
-                                        <option value="backlog">Backlog</option>
-                                        <option value="cancelled">Cancelled</option>
+                                        {TASK_STATUS_OPTIONS.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>
+                                                {opt.label}
+                                            </option>
+                                        ))}
                                     </select>
                                 </div>
 
@@ -510,7 +516,7 @@ export default function TaskDetailDrawer({
                                 </div>
                                 <div>
                                     <span className="text-slate-400 block mb-0.5">Due Date</span>
-                                    <span className={`font-semibold ${new Date(task.due_date) < new Date() && task.status !== "done" ? "text-red-600 font-bold" : "text-slate-800"}`}>
+                                    <span className={`font-semibold ${task.due_date && new Date(task.due_date) < new Date() && task.status !== "done" && task.status !== "cancelled" ? "text-red-600 font-bold" : "text-slate-800"}`}>
                                         {task.due_date ? new Date(task.due_date).toLocaleDateString() : "—"}
                                     </span>
                                 </div>
@@ -890,7 +896,7 @@ export default function TaskDetailDrawer({
                                                 .filter((t) => t.id !== task.id)
                                                 .map((t) => (
                                                     <option key={t.id} value={t.id}>
-                                                        #{t.task_code}: {t.title} ({t.status})
+                                                        #{t.task_code}: {t.title} ({getTaskStatusLabel(t.status)})
                                                     </option>
                                                 ))}
                                         </select>

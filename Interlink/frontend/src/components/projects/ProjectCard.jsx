@@ -1,5 +1,6 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
+import { formatCurrency } from "../../utils/currency";
 
 export default function ProjectCard({ project, onEdit, onDelete }) {
     const navigate = useNavigate();
@@ -37,7 +38,7 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
     const progress = Math.min(Math.max(Number(project.progress_percentage) || 0, 0), 100);
     const approvedBudget = Number(project.approved_budget) || 0;
     const actualCost = Number(project.actual_cost) || 0;
-    const currency = project.currency || "$";
+    const currency = project.currency || "USD";
 
     const isOverBudget = approvedBudget > 0 && actualCost > approvedBudget;
 
@@ -65,7 +66,7 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
                             </span>
                         )}
                         {project.subprojects_count > 0 && (
-                            <span title={`${project.subprojects_count} Sub-projects`} className="text-xs text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-100 font-semibold">
+                            <span title={`${project.subprojects_count} Sub-project${Number(project.subprojects_count) === 1 ? "" : "s"}`} className="text-xs text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-100 font-semibold">
                                 <i className="fa-solid fa-folder-tree mr-1"></i>{project.subprojects_count}
                             </span>
                         )}
@@ -132,7 +133,7 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
                         <div className="flex justify-between items-center mb-1 text-[#5B6573]">
                             <span>Budget Spent:</span>
                             <span className={`font-bold ${isOverBudget ? "text-[#EF4444]" : "text-[#17212F]"}`}>
-                                {currency} {actualCost.toLocaleString()} / {currency} {approvedBudget.toLocaleString()}
+                                {formatCurrency(actualCost, currency)} / {formatCurrency(approvedBudget, currency)}
                             </span>
                         </div>
                         {isOverBudget && (
@@ -162,8 +163,26 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
                         <i className="fa-solid fa-list-check text-slate-400"></i>
                         <span>{project.completed_tasks_count || 0}/{project.tasks_count || 0}</span>
                     </span>
+                    {Number(project.overdue_milestones_count || 0) > 0 && (
+                        <span
+                            className="flex items-center gap-1 text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200"
+                            title={`${project.overdue_milestones_count} Overdue Milestone${Number(project.overdue_milestones_count) > 1 ? "s" : ""}`}
+                        >
+                            <i className="fa-solid fa-flag-checkered"></i>
+                            <span>{project.overdue_milestones_count}</span>
+                        </span>
+                    )}
+                    {Number(project.upcoming_milestones_count || 0) > 0 && (
+                        <span
+                            className="flex items-center gap-1 text-[#2878C7] bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200"
+                            title={`${project.upcoming_milestones_count} Upcoming Milestone${Number(project.upcoming_milestones_count) > 1 ? "s" : ""}`}
+                        >
+                            <i className="fa-regular fa-flag"></i>
+                            <span>{project.upcoming_milestones_count}</span>
+                        </span>
+                    )}
                     {project.open_risks_count > 0 && (
-                        <span className="flex items-center gap-1 text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200" title={`${project.open_risks_count} Open Risks`}>
+                        <span className="flex items-center gap-1 text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200" title={`${project.open_risks_count} Open Risk${Number(project.open_risks_count) === 1 ? "" : "s"}`}>
                             <i className="fa-solid fa-shield-halved"></i>
                             <span>{project.open_risks_count}</span>
                         </span>

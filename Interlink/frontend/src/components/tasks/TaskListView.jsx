@@ -5,7 +5,8 @@ import {
     TaskPriorityBadge,
     BlockedWorkBadge,
     AssigneeAvatarGroup,
-    TaskLabelChip
+    TaskLabelChip,
+    TASK_STATUS_OPTIONS
 } from "./TaskBadges";
 
 export default function TaskListView({
@@ -97,19 +98,27 @@ export default function TaskListView({
             key: "title",
             label: "Title & Blockers",
             minWidth: "260px",
-            render: (row) => (
-                <div
-                    className="flex flex-col gap-1 py-1 cursor-pointer group"
-                    onClick={() => onOpenDetail(row.id)}
-                >
-                    <div className="flex items-center gap-2">
-                        <span className="font-semibold text-xs text-[#17212F] group-hover:text-[#2878C7] transition-colors line-clamp-1">
-                            {row.title}
-                        </span>
-                        {row.is_blocked && (
-                            <BlockedWorkBadge blockers={row.active_blockers} />
-                        )}
-                    </div>
+                render: (row) => {
+                const isOverdue = Boolean(row.due_date) && new Date(row.due_date) < new Date() && row.status !== "done" && row.status !== "cancelled";
+                return (
+                    <div
+                        className="flex flex-col gap-1 py-1 cursor-pointer group"
+                        onClick={() => onOpenDetail(row.id)}
+                    >
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-semibold text-xs text-[#17212F] group-hover:text-[#2878C7] transition-colors line-clamp-1">
+                                {row.title}
+                            </span>
+                            {isOverdue && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold">
+                                    <i className="fa-solid fa-clock text-[9px]"></i>
+                                    Overdue
+                                </span>
+                            )}
+                            {row.is_blocked && (
+                                <BlockedWorkBadge blockers={row.active_blockers} />
+                            )}
+                        </div>
                     <div className="flex items-center gap-2 text-[11px] text-slate-400">
                         {row.checklist_total > 0 && (
                             <span className="inline-flex items-center gap-1">
@@ -128,7 +137,8 @@ export default function TaskListView({
                         ))}
                     </div>
                 </div>
-            )
+                );
+            }
         },
         {
             key: "project_code",
@@ -169,12 +179,26 @@ export default function TaskListView({
         {
             key: "due_date",
             label: "Due Date",
-            minWidth: "105px",
+            minWidth: "125px",
             render: (row) => {
-                const isOverdue = row.due_date && new Date(row.due_date) < new Date() && row.status !== "done";
+                const isOverdue = Boolean(row.due_date) && new Date(row.due_date) < new Date() && row.status !== "done" && row.status !== "cancelled";
+                if (!row.due_date) {
+                    return <span className="text-xs text-slate-400">—</span>;
+                }
+                if (isOverdue) {
+                    return (
+                        <span
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-red-50 text-red-700 border border-red-200 text-xs font-bold"
+                            title="Task is overdue"
+                        >
+                            <i className="fa-solid fa-triangle-exclamation text-[10px]"></i>
+                            <span>{new Date(row.due_date).toLocaleDateString()}</span>
+                        </span>
+                    );
+                }
                 return (
-                    <span className={`text-xs ${isOverdue ? "text-red-600 font-bold" : "text-slate-600"}`}>
-                        {row.due_date ? new Date(row.due_date).toLocaleDateString() : "—"}
+                    <span className="text-xs text-slate-600">
+                        {new Date(row.due_date).toLocaleDateString()}
                     </span>
                 );
             }
@@ -311,10 +335,11 @@ export default function TaskListView({
                             className="bg-white/10 text-white text-xs px-2 py-1 rounded border border-white/20 focus:outline-hidden cursor-pointer"
                         >
                             <option value="" className="text-slate-900">Change Status...</option>
-                            <option value="todo" className="text-slate-900">To Do</option>
-                            <option value="in_progress" className="text-slate-900">In Progress</option>
-                            <option value="in_review" className="text-slate-900">In Review</option>
-                            <option value="done" className="text-slate-900">Done</option>
+                            {TASK_STATUS_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value} className="text-slate-900">
+                                    {opt.label}
+                                </option>
+                            ))}
                         </select>
                         {bulkStatus && (
                             <button

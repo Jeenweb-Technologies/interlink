@@ -50,9 +50,11 @@ exports.getPortfolioMetrics = async (req, res) => {
                 SUM(CASE WHEN status = 'archived' THEN 1 ELSE 0 END) as archived_projects,
                 SUM(estimated_budget) as total_estimated_budget,
                 SUM(approved_budget) as total_approved_budget,
-                SUM(actual_cost) as total_actual_cost
+                SUM(actual_cost) as total_actual_cost,
+                COUNT(DISTINCT COALESCE(currency, 'USD')) as currency_count,
+                MAX(COALESCE(currency, 'USD')) as single_currency
             FROM projects p
-            WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL
+            WHERE p.tenant_id = ? AND COALESCE(p.company_id, 1) = ? AND p.deleted_at IS NULL
             ${memberFilter}
         `, [tenantId, companyId, ...memberParams]);
 
@@ -62,9 +64,9 @@ exports.getPortfolioMetrics = async (req, res) => {
                    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.deleted_at IS NULL) as total_tasks,
                    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done' AND t.deleted_at IS NULL) as completed_tasks,
                    (SELECT COUNT(*) FROM project_risks r WHERE r.project_id = p.id AND r.severity_score >= 12 AND r.status != 'closed') as high_risks_count,
-                   (SELECT COUNT(*) FROM project_milestones m WHERE m.project_id = p.id AND m.status != 'achieved' AND m.due_date < CURDATE()) as overdue_milestones_count
+                   (SELECT COUNT(*) FROM project_milestones m WHERE m.project_id = p.id AND COALESCE(m.status, 'pending') != 'achieved' AND m.due_date < CURDATE()) as overdue_milestones_count
             FROM projects p
-            WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL AND p.status IN ('active', 'planning')
+            WHERE p.tenant_id = ? AND COALESCE(p.company_id, 1) = ? AND p.deleted_at IS NULL AND p.status IN ('active', 'planning')
             ${memberFilter}
         `, [tenantId, companyId, ...memberParams]);
 
@@ -95,29 +97,44 @@ exports.getPortfolioMetrics = async (req, res) => {
             }
         });
 
-        // Upcoming milestones in next 30 days & overdue count
-        const [[upcomingMilestones], [overdueRows]] = await Promise.all([
+        // Upcoming & overdue milestones across permitted live projects
+        const [[upcomingMilestones], [overdueMilestones]] = await Promise.all([
             db.execute(`
-                SELECT m.id, m.title, m.due_date, m.status, p.id as project_id, p.name as project_name, p.code as project_code
+                SELECT m.id, m.title, m.due_date, m.status,
+                       DATEDIFF(m.due_date, CURDATE()) as days_remaining,
+                       ph.name as phase_name,
+                       p.id as project_id, p.name as project_name, p.code as project_code
                 FROM project_milestones m
                 JOIN projects p ON m.project_id = p.id
-                WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL
-                  AND m.status != 'achieved'
-                  AND m.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
-                ORDER BY m.due_date ASC
-                LIMIT 5
-            `, [tenantId, companyId]),
+                LEFT JOIN project_phases ph ON m.phase_id = ph.id
+                WHERE p.tenant_id = ? AND COALESCE(p.company_id, 1) = ? AND p.deleted_at IS NULL
+                  AND COALESCE(p.status, 'planning') NOT IN ('completed', 'archived', 'cancelled')
+                  AND COALESCE(m.status, 'pending') != 'achieved'
+                  AND m.due_date >= CURDATE()
+                  ${memberFilter}
+                ORDER BY m.due_date ASC, m.sort_order ASC
+            `, [tenantId, companyId, ...memberParams]),
             db.execute(`
-                SELECT COUNT(*) as cnt
+                SELECT m.id, m.title, m.due_date, m.status,
+                       DATEDIFF(CURDATE(), m.due_date) as days_overdue,
+                       ph.name as phase_name,
+                       p.id as project_id, p.name as project_name, p.code as project_code
                 FROM project_milestones m
                 JOIN projects p ON m.project_id = p.id
-                WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL
-                  AND m.status != 'achieved'
+                LEFT JOIN project_phases ph ON m.phase_id = ph.id
+                WHERE p.tenant_id = ? AND COALESCE(p.company_id, 1) = ? AND p.deleted_at IS NULL
+                  AND COALESCE(p.status, 'planning') NOT IN ('completed', 'archived', 'cancelled')
+                  AND COALESCE(m.status, 'pending') != 'achieved'
                   AND m.due_date < CURDATE()
                   ${memberFilter}
+                ORDER BY m.due_date ASC, m.sort_order ASC
             `, [tenantId, companyId, ...memberParams])
         ]);
-        const overdueMilestonesCount = Number(overdueRows[0]?.cnt || 0);
+        const upcomingMilestonesCount = upcomingMilestones.length;
+        const upcoming30DaysCount = upcomingMilestones.filter(
+            (m) => Number(m.days_remaining) >= 0 && Number(m.days_remaining) <= 30
+        ).length;
+        const overdueMilestonesCount = overdueMilestones.length;
 
         const rawSummary = counts[0] || {};
         const summary = {
@@ -130,7 +147,8 @@ exports.getPortfolioMetrics = async (req, res) => {
             archived_projects: Number(rawSummary.archived_projects || 0),
             total_estimated_budget: Number(rawSummary.total_estimated_budget || 0),
             total_approved_budget: Number(rawSummary.total_approved_budget || 0),
-            total_actual_cost: Number(rawSummary.total_actual_cost || 0)
+            total_actual_cost: Number(rawSummary.total_actual_cost || 0),
+            currency: Number(rawSummary.currency_count) === 1 ? (rawSummary.single_currency || 'USD') : 'USD'
         };
 
         res.json({
@@ -144,6 +162,9 @@ exports.getPortfolioMetrics = async (req, res) => {
                     totalActive: projects.length
                 },
                 upcomingMilestones,
+                upcomingMilestonesCount,
+                upcoming30DaysCount,
+                overdueMilestones,
                 overdueMilestonesCount
             }
         });
@@ -173,12 +194,14 @@ exports.getProjects = async (req, res) => {
                    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done' AND t.deleted_at IS NULL) as completed_tasks_count,
                    (SELECT COUNT(*) FROM project_members pm WHERE pm.project_id = p.id) as members_count,
                    (SELECT COUNT(*) FROM project_risks pr WHERE pr.project_id = p.id AND pr.status != 'closed') as open_risks_count,
+                   (SELECT COUNT(*) FROM project_milestones pm_up WHERE pm_up.project_id = p.id AND COALESCE(pm_up.status, 'pending') != 'achieved' AND pm_up.due_date >= CURDATE()) as upcoming_milestones_count,
+                   (SELECT COUNT(*) FROM project_milestones pm_od WHERE pm_od.project_id = p.id AND COALESCE(pm_od.status, 'pending') != 'achieved' AND pm_od.due_date < CURDATE()) as overdue_milestones_count,
                    (SELECT COUNT(*) FROM projects sub WHERE sub.parent_project_id = p.id AND sub.deleted_at IS NULL) as subprojects_count
             FROM projects p
             LEFT JOIN users u_owner ON p.owner_id = u_owner.id AND u_owner.organization_id = p.tenant_id AND LOWER(u_owner.role) NOT IN ('developer', 'super_admin')
             LEFT JOIN users u_sponsor ON p.sponsor_id = u_sponsor.id AND u_sponsor.organization_id = p.tenant_id AND LOWER(u_sponsor.role) NOT IN ('developer', 'super_admin')
             LEFT JOIN projects parent ON p.parent_project_id = parent.id
-            WHERE p.tenant_id = ? AND p.company_id = ? AND p.deleted_at IS NULL
+            WHERE p.tenant_id = ? AND COALESCE(p.company_id, 1) = ? AND p.deleted_at IS NULL
         `;
 
         const params = [tenantId, companyId];
@@ -318,17 +341,27 @@ exports.getProjectById = async (req, res) => {
 
         // Fetch Members (strictly scoped to project's organization & company, excluding platform developers)
         const [members] = await db.execute(`
-            SELECT pm.id as membership_id, pm.role, pm.allocation_percentage, pm.hourly_billing_rate, pm.joined_at,
+            SELECT pm.id as membership_id,
+                   CASE
+                       WHEN p.owner_id = u.id THEN 'project_manager'
+                       ELSE COALESCE(pm.role, 'contributor')
+                   END as role,
+                   COALESCE(pm.allocation_percentage, 100) as allocation_percentage,
+                   COALESCE(pm.hourly_billing_rate, 0.00) as hourly_billing_rate,
+                   pm.joined_at,
                    u.id, u.name, u.email, u.role as system_role
-            FROM project_members pm
-            JOIN projects p ON pm.project_id = p.id
-            JOIN users u ON pm.user_id = u.id
-            WHERE pm.project_id = ?
+            FROM projects p
+            JOIN users u ON (
+                u.id = p.owner_id
+                OR u.id IN (SELECT user_id FROM project_members WHERE project_id = p.id)
+            )
+            LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = u.id
+            WHERE p.id = ?
               AND u.organization_id = p.tenant_id
               AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id))
               AND LOWER(u.role) NOT IN ('developer', 'super_admin')
               AND u.active = 1
-            ORDER BY pm.role ASC, u.name ASC
+            ORDER BY CASE WHEN p.owner_id = u.id THEN 0 ELSE 1 END ASC, role ASC, u.name ASC
         `, [id]);
 
         // Fetch Phases & Milestones
@@ -613,26 +646,62 @@ exports.updateProject = async (req, res) => {
             `, params);
         }
 
-        // Sync members if provided
+        // Sync members if provided (preserve existing roles/allocations and always enforce project_manager for owner_id)
+        const [projMetaRows] = await db.execute(
+            `SELECT owner_id, company_id FROM projects WHERE id = ? AND tenant_id = ? LIMIT 1`,
+            [id, tenantId]
+        );
+        const effectiveOwnerId = owner_id !== undefined ? owner_id : projMetaRows[0]?.owner_id;
+        const effectiveCompanyId = projMetaRows[0]?.company_id || companyId;
+
         if (Array.isArray(members)) {
+            const [existingMembers] = await db.execute(
+                `SELECT user_id, role, allocation_percentage, hourly_billing_rate FROM project_members WHERE project_id = ?`,
+                [id]
+            );
+            const existingMap = new Map(existingMembers.map((m) => [Number(m.user_id), m]));
+
             await db.execute(`DELETE FROM project_members WHERE project_id = ?`, [id]);
-            for (const item of members) {
-                const uId = typeof item === 'object' ? item.id || item.user_id : item;
-                const role = (typeof item === 'object' && item.role) ? item.role : 'contributor';
-                const alloc = (typeof item === 'object' && item.allocation_percentage) ? item.allocation_percentage : 100;
-                if (uId) {
-                    const [validUser] = await db.execute(`
-                        SELECT id FROM users 
-                        WHERE id = ? AND organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
-                    `, [uId, tenantId, companyId, companyId]);
-                    if (validUser.length > 0) {
-                        await db.execute(`
-                            INSERT IGNORE INTO project_members (project_id, user_id, role, allocation_percentage)
-                            VALUES (?, ?, ?, ?)
-                        `, [id, uId, role, alloc]);
-                    }
+
+            const seenUserIds = new Set();
+            const normalizedItems = [...members];
+            if (effectiveOwnerId && !normalizedItems.some((item) => Number(typeof item === 'object' ? (item.id || item.user_id) : item) === Number(effectiveOwnerId))) {
+                normalizedItems.push(effectiveOwnerId);
+            }
+
+            for (const item of normalizedItems) {
+                const uId = Number(typeof item === 'object' ? (item.id || item.user_id) : item);
+                if (!uId || seenUserIds.has(uId)) continue;
+                seenUserIds.add(uId);
+
+                const prevMember = existingMap.get(uId);
+                const isOwner = effectiveOwnerId && uId === Number(effectiveOwnerId);
+                const explicitRole = (typeof item === 'object' && item.role) ? item.role : null;
+                const role = isOwner ? 'project_manager' : (explicitRole || prevMember?.role || 'contributor');
+                const alloc = (typeof item === 'object' && item.allocation_percentage !== undefined)
+                    ? item.allocation_percentage
+                    : (prevMember?.allocation_percentage ?? 100);
+                const rate = (typeof item === 'object' && item.hourly_billing_rate !== undefined)
+                    ? item.hourly_billing_rate
+                    : (prevMember?.hourly_billing_rate ?? 0);
+
+                const [validUser] = await db.execute(`
+                    SELECT id FROM users 
+                    WHERE id = ? AND organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+                `, [uId, tenantId, effectiveCompanyId, effectiveCompanyId]);
+                if (validUser.length > 0) {
+                    await db.execute(`
+                        INSERT IGNORE INTO project_members (project_id, user_id, role, allocation_percentage, hourly_billing_rate)
+                        VALUES (?, ?, ?, ?, ?)
+                    `, [id, uId, role, alloc, rate]);
                 }
             }
+        } else if (owner_id !== undefined && effectiveOwnerId) {
+            await db.execute(`
+                INSERT INTO project_members (project_id, user_id, role, allocation_percentage)
+                VALUES (?, ?, 'project_manager', 100)
+                ON DUPLICATE KEY UPDATE role = 'project_manager'
+            `, [id, effectiveOwnerId]);
         }
 
         res.json({
@@ -708,7 +777,8 @@ exports.getTemplates = async (req, res) => {
 
 exports.createProjectFromTemplate = async (req, res) => {
     try {
-        const tenantId = req.user?.tenant_id || 1;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        const companyId = req.user?.company_id || 1;
         const userId = req.user?.id || 1;
         const { template_id, name, code, start_date, end_date, owner_id, sponsor_id, estimated_budget, members = [] } = req.body;
 
@@ -727,11 +797,11 @@ exports.createProjectFromTemplate = async (req, res) => {
 
         const [resProj] = await db.execute(`
             INSERT INTO projects (
-                tenant_id, code, name, description, status, priority, visibility, owner_id, sponsor_id,
+                tenant_id, company_id, code, name, description, status, priority, visibility, owner_id, sponsor_id,
                 start_date, end_date, estimated_budget, approved_budget, is_budget_approved
-            ) VALUES (?, ?, ?, ?, 'planning', 'high', 'public', ?, ?, ?, ?, ?, ?, TRUE)
+            ) VALUES (?, ?, ?, ?, ?, 'planning', 'high', 'public', ?, ?, ?, ?, ?, ?, TRUE)
         `, [
-            tenantId, projectCode, name, tpl.description, owner_id || userId, sponsor_id || null,
+            tenantId, companyId, projectCode, name, tpl.description, owner_id || userId, sponsor_id || null,
             start_date || new Date().toISOString().slice(0, 10),
             end_date || null,
             estimated_budget || 50000,
@@ -876,7 +946,12 @@ exports.getMembers = async (req, res) => {
                 COALESCE(c.name, 'Default Company') as company_name,
                 COALESCE(dept.department_name, 'General') as department_name,
                 pm.id as membership_id,
-                COALESCE(pm.role, CASE WHEN p.owner_id = u.id THEN 'project_manager' WHEN p.sponsor_id = u.id THEN 'sponsor' ELSE 'contributor' END) as project_role,
+                CASE
+                    WHEN p.owner_id = u.id THEN 'project_manager'
+                    WHEN pm.role IS NOT NULL THEN pm.role
+                    WHEN p.sponsor_id = u.id THEN 'sponsor'
+                    ELSE 'contributor'
+                END as project_role,
                 COALESCE(pm.allocation_percentage, 100) as allocation_percentage,
                 COALESCE(pm.hourly_billing_rate, 0.00) as hourly_billing_rate,
                 pm.joined_at
@@ -913,16 +988,16 @@ exports.addMember = async (req, res) => {
     try {
         const { id } = req.params;
         const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
-        const { user_id, role = 'contributor', allocation_percentage = 100, hourly_billing_rate = 0 } = req.body;
-
+        const { user_id, allocation_percentage = 100, hourly_billing_rate = 0 } = req.body;
         if (!user_id) {
             return res.status(400).json({ success: false, message: "User ID is required" });
         }
 
-        const [projRows] = await db.execute("SELECT id, company_id FROM projects WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", [id, tenantId]);
+        const [projRows] = await db.execute("SELECT id, company_id, owner_id FROM projects WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", [id, tenantId]);
         if (projRows.length === 0) {
             return res.status(404).json({ success: false, message: "Project not found" });
         }
+        const role = Number(user_id) === Number(projRows[0].owner_id) ? 'project_manager' : (req.body.role || 'contributor');
 
         const [userValid] = await db.execute(`
             SELECT id FROM users 
@@ -1064,15 +1139,44 @@ exports.deletePhase = async (req, res) => {
 };
 
 // ─── 11. Milestones & Deliverables ──────────────────────────────────────────
+const validateMilestoneDateAgainstProject = (dueDate, project) => {
+    const dueYmd = dueDate ? String(dueDate).slice(0, 10) : "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dueYmd)) {
+        return "Target due date must be a valid YYYY-MM-DD date.";
+    }
+    const [y, m, d] = dueYmd.split("-").map(Number);
+    const parsed = new Date(Date.UTC(y, m - 1, d));
+    if (
+        Number.isNaN(parsed.getTime()) ||
+        parsed.getUTCFullYear() !== y ||
+        parsed.getUTCMonth() + 1 !== m ||
+        parsed.getUTCDate() !== d
+    ) {
+        return "Target due date is not a valid calendar date.";
+    }
+    const projectStartYmd = project?.start_date ? String(project.start_date).slice(0, 10) : "";
+    const projectEndYmd = project?.end_date ? String(project.end_date).slice(0, 10) : "";
+    if (projectStartYmd && dueYmd < projectStartYmd) {
+        return `Milestone due date (${dueYmd}) cannot be before the project start date (${projectStartYmd}).`;
+    }
+    if (projectEndYmd && dueYmd > projectEndYmd) {
+        return `Milestone due date (${dueYmd}) cannot be after the project end date (${projectEndYmd}).`;
+    }
+    return null;
+};
+
 exports.getMilestones = async (req, res) => {
     try {
         const { id } = req.params;
         const [rows] = await db.execute(`
             SELECT m.*, p.name as phase_name,
-                   CASE WHEN m.status != 'achieved' AND m.due_date < CURDATE() THEN 1 ELSE 0 END as is_overdue,
+                   CASE WHEN COALESCE(m.status, 'pending') != 'achieved' AND m.due_date < CURDATE() THEN 1 ELSE 0 END as is_overdue,
+                   CASE WHEN proj.start_date IS NOT NULL AND m.due_date < proj.start_date THEN 1 ELSE 0 END as is_before_project_start,
+                   CASE WHEN proj.end_date IS NOT NULL AND m.due_date > proj.end_date THEN 1 ELSE 0 END as is_after_project_end,
                    (SELECT COUNT(*) FROM project_deliverables d WHERE d.milestone_id = m.id) as deliverables_count,
                    (SELECT COUNT(*) FROM project_deliverables d WHERE d.milestone_id = m.id AND d.status = 'approved') as approved_deliverables_count
             FROM project_milestones m
+            JOIN projects proj ON m.project_id = proj.id
             LEFT JOIN project_phases p ON m.phase_id = p.id
             WHERE m.project_id = ?
             ORDER BY m.due_date ASC, m.sort_order ASC
@@ -1081,6 +1185,8 @@ exports.getMilestones = async (req, res) => {
         const normalized = rows.map((m) => ({
             ...m,
             is_overdue: Boolean(m.is_overdue),
+            is_before_project_start: Boolean(m.is_before_project_start),
+            is_after_project_end: Boolean(m.is_after_project_end),
             effective_status: m.is_overdue ? "overdue" : m.status
         }));
 
@@ -1095,14 +1201,28 @@ exports.createMilestone = async (req, res) => {
         const { id } = req.params;
         const { phase_id, title, description, due_date, sort_order } = req.body;
 
-        if (!title || !due_date) {
+        if (!title || !title.trim() || !due_date) {
             return res.status(400).json({ success: false, message: "Title and target due date are required" });
+        }
+
+        const [projRows] = await db.execute(
+            "SELECT id, start_date, end_date FROM projects WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+            [id]
+        );
+        if (projRows.length === 0) {
+            return res.status(404).json({ success: false, message: "Project not found" });
+        }
+
+        const dueYmd = String(due_date).slice(0, 10);
+        const dateError = validateMilestoneDateAgainstProject(dueYmd, projRows[0]);
+        if (dateError) {
+            return res.status(400).json({ success: false, message: dateError });
         }
 
         const [result] = await db.execute(`
             INSERT INTO project_milestones (project_id, phase_id, title, description, due_date, sort_order)
             VALUES (?, ?, ?, ?, ?, ?)
-        `, [id, phase_id || null, title.trim(), description || null, due_date, sort_order || 0]);
+        `, [id, phase_id || null, title.trim(), description || null, dueYmd, sort_order || 0]);
 
         res.status(201).json({ success: true, message: "Milestone created", data: { id: result.insertId } });
     } catch (err) {
@@ -1115,16 +1235,62 @@ exports.updateMilestone = async (req, res) => {
         const { milestoneId } = req.params;
         const { title, description, due_date, achieved_date, status, phase_id } = req.body;
 
-        await db.execute(`
-            UPDATE project_milestones SET
-                title = IFNULL(?, title),
-                description = IFNULL(?, description),
-                due_date = IFNULL(?, due_date),
-                achieved_date = IFNULL(?, achieved_date),
-                status = IFNULL(?, status),
-                phase_id = IFNULL(?, phase_id)
-            WHERE id = ?
-        `, [title, description, due_date, achieved_date, status, phase_id, milestoneId]);
+        const [existingRows] = await db.execute(`
+            SELECT m.id, m.project_id, proj.start_date, proj.end_date
+            FROM project_milestones m
+            JOIN projects proj ON m.project_id = proj.id
+            WHERE m.id = ? AND proj.deleted_at IS NULL
+            LIMIT 1
+        `, [milestoneId]);
+
+        if (existingRows.length === 0) {
+            return res.status(404).json({ success: false, message: "Milestone not found" });
+        }
+
+        if (title !== undefined && !String(title).trim()) {
+            return res.status(400).json({ success: false, message: "Milestone title cannot be empty" });
+        }
+
+        const updates = [];
+        const params = [];
+
+        if (title !== undefined) {
+            updates.push("title = ?");
+            params.push(String(title).trim());
+        }
+        if (description !== undefined) {
+            updates.push("description = ?");
+            params.push(description || null);
+        }
+        if (due_date !== undefined) {
+            const dueYmd = due_date ? String(due_date).slice(0, 10) : "";
+            const dateError = validateMilestoneDateAgainstProject(dueYmd, existingRows[0]);
+            if (dateError) {
+                return res.status(400).json({ success: false, message: dateError });
+            }
+            updates.push("due_date = ?");
+            params.push(dueYmd);
+        }
+        if (achieved_date !== undefined) {
+            updates.push("achieved_date = ?");
+            params.push(achieved_date ? String(achieved_date).slice(0, 10) : null);
+        }
+        if (status !== undefined) {
+            updates.push("status = ?");
+            params.push(status);
+        }
+        if (phase_id !== undefined) {
+            updates.push("phase_id = ?");
+            params.push(phase_id || null);
+        }
+
+        if (updates.length > 0) {
+            params.push(milestoneId);
+            await db.execute(
+                `UPDATE project_milestones SET ${updates.join(", ")} WHERE id = ?`,
+                params
+            );
+        }
 
         res.json({ success: true, message: "Milestone updated" });
     } catch (err) {
@@ -1333,55 +1499,149 @@ exports.getWorkload = async (req, res) => {
     try {
         const { id } = req.params;
 
-        // Fetch team members
-        const [members] = await db.execute(`
-            SELECT pm.user_id, pm.role, pm.allocation_percentage,
-                   u.name, u.email
-            FROM project_members pm
-            JOIN users u ON pm.user_id = u.id
-            WHERE pm.project_id = ?
-        `, [id]);
+        const [projRows] = await db.execute(
+            "SELECT id, owner_id, sponsor_id FROM projects WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+            [id]
+        );
+        if (projRows.length === 0) {
+            return res.status(404).json({ success: false, message: "Project not found" });
+        }
+        const project = projRows[0];
 
-        // Fetch assigned task hours per user
-        const [taskHours] = await db.execute(`
-            SELECT ta.user_id,
-                   COUNT(t.id) as assigned_tasks,
-                   SUM(t.estimated_hours) as total_estimated_hours,
-                   SUM(t.actual_hours) as total_actual_hours
-            FROM task_assignees ta
-            JOIN tasks t ON ta.task_id = t.id
-            WHERE t.project_id = ? AND t.deleted_at IS NULL AND t.status != 'done'
-            GROUP BY ta.user_id
-        `, [id]);
+        // Fetch explicit project members, active task hours per assignee, and unassigned active task hours
+        const [[members], [taskHours], [unassignedRows]] = await Promise.all([
+            db.execute(`
+                SELECT pm.user_id, pm.role, pm.allocation_percentage,
+                       u.name, u.email
+                FROM project_members pm
+                JOIN users u ON pm.user_id = u.id
+                WHERE pm.project_id = ?
+            `, [id]),
+            db.execute(`
+                SELECT ta.user_id,
+                       u.name, u.email,
+                       COUNT(DISTINCT t.id) as assigned_tasks,
+                       COALESCE(SUM(t.estimated_hours), 0) as total_estimated_hours,
+                       COALESCE(SUM(t.actual_hours), 0) as total_actual_hours
+                FROM task_assignees ta
+                JOIN tasks t ON ta.task_id = t.id
+                JOIN users u ON ta.user_id = u.id
+                WHERE t.project_id = ?
+                  AND t.deleted_at IS NULL
+                  AND COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled')
+                GROUP BY ta.user_id, u.name, u.email
+            `, [id]),
+            db.execute(`
+                SELECT COUNT(*) as tasks_count,
+                       COALESCE(SUM(t.estimated_hours), 0) as total_estimated_hours,
+                       COALESCE(SUM(t.actual_hours), 0) as total_actual_hours
+                FROM tasks t
+                WHERE t.project_id = ?
+                  AND t.deleted_at IS NULL
+                  AND COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled')
+                  AND NOT EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id)
+            `, [id])
+        ]);
 
-        const hoursMap = {};
-        taskHours.forEach(h => {
-            hoursMap[h.user_id] = h;
-        });
-
-        const workload = members.map(m => {
-            const h = hoursMap[m.user_id] || { assigned_tasks: 0, total_estimated_hours: 0, total_actual_hours: 0 };
-            const weeklyCapacityHours = 40 * (m.allocation_percentage / 100);
-            const estHours = Number(h.total_estimated_hours) || 0;
-            const utilizationPercentage = weeklyCapacityHours > 0 ? Math.round((estHours / weeklyCapacityHours) * 100) : 0;
-            const isOverAllocated = utilizationPercentage > 100;
-
-            return {
-                user_id: m.user_id,
+        const rosterMap = new Map();
+        members.forEach((m) => {
+            const uid = Number(m.user_id);
+            const isOwner = uid === Number(project.owner_id);
+            rosterMap.set(uid, {
+                user_id: uid,
                 name: m.name,
                 email: m.email,
-                role: m.role,
-                allocation_percentage: m.allocation_percentage,
-                weeklyCapacityHours,
-                assigned_tasks: Number(h.assigned_tasks) || 0,
-                total_estimated_hours: estHours,
-                total_actual_hours: Number(h.total_actual_hours) || 0,
-                utilizationPercentage,
-                isOverAllocated
-            };
+                role: isOwner ? "project_manager" : (m.role || "contributor"),
+                allocation_percentage: Number(m.allocation_percentage) || 100,
+                is_project_member: true
+            });
         });
 
-        res.json({ success: true, data: workload });
+        // Include project owner/sponsor if they are not explicitly listed in project_members
+        const leaderIds = [project.owner_id, project.sponsor_id]
+            .map((uid) => Number(uid))
+            .filter((uid) => uid > 0 && !rosterMap.has(uid));
+
+        if (leaderIds.length > 0) {
+            const placeholders = leaderIds.map(() => "?").join(", ");
+            const [leaderUsers] = await db.execute(
+                `SELECT id, name, email FROM users WHERE id IN (${placeholders}) AND active = 1`,
+                leaderIds
+            );
+            leaderUsers.forEach((u) => {
+                const uid = Number(u.id);
+                const isOwner = uid === Number(project.owner_id);
+                rosterMap.set(uid, {
+                    user_id: uid,
+                    name: u.name,
+                    email: u.email,
+                    role: isOwner ? "project_manager" : "sponsor",
+                    allocation_percentage: 100,
+                    is_project_member: false
+                });
+            });
+        }
+
+        const hoursMap = {};
+        taskHours.forEach((h) => {
+            const uid = Number(h.user_id);
+            hoursMap[uid] = h;
+            // Include any task assignee (e.g. parent-project member or linked-task assignee) missing from project_members
+            if (!rosterMap.has(uid)) {
+                rosterMap.set(uid, {
+                    user_id: uid,
+                    name: h.name,
+                    email: h.email,
+                    role: "task_assignee",
+                    allocation_percentage: 100,
+                    is_project_member: false
+                });
+            }
+        });
+
+        const roundHours = (val) => Math.round((Number(val) || 0) * 100) / 100;
+
+        const workload = Array.from(rosterMap.values())
+            .map((m) => {
+                const h = hoursMap[m.user_id] || { assigned_tasks: 0, total_estimated_hours: 0, total_actual_hours: 0 };
+                const weeklyCapacityHours = roundHours(40 * (m.allocation_percentage / 100));
+                const estHours = roundHours(h.total_estimated_hours);
+                const actHours = roundHours(h.total_actual_hours);
+                const utilizationPercentage = weeklyCapacityHours > 0 ? Math.round((estHours / weeklyCapacityHours) * 100) : 0;
+                const isOverAllocated = utilizationPercentage > 100;
+
+                return {
+                    user_id: m.user_id,
+                    name: m.name,
+                    email: m.email,
+                    role: m.role,
+                    is_project_member: m.is_project_member,
+                    allocation_percentage: m.allocation_percentage,
+                    weeklyCapacityHours,
+                    assigned_tasks: Number(h.assigned_tasks) || 0,
+                    total_estimated_hours: estHours,
+                    total_actual_hours: actHours,
+                    utilizationPercentage,
+                    isOverAllocated
+                };
+            })
+            .sort((a, b) =>
+                b.total_estimated_hours - a.total_estimated_hours ||
+                b.assigned_tasks - a.assigned_tasks ||
+                String(a.name || "").localeCompare(String(b.name || ""))
+            );
+
+        const unassignedRow = unassignedRows[0] || {};
+
+        res.json({
+            success: true,
+            data: workload,
+            unassigned: {
+                assigned_tasks: Number(unassignedRow.tasks_count) || 0,
+                total_estimated_hours: roundHours(unassignedRow.total_estimated_hours),
+                total_actual_hours: roundHours(unassignedRow.total_actual_hours)
+            }
+        });
     } catch (err) {
         console.error("Error fetching workload:", err);
         res.status(500).json({ success: false, message: "Failed to load team workload" });

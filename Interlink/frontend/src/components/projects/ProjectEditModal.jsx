@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { updateProject, getProjectById } from "../../api/projectApi";
 import { getTaskMetadata } from "../../api/taskApi";
 import AssigneeMultiSelect from "../tasks/AssigneeMultiSelect";
+import { formatCurrency } from "../../utils/currency";
 
 export default function ProjectEditModal({ isOpen, onClose, project, onUpdated }) {
     const [activeTab, setActiveTab] = useState("basic"); // 'basic' | 'finance' | 'notes_details'
@@ -478,7 +479,7 @@ export default function ProjectEditModal({ isOpen, onClose, project, onUpdated }
                                     <div className="bg-white p-2 rounded-lg border border-slate-200">
                                         <span className="text-[10px] text-slate-400 block font-semibold uppercase">Est. Budget</span>
                                         <span className="font-bold text-[#17212F]">
-                                            {currency} {Number(estimatedBudget || 0).toLocaleString()}
+                                            {formatCurrency(estimatedBudget || 0, currency)}
                                         </span>
                                     </div>
                                     <div className="bg-white p-2 rounded-lg border border-slate-200">

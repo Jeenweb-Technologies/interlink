@@ -333,6 +333,14 @@ const seedProjectTemplatesAndDemos = async () => {
               AND (sub.tenant_id <> parent.tenant_id OR sub.company_id <> parent.company_id)
         `);
 
+        // 1b. Repair any project leads (owner_id) whose project_members role drifted to contributor
+        await db.execute(`
+            UPDATE project_members pm
+            JOIN projects p ON pm.project_id = p.id
+            SET pm.role = 'project_manager'
+            WHERE pm.user_id = p.owner_id AND pm.role <> 'project_manager'
+        `);
+
         // 2. Purge any cross-tenant or platform-developer accounts mistakenly seeded into project_members / owner / sponsor
         await db.execute(`
             DELETE pm FROM project_members pm
@@ -372,7 +380,7 @@ const seedProjectTemplatesAndDemos = async () => {
 
         // 3. Seed demo data ONLY for default tenant (tenant_id = 1) using users strictly within that tenant & company
         const [existingProjects] = await db.execute(
-            "SELECT id, code, tenant_id, company_id FROM projects WHERE parent_project_id IS NULL AND tenant_id = 1"
+            "SELECT id, code, tenant_id, company_id, start_date, end_date FROM projects WHERE parent_project_id IS NULL AND tenant_id = 1"
         );
         if (existingProjects.length > 0) {
             for (const p of existingProjects) {
@@ -415,27 +423,39 @@ const seedProjectTemplatesAndDemos = async () => {
                         VALUES (?, ?, 'project_manager', 100, 120.00)
                     `, [p.id, adminId]);
 
+                    const anchorStart = p.start_date ? String(p.start_date).slice(0, 10) : null;
+                    const anchorEnd = p.end_date ? String(p.end_date).slice(0, 10) : null;
                     const [res1] = await db.execute(`
                         INSERT INTO project_phases (project_id, name, description, sort_order, status, start_date, end_date)
-                        VALUES (?, 'Architecture & Specs', 'Foundational technical design', 1, 'completed', DATE_SUB(CURDATE(), INTERVAL 30 DAY), DATE_SUB(CURDATE(), INTERVAL 15 DAY))
-                    `, [p.id]);
+                        VALUES (?, 'Architecture & Specs', 'Foundational technical design', 1, 'completed', COALESCE(?, CURDATE()), DATE_ADD(COALESCE(?, CURDATE()), INTERVAL 10 DAY))
+                    `, [p.id, anchorStart, anchorStart]);
                     const [res2] = await db.execute(`
                         INSERT INTO project_phases (project_id, name, description, sort_order, status, start_date, end_date)
-                        VALUES (?, 'Core Build & Execution', 'Active development of services and UI', 2, 'in_progress', DATE_SUB(CURDATE(), INTERVAL 14 DAY), DATE_ADD(CURDATE(), INTERVAL 20 DAY))
-                    `, [p.id]);
+                        VALUES (?, 'Core Build & Execution', 'Active development of services and UI', 2, 'in_progress', DATE_ADD(COALESCE(?, CURDATE()), INTERVAL 11 DAY), DATE_ADD(COALESCE(?, CURDATE()), INTERVAL 30 DAY))
+                    `, [p.id, anchorStart, anchorStart]);
                     const [res3] = await db.execute(`
                         INSERT INTO project_phases (project_id, name, description, sort_order, status, start_date, end_date)
-                        VALUES (?, 'UAT & Deployment', 'User testing and production rollout', 3, 'pending', DATE_ADD(CURDATE(), INTERVAL 21 DAY), DATE_ADD(CURDATE(), INTERVAL 45 DAY))
-                    `, [p.id]);
+                        VALUES (?, 'UAT & Deployment', 'User testing and production rollout', 3, 'pending', DATE_ADD(COALESCE(?, CURDATE()), INTERVAL 31 DAY), COALESCE(?, DATE_ADD(COALESCE(?, CURDATE()), INTERVAL 45 DAY)))
+                    `, [p.id, anchorStart, anchorEnd, anchorStart]);
 
-                    // Add Milestones
+                    // Add Milestones (anchored within project start_date..end_date)
                     await db.execute(`
                         INSERT INTO project_milestones (project_id, phase_id, title, description, due_date, status, sort_order)
                         VALUES 
-                        (?, ?, 'Architecture RFC Approval', 'Approved system design documents', DATE_SUB(CURDATE(), INTERVAL 15 DAY), 'achieved', 1),
-                        (?, ?, 'Beta Feature Release', 'Core functionality working in staging', DATE_ADD(CURDATE(), INTERVAL 10 DAY), 'pending', 2),
-                        (?, ?, 'Production Launch', 'Public rollout and stakeholder sign-off', DATE_ADD(CURDATE(), INTERVAL 45 DAY), 'pending', 3)
-                    `, [p.id, res1.insertId, p.id, res2.insertId, p.id, res3.insertId]);
+                        (?, ?, 'Architecture RFC Approval', 'Approved system design documents',
+                            CASE WHEN ? IS NOT NULL AND DATE_ADD(COALESCE(?, CURDATE()), INTERVAL 7 DAY) > ? THEN ? ELSE DATE_ADD(COALESCE(?, CURDATE()), INTERVAL 7 DAY) END,
+                            'achieved', 1),
+                        (?, ?, 'Beta Feature Release', 'Core functionality working in staging',
+                            CASE WHEN ? IS NOT NULL AND DATE_ADD(COALESCE(?, CURDATE()), INTERVAL 20 DAY) > ? THEN ? ELSE DATE_ADD(COALESCE(?, CURDATE()), INTERVAL 20 DAY) END,
+                            'pending', 2),
+                        (?, ?, 'Production Launch', 'Public rollout and stakeholder sign-off',
+                            CASE WHEN ? IS NOT NULL AND DATE_ADD(COALESCE(?, CURDATE()), INTERVAL 45 DAY) > ? THEN ? ELSE DATE_ADD(COALESCE(?, CURDATE()), INTERVAL 45 DAY) END,
+                            'pending', 3)
+                    `, [
+                        p.id, res1.insertId, anchorEnd, anchorStart, anchorEnd, anchorEnd, anchorStart,
+                        p.id, res2.insertId, anchorEnd, anchorStart, anchorEnd, anchorEnd, anchorStart,
+                        p.id, res3.insertId, anchorEnd, anchorStart, anchorEnd, anchorEnd, anchorStart
+                    ]);
 
                     // Add Risks
                     await db.execute(`

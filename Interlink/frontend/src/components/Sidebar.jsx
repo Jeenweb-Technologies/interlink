@@ -79,11 +79,16 @@ export function InterlinkLogo({
 }
 
 // ─── Header with Light-Mode Logo, Universal Record Search Dropdown & Notification ───
-export function TopBar({ onMenuClick = () => { } }) {
+export function TopBar({
+    onMenuClick = () => { },
+    companies: companiesProp,
+    activeCompanyId: activeCompanyIdProp,
+    onCompanyChange: onCompanyChangeProp
+}) {
     const navigate = useNavigate();
     const location = useLocation();
     const user = JSON.parse(localStorage.getItem("user") || "{}");
-    const { hasPermission, hasModule } = usePermission();
+    const { hasPermission, hasModule, loading: permissionLoading } = usePermission();
     const isDeveloper = user.role === "super_admin" || user.role === "super admin" || user.role === "developer";
     const isAdmin = (user.role === "admin" || user.role === "super admin") && !isDeveloper;
 
@@ -116,31 +121,13 @@ export function TopBar({ onMenuClick = () => { } }) {
         }
     });
 
-    // Company Switcher state
-    const [companies, setCompanies] = useState(user.companies || []);
-    const [activeCompanyId, setActiveCompanyId] = useState(
+    // Company Switcher state (shared via DashboardLayout when provided)
+    const [localCompanies, setLocalCompanies] = useState(user.companies || []);
+    const [localActiveCompanyId, setLocalActiveCompanyId] = useState(
         localStorage.getItem("active_company_id") || user.company_id || "1"
     );
-    const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
-
-    const fetchPendingApprovalsCount = useCallback(() => {
-        if (!localStorage.getItem("token") || isDeveloper || !hasModule("workflows")) return;
-        getWorkflowInbox({ tab: "pending_my_action" })
-            .then((res) => {
-                setPendingApprovalsCount(Number(res.data?.kpis?.pending_my_action || 0));
-            })
-            .catch(() => {});
-    }, [isDeveloper, hasModule]);
-
-    useEffect(() => {
-        fetchPendingApprovalsCount();
-    }, [fetchPendingApprovalsCount, location.pathname]);
-
-    useEffect(() => {
-        const handler = () => fetchPendingApprovalsCount();
-        window.addEventListener("approvals_updated", handler);
-        return () => window.removeEventListener("approvals_updated", handler);
-    }, [fetchPendingApprovalsCount]);
+    const companies = companiesProp !== undefined ? companiesProp : localCompanies;
+    const activeCompanyId = activeCompanyIdProp !== undefined ? activeCompanyIdProp : localActiveCompanyId;
     const [unackAnnouncementsCount, setUnackAnnouncementsCount] = useState(0);
     const [pendingPollsCount, setPendingPollsCount] = useState(0);
 
@@ -225,6 +212,7 @@ export function TopBar({ onMenuClick = () => { } }) {
     };
 
     useEffect(() => {
+        if (permissionLoading) return;
         if (!isDeveloper && hasModule("announcements")) {
             getAnnouncementStats()
                 .then((res) => {
@@ -244,18 +232,19 @@ export function TopBar({ onMenuClick = () => { } }) {
                 })
                 .catch(() => {});
         }
-    }, [location.pathname, isDeveloper, hasModule]);
+    }, [location.pathname, isDeveloper, hasModule, permissionLoading]);
 
     useEffect(() => {
-        // Always fetch fresh companies list on mount
+        if (companiesProp !== undefined || !localStorage.getItem("token")) return;
+        // Fallback fetch only when TopBar is mounted outside DashboardLayout
         getCompanies()
             .then((res) => {
                 if (res.data?.success && res.data.companies) {
-                    setCompanies(res.data.companies);
+                    setLocalCompanies(res.data.companies);
                     const currentActive = localStorage.getItem("active_company_id") || user.company_id;
                     if (!currentActive && res.data.companies.length > 0) {
                         const firstId = String(res.data.companies[0].id);
-                        setActiveCompanyId(firstId);
+                        setLocalActiveCompanyId(firstId);
                         localStorage.setItem("active_company_id", firstId);
                     }
                 }
@@ -263,11 +252,14 @@ export function TopBar({ onMenuClick = () => { } }) {
             .catch((err) => {
                 console.error("TopBar getCompanies error:", err);
             });
-    }, []);
+    }, [companiesProp]);
 
     const handleCompanyChange = async (e) => {
+        if (onCompanyChangeProp) {
+            return onCompanyChangeProp(e);
+        }
         const newId = e.target.value;
-        setActiveCompanyId(newId);
+        setLocalActiveCompanyId(newId);
         localStorage.setItem("active_company_id", newId);
         const updatedUser = { ...user, company_id: parseInt(newId, 10) };
         localStorage.setItem("user", JSON.stringify(updatedUser));
@@ -1249,29 +1241,34 @@ export default function Sidebar({
     isOpen = false,
     onClose = () => { },
     isCollapsed = false,
-    onToggleCollapse = () => { }
+    onToggleCollapse = () => { },
+    companies: companiesProp,
+    activeCompanyId: activeCompanyIdProp,
+    onCompanyChange: onCompanyChangeProp
 }) {
     const navigate = useNavigate();
     const location = useLocation();
     const user = JSON.parse(localStorage.getItem("user") || "{}");
-    const { hasPermission, hasModule } = usePermission();
+    const { hasPermission, hasModule, loading: permissionLoading } = usePermission();
     const isDeveloper = user.role === "super_admin" || user.role === "super admin" || user.role === "developer";
     const isAdmin = (user.role === "admin" || user.role === "super admin" || user.role === "super_admin") && !isDeveloper;
 
-    const [companies, setCompanies] = useState(user.companies || []);
-    const [activeCompanyId, setActiveCompanyId] = useState(
+    const [localCompanies, setLocalCompanies] = useState(user.companies || []);
+    const [localActiveCompanyId, setLocalActiveCompanyId] = useState(
         localStorage.getItem("active_company_id") || user.company_id || "1"
     );
+    const companies = companiesProp !== undefined ? companiesProp : localCompanies;
+    const activeCompanyId = activeCompanyIdProp !== undefined ? activeCompanyIdProp : localActiveCompanyId;
     const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
 
     const fetchPendingApprovalsCount = useCallback(() => {
-        if (!localStorage.getItem("token") || isDeveloper || !hasModule("workflows")) return;
+        if (permissionLoading || !localStorage.getItem("token") || isDeveloper || !hasModule("workflows")) return;
         getWorkflowInbox({ tab: "pending_my_action" })
             .then((res) => {
                 setPendingApprovalsCount(Number(res.data?.kpis?.pending_my_action || 0));
             })
             .catch(() => {});
-    }, [isDeveloper, hasModule]);
+    }, [permissionLoading, isDeveloper, hasModule]);
 
     useEffect(() => {
         fetchPendingApprovalsCount();
@@ -1284,14 +1281,15 @@ export default function Sidebar({
     }, [fetchPendingApprovalsCount]);
 
     useEffect(() => {
+        if (companiesProp !== undefined || !localStorage.getItem("token")) return;
         getCompanies()
             .then((res) => {
                 if (res.data?.success && res.data.companies) {
-                    setCompanies(res.data.companies);
+                    setLocalCompanies(res.data.companies);
                     const currentActive = localStorage.getItem("active_company_id") || user.company_id;
                     if (!currentActive && res.data.companies.length > 0) {
                         const firstId = String(res.data.companies[0].id);
-                        setActiveCompanyId(firstId);
+                        setLocalActiveCompanyId(firstId);
                         localStorage.setItem("active_company_id", firstId);
                     }
                 }
@@ -1299,11 +1297,14 @@ export default function Sidebar({
             .catch((err) => {
                 console.error("Sidebar getCompanies error:", err);
             });
-    }, []);
+    }, [companiesProp]);
 
     const handleCompanyChange = async (e) => {
+        if (onCompanyChangeProp) {
+            return onCompanyChangeProp(e);
+        }
         const newId = e.target.value;
-        setActiveCompanyId(newId);
+        setLocalActiveCompanyId(newId);
         localStorage.setItem("active_company_id", newId);
         const updatedUser = { ...user, company_id: parseInt(newId, 10) };
         localStorage.setItem("user", JSON.stringify(updatedUser));
@@ -2286,6 +2287,62 @@ export function DashboardLayout() {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [isCollapsed, setIsCollapsed] = useState(false);
 
+    const storedUser = (() => {
+        try {
+            return JSON.parse(localStorage.getItem("user") || "{}");
+        } catch {
+            return {};
+        }
+    })();
+    const [companies, setCompanies] = useState(storedUser.companies || []);
+    const [activeCompanyId, setActiveCompanyId] = useState(
+        localStorage.getItem("active_company_id") || storedUser.company_id || "1"
+    );
+
+    useEffect(() => {
+        if (!localStorage.getItem("token")) return;
+        const fallbackCompanyId = (() => {
+            try {
+                return JSON.parse(localStorage.getItem("user") || "{}")?.company_id;
+            } catch {
+                return null;
+            }
+        })();
+        getCompanies()
+            .then((res) => {
+                if (res.data?.success && res.data.companies) {
+                    setCompanies(res.data.companies);
+                    const currentActive = localStorage.getItem("active_company_id") || fallbackCompanyId;
+                    if (!currentActive && res.data.companies.length > 0) {
+                        const firstId = String(res.data.companies[0].id);
+                        setActiveCompanyId(firstId);
+                        localStorage.setItem("active_company_id", firstId);
+                    }
+                }
+            })
+            .catch((err) => {
+                console.error("DashboardLayout getCompanies error:", err);
+            });
+    }, []);
+
+    const handleCompanyChange = useCallback(async (e) => {
+        const newId = e.target.value;
+        setActiveCompanyId(newId);
+        localStorage.setItem("active_company_id", newId);
+        try {
+            const latestUser = JSON.parse(localStorage.getItem("user") || "{}");
+            localStorage.setItem("user", JSON.stringify({ ...latestUser, company_id: parseInt(newId, 10) }));
+        } catch {
+            // ignore storage parse issues
+        }
+        try {
+            await switchCompany(newId);
+        } catch (err) {
+            console.warn("Backend switch notice:", err.message);
+        }
+        window.location.reload();
+    }, []);
+
     useEffect(() => {
         if (isChatRoute && contentScrollRef.current) {
             contentScrollRef.current.scrollTop = 0;
@@ -2295,7 +2352,12 @@ export function DashboardLayout() {
     return (
         <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-50 font-sans text-slate-800">
             {/* 1. Header sits across the very top (full width) */}
-            <TopBar onMenuClick={() => setSidebarOpen(prev => !prev)} />
+            <TopBar
+                onMenuClick={() => setSidebarOpen(prev => !prev)}
+                companies={companies}
+                activeCompanyId={activeCompanyId}
+                onCompanyChange={handleCompanyChange}
+            />
 
             {/* 2. Main Row: Sidebar opens UNDER header, Main Content on right */}
             <div className="flex flex-1 min-h-0 overflow-hidden relative">
@@ -2305,6 +2367,9 @@ export function DashboardLayout() {
                     onClose={() => setSidebarOpen(false)}
                     isCollapsed={isCollapsed}
                     onToggleCollapse={() => setIsCollapsed(prev => !prev)}
+                    companies={companies}
+                    activeCompanyId={activeCompanyId}
+                    onCompanyChange={handleCompanyChange}
                 />
 
                 {/* Content View */}
