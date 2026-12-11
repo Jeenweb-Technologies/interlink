@@ -24,6 +24,7 @@ const {
 const { createAuditLog } = require("../models/auditLogModel.js");
 const { notifyUser } = require("../models/notificationModel.js");
 const { getIO, clearRoomWhiteboard } = require("../socket.js");
+const { reconcileMeetingIfStale, reconcileCompanyMeetings } = require("../services/meetingLifecycleService.js");
 const uploadConfig = require("../config/uploadConfig.js");
 
 const isAdminUser = (user) => {
@@ -297,6 +298,17 @@ const scheduleMeeting = async (req, res) => {
             });
         }
 
+        const normalizedPasscode =
+            passcode !== null && passcode !== undefined && String(passcode).trim() !== ""
+                ? String(passcode).trim()
+                : null;
+        if (normalizedPasscode !== null && !/^\d{4,8}$/.test(normalizedPasscode)) {
+            return res.status(400).json({
+                success: false,
+                message: "Meeting passcode must be 4 to 8 digits."
+            });
+        }
+
         const roomCode = generateRoomCode();
         const privateFlag = Boolean(is_private);
 
@@ -317,7 +329,7 @@ const scheduleMeeting = async (req, res) => {
             is_recording_allowed: Boolean(is_recording_allowed),
             is_guest_allowed: privateFlag ? false : Boolean(is_guest_allowed),
             is_private: privateFlag,
-            passcode: passcode || null
+            passcode: normalizedPasscode
         });
 
         await addOrUpdateParticipant({
@@ -355,29 +367,12 @@ const listMeetings = async (req, res) => {
         const companyId = req.user.company_id || 1;
         const { status, project_id, task_id, search } = req.query;
 
-        // Auto-reconcile orphan live meetings (e.g. instant meetings with no active socket peers)
+        // Auto-reconcile stale Green Room, expired scheduled, and orphan live meetings
         const io = getIO();
-        if (io) {
-            try {
-                const rawLive = await getMeetings(companyId, { status: "live", isAdmin: true });
-                for (const lm of rawLive) {
-                    const roomKey = `meeting_${lm.room_code}`;
-                    const room = io.sockets.adapter.rooms.get(roomKey);
-                    const activeSockets = room ? room.size : 0;
-                    if (activeSockets === 0) {
-                        const ageMs = Date.now() - new Date(lm.created_at).getTime();
-                        if (ageMs > 30 * 1000) {
-                            if (lm.meeting_type === "instant" && (!lm.active_participants_count || lm.active_participants_count === 0)) {
-                                await updateMeeting(lm.id, { status: "cancelled", scheduled_end: new Date() });
-                            } else {
-                                await updateMeeting(lm.id, { status: "ended", scheduled_end: new Date() });
-                            }
-                        }
-                    }
-                }
-            } catch (reconErr) {
-                console.warn("Meeting auto-reconciliation notice:", reconErr.message);
-            }
+        try {
+            await reconcileCompanyMeetings(companyId, io, clearRoomWhiteboard);
+        } catch (reconErr) {
+            console.warn("Meeting auto-reconciliation notice:", reconErr.message);
         }
 
         const meetings = await getMeetings(companyId, {
@@ -403,11 +398,13 @@ const listMeetings = async (req, res) => {
 const getMeetingDetails = async (req, res) => {
     try {
         const { roomCode } = req.params;
-        const meeting = await getMeetingByRoomCode(roomCode);
+        const rawMeeting = await getMeetingByRoomCode(roomCode);
 
-        if (!meeting) {
+        if (!rawMeeting) {
             return res.status(404).json({ success: false, message: "Meeting room not found" });
         }
+
+        const { meeting } = await reconcileMeetingIfStale(rawMeeting, getIO(), clearRoomWhiteboard);
 
         if (meeting.is_private) {
             const allowed = await isUserAuthorizedForPrivateMeeting(meeting, req.user);
@@ -443,10 +440,12 @@ const generateMeetingToken = async (req, res) => {
         const { roomCode } = req.params;
         const { guest_name, guest_email, passcode } = req.body;
 
-        const meeting = await getMeetingByRoomCode(roomCode);
-        if (!meeting) {
+        const rawMeeting = await getMeetingByRoomCode(roomCode);
+        if (!rawMeeting) {
             return res.status(404).json({ success: false, message: "Meeting not found" });
         }
+
+        const { meeting } = await reconcileMeetingIfStale(rawMeeting, getIO(), clearRoomWhiteboard);
 
         if (meeting.status === "ended" || meeting.status === "cancelled") {
             return res.status(200).json({
@@ -639,10 +638,12 @@ const joinLobby = async (req, res) => {
         const { roomCode } = req.params;
         const { guest_name, guest_email } = req.body;
 
-        const meeting = await getMeetingByRoomCode(roomCode);
-        if (!meeting) {
+        const rawMeeting = await getMeetingByRoomCode(roomCode);
+        if (!rawMeeting) {
             return res.status(404).json({ success: false, message: "Meeting not found" });
         }
+
+        const { meeting } = await reconcileMeetingIfStale(rawMeeting, getIO(), clearRoomWhiteboard);
 
         if (meeting.status === "ended" || meeting.status === "cancelled") {
             return res.status(200).json({

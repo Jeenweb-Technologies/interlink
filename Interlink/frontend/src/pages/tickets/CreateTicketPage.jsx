@@ -4,9 +4,12 @@ import toast from "react-hot-toast";
 import { createTicket, getTicketMetadata } from "../../api/ticketApi";
 import TicketKbSuggestionsPanel from "../../components/tickets/TicketKbSuggestionsPanel";
 import { TicketStateWrapper } from "../../components/tickets/TicketBadges";
+import { usePermission } from "../../context/PermissionContext";
 
 export default function CreateTicketPage() {
     const navigate = useNavigate();
+    const { hasModule, hasPermission } = usePermission();
+    const canUseKb = hasModule("knowledge_base") && hasPermission("knowledge_base", "read");
     const currentUser = useMemo(() => JSON.parse(localStorage.getItem("user") || "{}"), []);
 
     const [loadingMeta, setLoadingMeta] = useState(true);
@@ -244,7 +247,7 @@ export default function CreateTicketPage() {
                         {/* Left Column: Ticket Form */}
                         <form
                             onSubmit={handleSubmit}
-                            className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs space-y-4"
+                            className={`${canUseKb ? "lg:col-span-7" : "lg:col-span-12"} bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs space-y-4`}
                         >
                             {/* Category Picker Cards */}
                             <div>
@@ -536,19 +539,21 @@ export default function CreateTicketPage() {
                         </form>
 
                         {/* Right Column: Live Knowledge Base Suggestions */}
-                        <div className="lg:col-span-5">
-                            <TicketKbSuggestionsPanel
-                                mode="create"
-                                subject={subject}
-                                description={description}
-                                categoryId={categoryId ? Number(categoryId) : null}
-                                categoryName={selectedCategory?.name || ""}
-                                onViewedArticle={(id) =>
-                                    setViewedKbIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
-                                }
-                                onDeflected={(art) => setDeflectedArticle(art)}
-                            />
-                        </div>
+                        {canUseKb && (
+                            <div className="lg:col-span-5">
+                                <TicketKbSuggestionsPanel
+                                    mode="create"
+                                    subject={subject}
+                                    description={description}
+                                    categoryId={categoryId ? Number(categoryId) : null}
+                                    categoryName={selectedCategory?.name || ""}
+                                    onViewedArticle={(id) =>
+                                        setViewedKbIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
+                                    }
+                                    onDeflected={(art) => setDeflectedArticle(art)}
+                                />
+                            </div>
+                        )}
                     </div>
                 )}
             </TicketStateWrapper>

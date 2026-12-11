@@ -39,6 +39,7 @@ const getUnifiedFeed = async ({
     companyId,
     userId,
     userDepartmentId = null,
+    isAdmin = false,
     startDate,
     endDate,
     filters = {}
@@ -197,10 +198,10 @@ const getUnifiedFeed = async ({
         }
     }
 
-    // 2. Scheduled Meetings (WebRTC Video Meetings from `meetings` table)
+    // 2. Scheduled & Instant Meetings (WebRTC Video Meetings from `meetings` table)
     if (includeMeetings) {
         const [meetings] = await db.execute(`
-            SELECT 
+            SELECT DISTINCT
                 m.*,
                 u.name as host_name,
                 u.email as host_email,
@@ -211,11 +212,18 @@ const getUnifiedFeed = async ({
             LEFT JOIN meeting_participants mp ON m.id = mp.meeting_id AND mp.user_id = ?
             WHERE m.organization_id = ?
               AND m.status != 'cancelled'
-              AND (m.host_id = ? OR mp.user_id = ?)
-              AND m.scheduled_start IS NOT NULL
-              AND m.scheduled_start <= ?
-              AND (m.scheduled_end >= ? OR (m.scheduled_end IS NULL AND m.scheduled_start >= ?))
-        `, [userId, organizationId, userId, userId, endStr, startStr, startStr]);
+              AND (
+                  (? = 1 AND m.company_id = ?)
+                  OR m.host_id = ?
+                  OR mp.user_id = ?
+                  OR (COALESCE(m.is_private, 0) = 0 AND m.company_id = ?)
+              )
+              AND COALESCE(m.scheduled_start, m.created_at) <= ?
+              AND COALESCE(
+                  m.scheduled_end,
+                  DATE_ADD(COALESCE(m.scheduled_start, m.created_at), INTERVAL 1 HOUR)
+              ) >= ?
+        `, [userId, organizationId, isAdmin ? 1 : 0, companyId, userId, userId, companyId, endStr, startStr]);
 
         const linkedMeetingIds = new Set(
             items
@@ -225,10 +233,11 @@ const getUnifiedFeed = async ({
 
         for (const m of meetings) {
             if (linkedMeetingIds.has(Number(m.id))) continue;
-            const start = toISO(m.scheduled_start);
+            const effectiveStart = m.scheduled_start || m.created_at;
+            const start = toISO(effectiveStart);
             const end = m.scheduled_end
                 ? toISO(m.scheduled_end)
-                : toISO(new Date(new Date(m.scheduled_start).getTime() + 60 * 60 * 1000));
+                : toISO(new Date(new Date(effectiveStart).getTime() + 60 * 60 * 1000));
 
             const isEnded = m.status === 'ended';
 
@@ -236,22 +245,24 @@ const getUnifiedFeed = async ({
                 id: `meeting_${m.id}`,
                 sourceType: 'meeting',
                 sourceId: m.id,
-                title: m.title || 'Scheduled Meeting',
+                title: m.title || (m.meeting_type === 'instant' ? 'Instant Meeting' : 'Scheduled Meeting'),
                 description: m.description,
                 location: `Room ${m.room_code}`,
                 meetingUrl: isEnded ? null : `/meetings/join/${m.room_code}`,
                 startTime: start,
                 endTime: end,
+                startDateStr: toDateStr(effectiveStart),
                 isAllDay: false,
                 color: isEnded ? '#64748B' : '#0284c7', // Slate if ended, Cyan/Blue if active
                 category: 'meeting',
                 isReadOnly: m.host_id !== userId,
                 calendarName: 'Interlink Meetings',
-                deepLink: isEnded ? `/meetings/summary/${m.id}` : `/meetings/join/${m.room_code}`,
+                deepLink: isEnded ? `/meetings/history/${m.id}` : `/meetings/join/${m.room_code}`,
                 metadata: {
                     roomCode: m.room_code,
                     hostName: m.host_name,
                     hostId: m.host_id,
+                    meetingType: m.meeting_type,
                     meetingStatus: m.status,
                     userRole: m.user_role || (m.host_id === userId ? 'host' : 'participant'),
                     isEnded

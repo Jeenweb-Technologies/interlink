@@ -5,6 +5,12 @@ import { getCalendarFeed, getCalendars, createCalendar, deleteCalendar, getEvent
 import { getTaskMetadata } from "../../api/taskApi";
 import EventEditorModal from "../../components/calendar/EventEditorModal";
 import CalendarShareModal from "../../components/calendar/CalendarShareModal";
+import {
+    COMMON_CALENDAR_TIMEZONES,
+    resolveDefaultCalendarTimezone,
+    saveCalendarTimezone,
+    formatDateStrInTz
+} from "../../utils/calendarTimezone";
 
 export default function CalendarPage() {
     const [searchParams, setSearchParams] = useSearchParams();
@@ -19,7 +25,14 @@ export default function CalendarPage() {
     // Current navigation date & view
     const [currentDate, setCurrentDate] = useState(new Date());
     const [currentView, setCurrentView] = useState("month"); // 'month', 'week', 'day', 'agenda'
-    const [timezone, setTimezone] = useState("UTC");
+    const [timezone, setTimezone] = useState(resolveDefaultCalendarTimezone);
+
+    const timezoneOptions = useMemo(() => {
+        if (COMMON_CALENDAR_TIMEZONES.some((opt) => opt.value === timezone)) {
+            return COMMON_CALENDAR_TIMEZONES;
+        }
+        return [...COMMON_CALENDAR_TIMEZONES, { value: timezone, label: timezone }];
+    }, [timezone]);
 
     // Module overlay filters
     const [includeEvents, setIncludeEvents] = useState(true);
@@ -66,8 +79,8 @@ export default function CalendarPage() {
             const firstDay = new Date(y, m, 1);
             const lastDay = new Date(y, m + 1, 0);
             return {
-                startDate: new Date(firstDay.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-                endDate: new Date(lastDay.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+                startDate: formatDateStrInTz(new Date(firstDay.getTime() - 7 * 24 * 60 * 60 * 1000), timezone),
+                endDate: formatDateStrInTz(new Date(lastDay.getTime() + 7 * 24 * 60 * 60 * 1000), timezone)
             };
         } else if (currentView === "week") {
             const d = new Date(currentDate);
@@ -75,17 +88,22 @@ export default function CalendarPage() {
             const start = new Date(d.setDate(d.getDate() - dayOfWeek));
             const end = new Date(d.setDate(d.getDate() + 6));
             return {
-                startDate: start.toISOString().slice(0, 10),
-                endDate: end.toISOString().slice(0, 10)
+                startDate: formatDateStrInTz(start, timezone),
+                endDate: formatDateStrInTz(end, timezone)
+            };
+        } else if (currentView === "day") {
+            return {
+                startDate: formatDateStrInTz(new Date(currentDate.getTime() - 24 * 60 * 60 * 1000), timezone),
+                endDate: formatDateStrInTz(new Date(currentDate.getTime() + 2 * 24 * 60 * 60 * 1000), timezone)
             };
         } else {
-            // Day or Agenda
+            // Agenda: include past 30 days (including past meetings) and upcoming 35 days
             return {
-                startDate: new Date(currentDate.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-                endDate: new Date(currentDate.getTime() + 35 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+                startDate: formatDateStrInTz(new Date(currentDate.getTime() - 30 * 24 * 60 * 60 * 1000), timezone),
+                endDate: formatDateStrInTz(new Date(currentDate.getTime() + 35 * 24 * 60 * 60 * 1000), timezone)
             };
         }
-    }, [currentDate, currentView]);
+    }, [currentDate, currentView, timezone]);
 
     // Fetch user accessible calendars
     const fetchCalendars = useCallback(async () => {
@@ -218,7 +236,8 @@ export default function CalendarPage() {
             const res = await createCalendar({
                 name: newCalendarName.trim(),
                 color: newCalendarColor,
-                type: 'personal'
+                type: 'personal',
+                timezone
             });
             if (res.data?.success) {
                 toast.success("Calendar created!");
@@ -251,7 +270,7 @@ export default function CalendarPage() {
     // Open Event Modal
     const handleOpenCreateEvent = (dateStr = null) => {
         setSelectedEvent(null);
-        setSelectedInitialDate(dateStr || new Date().toISOString().slice(0, 10));
+        setSelectedInitialDate(dateStr || formatDateStrInTz(new Date(), timezone));
         setIsEventModalOpen(true);
     };
 
@@ -301,10 +320,15 @@ export default function CalendarPage() {
 
     const displayedAgendaItems = useMemo(() => {
         if (currentView === "day") {
-            return feedItems.filter(item => (item.startDateStr || item.startTime?.slice(0, 10)) === activeDateStr);
+            return feedItems.filter(item => {
+                const itemDateStr = item.isAllDay
+                    ? (item.startDateStr || item.startTime?.slice(0, 10))
+                    : (formatDateStrInTz(item.startTime, timezone) || item.startDateStr);
+                return itemDateStr === activeDateStr;
+            });
         }
         return feedItems;
-    }, [currentView, feedItems, activeDateStr]);
+    }, [currentView, feedItems, activeDateStr, timezone]);
 
     // Month Grid Generator
     const monthGridData = useMemo(() => {
@@ -320,8 +344,9 @@ export default function CalendarPage() {
 
         // Previous month filler days
         for (let i = firstDayIdx - 1; i >= 0; i--) {
+            const fillerDate = new Date(year, month, 1 - (i + 1));
             const dayNum = daysInPrevMonth - i;
-            const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+            const dateStr = formatDateStrInTz(fillerDate, timezone);
             cells.push({
                 day: dayNum,
                 dateStr,
@@ -332,12 +357,14 @@ export default function CalendarPage() {
         }
 
         // Current month days
-        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayStr = formatDateStrInTz(new Date(), timezone);
         for (let d = 1; d <= daysInMonth; d++) {
             const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
             const dayItems = feedItems.filter(item => {
                 if (!item.startTime) return false;
-                const itemDateStr = item.startDateStr || item.startTime.slice(0, 10);
+                const itemDateStr = item.isAllDay
+                    ? (item.startDateStr || item.startTime.slice(0, 10))
+                    : (formatDateStrInTz(item.startTime, timezone) || item.startDateStr);
                 return itemDateStr === dateStr;
             });
 
@@ -354,7 +381,8 @@ export default function CalendarPage() {
         const totalCells = Math.ceil(cells.length / 7) * 7;
         let nextDay = 1;
         while (cells.length < totalCells) {
-            const dateStr = `${year}-${String(month + 2).padStart(2, '0')}-${String(nextDay).padStart(2, '0')}`;
+            const fillerDate = new Date(year, month + 1, nextDay);
+            const dateStr = formatDateStrInTz(fillerDate, timezone);
             cells.push({
                 day: nextDay,
                 dateStr,
@@ -366,32 +394,37 @@ export default function CalendarPage() {
         }
 
         return cells;
-    }, [currentDate, currentView, feedItems]);
+    }, [currentDate, currentView, feedItems, timezone]);
 
     // Week Grid Days
     const weekDays = useMemo(() => {
         if (currentView !== "week") return [];
-        const start = new Date(dateRange.startDate);
+        const start = new Date(`${dateRange.startDate}T12:00:00`);
         const days = [];
-        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayStr = formatDateStrInTz(new Date(), timezone);
 
         for (let i = 0; i < 7; i++) {
             const d = new Date(start);
             d.setDate(d.getDate() + i);
-            const dateStr = d.toISOString().slice(0, 10);
-            const dayItems = feedItems.filter(item => (item.startDateStr || item.startTime?.slice(0, 10)) === dateStr);
+            const dateStr = formatDateStrInTz(d, timezone);
+            const dayItems = feedItems.filter(item => {
+                const itemDateStr = item.isAllDay
+                    ? (item.startDateStr || item.startTime?.slice(0, 10))
+                    : (formatDateStrInTz(item.startTime, timezone) || item.startDateStr);
+                return itemDateStr === dateStr;
+            });
 
             days.push({
                 date: d,
                 dayNum: d.getDate(),
-                dayName: d.toLocaleString("default", { weekday: "short" }),
+                dayName: d.toLocaleString("default", { weekday: "short", timeZone: timezone }),
                 dateStr,
                 isToday: dateStr === todayStr,
                 items: dayItems
             });
         }
         return days;
-    }, [currentView, dateRange, feedItems]);
+    }, [currentView, dateRange, feedItems, timezone]);
 
     return (
         <div className="flex-1 flex flex-col bg-[#F6F8FB] min-h-[calc(100vh-4rem)] select-none" data-testid="CAL-01-calendar">
@@ -449,7 +482,22 @@ export default function CalendarPage() {
                     {/* Timezone Selector */}
                     <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                         <i className="fa-solid fa-globe text-blue-500 text-xs"></i>
-                        <span>{timezone}</span>
+                        <select
+                            aria-label="Calendar Timezone"
+                            value={timezone}
+                            onChange={(e) => {
+                                const nextTz = e.target.value;
+                                setTimezone(nextTz);
+                                saveCalendarTimezone(nextTz);
+                            }}
+                            className="bg-transparent text-xs font-semibold text-slate-600 focus:outline-hidden cursor-pointer"
+                        >
+                            {timezoneOptions.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                </option>
+                            ))}
+                        </select>
                     </div>
 
                     {/* Primary "New Event" Button */}
@@ -804,7 +852,7 @@ export default function CalendarPage() {
                                                     <span className="truncate">{item.title}</span>
                                                 </div>
                                                 <div className="text-[10px] text-slate-500 font-medium">
-                                                    {item.isAllDay ? "All Day" : new Date(item.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                    {item.isAllDay ? "All Day" : new Date(item.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: timezone })}
                                                 </div>
                                             </div>
                                         ))}
@@ -855,8 +903,8 @@ export default function CalendarPage() {
                                                         {item.title}
                                                     </h4>
                                                     <p className="text-xs text-slate-500">
-                                                        {new Date(item.startTime).toLocaleDateString([], { month: "short", day: "numeric", weekday: "short" })} &bull;{" "}
-                                                        {item.isAllDay ? "All Day" : `${new Date(item.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - ${new Date(item.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+                                                        {new Date(item.startTime).toLocaleDateString([], { month: "short", day: "numeric", weekday: "short", timeZone: timezone })} &bull;{" "}
+                                                        {item.isAllDay ? "All Day" : `${new Date(item.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: timezone })} - ${new Date(item.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: timezone })}`}
                                                     </p>
                                                 </div>
                                             </div>
@@ -891,6 +939,7 @@ export default function CalendarPage() {
                 onClose={() => setIsEventModalOpen(false)}
                 event={selectedEvent}
                 initialDate={selectedInitialDate}
+                timezone={timezone}
                 calendars={calendars}
                 users={participantMeta.users}
                 companies={participantMeta.companies}
