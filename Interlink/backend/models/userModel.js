@@ -223,6 +223,14 @@ const updateUserProfile = async (userId, name, email, mob_no) => {
     return result;
 };
 
+const updateUserPassword = async (userId, hashedPassword) => {
+    const [result] = await db.execute(
+        `UPDATE users SET password = ? WHERE id = ?`,
+        [hashedPassword, userId]
+    );
+    return result;
+};
+
 const getUserById = async (id) => {
     const query = `SELECT * FROM users WHERE id = ?`;
     const [rows] = await db.execute(query, [id]);
@@ -243,6 +251,7 @@ module.exports = {
     findUserByUsername,
     getAllUsers,
     updateUserProfile,
+    updateUserPassword,
     getUserById,
     toggleUserActive
 };
