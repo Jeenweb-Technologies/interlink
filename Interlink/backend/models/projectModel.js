@@ -34,13 +34,13 @@ const createProjectTables = async () => {
             status ENUM('planning', 'active', 'on_hold', 'completed', 'archived', 'cancelled') DEFAULT 'planning',
             priority ENUM('low', 'medium', 'high', 'urgent') DEFAULT 'medium',
             visibility ENUM('public', 'private', 'restricted') DEFAULT 'public',
-            owner_id INT NOT NULL DEFAULT 1,
+            owner_id INT NULL DEFAULT NULL,
             sponsor_id INT NULL,
             start_date DATE NULL,
             end_date DATE NULL,
             baseline_start_date DATE NULL,
             baseline_end_date DATE NULL,
-            currency VARCHAR(10) DEFAULT 'USD',
+            currency VARCHAR(10) DEFAULT 'INR',
             estimated_budget DECIMAL(12,2) DEFAULT 0.00,
             approved_budget DECIMAL(12,2) DEFAULT 0.00,
             is_budget_approved BOOLEAN DEFAULT FALSE,
@@ -59,11 +59,11 @@ const createProjectTables = async () => {
     await ensureColumn("projects", "parent_project_id", "INT NULL");
     await ensureColumn("projects", "priority", "ENUM('low', 'medium', 'high', 'urgent') DEFAULT 'medium'");
     await ensureColumn("projects", "visibility", "ENUM('public', 'private', 'restricted') DEFAULT 'public'");
-    await ensureColumn("projects", "owner_id", "INT NOT NULL DEFAULT 1");
+    await ensureColumn("projects", "owner_id", "INT NULL DEFAULT NULL");
     await ensureColumn("projects", "sponsor_id", "INT NULL");
     await ensureColumn("projects", "baseline_start_date", "DATE NULL");
     await ensureColumn("projects", "baseline_end_date", "DATE NULL");
-    await ensureColumn("projects", "currency", "VARCHAR(10) DEFAULT 'USD'");
+    await ensureColumn("projects", "currency", "VARCHAR(10) DEFAULT 'INR'");
     await ensureColumn("projects", "estimated_budget", "DECIMAL(12,2) DEFAULT 0.00");
     await ensureColumn("projects", "approved_budget", "DECIMAL(12,2) DEFAULT 0.00");
     await ensureColumn("projects", "is_budget_approved", "BOOLEAN DEFAULT FALSE");
@@ -75,11 +75,28 @@ const createProjectTables = async () => {
     await ensureColumn("projects", "notes", "LONGTEXT NULL");
     await ensureColumn("projects", "deleted_at", "TIMESTAMP NULL");
 
-    // Ensure status ENUM supports all enterprise statuses
+    // Ensure status ENUM supports all enterprise statuses & owner_id allows NULL when clearing invalid owners
     try {
         await db.execute(`
             ALTER TABLE \`projects\` 
             MODIFY COLUMN \`status\` ENUM('planning', 'active', 'on_hold', 'completed', 'archived', 'cancelled') DEFAULT 'planning'
+        `);
+    } catch (_) {}
+    try {
+        await db.execute(`
+            ALTER TABLE \`projects\`
+            MODIFY COLUMN \`owner_id\` INT NULL DEFAULT NULL
+        `);
+    } catch (_) {}
+    try {
+        await db.execute(`
+            ALTER TABLE \`projects\`
+            MODIFY COLUMN \`currency\` VARCHAR(10) DEFAULT 'INR'
+        `);
+        await db.execute(`
+            UPDATE \`projects\`
+            SET \`currency\` = 'INR'
+            WHERE \`currency\` IS NULL OR \`currency\` = '' OR \`currency\` = 'USD'
         `);
     } catch (_) {}
 
@@ -407,7 +424,7 @@ const seedProjectTemplatesAndDemos = async () => {
                             sponsor_id = IFNULL(sponsor_id, ?),
                             priority = IFNULL(priority, 'high'),
                             visibility = IFNULL(visibility, 'public'),
-                            currency = IFNULL(currency, 'USD'),
+                            currency = IFNULL(currency, 'INR'),
                             estimated_budget = IF(estimated_budget > 0, estimated_budget, 75000.00),
                             approved_budget = IF(approved_budget > 0, approved_budget, 75000.00),
                             is_budget_approved = TRUE,

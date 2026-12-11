@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
-import { updateProject, getProjectById } from "../../api/projectApi";
-import { getTaskMetadata } from "../../api/taskApi";
+import { updateProject, getProjectById, getProjectMetadata } from "../../api/projectApi";
 import AssigneeMultiSelect from "../tasks/AssigneeMultiSelect";
 import { formatCurrency } from "../../utils/currency";
 
@@ -25,7 +24,7 @@ export default function ProjectEditModal({ isOpen, onClose, project, onUpdated }
     const [sponsorId, setSponsorId] = useState("");
     const [startDate, setStartDate] = useState("");
     const [endDate, setEndDate] = useState("");
-    const [currency, setCurrency] = useState("USD");
+    const [currency, setCurrency] = useState("INR");
     const [estimatedBudget, setEstimatedBudget] = useState("");
     const [approvedBudget, setApprovedBudget] = useState("");
     const [isBudgetApproved, setIsBudgetApproved] = useState(false);
@@ -45,7 +44,7 @@ export default function ProjectEditModal({ isOpen, onClose, project, onUpdated }
         setSponsorId(project.sponsor_id || "");
         setStartDate(project.start_date ? project.start_date.slice(0, 10) : "");
         setEndDate(project.end_date ? project.end_date.slice(0, 10) : "");
-        setCurrency(project.currency || "USD");
+        setCurrency(project.currency || "INR");
         setEstimatedBudget(project.estimated_budget ?? "");
         setApprovedBudget(project.approved_budget ?? "");
         setIsBudgetApproved(Boolean(project.is_budget_approved));
@@ -56,7 +55,7 @@ export default function ProjectEditModal({ isOpen, onClose, project, onUpdated }
         setSelectedMemberIds(initialMembers);
 
         // Load users, companies, and departments metadata
-        getTaskMetadata()
+        getProjectMetadata()
             .then((metaRes) => {
                 if (metaRes.data?.success && metaRes.data.data) {
                     setUsers(metaRes.data.data.users || []);
@@ -83,7 +82,7 @@ export default function ProjectEditModal({ isOpen, onClose, project, onUpdated }
                         setSponsorId(d.sponsor_id || "");
                         setStartDate(d.start_date ? d.start_date.slice(0, 10) : "");
                         setEndDate(d.end_date ? d.end_date.slice(0, 10) : "");
-                        setCurrency(d.currency || "USD");
+                        setCurrency(d.currency || "INR");
                         setEstimatedBudget(d.estimated_budget ?? "");
                         setApprovedBudget(d.approved_budget ?? "");
                         setIsBudgetApproved(Boolean(d.is_budget_approved));
@@ -397,10 +396,10 @@ export default function ProjectEditModal({ isOpen, onClose, project, onUpdated }
                                             onChange={(e) => setCurrency(e.target.value)}
                                             className="w-full text-sm px-3.5 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7]/20 focus:border-[#2878C7]"
                                         >
+                                            <option value="INR">INR (₹)</option>
                                             <option value="USD">USD ($)</option>
                                             <option value="EUR">EUR (€)</option>
                                             <option value="GBP">GBP (£)</option>
-                                            <option value="INR">INR (₹)</option>
                                             <option value="CAD">CAD ($)</option>
                                             <option value="AUD">AUD ($)</option>
                                         </select>

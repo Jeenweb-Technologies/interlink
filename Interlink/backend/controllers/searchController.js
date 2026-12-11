@@ -73,11 +73,18 @@ exports.searchAllRecords = async (req, res) => {
             ) : emptyRes,
             // 2. Tasks
             hasMod("tasks") ? db.execute(
-                `SELECT id, title, task_code AS subtitle, description, status, priority, project_id, 'task' AS entity_type
-                 FROM tasks
-                 WHERE title LIKE ? OR task_code LIKE ? OR description LIKE ?
+                `SELECT t.id, t.title, t.task_code AS subtitle, t.description, t.status, t.priority, t.project_id, 'task' AS entity_type
+                 FROM tasks t
+                 LEFT JOIN projects p ON t.project_id = p.id
+                 WHERE t.deleted_at IS NULL
+                   AND t.tenant_id = ? AND t.company_id = ?
+                   AND (t.project_id IS NULL OR p.deleted_at IS NULL)
+                   AND (? = 1 OR t.owner_id = ?
+                        OR t.id IN (SELECT task_id FROM task_assignees WHERE user_id = ?)
+                        OR t.id IN (SELECT task_id FROM task_watchers WHERE user_id = ?))
+                   AND (t.title LIKE ? OR t.task_code LIKE ? OR t.description LIKE ?)
                  LIMIT 8`,
-                [term, term, term]
+                [tenantId, companyId, isPrivileged ? 1 : 0, userId, userId, userId, term, term, term]
             ) : emptyRes,
             // 2b. Support Tickets
             hasMod("tickets") ? db.execute(

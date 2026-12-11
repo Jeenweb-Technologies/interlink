@@ -314,7 +314,7 @@ export default function DataTable({
                   </button>
 
                   {showColumnChooser && (
-                    <div className="absolute right-0 top-12 z-50 w-56 rounded-xl border border-slate-200 bg-white shadow-2xl">
+                    <div className="absolute right-0 top-12 z-20 w-56 rounded-xl border border-slate-200 bg-white shadow-2xl">
                       {/* Popover header */}
                       <div className="border-b border-slate-100 px-3 py-2.5 flex items-center justify-between">
                         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">

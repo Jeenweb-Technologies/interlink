@@ -56,8 +56,19 @@ apiClient.interceptors.response.use(
             error?.response?.status === 403 &&
             error?.response?.data?.code === "MODULE_NOT_ENABLED"
         ) {
+            const disabledMod = error?.response?.data?.module;
+            let alreadyDisabledLocally = false;
+            try {
+                const u = JSON.parse(localStorage.getItem("user") || "null");
+                if (disabledMod && Array.isArray(u?.enabledModules) && !u.enabledModules.includes(disabledMod)) {
+                    alreadyDisabledLocally = true;
+                }
+            } catch {
+                // Ignore invalid stored user JSON
+            }
+
             const now = Date.now();
-            if (now - lastModuleSyncAt > 3000) {
+            if (!alreadyDisabledLocally && now - lastModuleSyncAt > 15000) {
                 lastModuleSyncAt = now;
                 window.dispatchEvent(new Event("auth-change"));
             }

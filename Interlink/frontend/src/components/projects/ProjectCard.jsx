@@ -38,7 +38,7 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
     const progress = Math.min(Math.max(Number(project.progress_percentage) || 0, 0), 100);
     const approvedBudget = Number(project.approved_budget) || 0;
     const actualCost = Number(project.actual_cost) || 0;
-    const currency = project.currency || "USD";
+    const currency = project.currency || "INR";
 
     const isOverBudget = approvedBudget > 0 && actualCost > approvedBudget;
 

@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { getMeetingSocket } from "../../utils/meetingSocket";
 import { respondMeetingInvite } from "../../api/meetingApi";
 import { useActiveMeeting } from "../../context/ActiveMeetingContext";
+import { usePermission } from "../../context/PermissionContext";
 
 // Play a pleasant Microsoft Teams-inspired 3-note incoming meeting chime
 const playTeamsRingChime = () => {
@@ -70,6 +71,8 @@ export default function MeetingInviteManager() {
     const navigate = useNavigate();
     const location = useLocation();
     const { activeRoomCode, maximizeMeeting } = useActiveMeeting();
+    const { hasModule, loading: permissionLoading } = usePermission();
+    const canMeetings = !permissionLoading && hasModule("meetings");
     const [invites, setInvites] = useState([]);
     const [ringMuted, setRingMuted] = useState(false);
 
@@ -132,7 +135,7 @@ export default function MeetingInviteManager() {
     // Connect global user socket (reconnects automatically if user logs in without page reload)
     useEffect(() => {
         const token = localStorage.getItem("token");
-        if (!token) {
+        if (!token || !canMeetings) {
             if (socketRef.current) {
                 socketRef.current.disconnect();
                 socketRef.current = null;
@@ -199,7 +202,7 @@ export default function MeetingInviteManager() {
         return () => {
             // Only disconnect on unmount or token change handled above
         };
-    }, [location.pathname, navigate, startRinging]);
+    }, [canMeetings, navigate, startRinging]);
 
     useEffect(() => {
         return () => {

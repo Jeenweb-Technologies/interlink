@@ -63,6 +63,7 @@ export default function ExpenseClaimFormPage() {
     const [replyComment, setReplyComment] = useState("");
     const [claimStatus, setClaimStatus] = useState("DRAFT");
     const [lines, setLines] = useState([]);
+    const [policyConfirmOpen, setPolicyConfirmOpen] = useState(false);
 
     const lookupFxRate = (fromCurr, toCurr, fxList) => {
         const from = String(fromCurr || "INR").toUpperCase();
@@ -233,26 +234,144 @@ export default function ExpenseClaimFormPage() {
         }
     };
 
+    const lineEvaluations = useMemo(() => {
+        const categories = meta.categories || [];
+        const policies = meta.allowanceProfile?.policies || [];
+        const baseCurrency = meta.baseCurrency || "INR";
+        const runningPolicyAdditions = new Map();
+
+        return lines.map((line, index) => {
+            const lineNum = index + 1;
+            const rawAmt = line.amount === "" || line.amount === null || line.amount === undefined ? null : Number(line.amount);
+            const rawDist = line.distance_units === "" || line.distance_units === null || line.distance_units === undefined ? null : Number(line.distance_units);
+            const rawDays = line.per_diem_days === "" || line.per_diem_days === null || line.per_diem_days === undefined ? null : Number(line.per_diem_days);
+            const fxRate = Number(line.fx_rate);
+
+            let amountError = "";
+            if (line.line_type === "MILEAGE") {
+                if (rawDist !== null && (!Number.isFinite(rawDist) || rawDist <= 0)) {
+                    amountError = "Distance must be greater than zero (negative values are not allowed).";
+                }
+            } else if (line.line_type === "PER_DIEM") {
+                if (rawDays !== null && (!Number.isFinite(rawDays) || rawDays <= 0)) {
+                    amountError = "Number of days must be greater than zero (negative values are not allowed).";
+                }
+            } else if (rawAmt !== null && (!Number.isFinite(rawAmt) || rawAmt <= 0)) {
+                amountError = "Amount must be greater than zero (negative values are not allowed).";
+            }
+
+            let fxError = "";
+            if (line.fx_rate !== "" && (!Number.isFinite(fxRate) || fxRate <= 0)) {
+                fxError = "FX rate must be greater than zero.";
+            }
+
+            const validAmount = rawAmt !== null && Number.isFinite(rawAmt) && rawAmt > 0 ? rawAmt : 0;
+            const validFx = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : 1;
+            const baseAmount = amountError || fxError ? 0 : Number((validAmount * validFx).toFixed(2));
+
+            const warnings = [];
+            let isOverLimit = false;
+
+            if (!amountError && !fxError && baseAmount > 0) {
+                const cat = categories.find((c) => Number(c.id) === Number(line.category_id));
+                const matchingPolicy =
+                    policies.find((p) => Number(p.category_id) === Number(line.category_id)) ||
+                    policies.find((p) => !p.category_id) ||
+                    null;
+
+                if (cat?.default_per_transaction_limit && baseAmount > Number(cat.default_per_transaction_limit)) {
+                    isOverLimit = true;
+                    warnings.push(
+                        `Exceeds ${cat.name} transaction limit (${formatMoney(cat.default_per_transaction_limit, baseCurrency)})`
+                    );
+                }
+
+                if (matchingPolicy) {
+                    const polCurrency = matchingPolicy.currency || baseCurrency;
+                    if (
+                        matchingPolicy.per_transaction_limit !== null &&
+                        matchingPolicy.per_transaction_limit !== undefined &&
+                        baseAmount > Number(matchingPolicy.per_transaction_limit)
+                    ) {
+                        isOverLimit = true;
+                        warnings.push(
+                            `Exceeds per-transaction policy limit (${formatMoney(matchingPolicy.per_transaction_limit, polCurrency)})`
+                        );
+                    }
+
+                    const prevAdded = runningPolicyAdditions.get(matchingPolicy.id) || 0;
+                    const nextAdded = prevAdded + baseAmount;
+                    runningPolicyAdditions.set(matchingPolicy.id, nextAdded);
+
+                    if (matchingPolicy.period_type === "PER_CLAIM") {
+                        if (nextAdded > Number(matchingPolicy.limit_amount)) {
+                            isOverLimit = true;
+                            warnings.push(
+                                `Exceeds per-claim allowance (${formatMoney(matchingPolicy.limit_amount, polCurrency)})`
+                            );
+                        }
+                    } else if (nextAdded > Number(matchingPolicy.remaining_amount)) {
+                        isOverLimit = true;
+                        warnings.push(
+                            `Exceeds remaining ${String(matchingPolicy.period_type || "MONTHLY").toLowerCase()} allowance (${formatMoney(matchingPolicy.remaining_amount, polCurrency)} left)`
+                        );
+                    }
+                }
+
+                const hasReceipt = Array.isArray(line.receipts) && line.receipts.length > 0;
+                const receiptThreshold = matchingPolicy
+                    ? Number(matchingPolicy.require_receipt_above || 0)
+                    : Number(cat?.receipt_threshold_amount || 0);
+                if (cat?.requires_receipt && line.line_type === "STANDARD" && baseAmount >= receiptThreshold && !hasReceipt) {
+                    warnings.push(
+                        `Receipt required for amounts >= ${formatMoney(receiptThreshold, baseCurrency)}`
+                    );
+                }
+            }
+
+            return {
+                tempId: line.tempId,
+                lineNum,
+                amountError,
+                fxError,
+                hasInvalidNumber: Boolean(amountError || fxError),
+                baseAmount,
+                warnings,
+                isOverLimit
+            };
+        });
+    }, [lines, meta.categories, meta.allowanceProfile, meta.baseCurrency]);
+
+    const evaluationByTempId = useMemo(() => {
+        const map = new Map();
+        for (const ev of lineEvaluations) {
+            map.set(ev.tempId, ev);
+        }
+        return map;
+    }, [lineEvaluations]);
+
     const totalBaseAmount = useMemo(() => {
-        return lines.reduce((sum, l) => {
-            const amt = Number(l.amount || 0);
-            const fx = Number(l.fx_rate || 1);
-            return sum + amt * fx;
-        }, 0);
-    }, [lines]);
+        return lineEvaluations.reduce((sum, ev) => sum + ev.baseAmount, 0);
+    }, [lineEvaluations]);
+
+    const hasInvalidLineNumbers = useMemo(
+        () => lineEvaluations.some((ev) => ev.hasInvalidNumber),
+        [lineEvaluations]
+    );
+
+    const policyAlerts = useMemo(
+        () => lineEvaluations.filter((ev) => ev.warnings.length > 0),
+        [lineEvaluations]
+    );
+
+    const hasPolicyBreach = useMemo(
+        () => lineEvaluations.some((ev) => ev.isOverLimit),
+        [lineEvaluations]
+    );
 
     const hasAnyDuplicate = useMemo(() => lines.some((l) => l.duplicateMatches.length > 0), [lines]);
 
-    const handleSave = async (submitNow) => {
-        if (!title.trim()) {
-            toast.error("Please enter a claim title");
-            return;
-        }
-        if (lines.length === 0) {
-            toast.error("Add at least one expense line item");
-            return;
-        }
-
+    const executeSave = async (submitNow) => {
         const payload = {
             title: title.trim(),
             description: description.trim() || null,
@@ -291,6 +410,61 @@ export default function ExpenseClaimFormPage() {
         } finally {
             setSaving(false);
         }
+    };
+
+    const handleSave = async (submitNow) => {
+        if (!title.trim()) {
+            toast.error("Please enter a claim title");
+            return;
+        }
+        if (lines.length === 0) {
+            toast.error("Add at least one expense line item");
+            return;
+        }
+
+        for (let i = 0; i < lines.length; i++) {
+            const l = lines[i];
+            const num = i + 1;
+            if (!l.category_id) {
+                toast.error(`Line #${num}: Please select an expense category.`);
+                return;
+            }
+            if (!l.expense_date) {
+                toast.error(`Line #${num}: Expense date is required.`);
+                return;
+            }
+            if (l.line_type === "MILEAGE") {
+                const dist = Number(l.distance_units);
+                if (!l.distance_units || !Number.isFinite(dist) || dist <= 0) {
+                    toast.error(`Line #${num}: Distance must be greater than zero.`);
+                    return;
+                }
+            } else if (l.line_type === "PER_DIEM") {
+                const days = Number(l.per_diem_days);
+                if (!l.per_diem_days || !Number.isFinite(days) || days <= 0) {
+                    toast.error(`Line #${num}: Number of days must be greater than zero.`);
+                    return;
+                }
+            } else {
+                const amt = Number(l.amount);
+                if (l.amount === "" || !Number.isFinite(amt) || amt <= 0) {
+                    toast.error(`Line #${num}: Amount must be greater than zero (negative or zero amounts are not allowed).`);
+                    return;
+                }
+            }
+            const fx = Number(l.fx_rate);
+            if (!Number.isFinite(fx) || fx <= 0) {
+                toast.error(`Line #${num}: FX rate must be greater than zero.`);
+                return;
+            }
+        }
+
+        if (submitNow && policyAlerts.length > 0) {
+            setPolicyConfirmOpen(true);
+            return;
+        }
+
+        await executeSave(submitNow);
     };
 
     if (loading) {
@@ -407,6 +581,26 @@ export default function ExpenseClaimFormPage() {
                             Mileage ({allowMileage ? `Approved @ ${mileageRate}/${mileageUnit}` : "Locked by Policy"}) &bull;{" "}
                             Per Diem ({allowPerDiem ? `Approved @ ${perDiemRate}/day` : "Locked by Policy"})
                         </p>
+                        {(meta.allowanceProfile?.policies || []).length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 mt-2">
+                                {meta.allowanceProfile.policies.map((pol) => (
+                                    <span
+                                        key={pol.id}
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold"
+                                    >
+                                        <span>{pol.name}:</span>
+                                        <span>
+                                            {formatMoney(pol.remaining_amount, pol.currency || meta.baseCurrency)} left
+                                        </span>
+                                        {pol.per_transaction_limit !== null && pol.per_transaction_limit !== undefined && (
+                                            <span className="text-blue-600">
+                                                (Max {formatMoney(pol.per_transaction_limit, pol.currency || meta.baseCurrency)}/tx)
+                                            </span>
+                                        )}
+                                    </span>
+                                ))}
+                            </div>
+                        )}
                     </div>
                     <button
                         type="button"
@@ -427,10 +621,27 @@ export default function ExpenseClaimFormPage() {
                     const projectTasks = (meta.tasks || []).filter(
                         (t) => line.project_id && Number(t.project_id) === Number(line.project_id)
                     );
-                    const baseAmt = Number(line.amount || 0) * Number(line.fx_rate || 1);
+                    const lineEval = evaluationByTempId.get(line.tempId) || {
+                        amountError: "",
+                        fxError: "",
+                        hasInvalidNumber: false,
+                        baseAmount: 0,
+                        warnings: [],
+                        isOverLimit: false
+                    };
+                    const baseAmt = lineEval.baseAmount;
 
                     return (
-                        <div key={line.tempId} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
+                        <div
+                            key={line.tempId}
+                            className={`bg-white border rounded-2xl p-5 shadow-2xs space-y-4 ${
+                                lineEval.hasInvalidNumber
+                                    ? "border-rose-300 ring-1 ring-rose-200"
+                                    : lineEval.isOverLimit
+                                    ? "border-amber-300 ring-1 ring-amber-200"
+                                    : "border-slate-200"
+                            }`}
+                        >
                             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                                 <div className="flex items-center gap-2">
                                     <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-mono text-xs font-extrabold">
@@ -449,12 +660,24 @@ export default function ExpenseClaimFormPage() {
                                             Per Diem {!allowPerDiem ? "(Policy Approval Required)" : `(${perDiemRate}/day)`}
                                         </option>
                                     </select>
+                                    {lineEval.isOverLimit && (
+                                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold flex items-center gap-1">
+                                            <i className="fa-solid fa-triangle-exclamation"></i>
+                                            Policy Breach
+                                        </span>
+                                    )}
                                 </div>
 
                                 <div className="flex items-center gap-3">
-                                    <span className="text-xs font-bold text-slate-700">
-                                        Base: {formatMoney(baseAmt, meta.baseCurrency)}
-                                    </span>
+                                    {lineEval.hasInvalidNumber ? (
+                                        <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">
+                                            Invalid Amount
+                                        </span>
+                                    ) : (
+                                        <span className="text-xs font-bold text-slate-700">
+                                            Base: {formatMoney(baseAmt, meta.baseCurrency)}
+                                        </span>
+                                    )}
                                     {lines.length > 1 && (
                                         <button
                                             type="button"
@@ -536,12 +759,18 @@ export default function ExpenseClaimFormPage() {
                                         </label>
                                         <input
                                             type="number"
+                                            min="0.1"
                                             step="0.1"
                                             value={line.distance_units}
                                             onChange={(e) => updateLine(line.tempId, { distance_units: e.target.value })}
                                             placeholder="e.g. 42.5"
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs"
+                                            className={`w-full px-3 py-2 rounded-xl border bg-white text-xs ${
+                                                lineEval.amountError ? "border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500" : "border-slate-300"
+                                            }`}
                                         />
+                                        {lineEval.amountError && (
+                                            <p className="text-[11px] font-bold text-rose-600 mt-1">{lineEval.amountError}</p>
+                                        )}
                                     </div>
                                     <div>
                                         <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">Origin</label>
@@ -581,12 +810,18 @@ export default function ExpenseClaimFormPage() {
                                         <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">Number of Days *</label>
                                         <input
                                             type="number"
+                                            min="0.5"
                                             step="0.5"
                                             value={line.per_diem_days}
                                             onChange={(e) => updateLine(line.tempId, { per_diem_days: e.target.value })}
                                             placeholder="e.g. 3"
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs"
+                                            className={`w-full px-3 py-2 rounded-xl border bg-white text-xs ${
+                                                lineEval.amountError ? "border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500" : "border-slate-300"
+                                            }`}
                                         />
+                                        {lineEval.amountError && (
+                                            <p className="text-[11px] font-bold text-rose-600 mt-1">{lineEval.amountError}</p>
+                                        )}
                                     </div>
                                     <div>
                                         <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">Approved Daily Rate</label>
@@ -635,12 +870,23 @@ export default function ExpenseClaimFormPage() {
                                         <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Amount *</label>
                                         <input
                                             type="number"
+                                            min="0.01"
                                             step="0.01"
                                             value={line.amount}
                                             onChange={(e) => updateLine(line.tempId, { amount: e.target.value })}
                                             placeholder="0.00"
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                                            className={`w-full px-3 py-2 rounded-xl border text-xs font-bold ${
+                                                lineEval.amountError
+                                                    ? "border-rose-500 bg-rose-50/40 text-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                                                    : "border-slate-300"
+                                            }`}
                                         />
+                                        {lineEval.amountError && (
+                                            <p className="text-[11px] font-bold text-rose-600 mt-1">
+                                                <i className="fa-solid fa-circle-exclamation mr-1"></i>
+                                                {lineEval.amountError}
+                                            </p>
+                                        )}
                                     </div>
                                     <div>
                                         <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
@@ -648,11 +894,19 @@ export default function ExpenseClaimFormPage() {
                                         </label>
                                         <input
                                             type="number"
+                                            min="0.000001"
                                             step="0.000001"
                                             value={line.fx_rate}
                                             onChange={(e) => updateLine(line.tempId, { fx_rate: e.target.value })}
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
+                                            className={`w-full px-3 py-2 rounded-xl border text-xs font-mono ${
+                                                lineEval.fxError
+                                                    ? "border-rose-500 bg-rose-50/40 text-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                                                    : "border-slate-300"
+                                            }`}
                                         />
+                                        {lineEval.fxError && (
+                                            <p className="text-[11px] font-bold text-rose-600 mt-1">{lineEval.fxError}</p>
+                                        )}
                                     </div>
                                 </div>
                             )}
@@ -726,16 +980,55 @@ export default function ExpenseClaimFormPage() {
                                     )}
                                 </div>
                             </div>
+
+                            {lineEval.warnings.length > 0 && (
+                                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+                                    <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0"></i>
+                                    <div>
+                                        <p className="font-bold">
+                                            {lineEval.isOverLimit ? "Allowance / Policy Breach Warning" : "Policy Requirement Notice"}
+                                        </p>
+                                        <p className="mt-0.5 text-amber-800">{lineEval.warnings.join(" • ")}</p>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     );
                 })}
             </div>
+
+            {/* Pre-Submit Policy Breach / Validation Warnings Summary */}
+            {policyAlerts.length > 0 && (
+                <div className="mb-5 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-3">
+                    <i className="fa-solid fa-triangle-exclamation text-amber-600 text-base mt-0.5 shrink-0"></i>
+                    <div className="flex-1">
+                        <p className="font-extrabold">
+                            {hasPolicyBreach ? "Policy Breach Detected Before Submit" : "Policy Warnings Detected"}
+                        </p>
+                        <ul className="mt-1 space-y-0.5 list-disc list-inside text-amber-800">
+                            {policyAlerts.map((alert) => (
+                                <li key={alert.tempId}>
+                                    <span className="font-bold">Line #{alert.lineNum}:</span> {alert.warnings.join("; ")}
+                                </li>
+                            ))}
+                        </ul>
+                        <p className="mt-1.5 text-[11px] text-amber-700 font-medium">
+                            Submitting this claim will attach a policy breach flag for Manager &amp; Finance review.
+                        </p>
+                    </div>
+                </div>
+            )}
 
             {/* Footer Totals & Submit Bar */}
             <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Claim Total ({meta.baseCurrency})</span>
                     <div className="text-2xl font-black text-slate-900">{formatMoney(totalBaseAmount, meta.baseCurrency)}</div>
+                    {hasInvalidLineNumbers && (
+                        <p className="text-[11px] font-bold text-rose-600 mt-0.5">
+                            Fix invalid or negative line amounts before saving or submitting.
+                        </p>
+                    )}
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                     <button
@@ -757,6 +1050,55 @@ export default function ExpenseClaimFormPage() {
                     </button>
                 </div>
             </div>
+
+            {policyConfirmOpen && (
+                <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4">
+                        <div className="flex items-start gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0 text-lg">
+                                <i className="fa-solid fa-triangle-exclamation"></i>
+                            </div>
+                            <div>
+                                <h3 className="text-base font-extrabold text-slate-900">
+                                    {hasPolicyBreach ? "Confirm Submit Above Allowance?" : "Confirm Submit with Policy Notice?"}
+                                </h3>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    One or more line items trigger a company expense policy warning:
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="max-h-48 overflow-y-auto rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-1.5 text-xs text-amber-900">
+                            {policyAlerts.map((alert) => (
+                                <div key={alert.tempId}>
+                                    <span className="font-bold">Line #{alert.lineNum}:</span> {alert.warnings.join("; ")}
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2.5 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => setPolicyConfirmOpen(false)}
+                                className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                            >
+                                Go Back &amp; Edit
+                            </button>
+                            <button
+                                type="button"
+                                disabled={saving}
+                                onClick={async () => {
+                                    setPolicyConfirmOpen(false);
+                                    await executeSave(true);
+                                }}
+                                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                                Submit with Policy Flag
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {previewModal && (
                 <ReceiptViewerModal

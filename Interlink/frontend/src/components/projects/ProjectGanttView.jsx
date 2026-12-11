@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import toast from "react-hot-toast";
 import { getProjectGantt, createProjectBaseline } from "../../api/projectApi";
 
-export default function ProjectGanttView({ projectId }) {
+export default function ProjectGanttView({ projectId, refreshKey = 0, canFreezeBaseline = true }) {
     const [ganttData, setGanttData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [zoom, setZoom] = useState("day"); // 'day' | 'week'
@@ -26,7 +26,7 @@ export default function ProjectGanttView({ projectId }) {
 
     useEffect(() => {
         if (projectId) loadGantt();
-    }, [projectId]);
+    }, [projectId, refreshKey]);
 
     const handleFreezeBaseline = async () => {
         try {
@@ -157,6 +157,7 @@ export default function ProjectGanttView({ projectId }) {
     const milestones = ganttData?.milestones || [];
     const tasks = ganttData?.tasks || [];
     const project = ganttData?.project || {};
+    const latestBaseline = ganttData?.latestBaseline || null;
     const phaseIdSet = new Set(phases.map((ph) => ph.id));
     const unphasedTasks = tasks.filter((t) => !t.phase_id || !phaseIdSet.has(t.phase_id));
 
@@ -177,10 +178,12 @@ export default function ProjectGanttView({ projectId }) {
                         <span className="text-[11px] font-semibold text-slate-500 bg-white border border-slate-200 px-2 py-0.5 rounded-md">
                             {formatShortDate(startDate)} &ndash; {formatShortDate(endDate)} ({totalDays}d)
                         </span>
+                        {(latestBaseline || project.baseline_start_date) && (
+                            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                                Baseline Frozen{latestBaseline?.created_at ? `: ${formatShortDate(latestBaseline.created_at)}` : ""}
+                            </span>
+                        )}
                     </h3>
-                    <p className="text-[11px] text-[#5B6573]">
-                        Multi-phase schedule tracking against the frozen approved baseline
-                    </p>
                 </div>
 
                 <div className="flex items-center gap-3">
@@ -196,14 +199,16 @@ export default function ProjectGanttView({ projectId }) {
                     </label>
 
                     {/* Freeze Baseline Button */}
-                    <button
-                        onClick={handleFreezeBaseline}
-                        disabled={freezingBaseline}
-                        className="px-3 py-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg shadow-xs cursor-pointer flex items-center gap-1.5"
-                    >
-                        <i className="fa-solid fa-camera text-slate-500"></i>
-                        <span>{freezingBaseline ? "Saving..." : "Freeze Baseline"}</span>
-                    </button>
+                    {canFreezeBaseline && (
+                        <button
+                            onClick={handleFreezeBaseline}
+                            disabled={freezingBaseline}
+                            className="px-3 py-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg shadow-xs cursor-pointer flex items-center gap-1.5"
+                        >
+                            <i className="fa-solid fa-camera text-slate-500"></i>
+                            <span>{freezingBaseline ? "Saving..." : "Freeze Baseline"}</span>
+                        </button>
+                    )}
 
                     {/* Zoom Toggle */}
                     <div className="flex items-center border border-slate-200 rounded-lg bg-white p-0.5 text-xs">
@@ -230,7 +235,7 @@ export default function ProjectGanttView({ projectId }) {
             {/* Gantt Visual Grid */}
             <div className="overflow-x-auto overflow-y-auto max-h-[600px] flex">
                 {/* Left Fixed Tree / Item Names */}
-                <div className="w-72 shrink-0 border-r border-[#E2E8F0] bg-white sticky left-0 z-20 shadow-[2px_0_5px_rgba(0,0,0,0.03)]">
+                <div className="w-44 sm:w-56 xl:w-64 shrink-0 border-r border-[#E2E8F0] bg-white sticky left-0 z-20 shadow-[2px_0_5px_rgba(0,0,0,0.03)]">
                     <div className="h-14 border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 flex items-center font-bold text-xs text-[#5B6573] uppercase tracking-wider sticky top-0 z-20">
                         Phases &amp; Workstreams
                     </div>
@@ -359,6 +364,16 @@ export default function ProjectGanttView({ projectId }) {
 
                         {/* Project Overall Bar */}
                         <div className="h-11 relative flex items-center bg-slate-50/40">
+                            {showBaseline && project.baseline_start_date && (
+                                <div
+                                    className="absolute h-1.5 rounded-full bg-slate-400/70 top-1.5"
+                                    style={{
+                                        left: `${getXForDate(project.baseline_start_date)}px`,
+                                        width: `${getWidthForDates(project.baseline_start_date, project.baseline_end_date || project.end_date)}px`
+                                    }}
+                                    title={`Project Baseline: ${formatShortDate(project.baseline_start_date)} – ${formatShortDate(project.baseline_end_date)}`}
+                                />
+                            )}
                             {(project.start_date || project.end_date) && (
                                 <div
                                     className="absolute h-4 rounded-md bg-[#17365D] text-white text-[10px] font-bold px-2 flex items-center truncate shadow-xs"

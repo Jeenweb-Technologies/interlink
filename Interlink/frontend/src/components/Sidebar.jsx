@@ -9,6 +9,7 @@ import { getTasks } from "../api/taskApi";
 import { getAnnouncementStats } from "../api/announcementApi";
 import { getPollStats } from "../api/pollApi";
 import { getWorkflowInbox } from "../api/workflowApi";
+import { getConversations } from "../api/chatApi";
 import {
     getNotifications,
     markNotificationRead,
@@ -478,10 +479,10 @@ export function TopBar({
                     setSearchResults(res.data.results);
                     setSearchTotal(res.data.total || 0);
                 } else {
-                    // Fallback to parallel project & task search
+                    // Fallback to parallel project & task search (only for enabled modules)
                     const [projRes, taskRes] = await Promise.allSettled([
-                        getProjects({ search: searchQuery.trim() }),
-                        getTasks({ search: searchQuery.trim() })
+                        hasModule("projects") ? getProjects({ search: searchQuery.trim() }) : Promise.resolve(null),
+                        hasModule("tasks") ? getTasks({ search: searchQuery.trim() }) : Promise.resolve(null)
                     ]);
                     const projs = projRes.status === "fulfilled" && projRes.value?.data ? (projRes.value.data.projects || (Array.isArray(projRes.value.data) ? projRes.value.data : [])) : [];
                     const tsks = taskRes.status === "fulfilled" && taskRes.value?.data ? (taskRes.value.data.tasks || (Array.isArray(taskRes.value.data) ? taskRes.value.data : [])) : [];
@@ -526,6 +527,7 @@ export function TopBar({
         }
         localStorage.removeItem("user");
         localStorage.removeItem("token");
+        localStorage.removeItem("interlink_active_task_timer");
         sessionStorage.removeItem("loginTime");
         window.dispatchEvent(new Event("auth-change"));
         navigate("/");
@@ -1260,6 +1262,44 @@ export default function Sidebar({
     const companies = companiesProp !== undefined ? companiesProp : localCompanies;
     const activeCompanyId = activeCompanyIdProp !== undefined ? activeCompanyIdProp : localActiveCompanyId;
     const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+    const [unreadChatCount, setUnreadChatCount] = useState(0);
+
+    const fetchUnreadChatCount = useCallback(() => {
+        if (permissionLoading || !localStorage.getItem("token") || !hasModule("chat") || !(isAdmin || hasPermission("chat", "read"))) return;
+        getConversations()
+            .then((res) => {
+                if (res.data?.success && Array.isArray(res.data.conversations)) {
+                    const count = res.data.conversations.filter((c) => Number(c.unread_count) > 0).length;
+                    setUnreadChatCount(count);
+                }
+            })
+            .catch(() => {});
+    }, [permissionLoading, hasModule, isAdmin, hasPermission]);
+
+    useEffect(() => {
+        fetchUnreadChatCount();
+    }, [fetchUnreadChatCount, location.pathname]);
+
+    useEffect(() => {
+        const handleUnreadUpdated = (e) => {
+            if (typeof e?.detail?.unreadConversationsCount === "number") {
+                setUnreadChatCount(e.detail.unreadConversationsCount);
+            } else {
+                fetchUnreadChatCount();
+            }
+        };
+        const handleMessageReceived = () => {
+            if (!location.pathname.startsWith("/chat")) {
+                fetchUnreadChatCount();
+            }
+        };
+        window.addEventListener("chat_unread_updated", handleUnreadUpdated);
+        window.addEventListener("chat_message_received", handleMessageReceived);
+        return () => {
+            window.removeEventListener("chat_unread_updated", handleUnreadUpdated);
+            window.removeEventListener("chat_message_received", handleMessageReceived);
+        };
+    }, [fetchUnreadChatCount, location.pathname]);
 
     const fetchPendingApprovalsCount = useCallback(() => {
         if (permissionLoading || !localStorage.getItem("token") || isDeveloper || !hasModule("workflows")) return;
@@ -1341,6 +1381,7 @@ export default function Sidebar({
         }
         localStorage.removeItem("user");
         localStorage.removeItem("token");
+        localStorage.removeItem("interlink_active_task_timer");
         sessionStorage.removeItem("loginTime");
         window.dispatchEvent(new Event("auth-change"));
         navigate("/");
@@ -1856,12 +1897,25 @@ export default function Sidebar({
                                                 : "text-slate-300 hover:text-white hover:bg-slate-800/70"
                                                 } ${isCollapsed ? "justify-center" : ""}`}
                                         >
-                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/chat") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
+                                            <span className={`relative flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/chat") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
                                                 }`}>
                                                 <i className="fa-solid fa-comments"></i>
+                                                {isCollapsed && unreadChatCount > 0 && (
+                                                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-blue-400 ring-2 ring-[#071328]" />
+                                                )}
                                             </span>
                                             {!isCollapsed && (
-                                                <span className="truncate">Chat &amp; Communication</span>
+                                                <span className="flex-1 flex items-center justify-between gap-2 min-w-0">
+                                                    <span className="truncate">Chat &amp; Communication</span>
+                                                    {unreadChatCount > 0 && (
+                                                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none shrink-0 ${location.pathname.startsWith("/chat")
+                                                            ? "bg-white text-[#0056cf]"
+                                                            : "bg-blue-500 text-white"
+                                                            }`}>
+                                                            {unreadChatCount}
+                                                        </span>
+                                                    )}
+                                                </span>
                                             )}
                                         </button>
                                     )}

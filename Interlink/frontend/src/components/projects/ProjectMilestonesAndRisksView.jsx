@@ -4,12 +4,17 @@ import {
     getProjectMilestones,
     createProjectMilestone,
     updateProjectMilestone,
+    deleteProjectMilestone,
     getProjectRisks,
     createProjectRisk,
     updateProjectRisk
 } from "../../api/projectApi";
+import { usePermission } from "../../context/PermissionContext";
 
-export default function ProjectMilestonesAndRisksView({ projectId, project = null, phases = [], onUpdated = null }) {
+export default function ProjectMilestonesAndRisksView({ projectId, project = null, phases = [], onUpdated = null, openCreateSignal = 0 }) {
+    const { hasPermission } = usePermission();
+    const canEditProject = hasPermission("projects", "update") || hasPermission("projects", "write");
+    const canDeleteMilestone = hasPermission("projects", "delete") || hasPermission("projects", "update");
     const [milestones, setMilestones] = useState([]);
     const [risksData, setRisksData] = useState({ risks: [], matrix: {} });
     const [loading, setLoading] = useState(true);
@@ -100,6 +105,12 @@ export default function ProjectMilestonesAndRisksView({ projectId, project = nul
         if (projectId) loadAll();
     }, [projectId]);
 
+    useEffect(() => {
+        if (openCreateSignal > 0) {
+            openCreateMilestoneModal();
+        }
+    }, [openCreateSignal]);
+
     const openCreateMilestoneModal = () => {
         setEditingMilestone(null);
         setMilestoneTitle("");
@@ -158,6 +169,7 @@ export default function ProjectMilestonesAndRisksView({ projectId, project = nul
     };
 
     const handleToggleMilestone = async (m) => {
+        if (!canEditProject) return;
         const nextStatus = m.status === "achieved" ? "pending" : "achieved";
         const achievedDate = nextStatus === "achieved" ? new Date().toISOString().slice(0, 10) : null;
         try {
@@ -170,6 +182,19 @@ export default function ProjectMilestonesAndRisksView({ projectId, project = nul
             if (onUpdated) onUpdated();
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to update milestone");
+        }
+    };
+
+    const handleDeleteMilestone = async (m) => {
+        if (!canDeleteMilestone) return;
+        if (!window.confirm(`Delete milestone "${m.title}"?`)) return;
+        try {
+            await deleteProjectMilestone(m.id);
+            toast.success("Milestone deleted");
+            await loadAll();
+            if (onUpdated) onUpdated();
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to delete milestone");
         }
     };
 
@@ -233,12 +258,14 @@ export default function ProjectMilestonesAndRisksView({ projectId, project = nul
                             </h3>
                             <p className="text-[11px] text-[#5B6573]">Key checkpoints for stage releases</p>
                         </div>
-                        <button
-                            onClick={openCreateMilestoneModal}
-                            className="px-2.5 py-1 text-xs font-bold text-[#17365D] bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 cursor-pointer"
-                        >
-                            + Add Gate
-                        </button>
+                        {canEditProject && (
+                            <button
+                                onClick={openCreateMilestoneModal}
+                                className="px-2.5 py-1 text-xs font-bold text-[#17365D] bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 cursor-pointer"
+                            >
+                                + Add Gate
+                            </button>
+                        )}
                     </div>
 
                     {milestones.length === 0 ? (
@@ -320,14 +347,26 @@ export default function ProjectMilestonesAndRisksView({ projectId, project = nul
                                             }`}>
                                                 {isOverdue ? "Overdue" : m.status}
                                             </span>
-                                            <button
-                                                type="button"
-                                                onClick={() => openEditMilestoneModal(m)}
-                                                className="w-6 h-6 rounded-md text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 flex items-center justify-center transition-colors cursor-pointer"
-                                                title="Edit Milestone"
-                                            >
-                                                <i className="fa-regular fa-pen-to-square text-[11px]"></i>
-                                            </button>
+                                            {canEditProject && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openEditMilestoneModal(m)}
+                                                    className="w-6 h-6 rounded-md text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 flex items-center justify-center transition-colors cursor-pointer"
+                                                    title="Edit Milestone"
+                                                >
+                                                    <i className="fa-regular fa-pen-to-square text-[11px]"></i>
+                                                </button>
+                                            )}
+                                            {canDeleteMilestone && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteMilestone(m)}
+                                                    className="w-6 h-6 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer"
+                                                    title="Delete Milestone"
+                                                >
+                                                    <i className="fa-regular fa-trash-can text-[11px]"></i>
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
                                 );

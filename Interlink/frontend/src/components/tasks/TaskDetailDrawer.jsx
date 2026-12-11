@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useTaskTimer } from "../../context/TaskTimerContext";
+import { usePermission } from "../../context/PermissionContext";
 import {
     getTaskById,
     getTaskMetadata,
@@ -30,12 +32,32 @@ export default function TaskDetailDrawer({
     taskId,
     isOpen,
     onClose,
+    onSelectTask = null,
     onUpdated,
     allTasks = []
 }) {
+    const navigate = useNavigate();
+    const { hasModule, hasPermission } = usePermission();
+    const projectsEnabled = hasModule("projects");
+    const ticketsEnabled = hasModule("tickets") && hasPermission("tickets", "read");
+    const canUpdateTask = hasPermission("tasks", "update");
+    const canDeleteTask = hasPermission("tasks", "delete");
+
     const [task, setTask] = useState(null);
     const [loading, setLoading] = useState(false);
     const [activeTab, setActiveTab] = useState("comments"); // 'comments' | 'activity' | 'time'
+
+    // Inline Edit State
+    const [isEditing, setIsEditing] = useState(false);
+    const [savingEdit, setSavingEdit] = useState(false);
+    const [editForm, setEditForm] = useState({
+        title: "",
+        description: "",
+        priority: "medium",
+        start_date: "",
+        due_date: "",
+        estimated_hours: ""
+    });
 
     // Form inputs
     const [commentText, setCommentText] = useState("");
@@ -100,9 +122,9 @@ export default function TaskDetailDrawer({
         };
     }, [isOpen]);
 
-    // Fetch members of the project this task belongs to
+    // Fetch members of the project this task belongs to (only if projects module is enabled)
     useEffect(() => {
-        if (!isOpen || !task?.project_id) {
+        if (!isOpen || !projectsEnabled || !task?.project_id) {
             setProjectMembers([]);
             return;
         }
@@ -130,7 +152,7 @@ export default function TaskDetailDrawer({
         return () => {
             isMounted = false;
         };
-    }, [isOpen, task?.project_id, task?.id]);
+    }, [isOpen, projectsEnabled, task?.project_id, task?.id]);
 
     const normalizedTaskAssignees = useMemo(() => {
         return (task?.assignees || [])
@@ -142,7 +164,7 @@ export default function TaskDetailDrawer({
     }, [task?.assignees]);
 
     const availableUsers = useMemo(() => {
-        const baseUsers = task?.project_id ? projectMembers : allUsers;
+        const baseUsers = (projectsEnabled && task?.project_id) ? projectMembers : allUsers;
         const map = new Map();
         for (const u of baseUsers) {
             const uid = Number(u.id || u.user_id);
@@ -200,6 +222,7 @@ export default function TaskDetailDrawer({
 
     // Track active drawer task so floating pill can hide when drawer is open
     useEffect(() => {
+        setIsEditing(false);
         if (isOpen && taskId) {
             setActiveDrawerTaskId(taskId);
             fetchDetail(taskId);
@@ -211,6 +234,65 @@ export default function TaskDetailDrawer({
             setActiveDrawerTaskId(null);
         };
     }, [isOpen, taskId, setActiveDrawerTaskId]);
+
+    const handleStartEdit = () => {
+        if (!task || !canUpdateTask) return;
+        const toDateInput = (val) => {
+            if (!val) return "";
+            const m = String(val).match(/^(\d{4}-\d{2}-\d{2})/);
+            if (m) return m[1];
+            const d = new Date(val);
+            return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+        };
+        setEditForm({
+            title: task.title || "",
+            description: task.description || "",
+            priority: task.priority || "medium",
+            start_date: toDateInput(task.start_date),
+            due_date: toDateInput(task.due_date),
+            estimated_hours: task.estimated_hours ?? ""
+        });
+        setIsEditing(true);
+    };
+
+    const handleSaveEdit = async (e) => {
+        e.preventDefault();
+        if (!editForm.title.trim()) {
+            toast.error("Task title is required.");
+            return;
+        }
+        if (editForm.start_date && editForm.due_date && editForm.due_date < editForm.start_date) {
+            toast.error("Due date cannot be earlier than start date.");
+            return;
+        }
+        if (editForm.estimated_hours !== "" && parseFloat(editForm.estimated_hours) < 0) {
+            toast.error("Estimated hours cannot be negative.");
+            return;
+        }
+        try {
+            setSavingEdit(true);
+            const res = await updateTask(task.id, {
+                title: editForm.title.trim(),
+                description: editForm.description,
+                priority: editForm.priority,
+                start_date: editForm.start_date ? `${editForm.start_date} 09:00:00` : null,
+                due_date: editForm.due_date ? `${editForm.due_date} 18:00:00` : null,
+                estimated_hours: editForm.estimated_hours !== "" ? parseFloat(editForm.estimated_hours) : 0
+            });
+            if (res.data?.success) {
+                toast.success("Task updated!");
+                setIsEditing(false);
+                fetchDetail(task.id);
+                if (onUpdated) onUpdated();
+            } else {
+                toast.error(res.data?.message || "Failed to update task");
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to update task");
+        } finally {
+            setSavingEdit(false);
+        }
+    };
 
     if (!isOpen) return null;
 
@@ -377,24 +459,41 @@ export default function TaskDetailDrawer({
                         <div>
                             <span className="text-xs text-slate-300">Screen ID: TASK-04 • Details & Execution</span>
                         </div>
-                        {task?.ticket_id && (
-                            <a
-                                href={`/tickets/${task.ticket_id}`}
-                                className="px-2.5 py-1 rounded bg-blue-500/20 hover:bg-blue-500/30 text-sky-200 text-xs font-semibold border border-sky-400/30 transition-colors"
+                        {ticketsEnabled && task?.ticket_id && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    onClose();
+                                    navigate(`/tickets/${task.ticket_id}`);
+                                }}
+                                className="px-2.5 py-1 rounded bg-blue-500/20 hover:bg-blue-500/30 text-sky-200 text-xs font-semibold border border-sky-400/30 transition-colors cursor-pointer"
                             >
                                 <i className="fa-solid fa-ticket mr-1" />
                                 Linked Ticket #{task.ticket_id}
-                            </a>
+                            </button>
                         )}
                     </div>
                     <div className="flex items-center gap-2">
-                        <button
-                            onClick={handleDeleteTask}
-                            className="p-1.5 rounded-lg text-slate-300 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
-                            title="Delete task"
-                        >
-                            <i className="fa-solid fa-trash-can text-sm"></i>
-                        </button>
+                        {canUpdateTask && task && !isEditing && (
+                            <button
+                                type="button"
+                                onClick={handleStartEdit}
+                                className="px-2.5 py-1 rounded-lg text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer text-xs font-semibold inline-flex items-center gap-1.5"
+                                title="Edit task details"
+                            >
+                                <i className="fa-solid fa-pen-to-square text-xs"></i>
+                                <span className="hidden sm:inline">Edit</span>
+                            </button>
+                        )}
+                        {canDeleteTask && (
+                            <button
+                                onClick={handleDeleteTask}
+                                className="p-1.5 rounded-lg text-slate-300 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
+                                title="Delete task"
+                            >
+                                <i className="fa-solid fa-trash-can text-sm"></i>
+                            </button>
+                        )}
                         <button
                             onClick={onClose}
                             className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
@@ -445,7 +544,7 @@ export default function TaskDetailDrawer({
                                                     <div className="flex items-center gap-2">
                                                         <TaskStatusBadge status={b.status} />
                                                         <button
-                                                            onClick={() => fetchDetail(b.id)}
+                                                            onClick={() => (onSelectTask ? onSelectTask(b.id) : fetchDetail(b.id))}
                                                             className="text-xs text-[#2878C7] hover:underline font-semibold cursor-pointer"
                                                         >
                                                             Open Blocker
@@ -466,8 +565,9 @@ export default function TaskDetailDrawer({
                                     <span className="text-xs font-bold text-[#5B6573] uppercase">Status:</span>
                                     <select
                                         value={task.status}
+                                        disabled={!canUpdateTask}
                                         onChange={(e) => handleStatusChange(e.target.value)}
-                                        className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 text-[#17212F] focus:outline-hidden focus:border-[#2878C7] cursor-pointer"
+                                        className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 text-[#17212F] focus:outline-hidden focus:border-[#2878C7] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                                     >
                                         {TASK_STATUS_OPTIONS.map((opt) => (
                                             <option key={opt.value} value={opt.value}>
@@ -479,7 +579,7 @@ export default function TaskDetailDrawer({
 
                                 <div className="flex items-center gap-2">
                                     <TaskPriorityBadge priority={task.priority} />
-                                    {task.project_code && (
+                                    {projectsEnabled && task.project_code && (
                                         <span
                                             className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 flex items-center gap-1.5"
                                             title={`${task.project_name || 'Project'} • Total Project Logged: ${task.project_total_logged_hours || 0} hrs`}
@@ -496,47 +596,134 @@ export default function TaskDetailDrawer({
                                 </div>
                             </div>
 
-                            <h1 className="text-xl font-bold text-[#17212F] leading-snug">
-                                {task.title}
-                            </h1>
+                            {isEditing ? (
+                                <form onSubmit={handleSaveEdit} className="space-y-3 pt-2 border-t border-slate-100">
+                                    <div>
+                                        <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Title</label>
+                                        <input
+                                            type="text"
+                                            required
+                                            value={editForm.title}
+                                            onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
+                                            className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-hidden focus:border-[#2878C7]"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Description</label>
+                                        <textarea
+                                            rows={3}
+                                            value={editForm.description}
+                                            onChange={(e) => setEditForm((p) => ({ ...p, description: e.target.value }))}
+                                            className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-hidden focus:border-[#2878C7]"
+                                        />
+                                    </div>
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Priority</label>
+                                            <select
+                                                value={editForm.priority}
+                                                onChange={(e) => setEditForm((p) => ({ ...p, priority: e.target.value }))}
+                                                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                                            >
+                                                <option value="low">Low</option>
+                                                <option value="medium">Medium</option>
+                                                <option value="high">High</option>
+                                                <option value="urgent">Urgent</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Start Date</label>
+                                            <input
+                                                type="date"
+                                                value={editForm.start_date}
+                                                onChange={(e) => setEditForm((p) => ({ ...p, start_date: e.target.value }))}
+                                                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Due Date</label>
+                                            <input
+                                                type="date"
+                                                value={editForm.due_date}
+                                                onChange={(e) => setEditForm((p) => ({ ...p, due_date: e.target.value }))}
+                                                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Est. Hours</label>
+                                            <input
+                                                type="number"
+                                                step="0.5"
+                                                min="0"
+                                                value={editForm.estimated_hours}
+                                                onChange={(e) => setEditForm((p) => ({ ...p, estimated_hours: e.target.value }))}
+                                                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="flex justify-end gap-2 pt-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsEditing(false)}
+                                            className="px-3 py-1.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            disabled={savingEdit}
+                                            className="px-3.5 py-1.5 text-xs font-bold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg cursor-pointer disabled:opacity-50"
+                                        >
+                                            {savingEdit ? "Saving..." : "Save Changes"}
+                                        </button>
+                                    </div>
+                                </form>
+                            ) : (
+                                <>
+                                    <h1 className="text-xl font-bold text-[#17212F] leading-snug">
+                                        {task.title}
+                                    </h1>
 
-                            {task.description && (
-                                <div className="text-sm text-[#5B6573] leading-relaxed whitespace-pre-line bg-slate-50/70 p-3.5 rounded-lg border border-slate-200/80">
-                                    {task.description}
-                                </div>
+                                    {task.description && (
+                                        <div className="text-sm text-[#5B6573] leading-relaxed whitespace-pre-line bg-slate-50/70 p-3.5 rounded-lg border border-slate-200/80">
+                                            {task.description}
+                                        </div>
+                                    )}
+
+                                    {/* Meta Grid */}
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100 text-xs">
+                                        <div>
+                                            <span className="text-slate-400 block mb-0.5">Start Date</span>
+                                            <span className="font-semibold text-slate-800">
+                                                {task.start_date ? new Date(task.start_date).toLocaleDateString() : "—"}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="text-slate-400 block mb-0.5">Due Date</span>
+                                            <span className={`font-semibold ${task.due_date && new Date(task.due_date) < new Date() && task.status !== "done" && task.status !== "cancelled" ? "text-red-600 font-bold" : "text-slate-800"}`}>
+                                                {task.due_date ? new Date(task.due_date).toLocaleDateString() : "—"}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="text-slate-400 block mb-0.5">Estimated</span>
+                                            <span className="font-semibold text-slate-800">{task.estimated_hours || 0} hrs</span>
+                                        </div>
+                                        <div>
+                                            <span className="text-slate-400 block mb-0.5">Logged Time</span>
+                                            <span className="font-semibold text-[#10B981]">{task.actual_hours || 0} hrs</span>
+                                        </div>
+                                    </div>
+                                </>
                             )}
-
-                            {/* Meta Grid */}
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100 text-xs">
-                                <div>
-                                    <span className="text-slate-400 block mb-0.5">Start Date</span>
-                                    <span className="font-semibold text-slate-800">
-                                        {task.start_date ? new Date(task.start_date).toLocaleDateString() : "—"}
-                                    </span>
-                                </div>
-                                <div>
-                                    <span className="text-slate-400 block mb-0.5">Due Date</span>
-                                    <span className={`font-semibold ${task.due_date && new Date(task.due_date) < new Date() && task.status !== "done" && task.status !== "cancelled" ? "text-red-600 font-bold" : "text-slate-800"}`}>
-                                        {task.due_date ? new Date(task.due_date).toLocaleDateString() : "—"}
-                                    </span>
-                                </div>
-                                <div>
-                                    <span className="text-slate-400 block mb-0.5">Estimated</span>
-                                    <span className="font-semibold text-slate-800">{task.estimated_hours || 0} hrs</span>
-                                </div>
-                                <div>
-                                    <span className="text-slate-400 block mb-0.5">Logged Time</span>
-                                    <span className="font-semibold text-[#10B981]">{task.actual_hours || 0} hrs</span>
-                                </div>
-                            </div>
 
                             {/* Assignees & Labels */}
                             <div className="space-y-3 pt-2 border-t border-slate-100">
                                 <div>
                                     <AssigneeMultiSelect
                                         label="Assigned Members"
+                                        disabled={!canUpdateTask}
                                         placeholder={
-                                            task?.project_id
+                                            projectsEnabled && task?.project_id
                                                 ? (loadingProjectMembers ? "Loading project members..." : "Select members from this project...")
                                                 : "Select team members..."
                                         }
@@ -547,7 +734,7 @@ export default function TaskDetailDrawer({
                                         departments={departments}
                                     />
                                     <p className="text-[11px] text-slate-400 mt-1">
-                                        {task?.project_id
+                                        {projectsEnabled && task?.project_id
                                             ? "Only members enrolled in this project can be assigned."
                                             : "Standalone task: any active company member can be assigned."}
                                     </p>
@@ -589,6 +776,7 @@ export default function TaskDetailDrawer({
                                 ></div>
                             </div>
 
+                            {canUpdateTask && (
                             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                                 {/* Live Stopwatch connected to Global Task Timer */}
                                 <div className="flex items-center gap-2.5">
@@ -670,6 +858,7 @@ export default function TaskDetailDrawer({
                                     <span>{showManualLogger ? "Close Form" : "+ Log Exact Time"}</span>
                                 </button>
                             </div>
+                            )}
 
                             {/* Manual time entry with exact Date, Start Time & End Time */}
                             {showManualLogger && (
@@ -791,6 +980,7 @@ export default function TaskDetailDrawer({
                                                         <span className="font-mono font-bold text-[#10B981] bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 text-xs">
                                                             {hrs}h ({entry.duration_minutes}m)
                                                         </span>
+                                                        {canUpdateTask && (
                                                         <button
                                                             type="button"
                                                             onClick={() => handleDeleteTimeEntry(entry.id)}
@@ -799,6 +989,7 @@ export default function TaskDetailDrawer({
                                                         >
                                                             <i className="fa-solid fa-xmark text-xs"></i>
                                                         </button>
+                                                        )}
                                                     </div>
                                                 </div>
                                             );
@@ -834,15 +1025,17 @@ export default function TaskDetailDrawer({
                                     >
                                         <input
                                             type="checkbox"
+                                            disabled={!canUpdateTask}
                                             checked={!!item.is_completed}
                                             onChange={() => handleToggleChecklist(item.id, item.is_completed)}
-                                            className="rounded border-slate-300 text-[#2878C7] focus:ring-[#2878C7]"
+                                            className="rounded border-slate-300 text-[#2878C7] focus:ring-[#2878C7] disabled:opacity-50"
                                         />
                                         <span className="flex-1 select-none">{item.title}</span>
                                     </label>
                                 ))}
                             </div>
 
+                            {canUpdateTask && (
                             <form onSubmit={handleAddChecklist} className="flex items-center gap-2 pt-1">
                                 <input
                                     type="text"
@@ -858,6 +1051,7 @@ export default function TaskDetailDrawer({
                                     Add
                                 </button>
                             </form>
+                            )}
                         </div>
 
                         {/* Dependencies Management Section */}
@@ -871,12 +1065,14 @@ export default function TaskDetailDrawer({
                                         Dependencies (Finish-to-Start)
                                     </h3>
                                 </div>
+                                {canUpdateTask && (
                                 <button
                                     onClick={() => setShowDepPicker(!showDepPicker)}
                                     className="text-xs text-[#2878C7] hover:underline font-semibold cursor-pointer"
                                 >
                                     {showDepPicker ? "Cancel" : "+ Link Blocker"}
                                 </button>
+                                )}
                             </div>
 
                             {/* Dep Picker Dropdown */}
@@ -931,6 +1127,7 @@ export default function TaskDetailDrawer({
                                                 </div>
                                                 <div className="flex items-center gap-2">
                                                     <TaskStatusBadge status={p.status} />
+                                                    {canUpdateTask && (
                                                     <button
                                                         onClick={() => handleDeleteDep(p.dep_id)}
                                                         className="text-slate-400 hover:text-red-500 p-1 cursor-pointer"
@@ -938,6 +1135,7 @@ export default function TaskDetailDrawer({
                                                     >
                                                         <i className="fa-solid fa-xmark text-xs"></i>
                                                     </button>
+                                                    )}
                                                 </div>
                                             </div>
                                         ))}

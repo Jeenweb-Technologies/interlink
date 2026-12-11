@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect, useContext, useCallback } from "react";
+import React, { createContext, useState, useEffect, useContext, useCallback, useRef } from "react";
 import { getMyPermissions } from "../api/authApi";
 import { ALL_MODULE_KEYS, getModuleForMaster } from "../config/moduleRegistry";
 
@@ -53,12 +53,15 @@ export function PermissionProvider({ children }) {
     });
     const [isAdmin, setIsAdmin] = useState(false);
     const [loading, setLoading] = useState(true);
+    const loadedTokenRef = useRef(null);
+    const inFlightRef = useRef(false);
 
-    const fetchPermissions = async () => {
+    const fetchPermissions = useCallback(async ({ showLoaderIfUnloaded = true } = {}) => {
         const token = localStorage.getItem("token");
         const user = readStoredUser();
 
         if (!token || !user) {
+            loadedTokenRef.current = null;
             setPermissions({});
             setEnabledModules(ALL_MODULE_KEYS);
             setIsAdmin(false);
@@ -67,6 +70,7 @@ export function PermissionProvider({ children }) {
         }
 
         if (isDeveloperRole(user.role)) {
+            loadedTokenRef.current = token;
             setIsAdmin(true);
             setPermissions({});
             setEnabledModules(ALL_MODULE_KEYS);
@@ -74,50 +78,68 @@ export function PermissionProvider({ children }) {
             return;
         }
 
-        try {
+        if (inFlightRef.current) return;
+        inFlightRef.current = true;
+
+        const isInitialForToken = loadedTokenRef.current !== token;
+        if (showLoaderIfUnloaded && isInitialForToken) {
             setLoading(true);
+        }
+
+        try {
             const response = await getMyPermissions();
             if (response.data && response.data.success) {
+                loadedTokenRef.current = token;
                 setPermissions(response.data.permissions || {});
                 setIsAdmin(!!response.data.isAdmin || user.role === "admin");
                 const freshModules = Array.isArray(response.data.enabledModules)
                     ? response.data.enabledModules
                     : (Array.isArray(user.enabledModules) ? user.enabledModules : ALL_MODULE_KEYS);
                 setEnabledModules(freshModules);
-                // Keep localStorage user snapshot synced with latest enabledModules
+                // Keep localStorage user snapshot synced only when enabledModules actually changed
                 try {
                     const latest = readStoredUser();
-                    if (latest) {
+                    if (latest && JSON.stringify(latest.enabledModules) !== JSON.stringify(freshModules)) {
                         localStorage.setItem("user", JSON.stringify({ ...latest, enabledModules: freshModules }));
                     }
-                } catch (_) {}
+                } catch {
+                    // Ignore localStorage write errors
+                }
             } else {
+                loadedTokenRef.current = token;
                 setPermissions({});
                 setIsAdmin(user.role === "admin");
             }
         } catch (error) {
             console.error("Failed to fetch user permissions:", error);
-            setPermissions({});
-            setIsAdmin(user.role === "admin");
+            if (isInitialForToken) {
+                setPermissions({});
+                setIsAdmin(user.role === "admin");
+            }
         } finally {
+            inFlightRef.current = false;
             setLoading(false);
         }
-    };
+    }, []);
 
     useEffect(() => {
-        fetchPermissions();
+        const initTimer = setTimeout(() => {
+            fetchPermissions({ showLoaderIfUnloaded: true });
+        }, 0);
 
-        const handleStorageChange = () => {
-            fetchPermissions();
+        const handleAuthChange = () => {
+            // Silent background sync when already initialized for this token so active pages never unmount
+            fetchPermissions({ showLoaderIfUnloaded: true });
         };
-        window.addEventListener("storage", handleStorageChange);
-        window.addEventListener("auth-change", handleStorageChange);
+        window.addEventListener("storage", handleAuthChange);
+        window.addEventListener("auth-change", handleAuthChange);
 
         return () => {
-            window.removeEventListener("storage", handleStorageChange);
-            window.removeEventListener("auth-change", handleStorageChange);
+            clearTimeout(initTimer);
+            window.removeEventListener("storage", handleAuthChange);
+            window.removeEventListener("auth-change", handleAuthChange);
         };
-    }, []);
+    }, [fetchPermissions]);
 
     const hasModule = useCallback((moduleKey) => {
         if (!moduleKey) return true;

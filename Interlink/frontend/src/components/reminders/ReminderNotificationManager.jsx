@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { io } from "socket.io-client";
 import toast from "react-hot-toast";
 import { getReminders, snoozeReminder, completeReminder } from "../../api/reminderApi";
+import { usePermission } from "../../context/PermissionContext";
+import { createInterlinkSocket } from "../../utils/socketConfig";
 
 // Play a pleasant 2-tone melodic notification chime using Web Audio API
 const playChime = () => {
@@ -51,6 +52,13 @@ const showDesktopNotification = (alertData) => {
 
 export default function ReminderNotificationManager() {
     const navigate = useNavigate();
+    const { hasModule, loading: permissionLoading } = usePermission();
+    const canReminders = !permissionLoading && hasModule("reminders");
+    const canChat = !permissionLoading && hasModule("chat");
+    const canChatRef = useRef(canChat);
+    useEffect(() => {
+        canChatRef.current = canChat;
+    }, [canChat]);
     const [alerts, setAlerts] = useState([]);
     const shownIdsRef = useRef(new Set());
     const socketRef = useRef(null);
@@ -77,21 +85,7 @@ export default function ReminderNotificationManager() {
         const token = localStorage.getItem("token");
         if (!token) return;
 
-        const socketUrl =
-            import.meta.env.VITE_SOCKET_URL ||
-            (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "") : null) ||
-            "http://localhost:5000";
-
-        const socketPath = import.meta.env.VITE_SOCKET_PATH || "/api/socket.io";
-
-        const socket = io(socketUrl, {
-            path: socketPath,
-            auth: { token },
-            withCredentials: true,
-            transports: ["polling", "websocket"],
-            reconnectionAttempts: 10,
-            reconnectionDelay: 3000
-        });
+        const socket = createInterlinkSocket();
 
         socketRef.current = socket;
 
@@ -116,15 +110,58 @@ export default function ReminderNotificationManager() {
             }
         });
 
+        socket.on("new_message", (msg) => {
+            if (!msg) return;
+            let currentUserId;
+            try {
+                currentUserId = JSON.parse(localStorage.getItem("user") || "{}")?.id;
+            } catch {
+                currentUserId = null;
+            }
+            if (currentUserId && String(msg.sender_id) === String(currentUserId)) return;
+
+            window.dispatchEvent(new CustomEvent("chat_message_received", { detail: msg }));
+
+            // ChatPage manages its own chime/toast when the user is on /chat
+            if (window.location.pathname.startsWith("/chat")) return;
+            if (!canChatRef.current) return;
+
+            playChime();
+            toast.custom((t) => (
+                <div
+                    onClick={() => {
+                        navigate(`/chat?convId=${msg.conversation_id}`);
+                        toast.dismiss(t.id);
+                    }}
+                    className={`max-w-md w-full bg-white shadow-xl rounded-2xl pointer-events-auto flex ring-1 ring-black/5 p-3.5 gap-3 cursor-pointer hover:bg-slate-50 transition-all border border-slate-200 ${t.visible ? "animate-enter" : "animate-leave"}`}
+                >
+                    <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center font-bold text-sm shrink-0">
+                        {(msg.sender_name || "U").charAt(0).toUpperCase()}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between">
+                            <p className="text-xs font-bold text-slate-900 truncate">
+                                {msg.sender_name || "New Message"}
+                            </p>
+                            <span className="text-[10px] text-blue-600 font-semibold">Just now</span>
+                        </div>
+                        <p className="text-xs text-slate-500 truncate mt-0.5">
+                            {msg.message_text || (msg.file_name ? `📎 ${msg.file_name}` : "Sent an attachment")}
+                        </p>
+                    </div>
+                </div>
+            ), { duration: 4500, position: "top-right" });
+        });
+
         return () => {
             socket.disconnect();
         };
-    }, [triggerAlert]);
+    }, [triggerAlert, navigate]);
 
     // 2. High-precision fallback polling (every 25 seconds + on window focus)
     const checkDueReminders = useCallback(async () => {
         const token = localStorage.getItem("token");
-        if (!token) return;
+        if (!token || !canReminders) return;
 
         try {
             const res = await getReminders({ status: "overdue", limit: 10 });
@@ -146,9 +183,10 @@ export default function ReminderNotificationManager() {
                 });
             }
         } catch (_) { }
-    }, [triggerAlert]);
+    }, [triggerAlert, canReminders]);
 
     useEffect(() => {
+        if (!canReminders) return;
         // Initial check after 3 seconds
         const initTimeout = setTimeout(checkDueReminders, 3000);
 
@@ -164,7 +202,7 @@ export default function ReminderNotificationManager() {
             clearInterval(interval);
             window.removeEventListener("focus", handleFocus);
         };
-    }, [checkDueReminders]);
+    }, [checkDueReminders, canReminders]);
 
     // Action handlers for alert card
     const handleSnooze = async (id, minutes) => {

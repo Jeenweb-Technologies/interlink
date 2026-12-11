@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { io } from "socket.io-client";
 import toast from "react-hot-toast";
 import {
     getConversations,
@@ -36,6 +35,8 @@ import { getProjects } from "../../api/projectApi";
 import { createTask } from "../../api/taskApi";
 import { getKbArticleCard } from "../../api/knowledgeBaseApi";
 import { getDeviceId } from "../../utils/device";
+import { createInterlinkSocket } from "../../utils/socketConfig";
+import { usePermission } from "../../context/PermissionContext";
 import FilePreviewModal from "../../components/FilePreviewModal";
 import KbSearchSuggestPanel from "../../components/knowledge/KbSearchSuggestPanel";
 import DiagonalWatermarkOverlay from "../../components/chat/DiagonalWatermarkOverlay";
@@ -148,12 +149,14 @@ function ProtectedChatMedia({ messageId, fileUrl, fileName, fileMime, isImage, i
 export default function ChatPage() {
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
+    const { hasModule, hasPermission } = usePermission();
     const user = useMemo(() => JSON.parse(localStorage.getItem("user") || "{}"), []);
     const activeCompanyId = localStorage.getItem("active_company_id") || user.company_id || "1";
     const activeCompanyName = useMemo(() => {
         return user.companies?.find(c => String(c.id) === String(activeCompanyId))?.name || user.organization_name || "Interlink";
     }, [user, activeCompanyId]);
     const isAdmin = user.role === "admin" || user.role === "super admin" || user.role === "super_admin";
+    const canUseKnowledgeBase = hasModule("knowledge_base") && hasPermission("knowledge_base", "read");
 
     // Hardware Device ID for anti-leak watermark
     const [deviceId, setDeviceId] = useState("...");
@@ -280,6 +283,7 @@ export default function ChatPage() {
     const fileInputRef = useRef(null);
     const socketRef = useRef(null);
     const selectedConvIdRef = useRef(selectedConvId);
+    const conversationsRef = useRef(conversations);
     const msgRefs = useRef({});
     const mediaRecorderRef = useRef(null);
     const audioChunksRef = useRef([]);
@@ -289,6 +293,10 @@ export default function ChatPage() {
     useEffect(() => {
         selectedConvIdRef.current = selectedConvId;
     }, [selectedConvId]);
+
+    useEffect(() => {
+        conversationsRef.current = conversations;
+    }, [conversations]);
 
     // Synthesized Web Audio chime
     const playNotificationChime = useCallback(() => {
@@ -486,9 +494,9 @@ export default function ChatPage() {
     }, [renderMentionText]);
 
     // Load Conversations List
-    const fetchConversationsList = useCallback(async () => {
+    const fetchConversationsList = useCallback(async ({ silent = false } = {}) => {
         try {
-            setLoadingConversations(true);
+            if (!silent) setLoadingConversations(true);
             const res = await getConversations();
             if (res.data?.success && Array.isArray(res.data.conversations)) {
                 setConversations(res.data.conversations);
@@ -498,29 +506,15 @@ export default function ChatPage() {
             }
         } catch (err) {
             console.error("Error loading conversations:", err);
-            toast.error("Failed to load conversations");
+            if (!silent) toast.error("Failed to load conversations");
         } finally {
-            setLoadingConversations(false);
+            if (!silent) setLoadingConversations(false);
         }
     }, []);
 
     // Connect Socket.IO once on mount
     useEffect(() => {
-        const token = localStorage.getItem("token");
-        const socketUrl = import.meta.env.VITE_SOCKET_URL
-            || (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "") : null)
-            || "https://interlink.jeenhost.in";
-        const socketPath = import.meta.env.VITE_SOCKET_PATH || "/api/socket.io";
-
-        const socket = io(socketUrl, {
-            path: socketPath,
-            auth: { token },
-            withCredentials: true,
-            transports: ["polling", "websocket"],
-            reconnectionAttempts: 10,
-            reconnectionDelay: 2000,
-            timeout: 20000
-        });
+        const socket = createInterlinkSocket();
         socketRef.current = socket;
 
         socket.on("connect", () => {
@@ -565,16 +559,20 @@ export default function ChatPage() {
 
             const isCurrentActive = String(resolvedMsg.conversation_id) === String(selectedConvIdRef.current);
             const isFromMe = String(resolvedMsg.sender_id) === String(user.id);
+            const targetConv = conversationsRef.current.find(c => String(c.id) === String(resolvedMsg.conversation_id));
+            const isMuted = Boolean(targetConv?.is_muted);
 
             if (isCurrentActive) {
                 setMessages(prev => {
                     if (prev.some(m => String(m.id) === String(resolvedMsg.id))) return prev;
                     return [...prev, resolvedMsg];
                 });
-                markConversationRead(resolvedMsg.conversation_id).catch(() => {});
+                if (!isFromMe) {
+                    markConversationRead(resolvedMsg.conversation_id).catch(() => {});
+                }
             }
 
-            if (!isFromMe) {
+            if (!isFromMe && !isMuted) {
                 playNotificationChime();
                 if (!isCurrentActive || document.hidden) {
                     toast.custom((t) => (
@@ -615,7 +613,7 @@ export default function ChatPage() {
             setConversations(prev => {
                 const exists = prev.some(c => String(c.id) === String(resolvedMsg.conversation_id));
                 if (!exists) {
-                    fetchConversationsList();
+                    fetchConversationsList({ silent: true });
                     return prev;
                 }
 
@@ -628,7 +626,7 @@ export default function ChatPage() {
                             last_message_type: resolvedMsg.message_type,
                             last_message_time: resolvedMsg.created_at,
                             last_message_sender_name: resolvedMsg.sender_name,
-                            unread_count: isCurrentActive ? 0 : (Number(c.unread_count || 0) + 1)
+                            unread_count: (isCurrentActive || isFromMe) ? 0 : (Number(c.unread_count || 0) + 1)
                         };
                     }
                     return c;
@@ -646,7 +644,12 @@ export default function ChatPage() {
         });
 
         socket.on("conversation_read", ({ conversationId, userId: readerId, lastReadMessageId }) => {
-            if (Number(readerId) === Number(user.id)) return;
+            if (Number(readerId) === Number(user.id)) {
+                setConversations(prev => prev.map(c =>
+                    String(c.id) === String(conversationId) ? { ...c, unread_count: 0 } : c
+                ));
+                return;
+            }
             setConversations(prev => prev.map(c => {
                 if (String(c.id) === String(conversationId)) {
                     return {
@@ -1135,6 +1138,9 @@ export default function ChatPage() {
     const totalUnreadCount = useMemo(() => {
         return conversations.reduce((acc, c) => acc + (Number(c.unread_count) || 0), 0);
     }, [conversations]);
+    const unreadConversationsCount = useMemo(() => {
+        return conversations.filter(c => Number(c.unread_count) > 0).length;
+    }, [conversations]);
 
     useEffect(() => {
         if (totalUnreadCount > 0) {
@@ -1142,7 +1148,12 @@ export default function ChatPage() {
         } else {
             document.title = "Chat & Messaging - Interlink";
         }
-    }, [totalUnreadCount]);
+        window.dispatchEvent(
+            new CustomEvent("chat_unread_updated", {
+                detail: { unreadConversationsCount, totalUnreadCount }
+            })
+        );
+    }, [totalUnreadCount, unreadConversationsCount]);
 
     const pinnedMessages = useMemo(() => {
         return messages.filter(m => m.is_pinned && !m.is_deleted);
@@ -1159,18 +1170,20 @@ export default function ChatPage() {
             if (filterCategory === "DIRECT") return c.type === "DIRECT";
             if (filterCategory === "GROUP") return c.type === "GROUP";
             if (filterCategory === "BROADCAST") return c.type === "BROADCAST";
-            if (filterCategory === "UNREAD") return Number(c.unread_count) > 0 || c.id === selectedConvId;
+            if (filterCategory === "UNREAD") return Number(c.unread_count) > 0;
             return true;
         });
-    }, [conversations, searchQuery, filterCategory, selectedConvId]);
+    }, [conversations, searchQuery, filterCategory]);
 
     const handleSelectFilter = (category) => {
         setFilterCategory(category);
+        if (category === "UNREAD") {
+            return;
+        }
         const matches = conversations.filter(c => {
             if (category === "DIRECT") return c.type === "DIRECT";
             if (category === "GROUP") return c.type === "GROUP";
             if (category === "BROADCAST") return c.type === "BROADCAST";
-            if (category === "UNREAD") return Number(c.unread_count) > 0 || c.id === selectedConvId;
             return true;
         });
 
@@ -1672,17 +1685,22 @@ export default function ChatPage() {
         return null;
     };
 
+    const isSidePanelOpen = Boolean(activeConv && (showDetailsPanel || (showKbPanel && canUseKnowledgeBase)));
+
     return (
-        <div className="h-full flex-1 min-h-0 flex bg-[#F6F8FB] overflow-hidden">
+        <div className="h-full flex-1 min-h-0 flex bg-[#F6F8FB] overflow-hidden relative">
             {/* ── Left Column: Conversations Inbox (NO watermark here) ─────── */}
-            <div className="w-80 sm:w-88 md:w-96 flex flex-col bg-white border-r border-slate-200 shrink-0 min-h-0">
+            <div className={`${isSidePanelOpen ? "w-64 lg:w-72 xl:w-80" : "w-72 sm:w-80 md:w-88 xl:w-96"} flex flex-col bg-white border-r border-slate-200 shrink-0 min-h-0 transition-all duration-200`}>
                 {/* Header */}
                 <div className="p-4 border-b border-slate-100 space-y-3 shrink-0">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                             <h2 className="text-lg font-black text-[#17365D] tracking-tight">Messages</h2>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-50 text-[#2878C7] border border-blue-200">
-                                {conversations.length}
+                            <span
+                                title="Unread conversations"
+                                className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-50 text-[#2878C7] border border-blue-200"
+                            >
+                                {unreadConversationsCount}
                             </span>
                         </div>
 
@@ -1766,7 +1784,7 @@ export default function ChatPage() {
                             { key: "DIRECT", label: "Direct" },
                             { key: "GROUP", label: "Groups" },
                             { key: "BROADCAST", label: "Broadcasts" },
-                            { key: "UNREAD", label: "Unread", count: totalUnreadCount },
+                            { key: "UNREAD", label: "Unread", count: unreadConversationsCount },
                             { key: "BOOKMARKS", label: "Saved", count: bookmarks.length }
                         ].map(tab => (
                             <button
@@ -1996,11 +2014,11 @@ export default function ChatPage() {
             </div>
 
             {/* ── Center Column: Active Chat Thread ────────────────────── */}
-            <div className="flex-1 flex flex-col bg-[#F6F8FB] min-w-0 min-h-0">
+            <div className="flex-1 flex flex-col bg-[#F6F8FB] min-w-0 min-h-0 overflow-hidden">
                 {activeConv ? (
                     <>
                         {/* Chat Header */}
-                        <div className="h-16 px-6 bg-white border-b border-slate-200 flex items-center justify-between shrink-0 shadow-xs">
+                        <div className="h-16 px-4 sm:px-6 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 shadow-xs min-w-0">
                             <div className="flex items-center gap-3 min-w-0">
                                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 ${
                                     activeConv.type === "BROADCAST"
@@ -2047,7 +2065,7 @@ export default function ChatPage() {
                             </div>
 
                             {/* Header Actions */}
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                                 {pinnedMessages.length > 0 && (
                                     <button
                                         onClick={() => setShowPinnedStrip(!showPinnedStrip)}
@@ -2072,19 +2090,21 @@ export default function ChatPage() {
                                 >
                                     <i className="fa-solid fa-magnifying-glass text-sm"></i>
                                 </button>
-                                <button
-                                    onClick={() => {
-                                        setShowKbPanel(prev => !prev);
-                                        if (!showKbPanel) setShowDetailsPanel(false);
-                                    }}
-                                    className={`px-2.5 py-2 rounded-xl border transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold ${
-                                        showKbPanel ? "bg-[#17365D] text-white border-[#17365D]" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                                    }`}
-                                    title="Search & Suggest Knowledge Base Articles"
-                                >
-                                    <i className="fa-solid fa-book-open text-xs"></i>
-                                    <span className="hidden md:inline">Knowledge</span>
-                                </button>
+                                {canUseKnowledgeBase && (
+                                    <button
+                                        onClick={() => {
+                                            setShowKbPanel(prev => !prev);
+                                            if (!showKbPanel) setShowDetailsPanel(false);
+                                        }}
+                                        className={`px-2.5 py-2 rounded-xl border transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold ${
+                                            showKbPanel ? "bg-[#17365D] text-white border-[#17365D]" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                        }`}
+                                        title="Search & Suggest Knowledge Base Articles"
+                                    >
+                                        <i className="fa-solid fa-book-open text-xs"></i>
+                                        <span className="hidden md:inline">Knowledge</span>
+                                    </button>
+                                )}
                                 <button
                                     onClick={() => {
                                         setShowDetailsPanel(!showDetailsPanel);
@@ -2532,7 +2552,7 @@ export default function ChatPage() {
                         </div>
 
                         {/* Composer / Input Area */}
-                        <div className="p-4 bg-white border-t border-slate-200 shrink-0">
+                        <div className="p-3 sm:p-4 bg-white border-t border-slate-200 shrink-0 min-w-0">
                             {isRemovedParticipant ? (
                                 <div className="p-3 bg-amber-50 rounded-xl border border-amber-200/80 text-center text-xs text-amber-800 font-semibold flex items-center justify-center gap-2">
                                     <i className="fa-solid fa-user-slash text-amber-600"></i>
@@ -2544,7 +2564,7 @@ export default function ChatPage() {
                                     <span>Only administrators can send messages in this channel.</span>
                                 </div>
                             ) : (
-                                <form onSubmit={handleSendMessage} className="space-y-2">
+                                <form onSubmit={handleSendMessage} className="space-y-2 min-w-0">
                                     {/* Replying To Preview Bar */}
                                     {replyingToMsg && (
                                         <div className="px-3 py-2 bg-blue-50/70 rounded-xl border border-blue-200 flex items-center justify-between gap-2 text-xs">
@@ -2646,15 +2666,126 @@ export default function ChatPage() {
                                         </div>
                                     )}
 
-                                    {/* Compact Markdown Formatting Mini-Bar */}
-                                    <div className="flex items-center justify-between gap-2 px-1">
-                                        <div className="flex items-center gap-1 text-[11px] text-slate-500">
-                                            <button type="button" onClick={() => applyMarkdownFormat("**", "**", "bold")} className="px-2 py-0.5 rounded hover:bg-slate-100 font-bold cursor-pointer" title="Bold (**text**)">B</button>
-                                            <button type="button" onClick={() => applyMarkdownFormat("*", "*", "italic")} className="px-2 py-0.5 rounded hover:bg-slate-100 italic font-serif cursor-pointer" title="Italic (*text*)">I</button>
-                                            <button type="button" onClick={() => applyMarkdownFormat("`", "`", "code")} className="px-2 py-0.5 rounded hover:bg-slate-100 font-mono cursor-pointer" title="Inline Code (`code`)">&lt;/&gt;</button>
-                                            <button type="button" onClick={() => applyMarkdownFormat("[", "](https://)", "link label")} className="px-2 py-0.5 rounded hover:bg-slate-100 cursor-pointer" title="Insert Link ([label](url))">
+                                    {/* Compact Formatting & Composer Action Bar */}
+                                    <div className="flex flex-wrap items-center justify-between gap-1.5 px-0.5 min-w-0">
+                                        <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
+                                            <button type="button" onClick={() => applyMarkdownFormat("**", "**", "bold")} className="px-2 py-1 rounded-lg hover:bg-slate-100 font-bold cursor-pointer" title="Bold (**text**)">B</button>
+                                            <button type="button" onClick={() => applyMarkdownFormat("*", "*", "italic")} className="px-2 py-1 rounded-lg hover:bg-slate-100 italic font-serif cursor-pointer" title="Italic (*text*)">I</button>
+                                            <button type="button" onClick={() => applyMarkdownFormat("`", "`", "code")} className="px-2 py-1 rounded-lg hover:bg-slate-100 font-mono cursor-pointer" title="Inline Code (`code`)">&lt;/&gt;</button>
+                                            <button type="button" onClick={() => applyMarkdownFormat("[", "](https://)", "link label")} className="px-2 py-1 rounded-lg hover:bg-slate-100 cursor-pointer" title="Insert Link ([label](url))">
                                                 <i className="fa-solid fa-link text-[10px]"></i>
                                             </button>
+
+                                            <span className="h-3.5 w-px bg-slate-200 mx-0.5" aria-hidden="true"></span>
+
+                                            <input
+                                                type="file"
+                                                ref={fileInputRef}
+                                                onChange={(e) => setSelectedFile(e.target.files[0] || null)}
+                                                className="hidden"
+                                            />
+
+                                            {canSendFiles && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => fileInputRef.current?.click()}
+                                                    className="p-1.5 rounded-lg text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 transition-colors cursor-pointer"
+                                                    title="Attach File / Document"
+                                                >
+                                                    <i className="fa-solid fa-paperclip text-xs"></i>
+                                                </button>
+                                            )}
+
+                                            {canSendFiles && (
+                                                <button
+                                                    type="button"
+                                                    onClick={isRecordingAudio ? handleStopVoiceRecording : handleStartVoiceRecording}
+                                                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                                        isRecordingAudio ? "bg-rose-100 text-rose-700" : "text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                                    }`}
+                                                    title={isRecordingAudio ? "Stop voice note recording" : "Record voice note"}
+                                                >
+                                                    <i className={`fa-solid ${isRecordingAudio ? "fa-stop" : "fa-microphone"} text-xs`}></i>
+                                                </button>
+                                            )}
+
+                                            {(isAdmin || activeConv?.user_role === "ADMIN" || activeConv?.type === "BROADCAST") && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setIsAnnouncementMode(!isAnnouncementMode)}
+                                                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                                        isAnnouncementMode ? "bg-amber-100 text-amber-700" : "text-slate-400 hover:text-amber-600 hover:bg-amber-50"
+                                                    }`}
+                                                    title="Make this an official announcement"
+                                                >
+                                                    <i className="fa-solid fa-bullhorn text-xs"></i>
+                                                </button>
+                                            )}
+
+                                            {canUseKnowledgeBase && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setShowKbPanel(prev => !prev);
+                                                        if (!showKbPanel) setShowDetailsPanel(false);
+                                                    }}
+                                                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                                        showKbPanel ? "bg-blue-100 text-[#17365D]" : "text-slate-400 hover:text-[#2878C7] hover:bg-blue-50"
+                                                    }`}
+                                                    title="Search & Suggest Knowledge Base Article"
+                                                >
+                                                    <i className="fa-solid fa-book-open text-xs"></i>
+                                                </button>
+                                            )}
+
+                                            {/* @Mention Trigger Button */}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setMessageText(prev => prev + (prev.endsWith(" ") || prev === "" ? "@" : " @"));
+                                                    setShowMentionDropdown(true);
+                                                    setMentionQuery("");
+                                                    setMentionSelectedIndex(0);
+                                                    setTimeout(() => {
+                                                        if (textareaRef.current) {
+                                                            textareaRef.current.focus();
+                                                            const len = textareaRef.current.value.length;
+                                                            textareaRef.current.setSelectionRange(len, len);
+                                                            adjustTextareaHeight();
+                                                        }
+                                                    }, 0);
+                                                }}
+                                                className="p-1.5 rounded-lg text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 transition-colors cursor-pointer"
+                                                title="Mention a colleague (@)"
+                                            >
+                                                <i className="fa-solid fa-at text-xs"></i>
+                                            </button>
+
+                                            <div className="relative">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                                                    className="p-1.5 rounded-lg text-slate-400 hover:text-amber-500 hover:bg-amber-50 transition-colors cursor-pointer"
+                                                    title="Add Emoji"
+                                                >
+                                                    <i className="fa-regular fa-face-smile text-xs"></i>
+                                                </button>
+
+                                                {showEmojiPicker && (
+                                                    <div className="absolute bottom-full mb-2 left-0 z-50 bg-white border border-slate-200 rounded-2xl shadow-xl p-2.5 flex flex-wrap gap-2 text-lg w-max max-w-[240px] animate-in fade-in zoom-in-95">
+                                                        {["👍", "❤️", "🔥", "🎉", "👏", "🙌", "✅", "🚀", "💡"].map(em => (
+                                                            <button
+                                                                key={em}
+                                                                type="button"
+                                                                onClick={() => { setMessageText(prev => prev + em); setShowEmojiPicker(false); }}
+                                                                className="hover:scale-125 transition-transform cursor-pointer"
+                                                            >
+                                                                {em}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
                                         </div>
                                         {isRecordingAudio && (
                                             <button
@@ -2669,118 +2800,11 @@ export default function ChatPage() {
                                     </div>
 
                                     {/* Text Input Row */}
-                                    <div className="flex items-center gap-2">
-                                        <input
-                                            type="file"
-                                            ref={fileInputRef}
-                                            onChange={(e) => setSelectedFile(e.target.files[0] || null)}
-                                            className="hidden"
-                                        />
-
-                                        {canSendFiles && (
-                                            <button
-                                                type="button"
-                                                onClick={() => fileInputRef.current?.click()}
-                                                className="p-2.5 rounded-xl text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 transition-colors cursor-pointer"
-                                                title="Attach File / Document"
-                                            >
-                                                <i className="fa-solid fa-paperclip text-sm"></i>
-                                            </button>
-                                        )}
-
-                                        {canSendFiles && (
-                                            <button
-                                                type="button"
-                                                onClick={isRecordingAudio ? handleStopVoiceRecording : handleStartVoiceRecording}
-                                                className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
-                                                    isRecordingAudio ? "bg-rose-100 text-rose-700" : "text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                                                }`}
-                                                title={isRecordingAudio ? "Stop voice note recording" : "Record voice note"}
-                                            >
-                                                <i className={`fa-solid ${isRecordingAudio ? "fa-stop" : "fa-microphone"} text-sm`}></i>
-                                            </button>
-                                        )}
-
-                                        {(isAdmin || activeConv?.user_role === "ADMIN" || activeConv?.type === "BROADCAST") && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setIsAnnouncementMode(!isAnnouncementMode)}
-                                                className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
-                                                    isAnnouncementMode ? "bg-amber-100 text-amber-700" : "text-slate-400 hover:text-amber-600 hover:bg-amber-50"
-                                                }`}
-                                                title="Make this an official announcement"
-                                            >
-                                                <i className="fa-solid fa-bullhorn text-sm"></i>
-                                            </button>
-                                        )}
-
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setShowKbPanel(prev => !prev);
-                                                if (!showKbPanel) setShowDetailsPanel(false);
-                                            }}
-                                            className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
-                                                showKbPanel ? "bg-blue-100 text-[#17365D]" : "text-slate-400 hover:text-[#2878C7] hover:bg-blue-50"
-                                            }`}
-                                            title="Search & Suggest Knowledge Base Article"
-                                        >
-                                            <i className="fa-solid fa-book-open text-sm"></i>
-                                        </button>
-
-                                        {/* @Mention Trigger Button */}
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setMessageText(prev => prev + (prev.endsWith(" ") || prev === "" ? "@" : " @"));
-                                                setShowMentionDropdown(true);
-                                                setMentionQuery("");
-                                                setMentionSelectedIndex(0);
-                                                setTimeout(() => {
-                                                    if (textareaRef.current) {
-                                                        textareaRef.current.focus();
-                                                        const len = textareaRef.current.value.length;
-                                                        textareaRef.current.setSelectionRange(len, len);
-                                                        adjustTextareaHeight();
-                                                    }
-                                                }, 0);
-                                            }}
-                                            className="p-2.5 rounded-xl text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 transition-colors cursor-pointer"
-                                            title="Mention a colleague (@)"
-                                        >
-                                            <i className="fa-solid fa-at text-sm"></i>
-                                        </button>
-
-                                        <div className="relative">
-                                            <button
-                                                type="button"
-                                                onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-                                                className="p-2.5 rounded-xl text-slate-400 hover:text-amber-500 hover:bg-amber-50 transition-colors cursor-pointer"
-                                                title="Add Emoji"
-                                            >
-                                                <i className="fa-regular fa-face-smile text-sm"></i>
-                                            </button>
-
-                                            {showEmojiPicker && (
-                                                <div className="absolute bottom-12 left-0 z-50 bg-white border border-slate-200 rounded-2xl shadow-xl p-3 flex gap-2 text-lg animate-in fade-in zoom-in-95">
-                                                    {["👍", "❤️", "🔥", "🎉", "👏", "🙌", "✅", "🚀", "💡"].map(em => (
-                                                        <button
-                                                            key={em}
-                                                            type="button"
-                                                            onClick={() => { setMessageText(prev => prev + em); setShowEmojiPicker(false); }}
-                                                            className="hover:scale-125 transition-transform cursor-pointer"
-                                                        >
-                                                            {em}
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        <div className="relative flex-1">
+                                    <div className="flex items-end gap-2 min-w-0">
+                                        <div className="relative flex-1 min-w-0">
                                             {/* @Mention Autocomplete Dropdown with Full Keyboard Navigation */}
                                             {showMentionDropdown && mentionCandidates.length > 0 && (
-                                                <div className="absolute bottom-full mb-2 left-0 w-80 bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 animate-in fade-in zoom-in-95">
+                                                <div className="absolute bottom-full mb-2 left-0 w-full max-w-80 bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 animate-in fade-in zoom-in-95">
                                                     <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 flex items-center justify-between">
                                                         <span>Mention Colleague (↑↓ Enter/Tab)</span>
                                                         <span className="text-slate-300">@{mentionQuery || "all"}</span>
@@ -2854,7 +2878,7 @@ export default function ChatPage() {
                                                     }
                                                 }}
                                                 placeholder={`Message ${activeDisplay.name}... (Type @ to tag, Shift+Enter for new line)`}
-                                                className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] text-xs sm:text-sm resize-none placeholder:text-slate-400 font-medium max-h-40 overflow-y-auto transition-all"
+                                                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] text-xs sm:text-sm resize-none placeholder:text-slate-400 font-medium max-h-40 overflow-y-auto transition-all"
                                                 style={{ minHeight: "42px" }}
                                             />
                                         </div>
@@ -2862,7 +2886,7 @@ export default function ChatPage() {
                                         <button
                                             type="submit"
                                             disabled={sending || (!messageText.trim() && !selectedFile)}
-                                            className="p-2.5 w-10 h-10 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white flex items-center justify-center transition-all disabled:opacity-40 cursor-pointer shadow-md shadow-blue-500/20"
+                                            className="p-2.5 w-10 h-10 shrink-0 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white flex items-center justify-center transition-all disabled:opacity-40 cursor-pointer shadow-md shadow-blue-500/20"
                                             title="Send message"
                                         >
                                             {sending ? (
@@ -2953,7 +2977,7 @@ export default function ChatPage() {
 
             {/* ── Right Collapsible Column: Channel Details, Members & Shared Files (CHAT-04 / CHAT-07) ── */}
             {showDetailsPanel && activeConv && (
-                <div className="w-80 bg-white border-l border-slate-200 flex flex-col shrink-0 min-h-0 animate-in slide-in-from-right-4 duration-200">
+                <div className="w-72 xl:w-80 bg-white border-l border-slate-200 flex flex-col shrink-0 min-h-0 animate-in slide-in-from-right-4 duration-200 absolute inset-y-0 right-0 z-30 shadow-2xl lg:static lg:shadow-none">
                     <div className="p-4 border-b border-slate-100 flex items-center justify-between shrink-0">
                         <h4 className="text-sm font-bold text-slate-800">Channel Details</h4>
                         <button
@@ -3302,8 +3326,8 @@ export default function ChatPage() {
             )}
 
             {/* ── Right Collapsible Column: Knowledge Base Search & Suggestions ── */}
-            {showKbPanel && activeConv && (
-                <div className="w-88 border-l border-slate-200 shrink-0 min-h-0 animate-in slide-in-from-right-4 duration-200">
+            {showKbPanel && canUseKnowledgeBase && activeConv && (
+                <div className="w-72 xl:w-80 border-l border-slate-200 shrink-0 min-h-0 animate-in slide-in-from-right-4 duration-200 absolute inset-y-0 right-0 z-30 shadow-2xl lg:static lg:shadow-none bg-white">
                     <KbSearchSuggestPanel
                         mode="chat"
                         contextText={kbContextText}
@@ -3410,9 +3434,9 @@ export default function ChatPage() {
 
             {/* ── Modal: New Group / Department / Project Channel (CHAT-03) ───────────────────────────────────── */}
             {isGroupModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-                    <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 my-6">
-                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-emerald-50/50">
+                <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 my-auto">
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-emerald-50/50 shrink-0">
                             <div className="flex items-center gap-2">
                                 <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-sm font-bold">
                                     <i className="fa-solid fa-users"></i>
@@ -3427,7 +3451,8 @@ export default function ChatPage() {
                             </button>
                         </div>
 
-                        <form onSubmit={handleCreateGroup} className="p-6 space-y-4">
+                        <form onSubmit={handleCreateGroup} className="flex flex-col flex-1 min-h-0">
+                            <div className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
                             <div>
                                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                                     Channel Name <span className="text-red-500">*</span>
@@ -3568,7 +3593,9 @@ export default function ChatPage() {
                                 </div>
                             </div>
 
-                            <div className="pt-3 flex justify-end gap-2 border-t border-slate-100">
+                            </div>
+
+                            <div className="px-6 py-3.5 flex justify-end gap-2 border-t border-slate-100 bg-white shrink-0">
                                 <button
                                     type="button"
                                     onClick={() => setIsGroupModalOpen(false)}
@@ -3592,9 +3619,9 @@ export default function ChatPage() {
 
             {/* ── Modal: New Broadcast Channel ──────────────────────────────── */}
             {isBroadcastModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-                    <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95">
-                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-purple-50/50">
+                <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 my-auto">
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-purple-50/50 shrink-0">
                             <div className="flex items-center gap-2">
                                 <i className="fa-solid fa-bullhorn text-purple-600"></i>
                                 <h3 className="text-sm font-bold text-slate-900">New Broadcast Announcement Channel</h3>
@@ -3604,66 +3631,68 @@ export default function ChatPage() {
                             </button>
                         </div>
 
-                        <form onSubmit={handleCreateBroadcast} className="p-6 space-y-4">
-                            <div>
-                                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                                    Broadcast Title <span className="text-red-500">*</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={broadcastForm.title}
-                                    onChange={(e) => setBroadcastForm({ ...broadcastForm, title: e.target.value })}
-                                    placeholder="e.g. IT Security Bulletins, All-Hands Announcements"
-                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-purple-600 focus:outline-none"
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                                    Target Audience Scope
-                                </label>
-                                <select
-                                    value={broadcastForm.targetDepartmentId}
-                                    onChange={(e) => setBroadcastForm({ ...broadcastForm, targetDepartmentId: e.target.value })}
-                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:ring-2 focus:ring-purple-600 focus:outline-none"
-                                >
-                                    <option value="">Company-Wide (All Employees in Workspace)</option>
-                                    {departments.map(d => (
-                                        <option key={d.id} value={d.id}>
-                                            {d.department_name} Department Only
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                                    Priority Level
-                                </label>
-                                <select
-                                    value={broadcastForm.broadcastPriority}
-                                    onChange={(e) => setBroadcastForm({ ...broadcastForm, broadcastPriority: e.target.value })}
-                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:ring-2 focus:ring-purple-600 focus:outline-none"
-                                >
-                                    <option value="COMPANY_UPDATE">Company Update</option>
-                                    <option value="POLICY_CHANGE">Policy Change</option>
-                                    <option value="URGENT">Urgent Advisory</option>
-                                    <option value="NORMAL">Standard Broadcast</option>
-                                </select>
-                            </div>
-
-                            <div className="p-3 bg-purple-50 rounded-xl border border-purple-200 text-xs text-purple-900 space-y-1">
-                                <div className="font-bold flex items-center gap-1.5">
-                                    <i className="fa-solid fa-lock text-purple-600"></i>
-                                    <span>Server-Enforced Broadcast Rule:</span>
+                        <form onSubmit={handleCreateBroadcast} className="flex flex-col flex-1 min-h-0">
+                            <div className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
+                                <div>
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                                        Broadcast Title <span className="text-red-500">*</span>
+                                    </label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={broadcastForm.title}
+                                        onChange={(e) => setBroadcastForm({ ...broadcastForm, title: e.target.value })}
+                                        placeholder="e.g. IT Security Bulletins, All-Hands Announcements"
+                                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-purple-600 focus:outline-none"
+                                    />
                                 </div>
-                                <p className="text-[11px] text-purple-800 leading-relaxed">
-                                    All targeted employees receive announcements, while only designated administrators can publish.
-                                </p>
+
+                                <div>
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                                        Target Audience Scope
+                                    </label>
+                                    <select
+                                        value={broadcastForm.targetDepartmentId}
+                                        onChange={(e) => setBroadcastForm({ ...broadcastForm, targetDepartmentId: e.target.value })}
+                                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:ring-2 focus:ring-purple-600 focus:outline-none"
+                                    >
+                                        <option value="">Company-Wide (All Employees in Workspace)</option>
+                                        {departments.map(d => (
+                                            <option key={d.id} value={d.id}>
+                                                {d.department_name} Department Only
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                                        Priority Level
+                                    </label>
+                                    <select
+                                        value={broadcastForm.broadcastPriority}
+                                        onChange={(e) => setBroadcastForm({ ...broadcastForm, broadcastPriority: e.target.value })}
+                                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:ring-2 focus:ring-purple-600 focus:outline-none"
+                                    >
+                                        <option value="COMPANY_UPDATE">Company Update</option>
+                                        <option value="POLICY_CHANGE">Policy Change</option>
+                                        <option value="URGENT">Urgent Advisory</option>
+                                        <option value="NORMAL">Standard Broadcast</option>
+                                    </select>
+                                </div>
+
+                                <div className="p-3 bg-purple-50 rounded-xl border border-purple-200 text-xs text-purple-900 space-y-1">
+                                    <div className="font-bold flex items-center gap-1.5">
+                                        <i className="fa-solid fa-lock text-purple-600"></i>
+                                        <span>Server-Enforced Broadcast Rule:</span>
+                                    </div>
+                                    <p className="text-[11px] text-purple-800 leading-relaxed">
+                                        All targeted employees receive announcements, while only designated administrators can publish.
+                                    </p>
+                                </div>
                             </div>
 
-                            <div className="pt-3 flex justify-end gap-2 border-t border-slate-100">
+                            <div className="px-6 py-3.5 flex justify-end gap-2 border-t border-slate-100 bg-white shrink-0">
                                 <button
                                     type="button"
                                     onClick={() => setIsBroadcastModalOpen(false)}
@@ -3686,9 +3715,9 @@ export default function ChatPage() {
 
             {/* ── Modal: Convert Chat Message to Task ─────────────────────── */}
             {taskModal.open && (
-                <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-                    <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95">
-                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex justify-center p-3 sm:p-4 overflow-y-auto">
+                    <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md max-h-[calc(100vh-2rem)] flex flex-col border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 my-auto">
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
                             <h3 className="font-extrabold text-[#17365D] flex items-center gap-2 text-sm">
                                 <i className="fa-solid fa-list-check text-emerald-600"></i>
                                 <span>Convert Message to Task</span>
@@ -3702,72 +3731,74 @@ export default function ChatPage() {
                             </button>
                         </div>
 
-                        <form onSubmit={handleSubmitConvertToTask} className="p-6 space-y-4">
-                            <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">Task Title *</label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={taskModal.title}
-                                    onChange={(e) => setTaskModal(prev => ({ ...prev, title: e.target.value }))}
-                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">Description</label>
-                                <textarea
-                                    rows="3"
-                                    value={taskModal.description}
-                                    onChange={(e) => setTaskModal(prev => ({ ...prev, description: e.target.value }))}
-                                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#2878C7] focus:outline-none resize-none"
-                                />
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-3">
+                        <form onSubmit={handleSubmitConvertToTask} className="flex flex-col flex-1 min-h-0">
+                            <div className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
                                 <div>
-                                    <label className="block text-xs font-bold text-slate-700 mb-1">Priority</label>
-                                    <select
-                                        value={taskModal.priority}
-                                        onChange={(e) => setTaskModal(prev => ({ ...prev, priority: e.target.value }))}
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
-                                    >
-                                        <option value="low">Low</option>
-                                        <option value="medium">Medium</option>
-                                        <option value="high">High</option>
-                                        <option value="urgent">Urgent</option>
-                                    </select>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1">Task Title *</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={taskModal.title}
+                                        onChange={(e) => setTaskModal(prev => ({ ...prev, title: e.target.value }))}
+                                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                    />
                                 </div>
+
                                 <div>
-                                    <label className="block text-xs font-bold text-slate-700 mb-1">Project</label>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1">Description</label>
+                                    <textarea
+                                        rows="3"
+                                        value={taskModal.description}
+                                        onChange={(e) => setTaskModal(prev => ({ ...prev, description: e.target.value }))}
+                                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#2878C7] focus:outline-none resize-none"
+                                    />
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">Priority</label>
+                                        <select
+                                            value={taskModal.priority}
+                                            onChange={(e) => setTaskModal(prev => ({ ...prev, priority: e.target.value }))}
+                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                        >
+                                            <option value="low">Low</option>
+                                            <option value="medium">Medium</option>
+                                            <option value="high">High</option>
+                                            <option value="urgent">Urgent</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">Project</label>
+                                        <select
+                                            value={taskModal.project_id}
+                                            onChange={(e) => setTaskModal(prev => ({ ...prev, project_id: e.target.value }))}
+                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                        >
+                                            <option value="">Standalone Task</option>
+                                            {projects.map(p => (
+                                                <option key={p.id} value={p.id}>{p.name}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1">Assignee</label>
                                     <select
-                                        value={taskModal.project_id}
-                                        onChange={(e) => setTaskModal(prev => ({ ...prev, project_id: e.target.value }))}
+                                        value={taskModal.assignee_id}
+                                        onChange={(e) => setTaskModal(prev => ({ ...prev, assignee_id: e.target.value }))}
                                         className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
                                     >
-                                        <option value="">Standalone Task</option>
-                                        {projects.map(p => (
-                                            <option key={p.id} value={p.id}>{p.name}</option>
+                                        <option value="">Unassigned</option>
+                                        {availableUsers.map(u => (
+                                            <option key={u.id} value={u.id}>{u.name}</option>
                                         ))}
                                     </select>
                                 </div>
                             </div>
 
-                            <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">Assignee</label>
-                                <select
-                                    value={taskModal.assignee_id}
-                                    onChange={(e) => setTaskModal(prev => ({ ...prev, assignee_id: e.target.value }))}
-                                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
-                                >
-                                    <option value="">Unassigned</option>
-                                    {availableUsers.map(u => (
-                                        <option key={u.id} value={u.id}>{u.name}</option>
-                                    ))}
-                                </select>
-                            </div>
-
-                            <div className="pt-3 flex justify-end gap-2 border-t border-slate-100">
+                            <div className="px-6 py-3.5 flex justify-end gap-2 border-t border-slate-100 bg-white shrink-0">
                                 <button
                                     type="button"
                                     onClick={() => setTaskModal(prev => ({ ...prev, open: false }))}
