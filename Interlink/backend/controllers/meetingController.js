@@ -1146,13 +1146,19 @@ const recordMeeting = async (req, res) => {
         }
         if (!(await enforcePrivateMeetingAccess(meeting, req.user, res))) return;
 
+        const parsedDuration = Number(duration_seconds);
+        const safeDuration =
+            Number.isFinite(parsedDuration) && parsedDuration >= 0 && parsedDuration <= 86400
+                ? Math.round(parsedDuration)
+                : 0;
+
         const recId = await createRecording({
             meeting_id: parseInt(meetingId, 10),
             organization_id: meeting.organization_id,
             company_id: meeting.company_id,
             file_url,
             file_size_bytes: file_size_bytes || 0,
-            duration_seconds: duration_seconds || 0,
+            duration_seconds: safeDuration,
             recorded_by: userId
         });
 

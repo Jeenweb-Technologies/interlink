@@ -2398,10 +2398,11 @@ export function DashboardLayout() {
     }, []);
 
     useEffect(() => {
-        if (isChatRoute && contentScrollRef.current) {
+        if (contentScrollRef.current) {
             contentScrollRef.current.scrollTop = 0;
         }
-    }, [isChatRoute, location.pathname]);
+        window.scrollTo(0, 0);
+    }, [location.pathname]);
 
     return (
         <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-50 font-sans text-slate-800">

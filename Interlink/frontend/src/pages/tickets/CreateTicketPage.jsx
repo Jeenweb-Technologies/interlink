@@ -199,9 +199,11 @@ export default function CreateTicketPage() {
                     <button
                         type="button"
                         onClick={() => navigate("/tickets")}
+                        aria-label="Back"
+                        title="Back"
                         className="w-9 h-9 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] flex items-center justify-center text-[#5B6573] cursor-pointer"
                     >
-                        <i className="fa-solid fa-arrow-left" />
+                        <i className="fa-solid fa-arrow-left" aria-hidden="true" />
                     </button>
                     <div>
                         <h1 className="text-2xl font-bold text-[#17212F] tracking-tight">Create Support Ticket</h1>
@@ -263,6 +265,8 @@ export default function CreateTicketPage() {
                                                 <button
                                                     key={cat.id}
                                                     type="button"
+                                                    aria-label={cat.name}
+                                                    aria-pressed={active}
                                                     onClick={() => handleCategoryChange(String(cat.id))}
                                                     className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                                                         active
@@ -275,7 +279,7 @@ export default function CreateTicketPage() {
                                                             className="w-7 h-7 rounded-lg flex items-center justify-center text-white text-xs shrink-0"
                                                             style={{ backgroundColor: cat.color || "#2878C7" }}
                                                         >
-                                                            <i className={`fa-solid ${cat.icon || "fa-ticket"}`} />
+                                                            <i className={`fa-solid ${cat.icon || "fa-ticket"}`} aria-hidden="true" />
                                                         </span>
                                                         <span className="text-xs font-bold text-[#17212F] truncate">{cat.name}</span>
                                                     </div>
@@ -485,9 +489,11 @@ export default function CreateTicketPage() {
                                                 <button
                                                     type="button"
                                                     onClick={() => removeFile(i)}
+                                                    aria-label={`Remove ${f.name}`}
+                                                    title={`Remove ${f.name}`}
                                                     className="text-rose-500 hover:text-rose-700 cursor-pointer ml-2"
                                                 >
-                                                    <i className="fa-solid fa-xmark" />
+                                                    <i className="fa-solid fa-xmark" aria-hidden="true" />
                                                 </button>
                                             </div>
                                         ))}
