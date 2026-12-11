@@ -903,8 +903,26 @@ export default function CalendarPage() {
                                                         {item.title}
                                                     </h4>
                                                     <p className="text-xs text-slate-500">
-                                                        {new Date(item.startTime).toLocaleDateString([], { month: "short", day: "numeric", weekday: "short", timeZone: timezone })} &bull;{" "}
-                                                        {item.isAllDay ? "All Day" : `${new Date(item.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: timezone })} - ${new Date(item.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: timezone })}`}
+                                                        {(() => {
+                                                            const startDt = new Date(item.startTime);
+                                                            const endDt = item.endTime ? new Date(item.endTime) : null;
+                                                            const startDateLabel = startDt.toLocaleDateString([], { month: "short", day: "numeric", weekday: "short", timeZone: timezone });
+                                                            if (item.isAllDay) {
+                                                                return `${startDateLabel} \u2022 All Day`;
+                                                            }
+                                                            const startTimeLabel = startDt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: timezone });
+                                                            if (!endDt || Number.isNaN(endDt.getTime())) {
+                                                                return `${startDateLabel} \u2022 ${startTimeLabel}`;
+                                                            }
+                                                            const safeEndDt = endDt.getTime() < startDt.getTime() ? startDt : endDt;
+                                                            const endTimeLabel = safeEndDt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: timezone });
+                                                            const spansDays = formatDateStrInTz(startDt, timezone) !== formatDateStrInTz(safeEndDt, timezone);
+                                                            if (spansDays) {
+                                                                const endDateLabel = safeEndDt.toLocaleDateString([], { month: "short", day: "numeric", weekday: "short", timeZone: timezone });
+                                                                return `${startDateLabel}, ${startTimeLabel} - ${endDateLabel}, ${endTimeLabel}`;
+                                                            }
+                                                            return `${startDateLabel} \u2022 ${startTimeLabel} - ${endTimeLabel}`;
+                                                        })()}
                                                     </p>
                                                 </div>
                                             </div>

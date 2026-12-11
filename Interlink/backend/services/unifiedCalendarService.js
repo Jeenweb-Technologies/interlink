@@ -219,9 +219,12 @@ const getUnifiedFeed = async ({
                   OR (COALESCE(m.is_private, 0) = 0 AND m.company_id = ?)
               )
               AND COALESCE(m.scheduled_start, m.created_at) <= ?
-              AND COALESCE(
-                  m.scheduled_end,
-                  DATE_ADD(COALESCE(m.scheduled_start, m.created_at), INTERVAL 1 HOUR)
+              AND GREATEST(
+                  COALESCE(m.scheduled_start, m.created_at),
+                  COALESCE(
+                      m.scheduled_end,
+                      DATE_ADD(COALESCE(m.scheduled_start, m.created_at), INTERVAL 1 HOUR)
+                  )
               ) >= ?
         `, [userId, organizationId, isAdmin ? 1 : 0, companyId, userId, userId, companyId, endStr, startStr]);
 
@@ -234,10 +237,15 @@ const getUnifiedFeed = async ({
         for (const m of meetings) {
             if (linkedMeetingIds.has(Number(m.id))) continue;
             const effectiveStart = m.scheduled_start || m.created_at;
-            const start = toISO(effectiveStart);
-            const end = m.scheduled_end
-                ? toISO(m.scheduled_end)
-                : toISO(new Date(new Date(effectiveStart).getTime() + 60 * 60 * 1000));
+            const startDateObj = new Date(effectiveStart);
+            let endDateObj = m.scheduled_end
+                ? new Date(m.scheduled_end)
+                : new Date(startDateObj.getTime() + 60 * 60 * 1000);
+            if (Number.isNaN(endDateObj.getTime()) || endDateObj.getTime() < startDateObj.getTime()) {
+                endDateObj = startDateObj;
+            }
+            const start = toISO(startDateObj);
+            const end = toISO(endDateObj);
 
             const isEnded = m.status === 'ended';
 

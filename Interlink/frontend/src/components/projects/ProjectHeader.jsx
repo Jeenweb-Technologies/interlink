@@ -8,6 +8,7 @@ export default function ProjectHeader({
     onOpenCreateMilestone,
     onOpenBaselineModal,
     onStartMeeting,
+    startingMeeting = false,
     onOpenEmailTeamModal,
     onOpenEditModal,
     onDeleteProject
@@ -55,11 +56,12 @@ export default function ProjectHeader({
                     {onStartMeeting && (
                         <button
                             onClick={onStartMeeting}
-                            className="px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
+                            disabled={startingMeeting}
+                            className="px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 disabled:cursor-not-allowed border border-emerald-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
                             title="Start private meeting for this project's team members"
                         >
-                            <i className="fa-solid fa-video text-emerald-600"></i>
-                            <span>Start Meeting</span>
+                            <i className={`fa-solid ${startingMeeting ? "fa-circle-notch fa-spin" : "fa-video"} text-emerald-600`}></i>
+                            <span>{startingMeeting ? "Starting..." : "Start Meeting"}</span>
                         </button>
                     )}
                     {onOpenBaselineModal && (

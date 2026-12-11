@@ -88,13 +88,18 @@ export default function TasksPage() {
 
     // Selection for Bulk Actions
     const [selectedTaskIds, setSelectedTaskIds] = useState([]);
+    const [startingMeeting, setStartingMeeting] = useState(false);
+    const startingMeetingRef = useRef(false);
 
     // URL Search params for deep link opening of task detail drawer
     const [searchParams, setSearchParams] = useSearchParams();
     const navigate = useNavigate();
 
     const handleStartTaskMeeting = async () => {
-        if (!meetingsEnabled) return;
+        if (!meetingsEnabled || startingMeetingRef.current) return;
+        startingMeetingRef.current = true;
+        setStartingMeeting(true);
+        let didNavigate = false;
         try {
             const projId = projectsEnabled && selectedProject ? parseInt(selectedProject, 10) : null;
             const projObj = projId ? metadata.projects?.find((p) => Number(p.id) === projId) : null;
@@ -106,11 +111,17 @@ export default function TasksPage() {
                 ...(projId ? { is_private: true, invite_project_members: true } : {})
             });
             if (res.data?.success && res.data.meeting) {
+                didNavigate = true;
                 toast.success(projId ? "Private project task meeting started!" : "Task meeting started!");
                 navigate(`/meetings/join/${res.data.meeting.room_code}`);
             }
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to start meeting");
+        } finally {
+            if (!didNavigate) {
+                startingMeetingRef.current = false;
+                setStartingMeeting(false);
+            }
         }
     };
 
@@ -373,11 +384,12 @@ export default function TasksPage() {
                             <button
                                 type="button"
                                 onClick={handleStartTaskMeeting}
-                                className="h-9 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer whitespace-nowrap"
+                                disabled={startingMeeting}
+                                className="h-9 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer whitespace-nowrap"
                                 title="Start instant video meeting for task review"
                             >
-                                <i className="fa-solid fa-video text-xs"></i>
-                                <span>Start Meeting</span>
+                                <i className={`fa-solid ${startingMeeting ? "fa-circle-notch fa-spin" : "fa-video"} text-xs`}></i>
+                                <span>{startingMeeting ? "Starting..." : "Start Meeting"}</span>
                             </button>
                         )}
 

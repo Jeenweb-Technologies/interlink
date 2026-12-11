@@ -39,7 +39,8 @@ exports.searchAllRecords = async (req, res) => {
         const term = `%${query}%`;
         const userId = req.user?.id || 0;
         const userTypeId = req.user?.user_type_id || -1;
-        const isPrivileged = req.user?.role === 'admin' || req.user?.role === 'super_admin' || req.user?.role === 'developer';
+        const userRole = (req.user?.role || "").toLowerCase();
+        const isPrivileged = userRole === "admin" || userRole === "super_admin" || userRole === "super admin" || userRole === "developer";
         const kbCtx = await getUserAclContext(req.user);
         const kbAcl = buildAclSqlFilter(kbCtx, "a", { includeUnpublishedForAuthor: false });
 
@@ -65,11 +66,30 @@ exports.searchAllRecords = async (req, res) => {
         ] = await Promise.allSettled([
             // 1. Projects
             hasMod("projects") ? db.execute(
-                `SELECT id, name AS title, code AS subtitle, description, status, priority, 'project' AS entity_type
-                 FROM projects
-                 WHERE name LIKE ? OR code LIKE ? OR description LIKE ? OR client_name LIKE ?
+                `SELECT p.id, p.name AS title, p.code AS subtitle, p.description, p.status, p.priority, 'project' AS entity_type
+                 FROM projects p
+                 WHERE p.deleted_at IS NULL
+                   AND p.tenant_id = ? AND COALESCE(p.company_id, 1) = ?
+                   AND (
+                       ? = 1
+                       OR p.owner_id = ?
+                       OR p.sponsor_id = ?
+                       OR p.id IN (SELECT project_id FROM project_members WHERE user_id = ?)
+                       OR p.parent_project_id IN (
+                           SELECT project_id FROM project_members WHERE user_id = ?
+                           UNION
+                           SELECT id FROM projects WHERE owner_id = ? OR sponsor_id = ?
+                       )
+                   )
+                   AND (p.name LIKE ? OR p.code LIKE ? OR p.description LIKE ?)
+                 ORDER BY p.created_at DESC
                  LIMIT 8`,
-                [term, term, term, term]
+                [
+                    tenantId, companyId,
+                    isPrivileged ? 1 : 0,
+                    userId, userId, userId, userId, userId, userId,
+                    term, term, term
+                ]
             ) : emptyRes,
             // 2. Tasks
             hasMod("tasks") ? db.execute(
@@ -219,6 +239,25 @@ exports.searchAllRecords = async (req, res) => {
                 : Promise.resolve([])
         ]);
 
+        const searchBuckets = [
+            ["projects", projectsRes],
+            ["tasks", tasksRes],
+            ["tickets", ticketsRes],
+            ["expense_claims", expensesRes],
+            ["notes", notesRes],
+            ["kb_articles", kbRes],
+            ["users", usersRes],
+            ["documents", documentsRes],
+            ["user_types", userTypesRes],
+            ["audit_logs", auditLogsRes],
+            ["chat_messages", chatMsgsRes]
+        ];
+        for (const [label, result] of searchBuckets) {
+            if (result.status === "rejected") {
+                console.error(`Global search query failed (${label}):`, result.reason?.message || result.reason);
+            }
+        }
+
         const projects = projectsRes.status === "fulfilled" && projectsRes.value[0] ? projectsRes.value[0] : [];
         const tasks = tasksRes.status === "fulfilled" && tasksRes.value[0] ? tasksRes.value[0] : [];
         const tickets = ticketsRes.status === "fulfilled" && ticketsRes.value[0] ? ticketsRes.value[0] : [];
@@ -239,7 +278,7 @@ exports.searchAllRecords = async (req, res) => {
             entity_type: "chat_message"
         }));
 
-        const total = projects.length + tasks.length + tickets.length + expense_claims.length + notes.length + kb_articles.length + users.length + documents.length + userTypes.length + auditLogs.length;
+        const total = projects.length + tasks.length + tickets.length + expense_claims.length + notes.length + kb_articles.length + users.length + documents.length + userTypes.length + auditLogs.length + chat_messages.length;
 
         return res.status(200).json({
             success: true,

@@ -16,6 +16,18 @@ const parseTimestampMs = (value) => {
     return Number.isFinite(ms) ? ms : null;
 };
 
+/**
+ * Clamp a meeting end timestamp so it is never earlier than the meeting's start time.
+ */
+const resolveSafeEndDate = (meeting, candidateEnd = new Date()) => {
+    const candidateMs = parseTimestampMs(candidateEnd) ?? Date.now();
+    const startMs = parseTimestampMs(meeting?.scheduled_start) ?? parseTimestampMs(meeting?.created_at);
+    if (startMs !== null && candidateMs < startMs) {
+        return new Date(startMs);
+    }
+    return new Date(candidateMs);
+};
+
 const getScheduledWindowEndMs = (meeting) => {
     const endMs = parseTimestampMs(meeting?.scheduled_end);
     if (endMs !== null) return endMs;
@@ -74,8 +86,13 @@ const evaluateStaleTransition = async (meeting, io, nowMs = Date.now()) => {
 
         const admittedCount = await resolveAdmittedCount(meeting);
         const nextStatus = meeting.meeting_type === "instant" && admittedCount === 0 ? "cancelled" : "ended";
-        const nextScheduledEnd = meeting.scheduled_end ? new Date(meeting.scheduled_end) : new Date(nowMs);
-        return { status: nextStatus, scheduled_end: nextScheduledEnd };
+        let nextEndMs = parseTimestampMs(meeting.scheduled_end);
+        if (nextEndMs === null) {
+            nextEndMs = pastScheduledWindow
+                ? windowEndMs
+                : Math.min(nowMs, lastActivityMs + LIVE_EMPTY_ROOM_GRACE_MS);
+        }
+        return { status: nextStatus, scheduled_end: resolveSafeEndDate(meeting, nextEndMs) };
     }
 
     if (meeting.status === "scheduled") {
@@ -92,18 +109,30 @@ const evaluateStaleTransition = async (meeting, io, nowMs = Date.now()) => {
                 return null;
             }
 
+            let nextEndMs = parseTimestampMs(meeting.scheduled_end);
+            if (nextEndMs === null) {
+                if (pastExplicitEnd) {
+                    nextEndMs = windowEndMs;
+                } else if (emptyGreenRoomExpired) {
+                    nextEndMs = Math.min(nowMs, lastActivityMs + INSTANT_EMPTY_GREEN_ROOM_GRACE_MS);
+                } else {
+                    nextEndMs = Math.min(nowMs, lastActivityMs + INSTANT_MAX_GREEN_ROOM_MS);
+                }
+            }
+
             return {
                 status: "ended",
-                scheduled_end: meeting.scheduled_end ? new Date(meeting.scheduled_end) : new Date(nowMs)
+                scheduled_end: resolveSafeEndDate(meeting, nextEndMs)
             };
         }
 
         // Scheduled meeting_type === "scheduled": expire once its scheduled window passes without active peers
         if (windowEndMs !== null && nowMs > windowEndMs && liveSockets === 0) {
             if (lobbySockets === 0 || nowMs > windowEndMs + SCHEDULED_LOBBY_GRACE_MS) {
+                const nextEndMs = parseTimestampMs(meeting.scheduled_end) ?? windowEndMs;
                 return {
                     status: "ended",
-                    scheduled_end: meeting.scheduled_end ? new Date(meeting.scheduled_end) : new Date(windowEndMs)
+                    scheduled_end: resolveSafeEndDate(meeting, nextEndMs)
                 };
             }
         }
@@ -211,6 +240,7 @@ const runMeetingLifecycleSweep = async (io = null, force = false) => {
 };
 
 module.exports = {
+    resolveSafeEndDate,
     reconcileMeetingIfStale,
     reconcileCompanyMeetings,
     runMeetingLifecycleSweep
