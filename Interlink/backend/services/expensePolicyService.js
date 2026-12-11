@@ -281,7 +281,7 @@ const validateAndNormalizeClaimItems = async ({
         let perDiemDays = raw.per_diem_days !== undefined && raw.per_diem_days !== null && raw.per_diem_days !== "" ? Number(raw.per_diem_days) : null;
 
         if (lineType === "MILEAGE") {
-            if (!distanceUnits || distanceUnits <= 0) {
+            if (!distanceUnits || !Number.isFinite(distanceUnits) || distanceUnits <= 0) {
                 throw new Error(`Line #${lineNum}: Distance must be greater than zero for mileage claims.`);
             }
             rateApplied = profile.mileage_rate_per_unit;
@@ -289,17 +289,21 @@ const validateAndNormalizeClaimItems = async ({
             amount = Number((distanceUnits * rateApplied).toFixed(2));
             currency = baseCurrency;
         } else if (lineType === "PER_DIEM") {
-            if (!perDiemDays || perDiemDays <= 0) {
+            if (!perDiemDays || !Number.isFinite(perDiemDays) || perDiemDays <= 0) {
                 throw new Error(`Line #${lineNum}: Number of days must be greater than zero for per-diem claims.`);
             }
             rateApplied = profile.per_diem_daily_rate;
             amount = Number((perDiemDays * rateApplied).toFixed(2));
             currency = baseCurrency;
-        } else if (isNaN(amount) || amount <= 0) {
+        } else if (!Number.isFinite(amount) || amount <= 0) {
             throw new Error(`Line #${lineNum}: Amount must be greater than zero.`);
         }
 
-        let fxRate = raw.fx_rate ? Number(raw.fx_rate) : null;
+        const hasExplicitFx = raw.fx_rate !== undefined && raw.fx_rate !== null && raw.fx_rate !== "";
+        let fxRate = hasExplicitFx ? Number(raw.fx_rate) : null;
+        if (hasExplicitFx && (!Number.isFinite(fxRate) || fxRate <= 0)) {
+            throw new Error(`Line #${lineNum}: FX rate must be greater than zero.`);
+        }
         if (!fxRate || fxRate <= 0) {
             const fxRes = await getFxRate(organizationId, companyId, currency, baseCurrency);
             fxRate = fxRes.rate;
