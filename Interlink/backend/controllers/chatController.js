@@ -37,7 +37,7 @@ const {
     searchChatMessages,
     exportConversationMessages
 } = require("../models/chatModel.js");
-const { getIO, getOnlineUserIds } = require("../socket.js");
+const { getIO, getOnlineUserIds, emitToConversationParticipants } = require("../socket.js");
 const { getUserAclContext, canUserAccessArticle, safeJsonParse } = require("../models/knowledgeBaseModel.js");
 const { syncChatAnnouncementsToModule, getAnnouncementById } = require("../models/announcementModel.js");
 
@@ -265,7 +265,7 @@ const postMessage = async (req, res) => {
         const isScheduledFuture = publishAt && new Date(publishAt).getTime() > Date.now();
         const io = getIO();
         if (io && !isScheduledFuture) {
-            io.to(`conv_${conversationId}`).emit("new_message", socketMsg);
+            await emitToConversationParticipants(conversationId, "new_message", socketMsg);
             for (const ann of syncedAnnouncements) {
                 io.emit("announcement_created", {
                     announcement: ann,
@@ -359,7 +359,7 @@ const markRead = async (req, res) => {
 
         const io = getIO();
         if (io) {
-            io.to(`conv_${conversationId}`).emit("conversation_read", result);
+            await emitToConversationParticipants(conversationId, "conversation_read", result);
         }
 
         return res.status(200).json({ success: true, result });
@@ -764,7 +764,7 @@ const updateChannelSettingsController = async (req, res) => {
 
         const io = getIO();
         if (io) {
-            io.to(`conv_${conversationId}`).emit("channel_settings_updated", channel);
+            await emitToConversationParticipants(conversationId, "channel_settings_updated", channel);
         }
 
         return res.status(200).json({ success: true, channel, message: "Channel settings updated" });
