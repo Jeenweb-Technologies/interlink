@@ -89,6 +89,7 @@ import AnalyticsDashboardPage from "./pages/analytics/AnalyticsDashboardPage";
 import ScheduledReportsPage from "./pages/analytics/ScheduledReportsPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
+import NotFound from "./pages/NotFound";
 
 export default function AppRoutes() {
     return (
@@ -462,6 +463,12 @@ export default function AppRoutes() {
                     </Route>
                 </Route>
             </Route>
+
+            {/* Fallback 404 Route */}
+            <Route
+                path="*"
+                element={<NotFound />}
+            />
         </Routes>
     );
 }

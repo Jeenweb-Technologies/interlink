@@ -85,6 +85,7 @@ export default function ProjectWorkspacePage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [permissionDenied, setPermissionDenied] = useState(false);
+    const [notFound, setNotFound] = useState(false);
 
     // Drawers & Modals
     const [createTaskDrawerOpen, setCreateTaskDrawerOpen] = useState(false);
@@ -154,6 +155,7 @@ export default function ProjectWorkspacePage() {
             setLoading(true);
             setError(null);
             setPermissionDenied(false);
+            setNotFound(false);
 
             const pRes = await getProjectById(id);
             if (pRes.data?.success) {
@@ -186,10 +188,12 @@ export default function ProjectWorkspacePage() {
                 setProjectMeetings([]);
             }
         } catch (err) {
-            console.error("Workspace load error:", err);
             if (err.response?.status === 403) {
                 setPermissionDenied(true);
+            } else if (err.response?.status === 404) {
+                setNotFound(true);
             } else {
+                console.error("Workspace load error:", err);
                 setError(err.response?.data?.message || "Failed to load project workspace");
             }
         } finally {
@@ -271,6 +275,7 @@ export default function ProjectWorkspacePage() {
                 error={error}
                 onRetry={loadProject}
                 permissionDenied={permissionDenied}
+                notFound={notFound}
             >
                 {project && (
                     <>
