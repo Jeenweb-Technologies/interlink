@@ -1705,6 +1705,54 @@ export default function ChatPage() {
         return false;
     }, [activeConv, isAdmin]);
 
+    const isBlockedByDepartmentPolicy = useMemo(() => {
+        if (!activeConv || activeConv.type !== "DIRECT" || isAdmin || !myChatPermissions || myChatPermissions.is_admin) {
+            return false;
+        }
+        const scope = myChatPermissions.chat_scope || "DEPARTMENT_ONLY";
+        const myDept = myChatPermissions.department_id ?? user.department_id ?? null;
+        const otherDept = activeConv.other_user_department_id ?? null;
+
+        if (scope === "DEPARTMENT_ONLY") {
+            return myDept === null || otherDept === null || Number(myDept) !== Number(otherDept);
+        }
+        if (scope === "MULTI_DEPARTMENT") {
+            const allowedIds = Array.isArray(myChatPermissions.allowed_department_ids)
+                ? myChatPermissions.allowed_department_ids.map(Number)
+                : [];
+            const inOwnDept = myDept !== null && otherDept !== null && Number(myDept) === Number(otherDept);
+            const inAllowedDept = otherDept !== null && allowedIds.includes(Number(otherDept));
+            return !(inOwnDept || inAllowedDept);
+        }
+        return false;
+    }, [activeConv, isAdmin, myChatPermissions, user.department_id]);
+
+    const getChatDateKey = (dateValue) => {
+        if (!dateValue) return "";
+        const d = new Date(dateValue);
+        if (Number.isNaN(d.getTime())) return "";
+        return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    };
+
+    const formatChatDateSeparator = (dateValue) => {
+        if (!dateValue) return "";
+        const d = new Date(dateValue);
+        if (Number.isNaN(d.getTime())) return "";
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const msgDayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        const diffDays = Math.round((todayStart.getTime() - msgDayStart.getTime()) / (24 * 60 * 60 * 1000));
+        if (diffDays === 0) return "Today";
+        if (diffDays === 1) return "Yesterday";
+        const includeYear = d.getFullYear() !== now.getFullYear();
+        return d.toLocaleDateString([], {
+            weekday: "short",
+            month: "short",
+            day: "numeric",
+            ...(includeYear ? { year: "numeric" } : {})
+        });
+    };
+
     const canSendFiles = isAdmin || (myChatPermissions?.can_send_files !== false);
     const canCreateDirect = isAdmin || (myChatPermissions?.can_direct_chat !== false);
     const canCreateGroup = isAdmin ? (myChatPermissions?.can_create_group !== false) : (myChatPermissions?.can_create_group !== false);
@@ -2306,21 +2354,34 @@ export default function ChatPage() {
                                         </p>
                                     </div>
                                 ) : (
-                                    (chatMessageSearch
-                                        ? messages.filter(m => (m.message_text || "").toLowerCase().includes(chatMessageSearch.toLowerCase()) || (m.file_name || "").toLowerCase().includes(chatMessageSearch.toLowerCase()))
-                                        : messages
-                                    ).map((msg) => {
-                                        const isMine = msg.sender_id === user.id;
-                                        const reactions = typeof msg.reactions === "string" ? JSON.parse(msg.reactions || "{}") : (msg.reactions || {});
-                                        const isExpiredAnnouncement = Boolean(msg.announcement_expiry && new Date(msg.announcement_expiry).getTime() < Date.now());
-                                        const isReadByRecipient = isMine && readReceiptsEnabled && (Number(activeConv.max_other_read_message_id || activeConv.other_last_read_message_id || 0) >= Number(msg.id));
+                                    (() => {
+                                        const visibleMessages = chatMessageSearch
+                                            ? messages.filter(m => (m.message_text || "").toLowerCase().includes(chatMessageSearch.toLowerCase()) || (m.file_name || "").toLowerCase().includes(chatMessageSearch.toLowerCase()))
+                                            : messages;
 
-                                        return (
-                                            <div
-                                                key={msg.id}
-                                                ref={(el) => { if (el) msgRefs.current[msg.id] = el; }}
-                                                className={`flex items-end gap-2.5 group/msg transition-all ${isMine ? "justify-end" : "justify-start"}`}
-                                            >
+                                        return visibleMessages.map((msg, idx) => {
+                                            const isMine = msg.sender_id === user.id;
+                                            const reactions = typeof msg.reactions === "string" ? JSON.parse(msg.reactions || "{}") : (msg.reactions || {});
+                                            const isExpiredAnnouncement = Boolean(msg.announcement_expiry && new Date(msg.announcement_expiry).getTime() < Date.now());
+                                            const isReadByRecipient = isMine && readReceiptsEnabled && (Number(activeConv.max_other_read_message_id || activeConv.other_last_read_message_id || 0) >= Number(msg.id));
+                                            const currentDateKey = getChatDateKey(msg.created_at);
+                                            const prevDateKey = idx > 0 ? getChatDateKey(visibleMessages[idx - 1].created_at) : "";
+                                            const showDateDivider = Boolean(currentDateKey) && (idx === 0 || currentDateKey !== prevDateKey);
+                                            const dateLabel = showDateDivider ? formatChatDateSeparator(msg.created_at) : "";
+
+                                            return (
+                                                <React.Fragment key={msg.id}>
+                                                    {showDateDivider && dateLabel && (
+                                                        <div className="flex items-center justify-center my-3" role="separator" aria-label={dateLabel}>
+                                                            <span className="px-3 py-1 rounded-full bg-white/95 border border-slate-200/90 text-[11px] font-bold text-slate-500 shadow-2xs">
+                                                                {dateLabel}
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                    <div
+                                                        ref={(el) => { if (el) msgRefs.current[msg.id] = el; }}
+                                                        className={`flex items-end gap-2.5 group/msg transition-all ${isMine ? "justify-end" : "justify-start"}`}
+                                                    >
                                                 {!isMine && (
                                                     <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-700 flex items-center justify-center font-bold text-xs shrink-0 shadow-xs mb-1">
                                                         {msg.sender_name ? msg.sender_name.charAt(0).toUpperCase() : "U"}
@@ -2633,8 +2694,10 @@ export default function ChatPage() {
                                                     )}
                                                 </div>
                                             </div>
+                                                </React.Fragment>
                                         );
-                                    })
+                                    });
+                                    })()
                                 )}
                             </div>
                         </div>
@@ -2650,6 +2713,11 @@ export default function ChatPage() {
                                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-center text-xs text-slate-500 font-semibold flex items-center justify-center gap-2">
                                     <i className="fa-solid fa-lock text-slate-400"></i>
                                     <span>Only administrators can send messages in this channel.</span>
+                                </div>
+                            ) : isBlockedByDepartmentPolicy ? (
+                                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200/80 text-center text-xs text-amber-800 font-semibold flex items-center justify-center gap-2">
+                                    <i className="fa-solid fa-shield-halved text-amber-600"></i>
+                                    <span>Department Policy: Direct messaging is restricted to colleagues in your assigned department.</span>
                                 </div>
                             ) : (
                                 <form onSubmit={handleSendMessage} className="space-y-2 min-w-0">

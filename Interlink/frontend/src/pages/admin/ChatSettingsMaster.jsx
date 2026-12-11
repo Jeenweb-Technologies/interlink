@@ -459,11 +459,12 @@ export default function ChatSettingsMaster() {
             label: "Communication Scope",
             render: (row) => {
                 const scope = row.chat_scope || "DEPARTMENT_ONLY";
+                const isRoleAdmin = ["admin", "super admin", "super_admin", "developer"].includes(String(row.role || "").toLowerCase());
                 if (scope === "COMPANY_WIDE") {
                     return (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                             <i className="fa-solid fa-globe text-[10px]"></i>
-                            Company-Wide
+                            {isRoleAdmin ? "Company-Wide (Admin)" : "Company-Wide"}
                         </span>
                     );
                 }
@@ -493,6 +494,9 @@ export default function ChatSettingsMaster() {
                     return <span className="text-xs text-emerald-600 font-medium">All Departments (Entire Company)</span>;
                 }
                 if (scope === "DEPARTMENT_ONLY") {
+                    if (!row.department_id) {
+                        return <span className="text-xs text-amber-600 font-medium">Blocked (No department assigned)</span>;
+                    }
                     return <span className="text-xs text-slate-400">Restricted to {row.department_name || "own department"}</span>;
                 }
                 const ids = Array.isArray(row.allowed_department_ids) ? row.allowed_department_ids : [];
@@ -1071,7 +1075,9 @@ export default function ChatSettingsMaster() {
                                         <div>
                                             <span className="text-xs font-bold text-slate-800 block">Department Only (Default)</span>
                                             <span className="text-[11px] text-slate-500">
-                                                Can only chat with members in their own assigned department ({editModalUser.department_name || "Unassigned"}).
+                                                {editModalUser.department_id
+                                                    ? `Can only chat with members in their own assigned department (${editModalUser.department_name}).`
+                                                    : "User has no assigned department — direct messaging with others is blocked under Department Only."}
                                             </span>
                                         </div>
                                     </label>
