@@ -311,8 +311,15 @@ function DomainKpiCards({ dashboard, kpis }) {
                 {kpis.tasks_completion_rate_pct !== null && (
                     <KpiCard label="Task Completion" value={`${kpis.tasks_completion_rate_pct}%`} sub={`${kpis.tasks_overdue ?? 0} overdue`} />
                 )}
-                {kpis.tickets_sla_compliance_pct !== null && (
-                    <KpiCard label="Ticket SLA Compliance" value={`${kpis.tickets_sla_compliance_pct}%`} />
+                {((kpis.tickets_total !== null && kpis.tickets_total !== undefined) || kpis.tickets_sla_compliance_pct !== null) && (
+                    <KpiCard
+                        label="Ticket SLA Compliance"
+                        value={
+                            kpis.tickets_sla_compliance_pct !== null && kpis.tickets_sla_compliance_pct !== undefined
+                                ? `${kpis.tickets_sla_compliance_pct}%`
+                                : "—"
+                        }
+                    />
                 )}
                 {kpis.documents_pending_reviews !== null && (
                     <KpiCard label="Pending Document Reviews" value={kpis.documents_pending_reviews} />
@@ -360,7 +367,15 @@ function DomainKpiCards({ dashboard, kpis }) {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                 <KpiCard label="Total Tickets" value={kpis.total_tickets ?? 0} sub={`${kpis.active_tickets ?? 0} active`} />
                 <KpiCard label="Resolved / Closed" value={kpis.resolved_tickets ?? 0} />
-                <KpiCard label="SLA Compliance" value={`${kpis.sla_compliance_pct ?? 100}%`} sub={`${kpis.sla_breached_count ?? 0} breached`} />
+                <KpiCard
+                    label="SLA Compliance"
+                    value={
+                        kpis.sla_compliance_pct !== null && kpis.sla_compliance_pct !== undefined
+                            ? `${kpis.sla_compliance_pct}%`
+                            : "—"
+                    }
+                    sub={`${kpis.sla_breached_count ?? 0} breached`}
+                />
                 <KpiCard label="Avg First Response" value={kpis.avg_first_response_mins !== null ? `${kpis.avg_first_response_mins} min` : "—"} />
                 <KpiCard label="Avg Resolution" value={kpis.avg_resolution_mins !== null ? `${kpis.avg_resolution_mins} min` : "—"} />
             </div>

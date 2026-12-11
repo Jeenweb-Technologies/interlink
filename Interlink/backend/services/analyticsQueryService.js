@@ -521,7 +521,7 @@ const queryTicketsDashboard = async (ctx, filters) => {
 
     const kpi = kpiRows[0] || {};
     const total = Number(kpi.total_tickets || 0);
-    const slaPct = total > 0 ? Number(((Number(kpi.sla_compliant_count || 0) / total) * 100).toFixed(1)) : 100;
+    const slaPct = total > 0 ? Number(((Number(kpi.sla_compliant_count || 0) / total) * 100).toFixed(1)) : null;
 
     return {
         summary_kpis: {
@@ -1355,6 +1355,7 @@ const queryWorkDashboard = async (ctx, filters) => {
             projects_active: domainSummaries.projects?.active_projects ?? null,
             tasks_completion_rate_pct: domainSummaries.tasks?.task_completion_rate_pct ?? null,
             tasks_overdue: domainSummaries.tasks?.overdue_tasks ?? null,
+            tickets_total: domainSummaries.tickets?.total_tickets ?? null,
             tickets_sla_compliance_pct: domainSummaries.tickets?.sla_compliance_pct ?? null,
             documents_pending_reviews: domainSummaries.documents?.pending_reviews_count ?? null,
             time_approved_hours: domainSummaries.time?.approved_hours ?? null,

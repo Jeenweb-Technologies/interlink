@@ -78,6 +78,15 @@ export default function TicketSettingsPage() {
 
     const handleSaveQueue = async (e) => {
         e.preventDefault();
+        if (
+            queueForm.is_active !== false &&
+            isAutoAssignStrategy(queueForm.assignment_strategy) &&
+            getAvailableAgentCount(queueForm.members) === 0
+        ) {
+            const strategyLabel = queueForm.assignment_strategy === "round_robin" ? "Round Robin" : "Least Loaded";
+            toast.error(`Please select at least one available agent for ${strategyLabel} queues, or switch to Manual Triage.`);
+            return;
+        }
         try {
             const res = await saveTicketQueue(queueForm, queueForm.id || null);
             toast.success("Queue saved");

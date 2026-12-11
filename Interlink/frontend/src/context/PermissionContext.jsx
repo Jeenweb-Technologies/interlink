@@ -20,6 +20,10 @@ const defaultPermissionContext = {
     enabledModules: ALL_MODULE_KEYS,
     isAdmin: false,
     loading: false,
+    deviceInfo: {
+        deviceId: null,
+        deviceStatus: undefined
+    },
     hasModule: (moduleKey) => {
         if (!moduleKey) return true;
         const user = readStoredUser();
@@ -53,6 +57,13 @@ export function PermissionProvider({ children }) {
     });
     const [isAdmin, setIsAdmin] = useState(false);
     const [loading, setLoading] = useState(true);
+    const [deviceInfo, setDeviceInfo] = useState(() => {
+        const u = readStoredUser();
+        return {
+            deviceId: u?.device_id ?? null,
+            deviceStatus: u?.device_status
+        };
+    });
     const loadedTokenRef = useRef(null);
     const inFlightRef = useRef(false);
 
@@ -65,6 +76,7 @@ export function PermissionProvider({ children }) {
             setPermissions({});
             setEnabledModules(ALL_MODULE_KEYS);
             setIsAdmin(false);
+            setDeviceInfo({ deviceId: null, deviceStatus: null });
             setLoading(false);
             return;
         }
@@ -75,6 +87,25 @@ export function PermissionProvider({ children }) {
             setPermissions({});
             setEnabledModules(ALL_MODULE_KEYS);
             setLoading(false);
+            // Still sync developer device info in background without blocking
+            getMyPermissions()
+                .then((res) => {
+                    if (res.data?.success) {
+                        const devId = res.data.device_id ?? null;
+                        const devStatus = res.data.device_status ?? null;
+                        setDeviceInfo({ deviceId: devId, deviceStatus: devStatus });
+                        try {
+                            const latest = readStoredUser();
+                            if (latest && (latest.device_id !== devId || latest.device_status !== devStatus)) {
+                                localStorage.setItem("user", JSON.stringify({ ...latest, device_id: devId, device_status: devStatus }));
+                                window.dispatchEvent(new Event("user-profile-synced"));
+                            }
+                        } catch {
+                            // Ignore localStorage write errors
+                        }
+                    }
+                })
+                .catch(() => {});
             return;
         }
 
@@ -96,11 +127,28 @@ export function PermissionProvider({ children }) {
                     ? response.data.enabledModules
                     : (Array.isArray(user.enabledModules) ? user.enabledModules : ALL_MODULE_KEYS);
                 setEnabledModules(freshModules);
-                // Keep localStorage user snapshot synced only when enabledModules actually changed
+                const freshDeviceId = response.data.device_id ?? null;
+                const freshDeviceStatus = response.data.device_status ?? null;
+                setDeviceInfo({ deviceId: freshDeviceId, deviceStatus: freshDeviceStatus });
+                // Keep localStorage user snapshot synced when modules or device info changed
                 try {
                     const latest = readStoredUser();
-                    if (latest && JSON.stringify(latest.enabledModules) !== JSON.stringify(freshModules)) {
-                        localStorage.setItem("user", JSON.stringify({ ...latest, enabledModules: freshModules }));
+                    if (
+                        latest &&
+                        (JSON.stringify(latest.enabledModules) !== JSON.stringify(freshModules) ||
+                            latest.device_id !== freshDeviceId ||
+                            latest.device_status !== freshDeviceStatus)
+                    ) {
+                        localStorage.setItem(
+                            "user",
+                            JSON.stringify({
+                                ...latest,
+                                enabledModules: freshModules,
+                                device_id: freshDeviceId,
+                                device_status: freshDeviceStatus
+                            })
+                        );
+                        window.dispatchEvent(new Event("user-profile-synced"));
                     }
                 } catch {
                     // Ignore localStorage write errors
@@ -173,6 +221,7 @@ export function PermissionProvider({ children }) {
                 enabledModules,
                 isAdmin,
                 loading,
+                deviceInfo,
                 hasModule,
                 hasPermission,
                 refreshPermissions: fetchPermissions

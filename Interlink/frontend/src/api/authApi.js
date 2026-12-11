@@ -141,8 +141,16 @@ export const fetchActivityLogs = async () => {
     return apiClient.get("/admin/activity-logs");
 };
 
+export const getMyProfile = async () => {
+    return apiClient.get("/auth/profile");
+};
+
 export const updateProfile = async (data) => {
     return apiClient.put("/auth/update-profile", data);
+};
+
+export const changePassword = async (data) => {
+    return apiClient.put("/auth/change-password", data);
 };
 
 export const getMyPermissions = async () => {

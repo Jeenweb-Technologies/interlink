@@ -4,7 +4,9 @@ const db = require("../config/db.js");
 
 const {
     findUserByUsername,
-    updateUserProfile
+    updateUserProfile,
+    updateUserPassword,
+    getUserById
 } = require("../models/userModel.js");
 
 const { findCompaniesByOrgId, getUserCompanies } = require("../models/companyModel.js");
@@ -14,9 +16,59 @@ const { createAuditLog } = require("../models/auditLogModel.js");
 const {
     getApprovedDevice,
     getPendingDevice,
-    createPendingDevice
+    createPendingDevice,
+    getUserDeviceSummary,
+    getDeviceHistoryForUser
 } = require("../models/deviceModel.js");
 const { getEnabledModulesForOrg } = require("../services/moduleService.js");
+
+const sendLoginSuccess = async (res, {
+    user,
+    userOrgId,
+    userCompId,
+    userCompanies,
+    enabledModules,
+    isDeviceVerificationRequired,
+    message = "Login successful"
+}) => {
+    const token = jwt.sign(
+        {
+            id: user.id,
+            role: user.role,
+            name: user.name,
+            username: user.username,
+            mob_no: user.mob_no,
+            organization_id: userOrgId,
+            company_id: userCompId
+        },
+        process.env.JWT_SECRET,
+        { expiresIn: "1d" }
+    );
+
+    const deviceSummary = await getUserDeviceSummary(user.id);
+
+    return res.status(200).json({
+        success: true,
+        message,
+        token,
+        user: {
+            id: user.id,
+            name: user.name,
+            username: user.username,
+            email: user.email,
+            role: user.role,
+            mob_no: user.mob_no,
+            organization_id: userOrgId,
+            company_id: userCompId,
+            companies: userCompanies,
+            enabledModules,
+            modules: user.modules || [],
+            device_verification_required: isDeviceVerificationRequired,
+            device_id: deviceSummary.device_id,
+            device_status: deviceSummary.device_status
+        }
+    });
+};
 
 // ================= LOGIN =================
 
@@ -124,57 +176,27 @@ const login = async (req, res) => {
         );
 
         if (user.role === "admin" && !isDeviceVerificationRequired) {
-            const token = jwt.sign(
-                { id: user.id, role: user.role, name: user.name, username: user.username, mob_no: user.mob_no, organization_id: userOrgId, company_id: userCompId },
-                process.env.JWT_SECRET,
-                { expiresIn: "1d" }
-            );
-
-            return res.status(200).json({
-                success: true,
-                message: "Admin login successful",
-                token,
-                user: {
-                    id: user.id,
-                    name: user.name,
-                    username: user.username,
-                    email: user.email,
-                    role: user.role,
-                    mob_no: user.mob_no,
-                    organization_id: userOrgId,
-                    company_id: userCompId,
-                    companies: userCompanies,
-                    enabledModules,
-                    modules: user.modules || []
-                }
+            return await sendLoginSuccess(res, {
+                user,
+                userOrgId,
+                userCompId,
+                userCompanies,
+                enabledModules,
+                isDeviceVerificationRequired,
+                message: "Admin login successful"
             });
         }
 
         // ================= DEVICE MATCHING =================
         if (!isDeviceVerificationRequired) {
-            const token = jwt.sign(
-                { id: user.id, role: user.role, name: user.name, username: user.username, mob_no: user.mob_no, organization_id: userOrgId, company_id: userCompId },
-                process.env.JWT_SECRET,
-                { expiresIn: "1d" }
-            );
-
-            return res.status(200).json({
-                success: true,
-                message: "Login successful",
-                token,
-                user: {
-                    id: user.id,
-                    name: user.name,
-                    username: user.username,
-                    email: user.email,
-                    role: user.role,
-                    mob_no: user.mob_no,
-                    organization_id: userOrgId,
-                    company_id: userCompId,
-                    companies: userCompanies,
-                    enabledModules,
-                    modules: user.modules || []
-                }
+            return await sendLoginSuccess(res, {
+                user,
+                userOrgId,
+                userCompId,
+                userCompanies,
+                enabledModules,
+                isDeviceVerificationRequired,
+                message: "Login successful"
             });
         }
 
@@ -192,30 +214,14 @@ const login = async (req, res) => {
         }
 
         if (approvedDevice) {
-            // Device matches, login successful
-            const token = jwt.sign(
-                { id: user.id, role: user.role, name: user.name, username: user.username, mob_no: user.mob_no, organization_id: userOrgId, company_id: userCompId },
-                process.env.JWT_SECRET,
-                { expiresIn: "1d" }
-            );
-
-            return res.status(200).json({
-                success: true,
-                message: "Login successful",
-                token,
-                user: {
-                    id: user.id,
-                    name: user.name,
-                    username: user.username,
-                    email: user.email,
-                    role: user.role,
-                    mob_no: user.mob_no,
-                    organization_id: userOrgId,
-                    company_id: userCompId,
-                    companies: userCompanies,
-                    enabledModules,
-                    modules: user.modules || []
-                }
+            return await sendLoginSuccess(res, {
+                user,
+                userOrgId,
+                userCompId,
+                userCompanies,
+                enabledModules,
+                isDeviceVerificationRequired,
+                message: "Login successful"
             });
         }
 
@@ -340,21 +346,204 @@ const logout = async (req, res) => {
     }
 };
 
+// ================= GET PROFILE =================
+
+const buildUserPermissionsSummary = async (userId, userRoleRaw, orgId) => {
+    const userRole = String(userRoleRaw || "").toLowerCase();
+    const isDev = userRole === "super_admin" || userRole === "super admin" || userRole === "developer";
+    const enabledModules = isDev ? [] : await getEnabledModulesForOrg(orgId);
+
+    const [userRows] = await db.execute(
+        `SELECT u.user_type_id, ut.type_name AS user_type_name
+         FROM users u
+         LEFT JOIN user_types ut ON u.user_type_id = ut.id
+         WHERE u.id = ?`,
+        [userId]
+    );
+    const userTypeId = userRows[0]?.user_type_id || null;
+    const userTypeName = userRows[0]?.user_type_name || null;
+
+    if (isDev || userRole === "admin") {
+        return {
+            isAdmin: true,
+            isDeveloper: isDev,
+            userTypeName,
+            permissions: {},
+            enabledModules
+        };
+    }
+
+    if (!userTypeId) {
+        return {
+            isAdmin: false,
+            isDeveloper: false,
+            userTypeName: null,
+            permissions: {},
+            enabledModules
+        };
+    }
+
+    const [rows] = await db.execute(
+        `SELECT master_name, can_read, can_write, can_update, can_delete
+         FROM user_type_permissions
+         WHERE user_type_id = ?`,
+        [userTypeId]
+    );
+
+    const permissions = {};
+    for (const row of rows) {
+        permissions[row.master_name] = {
+            read: !!row.can_read,
+            write: !!row.can_write,
+            update: !!row.can_update,
+            delete: !!row.can_delete
+        };
+    }
+
+    return {
+        isAdmin: false,
+        isDeveloper: false,
+        userTypeName,
+        permissions,
+        enabledModules
+    };
+};
+
+const getProfileController = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const [rows] = await db.execute(
+            `SELECT
+                u.id, u.name, u.username, u.email, u.mob_no, u.role,
+                u.designation, u.employee_code, u.date_of_join,
+                u.device_verification_required, u.active,
+                u.organization_id, u.company_id, u.department_id, u.user_type_id,
+                ut.type_name AS user_type_name,
+                dept.department_name,
+                mgr.name AS manager_name,
+                org.name AS organization_name,
+                comp.name AS company_name
+             FROM users u
+             LEFT JOIN user_types ut ON u.user_type_id = ut.id
+             LEFT JOIN departments dept ON u.department_id = dept.id
+             LEFT JOIN users mgr ON u.manager_id = mgr.id
+             LEFT JOIN organizations org ON u.organization_id = org.id
+             LEFT JOIN companies comp ON u.company_id = comp.id
+             WHERE u.id = ?`,
+            [userId]
+        );
+
+        if (!rows.length) {
+            return res.status(404).json({ success: false, message: "User not found" });
+        }
+
+        const profileRow = rows[0];
+        let departmentNames = profileRow.department_name ? [profileRow.department_name] : [];
+        try {
+            const [deptRows] = await db.execute(
+                `SELECT d.department_name
+                 FROM user_departments ud
+                 JOIN departments d ON ud.department_id = d.id
+                 WHERE ud.user_id = ?
+                 ORDER BY d.department_name ASC`,
+                [userId]
+            );
+            if (deptRows.length > 0) {
+                departmentNames = deptRows.map((d) => d.department_name);
+            }
+        } catch {
+            // Optional junction table
+        }
+
+        const orgId = profileRow.organization_id || req.user.organization_id || 1;
+        const [permSummary, deviceSummary, deviceHistory] = await Promise.all([
+            buildUserPermissionsSummary(userId, profileRow.role, orgId),
+            getUserDeviceSummary(userId),
+            getDeviceHistoryForUser(userId)
+        ]);
+
+        const isDeviceVerificationRequired = !(
+            profileRow.device_verification_required === 0 ||
+            profileRow.device_verification_required === false ||
+            profileRow.device_verification_required === "0" ||
+            profileRow.device_verification_required === "false"
+        );
+
+        return res.status(200).json({
+            success: true,
+            profile: {
+                id: profileRow.id,
+                name: profileRow.name,
+                username: profileRow.username,
+                email: profileRow.email,
+                mob_no: profileRow.mob_no || "",
+                role: profileRow.role,
+                designation: profileRow.designation || "",
+                employee_code: profileRow.employee_code || "",
+                date_of_join: profileRow.date_of_join || null,
+                active: !!profileRow.active,
+                user_type_id: profileRow.user_type_id,
+                user_type_name: profileRow.user_type_name || null,
+                department_name: departmentNames.join(", ") || null,
+                manager_name: profileRow.manager_name || null,
+                organization_name: profileRow.organization_name || null,
+                company_name: profileRow.company_name || null,
+                device_verification_required: isDeviceVerificationRequired
+            },
+            permissions: permSummary,
+            device: {
+                device_id: deviceSummary.device_id,
+                device_status: deviceSummary.device_status,
+                device_verification_required: isDeviceVerificationRequired,
+                active_device: deviceSummary.active_device,
+                pending_device: deviceSummary.pending_device,
+                history: deviceHistory
+            }
+        });
+    } catch (error) {
+        console.error("Get Profile Error:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Internal Server Error"
+        });
+    }
+};
+
 // ================= UPDATE PROFILE =================
 
 const updateProfileController = async (req, res) => {
     try {
-        const {name, email, mob_no} = req.body;
+        const name = String(req.body?.name || "").trim();
+        const email = String(req.body?.email || "").trim();
+        const mob_no = String(req.body?.mob_no || "").trim();
         const userId = req.user.id;
 
-        if (!name || !email || !mob_no) {
+        if (!name || !email) {
             return res.status(400).json({
                 success: false,
-                message: "Name, email, and mobile number are required"
+                message: "Full name and email address are required"
             });
         }
 
-        await updateUserProfile(userId, name, email, mob_no);
+        if (!/^\d{10}$/.test(mob_no)) {
+            return res.status(400).json({
+                success: false,
+                message: "Mobile number must be exactly 10 digits"
+            });
+        }
+
+        const [existingEmailRows] = await db.execute(
+            "SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1",
+            [email, userId]
+        );
+        if (existingEmailRows.length > 0) {
+            return res.status(409).json({
+                success: false,
+                message: "Email address is already in use by another account"
+            });
+        }
+
+        await updateUserProfile(userId, name, email, mob_no || null);
 
         return res.status(200).json({
             success: true,
@@ -367,9 +556,92 @@ const updateProfileController = async (req, res) => {
                 role: req.user.role
             }
         });
-        
     } catch (error) {
         console.error("Update Profile Error:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Internal Server Error"
+        });
+    }
+};
+
+// ================= CHANGE PASSWORD =================
+
+const changePasswordController = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const { currentPassword, newPassword, confirmPassword } = req.body || {};
+
+        if (!currentPassword || !newPassword) {
+            return res.status(400).json({
+                success: false,
+                message: "Current password and new password are required"
+            });
+        }
+
+        if (String(newPassword).length < 6) {
+            return res.status(400).json({
+                success: false,
+                message: "New password must be at least 6 characters long"
+            });
+        }
+
+        if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+            return res.status(400).json({
+                success: false,
+                message: "New password and confirmation do not match"
+            });
+        }
+
+        if (currentPassword === newPassword) {
+            return res.status(400).json({
+                success: false,
+                message: "New password must be different from your current password"
+            });
+        }
+
+        const user = await getUserById(userId);
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found"
+            });
+        }
+
+        const isCurrentValid = await bcrypt.compare(currentPassword, user.password);
+        if (!isCurrentValid) {
+            return res.status(400).json({
+                success: false,
+                message: "Current password is incorrect"
+            });
+        }
+
+        const hashedPassword = await bcrypt.hash(newPassword, 10);
+        await updateUserPassword(userId, hashedPassword);
+
+        try {
+            const clientDeviceId = req.headers["x-device-id"] || req.headers["device-id"] || "Unknown";
+            await createAuditLog(
+                userId,
+                user.name || user.username || "Unknown",
+                clientDeviceId,
+                "Profile",
+                "password_changed",
+                null,
+                { user_id: userId, username: user.username },
+                null,
+                req.user?.company_id || user.company_id || null
+            );
+        } catch (auditErr) {
+            console.warn("Password change audit log error:", auditErr.message);
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Password updated successfully"
+        });
+    } catch (error) {
+        console.error("Change Password Error:", error);
         return res.status(500).json({
             success: false,
             message: "Internal Server Error"
@@ -381,65 +653,17 @@ const updateProfileController = async (req, res) => {
 const getMyPermissions = async (req, res) => {
     try {
         const userId = req.user.id;
-        const userRole = String(req.user.role || "").toLowerCase();
-        const isDev = userRole === "super_admin" || userRole === "super admin" || userRole === "developer";
         const orgId = req.user.organization_id || 1;
-        const enabledModules = isDev ? [] : await getEnabledModulesForOrg(orgId);
-
-        // Developer or Tenant Admin: return isAdmin + tenant enabledModules
-        if (isDev || userRole === "admin") {
-            return res.status(200).json({
-                success: true,
-                isAdmin: true,
-                isDeveloper: isDev,
-                permissions: {},
-                enabledModules
-            });
-        }
-
-        // Get the user's user_type_id
-        const [userRows] = await db.execute(
-            'SELECT user_type_id FROM users WHERE id = ?',
-            [userId]
-        );
-
-        if (!userRows.length || !userRows[0].user_type_id) {
-            return res.status(200).json({
-                success: true,
-                isAdmin: false,
-                isDeveloper: false,
-                permissions: {},
-                enabledModules
-            });
-        }
-
-        const userTypeId = userRows[0].user_type_id;
-
-        // Fetch all permission rows for this user type
-        const [rows] = await db.execute(
-            `SELECT master_name, can_read, can_write, can_update, can_delete
-             FROM user_type_permissions
-             WHERE user_type_id = ?`,
-            [userTypeId]
-        );
-
-        // Build a keyed map: { location_type: { read, write, update, delete }, ... }
-        const permissions = {};
-        for (const row of rows) {
-            permissions[row.master_name] = {
-                read:   !!row.can_read,
-                write:  !!row.can_write,
-                update: !!row.can_update,
-                delete: !!row.can_delete,
-            };
-        }
+        const [permSummary, deviceSummary] = await Promise.all([
+            buildUserPermissionsSummary(userId, req.user.role, orgId),
+            getUserDeviceSummary(userId)
+        ]);
 
         return res.status(200).json({
             success: true,
-            isAdmin: false,
-            isDeveloper: false,
-            permissions,
-            enabledModules
+            ...permSummary,
+            device_id: deviceSummary.device_id,
+            device_status: deviceSummary.device_status
         });
 
     } catch (error) {
@@ -485,7 +709,9 @@ module.exports = {
     login,
     logout,
     registerOrganization,
+    getProfileController,
     updateProfileController,
+    changePasswordController,
     requestDeviceRegistration,
     getMyPermissions,
     getActiveUsersController

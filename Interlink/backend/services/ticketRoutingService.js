@@ -1,5 +1,5 @@
 const db = require("../config/db.js");
-const { safeJsonParse } = require("../models/ticketModel.js");
+const { safeJsonParse, getDefaultQueueAgents } = require("../models/ticketModel.js");
 
 /**
  * Evaluate assignment rules and queue distribution strategies for a new or re-routed ticket
@@ -172,7 +172,9 @@ const pickAssigneeFromQueue = async (queue) => {
             );
             return members[0].user_id;
         }
-        return queue.default_assignee_id || null;
+        if (queue.default_assignee_id) return queue.default_assignee_id;
+        const fallbackAgents = await getDefaultQueueAgents(queue.tenant_id || 1, queue.company_id || 1);
+        return fallbackAgents[0]?.id || null;
     }
 
     if (queue.assignment_strategy === "least_loaded") {
@@ -196,7 +198,9 @@ const pickAssigneeFromQueue = async (queue) => {
             );
             return members[0].user_id;
         }
-        return queue.default_assignee_id || null;
+        if (queue.default_assignee_id) return queue.default_assignee_id;
+        const fallbackAgents = await getDefaultQueueAgents(queue.tenant_id || 1, queue.company_id || 1);
+        return fallbackAgents[0]?.id || null;
     }
 
     return queue.default_assignee_id || null;
