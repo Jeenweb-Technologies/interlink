@@ -644,10 +644,20 @@ export default function TaskDetailDrawer({
                                             <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Due Date</label>
                                             <input
                                                 type="date"
+                                                min={editForm.start_date || undefined}
                                                 value={editForm.due_date}
                                                 onChange={(e) => setEditForm((p) => ({ ...p, due_date: e.target.value }))}
-                                                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                                                className={`w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white ${
+                                                    editForm.start_date && editForm.due_date && editForm.due_date < editForm.start_date
+                                                        ? "border-rose-500 bg-rose-50/40 text-rose-700"
+                                                        : "border-slate-200"
+                                                }`}
                                             />
+                                            {editForm.start_date && editForm.due_date && editForm.due_date < editForm.start_date && (
+                                                <p className="text-[10px] font-bold text-rose-600 mt-1">
+                                                    Due date cannot be earlier than start date.
+                                                </p>
+                                            )}
                                         </div>
                                         <div>
                                             <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Est. Hours</label>

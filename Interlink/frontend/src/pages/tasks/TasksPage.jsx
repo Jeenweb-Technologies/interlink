@@ -368,7 +368,7 @@ export default function TasksPage() {
 
                     {/* Right Action Controls + Filters Dropdown */}
                     <div className="shrink-0 flex items-center gap-2 ml-auto">
-                        {canCreateTask && activeView !== "list" && (
+                        {canCreateTask && (
                             <button
                                 type="button"
                                 onClick={() => setCreateDrawerOpen(true)}
