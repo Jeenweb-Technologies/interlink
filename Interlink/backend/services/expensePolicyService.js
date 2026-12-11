@@ -222,6 +222,20 @@ const resolveUserAllowanceProfile = async (userId, organizationId = 1, companyId
     };
 };
 
+const isValidYmd = (ymd) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return false;
+    const [y, m, d] = ymd.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+};
+
+const toLocalYmd = (date = new Date()) => {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+};
+
 /**
  * Validate and normalize multi-line expense items against categories, FX rates, and allowance policies
  */
@@ -234,6 +248,7 @@ const validateAndNormalizeClaimItems = async ({
 }) => {
     const profile = await resolveUserAllowanceProfile(userId, organizationId, companyId, excludeClaimId);
     const baseCurrency = profile.base_currency;
+    const todayYmd = toLocalYmd(new Date());
 
     const [catRows] = await db.execute(
         `SELECT * FROM expense_categories WHERE organization_id = ? AND company_id = ? AND is_active = 1`,
@@ -269,8 +284,11 @@ const validateAndNormalizeClaimItems = async ({
         }
 
         const expenseDate = raw.expense_date ? String(raw.expense_date).slice(0, 10) : null;
-        if (!expenseDate || !/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) {
+        if (!expenseDate || !isValidYmd(expenseDate)) {
             throw new Error(`Line #${lineNum}: Valid expense date (YYYY-MM-DD) is required.`);
+        }
+        if (expenseDate > todayYmd) {
+            throw new Error(`Line #${lineNum}: Expense date cannot be in the future.`);
         }
 
         let currency = String(raw.currency || baseCurrency).toUpperCase().slice(0, 10);

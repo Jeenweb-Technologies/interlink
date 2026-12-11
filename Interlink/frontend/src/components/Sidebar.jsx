@@ -2404,7 +2404,7 @@ export function DashboardLayout() {
     }, [isChatRoute, location.pathname]);
 
     return (
-        <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-50 font-sans text-slate-800">
+        <div className="flex flex-col h-screen w-full overflow-hidden bg-slate-50 font-sans text-slate-800">
             {/* 1. Header sits across the very top (full width) */}
             <TopBar
                 onMenuClick={() => setSidebarOpen(prev => !prev)}
@@ -2429,9 +2429,9 @@ export function DashboardLayout() {
                 {/* Content View */}
                 <div
                     ref={contentScrollRef}
-                    className={`flex-1 flex flex-col min-w-0 h-full ${isChatRoute ? "overflow-hidden" : "overflow-y-auto"}`}
+                    className={`flex-1 flex flex-col min-w-0 h-full ${isChatRoute ? "overflow-hidden" : "overflow-y-auto overflow-x-hidden"}`}
                 >
-                    <main className={`flex-1 w-full ${isChatRoute ? "min-h-0 flex flex-col overflow-hidden" : ""}`}>
+                    <main className={`flex-1 w-full min-w-0 ${isChatRoute ? "min-h-0 flex flex-col overflow-hidden" : ""}`}>
                         <Outlet />
                     </main>
                     {!isChatRoute && <Footer />}

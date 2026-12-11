@@ -12,7 +12,13 @@ import {
 import { ExpenseSubNav, formatMoney } from "../../components/expenses/ExpenseBadges";
 import ReceiptViewerModal from "../../components/expenses/ReceiptViewerModal";
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => {
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+};
 
 const makeEmptyLine = (defaultCurrency = "INR", defaultCategoryId = "") => ({
     tempId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -238,6 +244,7 @@ export default function ExpenseClaimFormPage() {
         const categories = meta.categories || [];
         const policies = meta.allowanceProfile?.policies || [];
         const baseCurrency = meta.baseCurrency || "INR";
+        const today = todayStr();
         const runningPolicyAdditions = new Map();
 
         return lines.map((line, index) => {
@@ -246,6 +253,11 @@ export default function ExpenseClaimFormPage() {
             const rawDist = line.distance_units === "" || line.distance_units === null || line.distance_units === undefined ? null : Number(line.distance_units);
             const rawDays = line.per_diem_days === "" || line.per_diem_days === null || line.per_diem_days === undefined ? null : Number(line.per_diem_days);
             const fxRate = Number(line.fx_rate);
+
+            let dateError = "";
+            if (line.expense_date && line.expense_date > today) {
+                dateError = "Expense date cannot be in the future.";
+            }
 
             let amountError = "";
             if (line.line_type === "MILEAGE") {
@@ -332,9 +344,11 @@ export default function ExpenseClaimFormPage() {
             return {
                 tempId: line.tempId,
                 lineNum,
+                dateError,
                 amountError,
                 fxError,
                 hasInvalidNumber: Boolean(amountError || fxError),
+                hasValidationError: Boolean(dateError || amountError || fxError),
                 baseAmount,
                 warnings,
                 isOverLimit
@@ -353,6 +367,11 @@ export default function ExpenseClaimFormPage() {
     const totalBaseAmount = useMemo(() => {
         return lineEvaluations.reduce((sum, ev) => sum + ev.baseAmount, 0);
     }, [lineEvaluations]);
+
+    const hasInvalidLineErrors = useMemo(
+        () => lineEvaluations.some((ev) => ev.hasValidationError),
+        [lineEvaluations]
+    );
 
     const hasInvalidLineNumbers = useMemo(
         () => lineEvaluations.some((ev) => ev.hasInvalidNumber),
@@ -422,6 +441,7 @@ export default function ExpenseClaimFormPage() {
             return;
         }
 
+        const today = todayStr();
         for (let i = 0; i < lines.length; i++) {
             const l = lines[i];
             const num = i + 1;
@@ -431,6 +451,10 @@ export default function ExpenseClaimFormPage() {
             }
             if (!l.expense_date) {
                 toast.error(`Line #${num}: Expense date is required.`);
+                return;
+            }
+            if (l.expense_date > today) {
+                toast.error(`Line #${num}: Expense date cannot be in the future.`);
                 return;
             }
             if (l.line_type === "MILEAGE") {
@@ -472,9 +496,10 @@ export default function ExpenseClaimFormPage() {
     }
 
     const activeCategories = (meta.categories || []).filter((c) => c.is_active);
+    const maxExpenseDate = todayStr();
 
     return (
-        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
+        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 min-w-0 overflow-x-hidden">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
                     <h1 className="text-2xl font-black text-slate-900">
@@ -508,9 +533,9 @@ export default function ExpenseClaimFormPage() {
             )}
 
             {/* Header Info Card */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs mb-6 space-y-4">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-2xs mb-6 space-y-4 min-w-0">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="md:col-span-2">
+                    <div className="md:col-span-2 min-w-0">
                         <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                             Claim Title <span className="text-rose-500">*</span>
                         </label>
@@ -519,17 +544,17 @@ export default function ExpenseClaimFormPage() {
                             value={title}
                             onChange={(e) => setTitle(e.target.value)}
                             placeholder="e.g. Client Onsite Visit - Mumbai / Q4 Software Tools"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                         />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                         <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                             Department / Cost Center
                         </label>
                         <select
                             value={departmentId}
                             onChange={(e) => setDepartmentId(e.target.value)}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            className="w-full min-w-0 max-w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                         >
                             <option value="">Select Department</option>
                             {(meta.departments || []).map((d) => (
@@ -573,7 +598,7 @@ export default function ExpenseClaimFormPage() {
             {/* Line Items Section */}
             <div className="space-y-4 mb-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
+                    <div className="min-w-0 flex-1">
                         <h2 className="text-base font-extrabold text-slate-900">
                             Expense Line Items ({lines.length})
                         </h2>
@@ -586,7 +611,7 @@ export default function ExpenseClaimFormPage() {
                                 {meta.allowanceProfile.policies.map((pol) => (
                                     <span
                                         key={pol.id}
-                                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold"
+                                        className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold max-w-full"
                                     >
                                         <span>{pol.name}:</span>
                                         <span>
@@ -622,9 +647,11 @@ export default function ExpenseClaimFormPage() {
                         (t) => line.project_id && Number(t.project_id) === Number(line.project_id)
                     );
                     const lineEval = evaluationByTempId.get(line.tempId) || {
+                        dateError: "",
                         amountError: "",
                         fxError: "",
                         hasInvalidNumber: false,
+                        hasValidationError: false,
                         baseAmount: 0,
                         warnings: [],
                         isOverLimit: false
@@ -634,8 +661,8 @@ export default function ExpenseClaimFormPage() {
                     return (
                         <div
                             key={line.tempId}
-                            className={`bg-white border rounded-2xl p-5 shadow-2xs space-y-4 ${
-                                lineEval.hasInvalidNumber
+                            className={`bg-white border rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4 min-w-0 ${
+                                lineEval.hasValidationError
                                     ? "border-rose-300 ring-1 ring-rose-200"
                                     : lineEval.isOverLimit
                                     ? "border-amber-300 ring-1 ring-amber-200"
@@ -643,14 +670,14 @@ export default function ExpenseClaimFormPage() {
                             }`}
                         >
                             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                                <div className="flex items-center gap-2">
-                                    <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-mono text-xs font-extrabold">
+                                <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+                                    <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-mono text-xs font-extrabold shrink-0">
                                         Line #{index + 1}
                                     </span>
                                     <select
                                         value={line.line_type}
                                         onChange={(e) => updateLine(line.tempId, { line_type: e.target.value })}
-                                        className="px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                        className="px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-bold bg-white min-w-0 max-w-full"
                                     >
                                         <option value="STANDARD">Standard Expense</option>
                                         <option value="MILEAGE" disabled={!allowMileage}>
@@ -668,7 +695,12 @@ export default function ExpenseClaimFormPage() {
                                     )}
                                 </div>
 
-                                <div className="flex items-center gap-3">
+                                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                                    {lineEval.dateError && (
+                                        <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">
+                                            Future Date Blocked
+                                        </span>
+                                    )}
                                     {lineEval.hasInvalidNumber ? (
                                         <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">
                                             Invalid Amount
@@ -691,22 +723,33 @@ export default function ExpenseClaimFormPage() {
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                                <div>
+                                <div className="min-w-0">
                                     <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Expense Date *</label>
                                     <input
                                         type="date"
+                                        max={maxExpenseDate}
                                         value={line.expense_date}
                                         onChange={(e) => updateLine(line.tempId, { expense_date: e.target.value })}
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                                        className={`w-full min-w-0 px-3 py-2 rounded-xl border text-xs ${
+                                            lineEval.dateError
+                                                ? "border-rose-500 bg-rose-50/40 text-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                                                : "border-slate-300"
+                                        }`}
                                     />
+                                    {lineEval.dateError && (
+                                        <p className="text-[11px] font-bold text-rose-600 mt-1">
+                                            <i className="fa-solid fa-circle-exclamation mr-1"></i>
+                                            {lineEval.dateError}
+                                        </p>
+                                    )}
                                 </div>
 
-                                <div>
+                                <div className="min-w-0">
                                     <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Category *</label>
                                     <select
                                         value={line.category_id}
                                         onChange={(e) => updateLine(line.tempId, { category_id: e.target.value })}
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                                        className="w-full min-w-0 max-w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
                                     >
                                         <option value="">Select Category</option>
                                         {activeCategories.map((cat) => (
@@ -717,12 +760,12 @@ export default function ExpenseClaimFormPage() {
                                     </select>
                                 </div>
 
-                                <div>
+                                <div className="min-w-0">
                                     <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Project (Optional)</label>
                                     <select
                                         value={line.project_id}
                                         onChange={(e) => updateLine(line.tempId, { project_id: e.target.value })}
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                                        className="w-full min-w-0 max-w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
                                     >
                                         <option value="">No Project</option>
                                         {(meta.projects || []).map((p) => (
@@ -733,13 +776,13 @@ export default function ExpenseClaimFormPage() {
                                     </select>
                                 </div>
 
-                                <div>
+                                <div className="min-w-0">
                                     <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Task (Optional)</label>
                                     <select
                                         value={line.task_id}
                                         disabled={!line.project_id}
                                         onChange={(e) => updateLine(line.tempId, { task_id: e.target.value })}
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white disabled:bg-slate-100"
+                                        className="w-full min-w-0 max-w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white disabled:bg-slate-100"
                                     >
                                         <option value="">{line.project_id ? "Select Task" : "Select project first"}</option>
                                         {projectTasks.map((t) => (
@@ -752,8 +795,8 @@ export default function ExpenseClaimFormPage() {
                             </div>
 
                             {line.line_type === "MILEAGE" ? (
-                                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5 p-3.5 rounded-xl bg-blue-50/50 border border-blue-200/80">
-                                    <div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 p-3.5 rounded-xl bg-blue-50/50 border border-blue-200/80">
+                                    <div className="min-w-0">
                                         <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
                                             Distance ({mileageUnit}) *
                                         </label>
@@ -764,7 +807,7 @@ export default function ExpenseClaimFormPage() {
                                             value={line.distance_units}
                                             onChange={(e) => updateLine(line.tempId, { distance_units: e.target.value })}
                                             placeholder="e.g. 42.5"
-                                            className={`w-full px-3 py-2 rounded-xl border bg-white text-xs ${
+                                            className={`w-full min-w-0 px-3 py-2 rounded-xl border bg-white text-xs ${
                                                 lineEval.amountError ? "border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500" : "border-slate-300"
                                             }`}
                                         />
@@ -772,27 +815,27 @@ export default function ExpenseClaimFormPage() {
                                             <p className="text-[11px] font-bold text-rose-600 mt-1">{lineEval.amountError}</p>
                                         )}
                                     </div>
-                                    <div>
+                                    <div className="min-w-0">
                                         <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">Origin</label>
                                         <input
                                             type="text"
                                             value={line.origin_location}
                                             onChange={(e) => updateLine(line.tempId, { origin_location: e.target.value })}
                                             placeholder="Office HQ"
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs"
+                                            className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs"
                                         />
                                     </div>
-                                    <div>
+                                    <div className="min-w-0">
                                         <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">Destination</label>
                                         <input
                                             type="text"
                                             value={line.destination_location}
                                             onChange={(e) => updateLine(line.tempId, { destination_location: e.target.value })}
                                             placeholder="Client Site"
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs"
+                                            className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs"
                                         />
                                     </div>
-                                    <div>
+                                    <div className="min-w-0">
                                         <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
                                             Computed ({meta.baseCurrency})
                                         </label>
@@ -800,13 +843,13 @@ export default function ExpenseClaimFormPage() {
                                             type="text"
                                             readOnly
                                             value={line.amount || "0.00"}
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-xs font-extrabold"
+                                            className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-xs font-extrabold"
                                         />
                                     </div>
                                 </div>
                             ) : line.line_type === "PER_DIEM" ? (
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200/80">
-                                    <div>
+                                    <div className="min-w-0">
                                         <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">Number of Days *</label>
                                         <input
                                             type="number"
@@ -815,7 +858,7 @@ export default function ExpenseClaimFormPage() {
                                             value={line.per_diem_days}
                                             onChange={(e) => updateLine(line.tempId, { per_diem_days: e.target.value })}
                                             placeholder="e.g. 3"
-                                            className={`w-full px-3 py-2 rounded-xl border bg-white text-xs ${
+                                            className={`w-full min-w-0 px-3 py-2 rounded-xl border bg-white text-xs ${
                                                 lineEval.amountError ? "border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500" : "border-slate-300"
                                             }`}
                                         />
@@ -823,50 +866,50 @@ export default function ExpenseClaimFormPage() {
                                             <p className="text-[11px] font-bold text-rose-600 mt-1">{lineEval.amountError}</p>
                                         )}
                                     </div>
-                                    <div>
+                                    <div className="min-w-0">
                                         <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">Approved Daily Rate</label>
                                         <input
                                             type="text"
                                             readOnly
                                             value={`${meta.baseCurrency} ${perDiemRate.toFixed(2)} / day`}
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-xs font-semibold"
+                                            className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-xs font-semibold"
                                         />
                                     </div>
-                                    <div>
+                                    <div className="min-w-0">
                                         <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">Computed Total</label>
                                         <input
                                             type="text"
                                             readOnly
                                             value={`${meta.baseCurrency} ${line.amount || "0.00"}`}
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-xs font-extrabold"
+                                            className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-xs font-extrabold"
                                         />
                                     </div>
                                 </div>
                             ) : (
-                                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
-                                    <div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                                    <div className="min-w-0">
                                         <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Merchant / Vendor</label>
                                         <input
                                             type="text"
                                             value={line.merchant_name}
                                             onChange={(e) => updateLine(line.tempId, { merchant_name: e.target.value })}
                                             placeholder="e.g. Uber, Hilton, AWS"
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                                            className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-xs"
                                         />
                                     </div>
-                                    <div>
+                                    <div className="min-w-0">
                                         <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Currency</label>
                                         <select
                                             value={line.currency}
                                             onChange={(e) => updateLine(line.tempId, { currency: e.target.value })}
-                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                                            className="w-full min-w-0 max-w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
                                         >
                                             {(meta.currencies || []).map((cur) => (
                                                 <option key={cur} value={cur}>{cur}</option>
                                             ))}
                                         </select>
                                     </div>
-                                    <div>
+                                    <div className="min-w-0">
                                         <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Amount *</label>
                                         <input
                                             type="number"
@@ -875,7 +918,7 @@ export default function ExpenseClaimFormPage() {
                                             value={line.amount}
                                             onChange={(e) => updateLine(line.tempId, { amount: e.target.value })}
                                             placeholder="0.00"
-                                            className={`w-full px-3 py-2 rounded-xl border text-xs font-bold ${
+                                            className={`w-full min-w-0 px-3 py-2 rounded-xl border text-xs font-bold ${
                                                 lineEval.amountError
                                                     ? "border-rose-500 bg-rose-50/40 text-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500"
                                                     : "border-slate-300"
@@ -888,7 +931,7 @@ export default function ExpenseClaimFormPage() {
                                             </p>
                                         )}
                                     </div>
-                                    <div>
+                                    <div className="min-w-0">
                                         <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
                                             FX Rate (to {meta.baseCurrency})
                                         </label>
@@ -898,7 +941,7 @@ export default function ExpenseClaimFormPage() {
                                             step="0.000001"
                                             value={line.fx_rate}
                                             onChange={(e) => updateLine(line.tempId, { fx_rate: e.target.value })}
-                                            className={`w-full px-3 py-2 rounded-xl border text-xs font-mono ${
+                                            className={`w-full min-w-0 px-3 py-2 rounded-xl border text-xs font-mono ${
                                                 lineEval.fxError
                                                     ? "border-rose-500 bg-rose-50/40 text-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500"
                                                     : "border-slate-300"
@@ -912,17 +955,17 @@ export default function ExpenseClaimFormPage() {
                             )}
 
                             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-center">
-                                <div className="lg:col-span-6">
+                                <div className="lg:col-span-6 min-w-0">
                                     <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Description *</label>
                                     <input
                                         type="text"
                                         value={line.description}
                                         onChange={(e) => updateLine(line.tempId, { description: e.target.value })}
                                         placeholder="Describe the expense item..."
-                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                                        className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-xs"
                                     />
                                 </div>
-                                <div className="lg:col-span-2 pt-4">
+                                <div className="lg:col-span-2 lg:pt-4 min-w-0">
                                     <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                                         <input
                                             type="checkbox"
@@ -933,7 +976,7 @@ export default function ExpenseClaimFormPage() {
                                         <span>Billable to Client</span>
                                     </label>
                                 </div>
-                                <div className="lg:col-span-4">
+                                <div className="lg:col-span-4 min-w-0">
                                     <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
                                         Receipt Attachment (JPG, PNG, PDF)
                                     </label>
@@ -1001,7 +1044,7 @@ export default function ExpenseClaimFormPage() {
             {policyAlerts.length > 0 && (
                 <div className="mb-5 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-3">
                     <i className="fa-solid fa-triangle-exclamation text-amber-600 text-base mt-0.5 shrink-0"></i>
-                    <div className="flex-1">
+                    <div className="flex-1 min-w-0 break-words">
                         <p className="font-extrabold">
                             {hasPolicyBreach ? "Policy Breach Detected Before Submit" : "Policy Warnings Detected"}
                         </p>
@@ -1020,13 +1063,15 @@ export default function ExpenseClaimFormPage() {
             )}
 
             {/* Footer Totals & Submit Bar */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
+                <div className="min-w-0">
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Claim Total ({meta.baseCurrency})</span>
                     <div className="text-2xl font-black text-slate-900">{formatMoney(totalBaseAmount, meta.baseCurrency)}</div>
-                    {hasInvalidLineNumbers && (
+                    {hasInvalidLineErrors && (
                         <p className="text-[11px] font-bold text-rose-600 mt-0.5">
-                            Fix invalid or negative line amounts before saving or submitting.
+                            {hasInvalidLineNumbers
+                                ? "Fix invalid or negative line amounts and dates before saving or submitting."
+                                : "Fix future or invalid expense dates before saving or submitting."}
                         </p>
                     )}
                 </div>
