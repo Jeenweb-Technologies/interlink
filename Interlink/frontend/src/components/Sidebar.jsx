@@ -2351,7 +2351,7 @@ export default function Sidebar({
 }
 
 // ─── Self-Contained Layout Wrapper (Header spans entire width, Sidebar sits under it) ──
-export function DashboardLayout() {
+export function DashboardLayout({ children = null }) {
     const location = useLocation();
     const isChatRoute = location.pathname.startsWith("/chat");
     const contentScrollRef = useRef(null);
@@ -2450,7 +2450,7 @@ export function DashboardLayout() {
                     className={`flex-1 flex flex-col min-w-0 h-full ${isChatRoute ? "overflow-hidden" : "overflow-y-auto overflow-x-hidden"}`}
                 >
                     <main className={`flex-1 w-full min-w-0 ${isChatRoute ? "min-h-0 flex flex-col overflow-hidden" : ""}`}>
-                        <Outlet />
+                        {children || <Outlet />}
                     </main>
                     {!isChatRoute && <Footer />}
                 </div>
