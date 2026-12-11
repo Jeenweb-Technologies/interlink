@@ -239,13 +239,18 @@ export default function AdminDashboard() {
     const handleSaveEditUser = async (e) => {
         e.preventDefault();
         if (!editingUser) return;
+        const cleanMobNo = editForm.mobNo ? editForm.mobNo.trim() : "";
+        if (cleanMobNo && !/^\d{10}$/.test(cleanMobNo)) {
+            toast.error("Mobile number must be exactly 10 digits");
+            return;
+        }
         setUpdatingUser(true);
         try {
             const payload = {
                 name: editForm.name.trim(),
                 username: editForm.username.trim(),
                 email: editForm.email.trim(),
-                mobNo: editForm.mobNo ? editForm.mobNo.trim() : null,
+                mobNo: cleanMobNo || null,
                 designation: editForm.designation ? editForm.designation.trim() : null,
                 employeeCode: editForm.employeeCode ? editForm.employeeCode.trim() : null,
                 managerId: editForm.managerId ? parseInt(editForm.managerId, 10) : null,
@@ -779,10 +784,19 @@ export default function AdminDashboard() {
                                             Mobile Number
                                         </label>
                                         <input
-                                            type="text"
+                                            type="tel"
+                                            inputMode="numeric"
+                                            maxLength={10}
+                                            pattern="[0-9]{10}"
+                                            title="Enter a valid 10-digit mobile number"
                                             value={editForm.mobNo}
-                                            onChange={(e) => setEditForm({ ...editForm, mobNo: e.target.value })}
-                                            placeholder="Optional"
+                                            onChange={(e) =>
+                                                setEditForm({
+                                                    ...editForm,
+                                                    mobNo: e.target.value.replace(/\D/g, "").slice(0, 10)
+                                                })
+                                            }
+                                            placeholder="Optional (10 digits)"
                                             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-[#0056cf] focus:outline-none"
                                         />
                                     </div>

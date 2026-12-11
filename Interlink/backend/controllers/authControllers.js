@@ -4,6 +4,7 @@ const db = require("../config/db.js");
 
 const {
     findUserByUsername,
+    findUserByMobile,
     updateUserProfile,
     updateUserPassword,
     getUserById
@@ -540,6 +541,14 @@ const updateProfileController = async (req, res) => {
             return res.status(409).json({
                 success: false,
                 message: "Email address is already in use by another account"
+            });
+        }
+
+        const existingMobileUser = await findUserByMobile(mob_no, userId);
+        if (existingMobileUser) {
+            return res.status(409).json({
+                success: false,
+                message: "Mobile number is already registered to another user"
             });
         }
 

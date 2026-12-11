@@ -4,7 +4,8 @@ const db = require("../config/db.js");
 const {
     createUser,
     getUserById,
-    toggleUserActive
+    toggleUserActive,
+    findUserByMobile
 } = require("../models/userModel.js");
 const { assignUserDepartment, assignUserDepartments } = require("../models/departmentModel.js");
 const { assignUserCompanies, getUserCompanyIds } = require("../models/companyModel.js");
@@ -145,6 +146,17 @@ const createUserByAdmin = async (req, res) => {
         if (!name || !username || !email || !password) {
             return res.status(400).json({ success: false, message: "Name, username, email and password are required" });
         }
+
+        const cleanMobNo = mobNo ? String(mobNo).trim() : null;
+        if (cleanMobNo) {
+            if (!/^\d{10}$/.test(cleanMobNo)) {
+                return res.status(400).json({ success: false, message: "Mobile number must be exactly 10 digits" });
+            }
+            const existingMobileUser = await findUserByMobile(cleanMobNo);
+            if (existingMobileUser) {
+                return res.status(409).json({ success: false, message: "Mobile number is already registered to another user" });
+            }
+        }
         
         const hashedPassword = await bcrypt.hash(password, 10);
         const organizationId = req.user?.organization_id || 1;
@@ -169,7 +181,7 @@ const createUserByAdmin = async (req, res) => {
             email,
             hashedPassword,
             userTypeId || null,
-            mobNo || null,
+            cleanMobNo,
             dateOfJoin || null,
             typeof deviceVerificationRequired === 'boolean' ? deviceVerificationRequired : true,
             true,
@@ -218,7 +230,7 @@ const createUserByAdmin = async (req, res) => {
                 email,
                 designation: cleanDesignation,
                 user_type_id: userTypeId || null,
-                mob_no: mobNo || null,
+                mob_no: cleanMobNo,
                 date_of_join: dateOfJoin || null,
                 device_verification_required: deviceVerificationRequired,
                 role: role || 'user',
@@ -453,8 +465,18 @@ const updateUserByAdmin = async (req, res) => {
             params.push(email ? email.trim() : "");
         }
         if (mobNo !== undefined) {
+            const cleanMobNo = mobNo ? String(mobNo).trim() : null;
+            if (cleanMobNo) {
+                if (!/^\d{10}$/.test(cleanMobNo)) {
+                    return res.status(400).json({ success: false, message: "Mobile number must be exactly 10 digits" });
+                }
+                const existingMobileUser = await findUserByMobile(cleanMobNo, id);
+                if (existingMobileUser) {
+                    return res.status(409).json({ success: false, message: "Mobile number is already registered to another user" });
+                }
+            }
             updates.push("mob_no = ?");
-            params.push(mobNo ? mobNo.trim() : null);
+            params.push(cleanMobNo);
         }
         if (userTypeId !== undefined) {
             updates.push("user_type_id = ?");

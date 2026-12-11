@@ -1,5 +1,6 @@
 const db = require("../config/db.js");
 const { createAuditLog } = require("../models/auditLogModel.js");
+const { findUserByMobile } = require("../models/userModel.js");
 const bcrypt = require("bcryptjs");
 const {
     TENANT_MODULES,
@@ -222,6 +223,23 @@ const createOrganization = async (req, res) => {
             });
         }
 
+        const cleanMobNo = mob_no ? String(mob_no).trim() : null;
+        if (cleanMobNo) {
+            if (!/^\d{10}$/.test(cleanMobNo)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Mobile number must be exactly 10 digits"
+                });
+            }
+            const existingMobileUser = await findUserByMobile(cleanMobNo);
+            if (existingMobileUser) {
+                return res.status(409).json({
+                    success: false,
+                    message: "Mobile number is already registered to another user"
+                });
+            }
+        }
+
         const orgStatus = ['approved', 'suspended'].includes(status) ? status : 'approved';
         const assignedModules = Array.isArray(modules)
             ? normalizeModuleKeys(modules)
@@ -288,7 +306,7 @@ const createOrganization = async (req, res) => {
             hashedPassword,
             orgId,
             companyId,
-            mob_no ? mob_no.trim() : null,
+            cleanMobNo,
             isActive
         ]);
 
