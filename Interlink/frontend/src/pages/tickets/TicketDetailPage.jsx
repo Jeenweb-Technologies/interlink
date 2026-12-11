@@ -29,10 +29,13 @@ import {
 import TicketKbSuggestionsPanel from "../../components/tickets/TicketKbSuggestionsPanel";
 import FilePreviewModal from "../../components/FilePreviewModal";
 import apiClient from "../../api/authApi";
+import { usePermission } from "../../context/PermissionContext";
 
 export default function TicketDetailPage() {
     const { id } = useParams();
     const navigate = useNavigate();
+    const { hasModule, hasPermission } = usePermission();
+    const canUseKb = hasModule("knowledge_base") && hasPermission("knowledge_base", "read");
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -926,7 +929,7 @@ export default function TicketDetailPage() {
                                 </div>
 
                                 {/* Cited KB Resolution Articles */}
-                                {ticket.linkedKbArticles?.length > 0 && (
+                                {canUseKb && ticket.linkedKbArticles?.length > 0 && (
                                     <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-2xs space-y-2">
                                         <h3 className="text-xs font-bold uppercase tracking-wider text-[#5B6573]">
                                             Cited KB Articles
@@ -951,7 +954,7 @@ export default function TicketDetailPage() {
                                 )}
 
                                 {/* KB Suggestions for Resolution */}
-                                {isAgent && (
+                                {isAgent && canUseKb && (
                                     <TicketKbSuggestionsPanel
                                         mode="resolve"
                                         subject={ticket.subject}

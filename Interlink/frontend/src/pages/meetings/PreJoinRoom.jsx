@@ -71,6 +71,10 @@ export default function PreJoinRoom() {
     // If host unmounts/navigates away from an instant meeting before joining, cancel it
     useEffect(() => {
         return () => {
+            if (socketRef.current) {
+                socketRef.current.disconnect();
+                socketRef.current = null;
+            }
             const currentMeeting = meetingRef.current;
             const currentUser = userRef.current;
             if (
@@ -85,6 +89,26 @@ export default function PreJoinRoom() {
             }
         };
     }, [roomCode]);
+
+    // Track Green Room socket presence & listen for meeting expiration/cancellation
+    useEffect(() => {
+        if (!meeting || meeting.status === "ended" || meeting.status === "cancelled" || isMeetingEnded) {
+            return;
+        }
+        if (!socketRef.current) {
+            socketRef.current = getMeetingSocket();
+        }
+        const socket = socketRef.current;
+        const handleEnded = () => {
+            setIsWaitingInLobby(false);
+            setIsMeetingEnded(true);
+        };
+        socket.emit("join_lobby", { roomCode });
+        socket.on("meeting_ended", handleEnded);
+        return () => {
+            socket.off("meeting_ended", handleEnded);
+        };
+    }, [meeting, roomCode, isMeetingEnded]);
 
     // 1. Fetch meeting info
     useEffect(() => {
