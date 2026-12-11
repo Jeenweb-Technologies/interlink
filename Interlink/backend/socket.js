@@ -8,6 +8,7 @@ const {
 } = require("./models/chatModel.js");
 const { getMeetingByRoomCode, getMeetingParticipants, getWhiteboardByMeeting, updateMeeting } = require("./models/meetingModel.js");
 const { isModuleEnabledForOrg } = require("./services/moduleService.js");
+const { resolveSafeEndDate } = require("./services/meetingLifecycleService.js");
 
 const isSocketModuleAllowed = async (socket, moduleKey, roomCode = null) => {
     try {
@@ -79,7 +80,7 @@ const checkAndAutoEndMeeting = (roomCode) => {
                 const meeting = await getMeetingByRoomCode(roomCode);
                 if (meeting && meeting.status === "live") {
                     const participants = await getMeetingParticipants(meeting.id);
-                    await updateMeeting(meeting.id, { status: "ended", scheduled_end: new Date() });
+                    await updateMeeting(meeting.id, { status: "ended", scheduled_end: resolveSafeEndDate(meeting) });
                     clearRoomWhiteboard(roomCode);
                     if (io) {
                         io.to(`meeting_${roomCode}`).emit("meeting_ended", {

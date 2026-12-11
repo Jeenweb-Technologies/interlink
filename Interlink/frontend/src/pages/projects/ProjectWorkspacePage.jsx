@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getProjectById, getProjectMetadata, createProjectBaseline } from "../../api/projectApi";
@@ -36,8 +36,14 @@ export default function ProjectWorkspacePage() {
     const canUpdateProject = hasPermission("projects", "update");
     const canWriteProject = hasPermission("projects", "write");
 
+    const [startingMeeting, setStartingMeeting] = useState(false);
+    const startingMeetingRef = useRef(false);
+
     const handleStartProjectMeeting = async () => {
-        if (!project) return;
+        if (!project || startingMeetingRef.current) return;
+        startingMeetingRef.current = true;
+        setStartingMeeting(true);
+        let didNavigate = false;
         try {
             const res = await createInstantMeeting({
                 title: `${project.name} - Project Sync`,
@@ -46,6 +52,7 @@ export default function ProjectWorkspacePage() {
                 invite_project_members: true
             });
             if (res.data?.success && res.data.meeting) {
+                didNavigate = true;
                 const count = Number(res.data.invitedCount || 0);
                 toast.success(
                     count > 0
@@ -56,6 +63,11 @@ export default function ProjectWorkspacePage() {
             }
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to start meeting");
+        } finally {
+            if (!didNavigate) {
+                startingMeetingRef.current = false;
+                setStartingMeeting(false);
+            }
         }
     };
 
@@ -281,6 +293,7 @@ export default function ProjectWorkspacePage() {
                             }
                             onOpenBaselineModal={canUpdateProject ? handleFreezeBaseline : null}
                             onStartMeeting={canStartMeeting ? handleStartProjectMeeting : null}
+                            startingMeeting={startingMeeting}
                             onOpenEmailTeamModal={canUpdateProject || canWriteProject ? () => setEmailTeamModalOpen(true) : null}
                             onOpenEditModal={canUpdateProject ? () => setEditModalOpen(true) : null}
                             onDeleteProject={canDeleteProject(project) ? () => setDeleteModalOpen(true) : null}
@@ -473,10 +486,11 @@ export default function ProjectWorkspacePage() {
                                             <button
                                                 type="button"
                                                 onClick={handleStartProjectMeeting}
-                                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                                disabled={startingMeeting}
+                                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                                             >
-                                                <i className="fa-solid fa-bolt"></i>
-                                                <span>Start Private Sync</span>
+                                                <i className={`fa-solid ${startingMeeting ? "fa-circle-notch fa-spin" : "fa-bolt"}`}></i>
+                                                <span>{startingMeeting ? "Starting..." : "Start Private Sync"}</span>
                                             </button>
                                         </div>
                                     </div>

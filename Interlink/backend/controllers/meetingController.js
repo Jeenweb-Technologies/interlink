@@ -24,8 +24,11 @@ const {
 const { createAuditLog } = require("../models/auditLogModel.js");
 const { notifyUser } = require("../models/notificationModel.js");
 const { getIO, clearRoomWhiteboard } = require("../socket.js");
-const { reconcileMeetingIfStale, reconcileCompanyMeetings } = require("../services/meetingLifecycleService.js");
+const { resolveSafeEndDate, reconcileMeetingIfStale, reconcileCompanyMeetings } = require("../services/meetingLifecycleService.js");
 const uploadConfig = require("../config/uploadConfig.js");
+
+const INSTANT_DEDUPE_WINDOW_SECONDS = 5;
+const inFlightInstantCreates = new Map();
 
 const isAdminUser = (user) => {
     const role = (user?.role || "").toLowerCase();
@@ -199,68 +202,121 @@ const createInstantMeeting = async (req, res) => {
             ? title.trim()
             : `${req.user.name || req.user.username || "User"}'s Instant Meeting`;
 
-        const roomCode = generateRoomCode();
-        const privateFlag = Boolean(is_private || invite_project_members);
+        const parsedProjectId = project_id ? parseInt(project_id, 10) : null;
+        const parsedTaskId = task_id ? parseInt(task_id, 10) : null;
+        const dedupeKey = `${companyId}:${userId}:${cleanTitle}:${parsedProjectId || ""}:${parsedTaskId || ""}`;
 
-        let finalParticipantIds = Array.isArray(participant_ids) ? [...participant_ids] : [];
-        if (project_id && invite_project_members) {
-            const projectUserIds = await getProjectMemberUserIds(project_id);
-            finalParticipantIds = Array.from(new Set([...finalParticipantIds, ...projectUserIds]));
+        // Coalesce concurrent identical instant-meeting requests from double-clicks or retries
+        if (inFlightInstantCreates.has(dedupeKey)) {
+            const existingResult = await inFlightInstantCreates.get(dedupeKey);
+            return res.status(200).json({
+                success: true,
+                message: "Instant meeting created successfully",
+                deduplicated: true,
+                meeting: existingResult.meeting,
+                invitedCount: 0
+            });
         }
 
-        const meetingId = await createMeeting({
-            organization_id: organizationId,
-            company_id: companyId,
-            project_id: project_id ? parseInt(project_id, 10) : null,
-            task_id: task_id ? parseInt(task_id, 10) : null,
-            room_code: roomCode,
-            title: cleanTitle,
-            meeting_type: "instant",
-            host_id: userId,
-            status: "scheduled",
-            is_lobby_enabled: privateFlag ? true : (is_lobby_enabled === undefined ? true : Boolean(is_lobby_enabled)),
-            is_recording_allowed: true,
-            is_guest_allowed: privateFlag ? false : true,
-            is_private: privateFlag
-        });
+        const createPromise = (async () => {
+            const [recentRows] = await db.execute(
+                `SELECT id FROM meetings
+                 WHERE company_id = ?
+                   AND host_id = ?
+                   AND meeting_type = 'instant'
+                   AND title = ?
+                   AND project_id <=> ?
+                   AND task_id <=> ?
+                   AND status IN ('scheduled', 'live')
+                   AND created_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)
+                 ORDER BY id DESC
+                 LIMIT 1`,
+                [companyId, userId, cleanTitle, parsedProjectId, parsedTaskId, INSTANT_DEDUPE_WINDOW_SECONDS]
+            );
 
-        // Register host as participant (admitted to lobby/prep; transitions to live upon token generation)
-        await addOrUpdateParticipant({
-            meeting_id: meetingId,
-            user_id: userId,
-            role: "host",
-            status: "waiting_room"
-        });
+            if (recentRows.length > 0) {
+                const existingMeeting = await getMeetingById(recentRows[0].id, companyId);
+                if (existingMeeting) {
+                    return { meeting: existingMeeting, invitedCount: 0, deduplicated: true };
+                }
+            }
 
-        const meeting = await getMeetingById(meetingId, companyId);
+            const roomCode = generateRoomCode();
+            const privateFlag = Boolean(is_private || invite_project_members);
 
-        // Dispatch invites & Teams-style call rings to selected participants
-        const { invitedCount } = await dispatchMeetingInvites({
-            meeting,
-            inviter: req.user,
-            participantIds: finalParticipantIds,
-            participants,
-            isInstant: true
-        });
+            let finalParticipantIds = Array.isArray(participant_ids) ? [...participant_ids] : [];
+            if (parsedProjectId && invite_project_members) {
+                const projectUserIds = await getProjectMemberUserIds(parsedProjectId);
+                finalParticipantIds = Array.from(new Set([...finalParticipantIds, ...projectUserIds]));
+            }
 
-        // Audit log
-        await createAuditLog(
-            userId,
-            req.user.name || req.user.username,
-            req.headers["x-device-id"] || null,
-            "meetings",
-            "CREATE_INSTANT",
-            null,
-            { meetingId, roomCode, title: cleanTitle, invitedCount },
-            null,
-            companyId
-        );
+            const meetingId = await createMeeting({
+                organization_id: organizationId,
+                company_id: companyId,
+                project_id: parsedProjectId,
+                task_id: parsedTaskId,
+                room_code: roomCode,
+                title: cleanTitle,
+                meeting_type: "instant",
+                host_id: userId,
+                status: "scheduled",
+                is_lobby_enabled: privateFlag ? true : (is_lobby_enabled === undefined ? true : Boolean(is_lobby_enabled)),
+                is_recording_allowed: true,
+                is_guest_allowed: privateFlag ? false : true,
+                is_private: privateFlag
+            });
 
-        return res.status(201).json({
+            // Register host as participant (admitted to lobby/prep; transitions to live upon token generation)
+            await addOrUpdateParticipant({
+                meeting_id: meetingId,
+                user_id: userId,
+                role: "host",
+                status: "waiting_room"
+            });
+
+            const meeting = await getMeetingById(meetingId, companyId);
+
+            // Dispatch invites & Teams-style call rings to selected participants
+            const { invitedCount } = await dispatchMeetingInvites({
+                meeting,
+                inviter: req.user,
+                participantIds: finalParticipantIds,
+                participants,
+                isInstant: true
+            });
+
+            // Audit log
+            await createAuditLog(
+                userId,
+                req.user.name || req.user.username,
+                req.headers["x-device-id"] || null,
+                "meetings",
+                "CREATE_INSTANT",
+                null,
+                { meetingId, roomCode, title: cleanTitle, invitedCount },
+                null,
+                companyId
+            );
+
+            return { meeting, invitedCount, deduplicated: false };
+        })();
+
+        inFlightInstantCreates.set(dedupeKey, createPromise);
+        let result;
+        try {
+            result = await createPromise;
+        } finally {
+            if (inFlightInstantCreates.get(dedupeKey) === createPromise) {
+                inFlightInstantCreates.delete(dedupeKey);
+            }
+        }
+
+        return res.status(result.deduplicated ? 200 : 201).json({
             success: true,
             message: "Instant meeting created successfully",
-            meeting,
-            invitedCount
+            ...(result.deduplicated ? { deduplicated: true } : {}),
+            meeting: result.meeting,
+            invitedCount: result.invitedCount
         });
     } catch (error) {
         console.error("createInstantMeeting error:", error);
@@ -298,6 +354,31 @@ const scheduleMeeting = async (req, res) => {
             });
         }
 
+        const parsedStart = new Date(scheduled_start);
+        if (Number.isNaN(parsedStart.getTime())) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid scheduled start time."
+            });
+        }
+
+        let parsedEnd = null;
+        if (scheduled_end) {
+            parsedEnd = new Date(scheduled_end);
+            if (Number.isNaN(parsedEnd.getTime())) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid scheduled end time."
+                });
+            }
+            if (parsedEnd.getTime() <= parsedStart.getTime()) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Scheduled end time must be after start time."
+                });
+            }
+        }
+
         const normalizedPasscode =
             passcode !== null && passcode !== undefined && String(passcode).trim() !== ""
                 ? String(passcode).trim()
@@ -322,8 +403,8 @@ const scheduleMeeting = async (req, res) => {
             description,
             meeting_type: "scheduled",
             host_id: userId,
-            scheduled_start: new Date(scheduled_start),
-            scheduled_end: scheduled_end ? new Date(scheduled_end) : null,
+            scheduled_start: parsedStart,
+            scheduled_end: parsedEnd,
             status: "scheduled",
             is_lobby_enabled: Boolean(is_lobby_enabled),
             is_recording_allowed: Boolean(is_recording_allowed),
@@ -875,7 +956,7 @@ const cancelMeeting = async (req, res) => {
         }
 
         const participants = await getMeetingParticipants(meeting.id);
-        await updateMeeting(meeting.id, { status: "cancelled", scheduled_end: new Date() });
+        await updateMeeting(meeting.id, { status: "cancelled", scheduled_end: resolveSafeEndDate(meeting) });
         if (clearRoomWhiteboard) clearRoomWhiteboard(roomCode);
 
         const io = getIO();
@@ -920,7 +1001,7 @@ const endMeetingSession = async (req, res) => {
         }
 
         const participants = await getMeetingParticipants(meeting.id);
-        await updateMeeting(meeting.id, { status: "ended", scheduled_end: new Date() });
+        await updateMeeting(meeting.id, { status: "ended", scheduled_end: resolveSafeEndDate(meeting) });
         if (clearRoomWhiteboard) clearRoomWhiteboard(roomCode);
 
         const io = getIO();
