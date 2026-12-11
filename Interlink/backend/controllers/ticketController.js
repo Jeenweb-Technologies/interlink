@@ -2096,7 +2096,7 @@ exports.getTicketReports = async (req, res) => {
 
         const kpi = kpiRows[0] || {};
         const total = Number(kpi.total_tickets || 0);
-        const slaCompliancePct = total > 0 ? Math.round((Number(kpi.sla_compliant_count || 0) / total) * 1000) / 10 : 100;
+        const slaCompliancePct = total > 0 ? Math.round((Number(kpi.sla_compliant_count || 0) / total) * 1000) / 10 : null;
         const reopenRatePct = total > 0 ? Math.round((Number(kpi.reopened_tickets || 0) / total) * 1000) / 10 : 0;
         const escalationRatePct = total > 0 ? Math.round((Number(kpi.escalated_tickets || 0) / total) * 1000) / 10 : 0;
 
@@ -2221,6 +2221,41 @@ exports.saveQueue = async (req, res) => {
 
         if (!name || !name.trim()) return res.status(400).json({ success: false, message: "Queue name is required." });
 
+        const usesAutoAssign = assignment_strategy === "round_robin" || assignment_strategy === "least_loaded";
+        if (is_active && usesAutoAssign) {
+            let activeCandidateCount = 0;
+            if (Array.isArray(members)) {
+                const candidateIds = members
+                    .filter((m) => m && m.is_available !== false && m.is_available !== 0)
+                    .map((m) => Number(m.user_id || m))
+                    .filter((uid) => Number.isInteger(uid) && uid > 0);
+                if (candidateIds.length > 0) {
+                    const placeholders = candidateIds.map(() => "?").join(",");
+                    const [activeUsers] = await db.execute(
+                        `SELECT COUNT(*) AS cnt FROM users WHERE id IN (${placeholders}) AND active = 1`,
+                        candidateIds
+                    );
+                    activeCandidateCount = Number(activeUsers[0]?.cnt || 0);
+                }
+            } else if (id) {
+                const [existingAvail] = await db.execute(
+                    `SELECT COUNT(*) AS cnt
+                     FROM ticket_queue_members tqm
+                     JOIN users u ON u.id = tqm.user_id AND u.active = 1
+                     WHERE tqm.queue_id = ? AND tqm.is_available = 1`,
+                    [id]
+                );
+                activeCandidateCount = Number(existingAvail[0]?.cnt || 0);
+            }
+
+            if (activeCandidateCount === 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Queue "${name.trim()}" uses ${assignment_strategy === "round_robin" ? "Round Robin" : "Least Loaded"} auto-assign and requires at least one available agent (or switch to Manual Triage).`
+                });
+            }
+        }
+
         if (is_default) {
             await db.execute("UPDATE ticket_queues SET is_default = 0 WHERE tenant_id = ? AND company_id = ?", [ctx.tenantId, ctx.companyId]);
         }
@@ -2258,22 +2293,8 @@ exports.saveQueue = async (req, res) => {
             }
         }
 
-        const [availRows] = await db.execute(
-            `SELECT COUNT(*) AS cnt
-             FROM ticket_queue_members tqm
-             JOIN users u ON u.id = tqm.user_id AND u.active = 1
-             WHERE tqm.queue_id = ? AND tqm.is_available = 1`,
-            [queueId]
-        );
-        const availableAgentCount = Number(availRows[0]?.cnt || 0);
-        const usesAutoAssign = assignment_strategy === "round_robin" || assignment_strategy === "least_loaded";
-        const warning =
-            is_active && usesAutoAssign && availableAgentCount === 0
-                ? `Queue "${name.trim()}" uses ${assignment_strategy === "round_robin" ? "Round Robin" : "Least Loaded"} auto-assign but has 0 available agents. Incoming tickets will remain unassigned until agents are added.`
-                : null;
-
         await createAuditLog(ctx.userId, req.user?.username, null, "Ticket Queues", id ? "UPDATE" : "CREATE", null, { name, assignment_strategy }, null, ctx.companyId);
-        return res.status(200).json({ success: true, message: `Queue ${id ? "updated" : "created"}.`, queueId, warning });
+        return res.status(200).json({ success: true, message: `Queue ${id ? "updated" : "created"}.`, queueId });
     } catch (err) {
         console.error("[Tickets] saveQueue error:", err);
         return res.status(500).json({ success: false, message: "Failed to save queue." });

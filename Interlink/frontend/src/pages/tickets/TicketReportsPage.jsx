@@ -61,7 +61,7 @@ export default function TicketReportsPage() {
             ["Window (Days)", reports.days],
             ["Total Tickets", reports.kpi.total_tickets],
             ["Resolved Tickets", reports.kpi.resolved_tickets],
-            ["SLA Compliance (%)", reports.kpi.sla_compliance_pct],
+            ["SLA Compliance (%)", reports.kpi.sla_compliance_pct ?? "N/A"],
             ["Avg First Response (mins)", Math.round(reports.kpi.avg_first_response_mins || 0)],
             ["Avg Resolution (mins)", Math.round(reports.kpi.avg_resolution_mins || 0)],
             ["Reopen Rate (%)", reports.kpi.reopen_rate_pct],
@@ -174,7 +174,11 @@ export default function TicketReportsPage() {
                         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                             {[
                                 { label: "Total Tickets", value: Number(kpi.total_tickets || 0), sub: `${Number(kpi.active_tickets || 0)} active` },
-                                { label: "SLA Compliance", value: `${kpi.sla_compliance_pct ?? 100}%`, sub: `${Number(kpi.sla_breached_count || 0)} breached` },
+                                {
+                                    label: "SLA Compliance",
+                                    value: kpi.sla_compliance_pct !== null && kpi.sla_compliance_pct !== undefined ? `${kpi.sla_compliance_pct}%` : "—",
+                                    sub: `${Number(kpi.sla_breached_count || 0)} breached`
+                                },
                                 { label: "Avg First Response", value: formatDurationCompact(kpi.avg_first_response_mins), sub: "Agent public reply" },
                                 { label: "Avg Resolution", value: formatDurationCompact(kpi.avg_resolution_mins), sub: "Excl. paused SLA" },
                                 { label: "Reopen Rate", value: `${kpi.reopen_rate_pct ?? 0}%`, sub: `${Number(kpi.reopened_tickets || 0)} reopened` },
