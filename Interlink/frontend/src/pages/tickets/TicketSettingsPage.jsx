@@ -174,10 +174,13 @@ export default function TicketSettingsPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                     <button
+                        type="button"
                         onClick={() => navigate("/tickets")}
+                        aria-label="Back"
+                        title="Back"
                         className="w-9 h-9 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] flex items-center justify-center text-[#5B6573] cursor-pointer"
                     >
-                        <i className="fa-solid fa-arrow-left" />
+                        <i className="fa-solid fa-arrow-left" aria-hidden="true" />
                     </button>
                     <div>
                         <h1 className="text-2xl font-bold text-[#17212F] tracking-tight">Assignment &amp; SLA Settings</h1>

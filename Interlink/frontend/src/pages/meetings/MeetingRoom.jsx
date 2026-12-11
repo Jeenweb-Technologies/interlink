@@ -79,7 +79,7 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
     // Recording & Governance State
     const [isRecording, setIsRecording] = useState(false);
     const [isRecordingModalOpen, setIsRecordingModalOpen] = useState(false);
-    const [recordingStartTime, setRecordingStartTime] = useState(null);
+    const recordingStartTimeRef = useRef(null);
 
     // Host Governance Permissions
     const [permissions, setPermissions] = useState({
@@ -1285,6 +1285,8 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
             }
 
             recordedChunksRef.current = [];
+            const startedAt = Date.now();
+            recordingStartTimeRef.current = startedAt;
             const recorder = new MediaRecorder(streamToRecord, { mimeType: "video/webm;codecs=vp9" });
             mediaRecorderRef.current = recorder;
 
@@ -1296,7 +1298,8 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
 
             recorder.onstop = async () => {
                 const blob = new Blob(recordedChunksRef.current, { type: "video/webm" });
-                const duration = Math.round((Date.now() - recordingStartTime) / 1000);
+                const startTs = recordingStartTimeRef.current || startedAt;
+                const duration = Math.max(1, Math.round((Date.now() - startTs) / 1000));
 
                 // Save recording metadata
                 try {
@@ -1313,7 +1316,6 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
 
             recorder.start(1000);
             setIsRecording(true);
-            setRecordingStartTime(Date.now());
             toast.success("Recording started with workspace legal audit banner active.");
         } catch (e) {
             console.error("Recording start error:", e);

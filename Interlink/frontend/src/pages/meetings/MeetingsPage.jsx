@@ -5,6 +5,7 @@ import { getMeetings } from "../../api/meetingApi";
 import { getProjects } from "../../api/projectApi";
 import MeetingSchedulerModal from "../../components/meetings/MeetingSchedulerModal";
 import InstantMeetingModal from "../../components/meetings/InstantMeetingModal";
+import { getMeetingStatusLabel } from "../../utils/meetingStatus";
 import { useActiveMeeting } from "../../context/ActiveMeetingContext";
 
 export default function MeetingsPage() {
@@ -382,19 +383,19 @@ export default function MeetingsPage() {
                                                 {isLive && (
                                                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200/80 animate-pulse">
                                                         <span className="w-1.5 h-1.5 rounded-full bg-rose-600"></span>
-                                                        LIVE NOW
+                                                        {getMeetingStatusLabel(m)}
                                                     </span>
                                                 )}
                                                 {isScheduled && (
                                                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-600 border border-blue-200/80">
                                                         <i className="fa-regular fa-clock text-[10px]"></i>
-                                                        {m.meeting_type === "instant" ? "In Green Room" : "Scheduled"}
+                                                        {getMeetingStatusLabel(m)}
                                                     </span>
                                                 )}
                                                 {isEnded && (
                                                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200/80">
                                                         <i className="fa-solid fa-check text-[10px]"></i>
-                                                        Completed
+                                                        {getMeetingStatusLabel(m)}
                                                     </span>
                                                 )}
                                                 {Boolean(m.is_private) && (
@@ -569,19 +570,19 @@ export default function MeetingsPage() {
                                                     {isLive && (
                                                         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200 animate-pulse">
                                                             <span className="w-1.5 h-1.5 rounded-full bg-rose-600"></span>
-                                                            LIVE
+                                                            {getMeetingStatusLabel(m)}
                                                         </span>
                                                     )}
                                                     {isScheduled && (
                                                         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-600 border border-blue-200">
                                                             <i className="fa-regular fa-clock text-[9px]"></i>
-                                                            {m.meeting_type === "instant" ? "Lobby" : "Scheduled"}
+                                                            {getMeetingStatusLabel(m)}
                                                         </span>
                                                     )}
                                                     {isEnded && (
                                                         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
                                                             <i className="fa-solid fa-check text-[9px]"></i>
-                                                            Ended
+                                                            {getMeetingStatusLabel(m)}
                                                         </span>
                                                     )}
                                                 </td>

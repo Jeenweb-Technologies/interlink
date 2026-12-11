@@ -2,6 +2,29 @@ import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getMeetingSummary } from "../../api/meetingApi";
+import { getMeetingStatusLabel } from "../../utils/meetingStatus";
+
+const formatRecordingTitle = (rec) => {
+    if (!rec?.created_at) return "Session Recording";
+    const dt = new Date(rec.created_at);
+    if (Number.isNaN(dt.getTime())) return "Session Recording";
+    const datePart = dt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    const timePart = dt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+    return `Session Recording \u2013 ${datePart} ${timePart}`;
+};
+
+const formatRecordingDuration = (seconds) => {
+    const secs = Number(seconds);
+    // Reject bogus epoch-timestamp durations (> 24 hours) caused by legacy null start-time bug
+    if (!Number.isFinite(secs) || secs <= 0 || secs > 86400) return "";
+    const whole = Math.round(secs);
+    const hrs = Math.floor(whole / 3600);
+    const mins = Math.floor((whole % 3600) / 60);
+    const rem = whole % 60;
+    if (hrs > 0) return `${hrs}h ${mins}m ${rem}s`;
+    if (mins > 0) return `${mins}m ${rem}s`;
+    return `${rem}s`;
+};
 
 export default function MeetingSummaryPage() {
     const { id } = useParams();
@@ -115,8 +138,8 @@ export default function MeetingSummaryPage() {
                                 <h1 className="text-xl font-black text-slate-900 tracking-tight">
                                     {meeting.title}
                                 </h1>
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                                    {meeting.status?.toUpperCase()}
+                                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                                    {getMeetingStatusLabel(meeting)}
                                 </span>
                             </div>
                             <p className="text-xs text-slate-500 mt-0.5">
@@ -132,7 +155,7 @@ export default function MeetingSummaryPage() {
                         >
                             All Meetings
                         </button>
-                        {meeting.status !== "ended" && (
+                        {meeting.status !== "ended" && meeting.status !== "cancelled" && (
                             <button
                                 onClick={() => navigate(`/meetings/join/${meeting.room_code}`)}
                                 className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold shadow-md hover:bg-blue-700 transition-colors"
@@ -252,10 +275,13 @@ export default function MeetingSummaryPage() {
                                                 </div>
                                                 <div>
                                                     <div className="font-bold text-slate-800">
-                                                        Session Recording ({rec.duration_seconds || 0}s)
+                                                        {formatRecordingTitle(rec)}
                                                     </div>
                                                     <div className="text-[10px] text-slate-400">
-                                                        Captured by {rec.recorded_by_name || "Host"} • {new Date(rec.created_at).toLocaleString()}
+                                                        Captured by {rec.recorded_by_name || "Host"}
+                                                        {formatRecordingDuration(rec.duration_seconds)
+                                                            ? ` • ${formatRecordingDuration(rec.duration_seconds)}`
+                                                            : ""}
                                                     </div>
                                                 </div>
                                             </div>
