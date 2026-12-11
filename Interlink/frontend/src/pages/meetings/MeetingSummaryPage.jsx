@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getMeetingSummary } from "../../api/meetingApi";
-import { getMeetingStatusLabel } from "../../utils/meetingStatus";
+import { getMeetingStatusLabel, getMeetingScheduleInfo } from "../../utils/meetingStatus";
 
 const formatRecordingTitle = (rec) => {
     if (!rec?.created_at) return "Session Recording";
@@ -112,6 +112,7 @@ export default function MeetingSummaryPage() {
     }
 
     const { meeting, participants = [], whiteboard, notes, recordings = [] } = summary;
+    const scheduleInfo = getMeetingScheduleInfo(meeting);
 
     let parsedActionItems = [];
     if (notes && notes.action_items) {
@@ -145,6 +146,24 @@ export default function MeetingSummaryPage() {
                             <p className="text-xs text-slate-500 mt-0.5">
                                 Room Code: <span className="font-mono text-blue-600 font-bold">{meeting.room_code}</span> • Hosted by {meeting.host_name}
                             </p>
+                            {scheduleInfo && (
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-2 text-xs text-slate-600">
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <i className="fa-regular fa-calendar text-blue-600"></i>
+                                        <span className="font-semibold text-slate-700">{scheduleInfo.dateLabel}</span>
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <i className="fa-regular fa-clock text-slate-400"></i>
+                                        <span>{scheduleInfo.timeRangeLabel}</span>
+                                    </span>
+                                    {scheduleInfo.durationLabel && (
+                                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700">
+                                            <i className="fa-solid fa-hourglass-half text-[10px] text-slate-500"></i>
+                                            <span>Duration: {scheduleInfo.durationLabel}</span>
+                                        </span>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
 
