@@ -1152,7 +1152,7 @@ export function TopBar({
                             </div>
 
                             <div className="pt-2 px-4 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                                {hasModule("calendar") ? (
+                                {hasModule("calendar") && (isAdmin || hasPermission("calendar", "read")) ? (
                                     <button
                                         type="button"
                                         onClick={() => {
@@ -1164,7 +1164,7 @@ export function TopBar({
                                         Calendar
                                     </button>
                                 ) : <span />}
-                                {hasModule("reminders") && (
+                                {hasModule("reminders") && (isAdmin || hasPermission("reminders", "read")) && (
                                     <button
                                         type="button"
                                         onClick={() => {
@@ -1439,11 +1439,11 @@ export default function Sidebar({
     const canReadExpenseFinance = hasModule("expenses") && (isAdmin || hasPermission("expense_finance", "read"));
     const canReadExpenseSettings = hasModule("expenses") && (isAdmin || hasPermission("expense_settings", "read"));
     const canReadExpenseReports = hasModule("expenses") && (isAdmin || hasPermission("expense_reports", "read") || canReadExpenseFinance);
-    const canReadCalendar = hasModule("calendar");
-    const canReadReminders = hasModule("reminders");
-    const canReadAnnouncements = hasModule("announcements");
-    const canReadPolls = hasModule("polls");
-    const canReadWorkflows = hasModule("workflows");
+    const canReadCalendar = hasModule("calendar") && (isAdmin || hasPermission("calendar", "read"));
+    const canReadReminders = hasModule("reminders") && (isAdmin || hasPermission("reminders", "read"));
+    const canReadAnnouncements = hasModule("announcements") && (isAdmin || hasPermission("announcements", "read"));
+    const canReadPolls = hasModule("polls") && (isAdmin || hasPermission("polls", "read"));
+    const canReadWorkflows = hasModule("workflows") && (isAdmin || hasPermission("workflows", "read"));
 
     const masterItems = [
         {

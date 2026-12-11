@@ -340,7 +340,7 @@ export default function AppRoutes() {
                     </Route>
 
                     {/* Workflow & Approval Management (WF-01 to WF-06) */}
-                    <Route element={<ProtectedRoute allowedModule="workflows" />}>
+                    <Route element={<ProtectedRoute allowedModule="workflows" requiredMaster="workflows" requiredAction="read" />}>
                         <Route path="/workflows/inbox" element={<WorkflowInboxPage />} />
                         <Route path="/workflows/requests/:id" element={<WorkflowRequestDetailPage />} />
                         <Route path="/workflows/delegations" element={<WorkflowDelegationsPage />} />
@@ -353,28 +353,28 @@ export default function AppRoutes() {
                         </Route>
                     </Route>
 
-                    <Route element={<ProtectedRoute allowedModule="calendar" />}>
+                    <Route element={<ProtectedRoute allowedModule="calendar" requiredMaster="calendar" requiredAction="read" />}>
                         <Route
                             path="/calendar"
                             element={<CalendarPage />}
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute allowedModule="reminders" />}>
+                    <Route element={<ProtectedRoute allowedModule="reminders" requiredMaster="reminders" requiredAction="read" />}>
                         <Route
                             path="/reminders"
                             element={<ReminderCenterPage />}
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute allowedModule="announcements" />}>
+                    <Route element={<ProtectedRoute allowedModule="announcements" requiredMaster="announcements" requiredAction="read" />}>
                         <Route
                             path="/announcements"
                             element={<AnnouncementsPage />}
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute allowedModule="polls" />}>
+                    <Route element={<ProtectedRoute allowedModule="polls" requiredMaster="polls" requiredAction="read" />}>
                         <Route
                             path="/polls"
                             element={<PollsSurveysPage />}

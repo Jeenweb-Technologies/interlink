@@ -131,7 +131,7 @@ export const TENANT_MODULES = [
         category: "Engagement & Scheduling",
         description: "Approval inbox, workflow designer, templates, and delegations.",
         icon: "fa-solid fa-clipboard-check",
-        masters: [],
+        masters: ["workflows"],
     },
     {
         key: "calendar",
@@ -139,7 +139,7 @@ export const TENANT_MODULES = [
         category: "Engagement & Scheduling",
         description: "Shared calendars, events, availability checks, and RSVPs.",
         icon: "fa-solid fa-calendar-days",
-        masters: [],
+        masters: ["calendar"],
     },
     {
         key: "reminders",
@@ -147,7 +147,7 @@ export const TENANT_MODULES = [
         category: "Engagement & Scheduling",
         description: "Personal & scheduled reminders with alert preferences.",
         icon: "fa-solid fa-bell",
-        masters: [],
+        masters: ["reminders"],
     },
     {
         key: "announcements",
@@ -155,7 +155,7 @@ export const TENANT_MODULES = [
         category: "Engagement & Scheduling",
         description: "Company-wide announcements, acknowledgements, and comments.",
         icon: "fa-solid fa-bullhorn",
-        masters: [],
+        masters: ["announcements"],
     },
     {
         key: "polls",
@@ -163,7 +163,7 @@ export const TENANT_MODULES = [
         category: "Engagement & Scheduling",
         description: "Interactive polls, surveys, form builder, and results analytics.",
         icon: "fa-solid fa-square-poll-vertical",
-        masters: [],
+        masters: ["polls"],
     },
     {
         key: "analytics",
