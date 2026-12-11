@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import toast from "react-hot-toast";
 import { getAcknowledgementReport } from "../../api/announcementApi";
 
@@ -8,7 +8,7 @@ export default function AcknowledgementReportModal({ announcementId, onClose }) 
     const [filterStatus, setFilterStatus] = useState("all"); // 'all', 'acknowledged', 'viewed', 'not_viewed'
     const [searchTerm, setSearchTerm] = useState("");
 
-    const fetchReport = async () => {
+    const fetchReport = useCallback(async () => {
         setLoading(true);
         try {
             const res = await getAcknowledgementReport(announcementId);
@@ -23,13 +23,16 @@ export default function AcknowledgementReportModal({ announcementId, onClose }) 
         } finally {
             setLoading(false);
         }
-    };
+    }, [announcementId]);
 
     useEffect(() => {
         if (announcementId) {
-            fetchReport();
+            const timer = setTimeout(() => {
+                fetchReport();
+            }, 0);
+            return () => clearTimeout(timer);
         }
-    }, [announcementId]);
+    }, [announcementId, fetchReport]);
 
     const announcement = reportData?.announcement;
     const summary = reportData?.summary || {
@@ -40,7 +43,7 @@ export default function AcknowledgementReportModal({ announcementId, onClose }) 
         acknowledgement_rate_percentage: 0,
         pending_acknowledgements: 0
     };
-    const audience = reportData?.audience || [];
+    const audience = useMemo(() => reportData?.audience || [], [reportData]);
 
     // Filtered Audience List
     const filteredAudience = useMemo(() => {
@@ -67,18 +70,24 @@ export default function AcknowledgementReportModal({ announcementId, onClose }) 
     const handleExportCSV = () => {
         if (!audience.length) return;
 
+        const escapeCsvCell = (val) => {
+            const raw = val === null || val === undefined ? "" : String(val);
+            const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+            return `"${safe.replace(/"/g, '""')}"`;
+        };
+
         const headers = ["User ID", "Name", "Email", "Department", "Team", "Status", "First Viewed At", "View Count", "Acknowledged At", "Note"];
         const rows = audience.map(u => [
             u.user_id,
-            `"${(u.name || "").replace(/"/g, '""')}"`,
-            `"${(u.email || "").replace(/"/g, '""')}"`,
-            `"${(u.department_name || "Unassigned").replace(/"/g, '""')}"`,
-            `"${(u.team_name || "General").replace(/"/g, '""')}"`,
-            u.status,
-            u.first_viewed_at ? new Date(u.first_viewed_at).toLocaleString() : "Never",
+            escapeCsvCell(u.name || ""),
+            escapeCsvCell(u.email || ""),
+            escapeCsvCell(u.department_name || "Unassigned"),
+            escapeCsvCell(u.team_name || "General"),
+            escapeCsvCell(u.status || ""),
+            escapeCsvCell(u.first_viewed_at ? new Date(u.first_viewed_at).toLocaleString() : "Never"),
             u.view_count || 0,
-            u.acknowledged_at ? new Date(u.acknowledged_at).toLocaleString() : "Pending",
-            `"${(u.acknowledgement_note || "").replace(/"/g, '""')}"`
+            escapeCsvCell(u.acknowledged_at ? new Date(u.acknowledged_at).toLocaleString() : "Pending"),
+            escapeCsvCell(u.acknowledgement_note || "")
         ]);
 
         const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map(e => e.join(","))].join("\n");

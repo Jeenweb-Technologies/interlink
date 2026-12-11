@@ -30,7 +30,7 @@ import ProjectWorkspacePage from "./pages/projects/ProjectWorkspacePage";
 import NotesPage from "./pages/notes/NotesPage";
 import MeetingsPage from "./pages/meetings/MeetingsPage";
 import PreJoinRoom from "./pages/meetings/PreJoinRoom";
-import MeetingRoom from "./pages/meetings/MeetingRoom";
+import MeetingRoomRoute from "./pages/meetings/MeetingRoomRoute";
 import MeetingSummaryPage from "./pages/meetings/MeetingSummaryPage";
 import AttendancePage from "./pages/attendance/AttendancePage";
 import TimesheetsPage from "./pages/timesheets/TimesheetsPage";
@@ -130,7 +130,7 @@ export default function AppRoutes() {
             />
             <Route
                 path="/meetings/room/:roomCode"
-                element={<MeetingRoom />}
+                element={<MeetingRoomRoute />}
             />
 
             {/* Authenticated routes wrapped with ProtectedRoute and DashboardLayout */}

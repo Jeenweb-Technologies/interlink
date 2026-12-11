@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import toast from "react-hot-toast";
 import { getProjectReport } from "../../api/projectApi";
 import { formatCurrency } from "../../utils/currency";
@@ -7,7 +7,7 @@ export default function ProjectReportView({ projectId }) {
     const [report, setReport] = useState(null);
     const [loading, setLoading] = useState(true);
 
-    const loadReport = async () => {
+    const loadReport = useCallback(async () => {
         try {
             setLoading(true);
             const res = await getProjectReport(projectId);
@@ -20,11 +20,16 @@ export default function ProjectReportView({ projectId }) {
         } finally {
             setLoading(false);
         }
-    };
+    }, [projectId]);
 
     useEffect(() => {
-        if (projectId) loadReport();
-    }, [projectId]);
+        if (projectId) {
+            const timer = setTimeout(() => {
+                loadReport();
+            }, 0);
+            return () => clearTimeout(timer);
+        }
+    }, [projectId, loadReport]);
 
     if (loading) {
         return (
@@ -47,6 +52,7 @@ export default function ProjectReportView({ projectId }) {
     const totalTasks = taskBreakdown.reduce((acc, t) => acc + Number(t.count), 0);
     const completedTasks = taskBreakdown.find((t) => t.status === "done")?.count || 0;
     const completionRate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+    const currencyCode = p.currency || "USD";
 
     return (
         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 sm:p-8 shadow-sm space-y-6 print:p-0 print:border-0">
@@ -122,6 +128,21 @@ export default function ProjectReportView({ projectId }) {
                     ))}
                 </div>
             </div>
+
+            {/* Milestone Breakdown */}
+            {milestoneBreakdown.length > 0 && (
+                <div className="space-y-3">
+                    <h4 className="text-xs font-bold text-[#17212F] uppercase tracking-wider">Milestones by Status</h4>
+                    <div className="grid grid-cols-3 gap-3">
+                        {milestoneBreakdown.map((m) => (
+                            <div key={m.status} className="p-3 bg-slate-50 border border-slate-200/80 rounded-lg">
+                                <span className="text-[11px] font-bold text-slate-500 uppercase">{m.status}</span>
+                                <p className="text-lg font-black text-[#17212F] mt-0.5">{m.count}</p>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
 
             {/* Top Critical Risks */}
             <div className="space-y-3">

@@ -1706,7 +1706,7 @@ exports.exportForFinance = async (req, res) => {
             return res.status(403).json({ success: false, message: "Finance or reports permission required to export." });
         }
 
-        const { format = "CSV", status, reimbursement_status, date_from, date_to, claim_ids } = req.query;
+        const { format = "CSV", status, reimbursement_status, date_from, date_to, claim_ids, department_id, category_id, project_id } = req.query;
         const parsedIds = claim_ids ? String(claim_ids).split(",").map(Number).filter(Boolean) : null;
 
         const rows = await buildAccountingExportRows({
@@ -1716,7 +1716,10 @@ exports.exportForFinance = async (req, res) => {
             reimbursementStatus: reimbursement_status || null,
             dateFrom: date_from || null,
             dateTo: date_to || null,
-            claimIds: parsedIds
+            claimIds: parsedIds,
+            departmentId: department_id ? parseInt(department_id, 10) || null : null,
+            categoryId: category_id ? parseInt(category_id, 10) || null : null,
+            projectId: project_id ? parseInt(project_id, 10) || null : null
         });
 
         const upperFormat = String(format || "CSV").toUpperCase();

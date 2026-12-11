@@ -144,9 +144,13 @@ export default function RetentionGovernancePage() {
                         <button
                             type="button"
                             onClick={async () => {
-                                await triggerGovernanceSweep();
-                                toast.success("Governance retention sweep executed.");
-                                loadDashboard();
+                                try {
+                                    await triggerGovernanceSweep();
+                                    toast.success("Governance retention sweep executed.");
+                                    loadDashboard();
+                                } catch (err) {
+                                    toast.error(err.response?.data?.message || "Failed to execute governance sweep.");
+                                }
                             }}
                             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17365D] cursor-pointer"
                         >

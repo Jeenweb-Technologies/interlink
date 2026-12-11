@@ -2129,6 +2129,26 @@ exports.getReportsSummary = async (req, res) => {
             avg_goal_progress: d.goalPcts.length ? Number((d.goalPcts.reduce((a, b) => a + b, 0) / d.goalPcts.length).toFixed(1)) : 0
         }));
 
+        const skillWhere = ["s.organization_id = ?", "s.company_id = ?"];
+        const skillParams = [ctx.organizationId, ctx.companyId];
+        if (!isOrgWide) {
+            const scopedIds = Array.from(new Set([ctx.userId, ...managedIds]));
+            skillWhere.push(`s.user_id IN (${scopedIds.map(() => "?").join(",")})`);
+            skillParams.push(...scopedIds);
+        }
+        if (employeeId) {
+            skillWhere.push("s.user_id = ?");
+            skillParams.push(Number(employeeId));
+        }
+        if (managerId) {
+            skillWhere.push("EXISTS (SELECT 1 FROM users u WHERE u.id = s.user_id AND u.manager_id = ?)");
+            skillParams.push(Number(managerId));
+        }
+        if (departmentId) {
+            skillWhere.push("EXISTS (SELECT 1 FROM users u WHERE u.id = s.user_id AND u.department_id = ?)");
+            skillParams.push(Number(departmentId));
+        }
+
         const [skillRows] = await db.execute(
             `SELECT c.name AS competency_name, c.category,
                     AVG(COALESCE(s.manager_level, s.self_level)) AS avg_current,
@@ -2136,9 +2156,9 @@ exports.getReportsSummary = async (req, res) => {
                     COUNT(*) AS sample_count
              FROM perf_user_skills s
              JOIN perf_competencies c ON c.id = s.competency_id
-             WHERE s.organization_id = ? AND s.company_id = ?
+             WHERE ${skillWhere.join(" AND ")}
              GROUP BY c.id, c.name, c.category`,
-            [ctx.organizationId, ctx.companyId]
+            skillParams
         );
 
         const competencyGaps = skillRows.map((s) => ({
