@@ -378,8 +378,18 @@ export function TopBar({
         if (path.startsWith("/mail/messages")) return { title: "Message Detail", category: "Business Email" };
         if (path.startsWith("/mail")) return { title: "Unified Mailbox", category: "Business Email" };
         if (path.startsWith("/chat")) return { title: "Chat & Communication", category: "Collaboration" };
+        if (path.startsWith("/meetings/history")) return { title: "Meeting Summary", category: "Collaboration" };
+        if (path.startsWith("/meetings")) return { title: "Meetings & Video Chat", category: "Collaboration" };
         if (path.startsWith("/projects")) return { title: "Projects & Portfolio", category: "Governance" };
         if (path.startsWith("/tasks")) return { title: "Task Management", category: "Productivity" };
+        if (path.startsWith("/knowledge/editor")) return { title: "Article Editor", category: "Knowledge Base" };
+        if (path.startsWith("/knowledge/reviews")) return { title: "Knowledge Review Queue", category: "Knowledge Base" };
+        if (path.startsWith("/knowledge/articles")) return { title: "Knowledge Article", category: "Knowledge Base" };
+        if (path.startsWith("/knowledge")) return { title: "Knowledge Base", category: "Knowledge Base" };
+        if (path.startsWith("/attendance")) return { title: "Attendance & Shifts", category: "Operations & HR" };
+        if (path.startsWith("/timesheets")) return { title: "Timesheets", category: "Operations & HR" };
+        if (path.startsWith("/reports/schedules") || path.startsWith("/analytics/schedules")) return { title: "Scheduled Reports", category: "Analytics" };
+        if (path.startsWith("/reports") || path.startsWith("/analytics")) return { title: "Reporting & Analytics", category: "Analytics" };
         if (path.startsWith("/tickets/new")) return { title: "Create Ticket", category: "Support Desk" };
         if (path.startsWith("/tickets/settings")) return { title: "Ticket Assignment & SLA Settings", category: "Support Desk" };
         if (path.startsWith("/tickets/reports")) return { title: "Ticket Reports", category: "Support Desk" };
@@ -437,6 +447,13 @@ export function TopBar({
     };
 
     const pageInfo = getPageTitle(location.pathname);
+
+    useEffect(() => {
+        if (location.pathname.startsWith("/chat")) return;
+        document.title = pageInfo.title
+            ? `${pageInfo.title} - Interlink`
+            : "Interlink - Enterprise Collaboration Suite";
+    }, [location.pathname, pageInfo.title]);
     // Global shortcut Ctrl+K / Cmd+K listener
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -2405,7 +2422,7 @@ export function DashboardLayout() {
     }, [location.pathname]);
 
     return (
-        <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-50 font-sans text-slate-800">
+        <div className="flex flex-col h-screen w-full overflow-hidden bg-slate-50 font-sans text-slate-800">
             {/* 1. Header sits across the very top (full width) */}
             <TopBar
                 onMenuClick={() => setSidebarOpen(prev => !prev)}
@@ -2430,9 +2447,9 @@ export function DashboardLayout() {
                 {/* Content View */}
                 <div
                     ref={contentScrollRef}
-                    className={`flex-1 flex flex-col min-w-0 h-full ${isChatRoute ? "overflow-hidden" : "overflow-y-auto"}`}
+                    className={`flex-1 flex flex-col min-w-0 h-full ${isChatRoute ? "overflow-hidden" : "overflow-y-auto overflow-x-hidden"}`}
                 >
-                    <main className={`flex-1 w-full ${isChatRoute ? "min-h-0 flex flex-col overflow-hidden" : ""}`}>
+                    <main className={`flex-1 w-full min-w-0 ${isChatRoute ? "min-h-0 flex flex-col overflow-hidden" : ""}`}>
                         <Outlet />
                     </main>
                     {!isChatRoute && <Footer />}

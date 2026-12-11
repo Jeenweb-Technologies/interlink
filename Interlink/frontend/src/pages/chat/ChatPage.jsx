@@ -866,6 +866,62 @@ export default function ChatPage() {
         window.scrollTo(0, 0);
     }, []);
 
+    // Close open dialogs/popovers on Escape key
+    useEffect(() => {
+        const hasOpenOverlay =
+            isGroupModalOpen ||
+            isDirectModalOpen ||
+            isBroadcastModalOpen ||
+            ackAuditModal.open ||
+            taskModal.open ||
+            Boolean(previewFile) ||
+            showEmojiPicker;
+
+        if (!hasOpenOverlay) return;
+
+        const handleEscKey = (e) => {
+            if (e.key !== "Escape") return;
+            if (previewFile) {
+                setPreviewFile(null);
+                return;
+            }
+            if (taskModal.open) {
+                setTaskModal(prev => ({ ...prev, open: false }));
+                return;
+            }
+            if (ackAuditModal.open) {
+                setAckAuditModal({ open: false, title: "", list: [], loading: false });
+                return;
+            }
+            if (isGroupModalOpen) {
+                setIsGroupModalOpen(false);
+                return;
+            }
+            if (isDirectModalOpen) {
+                setIsDirectModalOpen(false);
+                return;
+            }
+            if (isBroadcastModalOpen) {
+                setIsBroadcastModalOpen(false);
+                return;
+            }
+            if (showEmojiPicker) {
+                setShowEmojiPicker(false);
+            }
+        };
+
+        window.addEventListener("keydown", handleEscKey);
+        return () => window.removeEventListener("keydown", handleEscKey);
+    }, [
+        isGroupModalOpen,
+        isDirectModalOpen,
+        isBroadcastModalOpen,
+        ackAuditModal.open,
+        taskModal.open,
+        previewFile,
+        showEmojiPicker
+    ]);
+
     // Scroll to specific message by ID (for Reply quote click, Search hit, Bookmark, or Pinned bar click)
     const scrollToMessage = useCallback((targetId) => {
         const el = msgRefs.current[targetId];
@@ -1141,6 +1197,12 @@ export default function ChatPage() {
     const unreadConversationsCount = useMemo(() => {
         return conversations.filter(c => Number(c.unread_count) > 0).length;
     }, [conversations]);
+
+    useEffect(() => {
+        return () => {
+            document.title = "Interlink - Enterprise Collaboration Suite";
+        };
+    }, []);
 
     useEffect(() => {
         if (totalUnreadCount > 0) {
@@ -1778,7 +1840,11 @@ export default function ChatPage() {
                     </div>
 
                     {/* Filter Pills */}
-                    <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none text-[11px] font-bold">
+                    <div
+                        role="group"
+                        aria-label="Conversation filters"
+                        className="flex flex-wrap items-center gap-1.5 pb-1 text-[11px] font-bold"
+                    >
                         {[
                             { key: "ALL", label: "All" },
                             { key: "DIRECT", label: "Direct" },
@@ -1789,6 +1855,9 @@ export default function ChatPage() {
                         ].map(tab => (
                             <button
                                 key={tab.key}
+                                type="button"
+                                aria-label={tab.count > 0 ? `${tab.label} (${tab.count})` : tab.label}
+                                aria-pressed={filterCategory === tab.key}
                                 onClick={() => {
                                     if (tab.key === "BOOKMARKS") {
                                         setFilterCategory("BOOKMARKS");
@@ -1800,7 +1869,7 @@ export default function ChatPage() {
                                 className={`px-2.5 py-1 rounded-lg transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
                                     filterCategory === tab.key
                                         ? "bg-[#17365D] text-white shadow-xs"
-                                        : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                                 }`}
                             >
                                 <span>{tab.label}</span>
@@ -1869,7 +1938,25 @@ export default function ChatPage() {
                                 <i className="fa-regular fa-comments"></i>
                             </div>
                             <p className="text-xs font-semibold text-slate-600">No conversations found</p>
-                            <p className="text-[11px] text-slate-400">Click Direct or Create Group above to begin chatting.</p>
+                            <p className="text-[11px] text-slate-400">
+                                {searchQuery.trim()
+                                    ? "Try a different search term or clear your search filter."
+                                    : filterCategory === "GROUP"
+                                    ? (canCreateGroup ? "Click Create Group above to start a group channel." : "No group channels available yet.")
+                                    : filterCategory === "DIRECT"
+                                    ? (canCreateDirect ? "Click New Direct above to message a colleague." : "No direct conversations available yet.")
+                                    : filterCategory === "BROADCAST"
+                                    ? (canCreateBroadcast ? "Click New Broadcast above to create a broadcast channel." : "No broadcast channels available yet.")
+                                    : filterCategory === "UNREAD"
+                                    ? "You're all caught up with no unread conversations."
+                                    : canCreateDirect && canCreateGroup
+                                    ? "Click Direct or Create Group above to begin chatting."
+                                    : canCreateDirect
+                                    ? "Click Direct above to begin chatting."
+                                    : canCreateGroup
+                                    ? "Click Create Group above to begin chatting."
+                                    : "No conversations available yet."}
+                            </p>
                         </div>
                     ) : (
                         <>
@@ -2019,7 +2106,7 @@ export default function ChatPage() {
                     <>
                         {/* Chat Header */}
                         <div className="h-16 px-4 sm:px-6 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 shadow-xs min-w-0">
-                            <div className="flex items-center gap-3 min-w-0">
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
                                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 ${
                                     activeConv.type === "BROADCAST"
                                         ? "bg-purple-100 text-purple-700 border border-purple-200"
@@ -2036,14 +2123,15 @@ export default function ChatPage() {
                                     )}
                                 </div>
 
-                                <div className="min-w-0">
-                                    <div className="flex items-center gap-2">
-                                        <h3 className="text-sm font-bold text-slate-900 truncate">
+                                <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <h3 className="text-sm font-bold text-slate-900 truncate min-w-0">
                                             {activeDisplay.name}
                                         </h3>
                                         {activeConv.is_admin_only && (
-                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
-                                                <i className="fa-solid fa-lock text-[9px]"></i> Admin-Only Posting
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200 shrink-0 whitespace-nowrap">
+                                                <i className="fa-solid fa-lock text-[9px] shrink-0"></i>
+                                                <span>Admin-Only Posting</span>
                                             </span>
                                         )}
                                     </div>
@@ -3340,7 +3428,7 @@ export default function ChatPage() {
 
             {/* ── Modal: Announcement Acknowledgements Audit ─────────────── */}
             {ackAuditModal.open && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+                <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
                         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-amber-50/60">
                             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -3376,7 +3464,7 @@ export default function ChatPage() {
 
             {/* ── Modal: New Direct Message ─────────── */}
             {isDirectModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+                <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95">
                         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                             <div className="flex items-center gap-2">
@@ -3434,7 +3522,7 @@ export default function ChatPage() {
 
             {/* ── Modal: New Group / Department / Project Channel (CHAT-03) ───────────────────────────────────── */}
             {isGroupModalOpen && (
-                <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
+                <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 my-auto">
                         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-emerald-50/50 shrink-0">
                             <div className="flex items-center gap-2">
@@ -3619,7 +3707,7 @@ export default function ChatPage() {
 
             {/* ── Modal: New Broadcast Channel ──────────────────────────────── */}
             {isBroadcastModalOpen && (
-                <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
+                <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 my-auto">
                         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-purple-50/50 shrink-0">
                             <div className="flex items-center gap-2">
@@ -3715,7 +3803,7 @@ export default function ChatPage() {
 
             {/* ── Modal: Convert Chat Message to Task ─────────────────────── */}
             {taskModal.open && (
-                <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex justify-center p-3 sm:p-4 overflow-y-auto">
+                <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex justify-center p-3 sm:p-4 overflow-y-auto">
                     <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md max-h-[calc(100vh-2rem)] flex flex-col border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 my-auto">
                         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
                             <h3 className="font-extrabold text-[#17365D] flex items-center gap-2 text-sm">

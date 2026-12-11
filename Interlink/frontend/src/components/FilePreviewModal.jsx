@@ -67,6 +67,15 @@ export default function FilePreviewModal({
         return ["mp3", "wav", "ogg", "m4a", "aac"].includes(fileExt);
     }, [fileExt]);
 
+    useEffect(() => {
+        if (!file || !onClose) return;
+        const handleEsc = (e) => {
+            if (e.key === "Escape") onClose();
+        };
+        window.addEventListener("keydown", handleEsc);
+        return () => window.removeEventListener("keydown", handleEsc);
+    }, [file, onClose]);
+
     // Format raw XML with basic indentation
     const formatXml = (xmlStr) => {
         try {
