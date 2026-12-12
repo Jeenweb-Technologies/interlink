@@ -438,6 +438,7 @@ export function TopBar({
         if (path === "/admin/departments") return { title: "Department Master", category: "Masters" };
         if (path === "/admin/chat-settings") return { title: "Chat Settings Master", category: "Masters" };
         if (path === "/admin/users/create") return { title: "Create User", category: "Masters" };
+        if (path.startsWith("/admin/users/") && path.endsWith("/edit")) return { title: "Edit User", category: "Masters" };
         if (path === "/admin/user-types") return { title: "User Types Master", category: "Masters" };
         if (path === "/admin/user-types/create") return { title: "Create User Type", category: "Masters" };
         if (path === "/admin/report") return { title: "Activity Report", category: "Analytics" };
@@ -1449,7 +1450,7 @@ export default function Sidebar({
         {
             name: "User Master",
             path: "/admin/dashboard",
-            matchPaths: ["/admin/dashboard", "/admin/users/create"],
+            matchPaths: ["/admin/dashboard", "/admin/users/"],
             icon: "fa-solid fa-users-gear",
             visible: canReadUsers
         },
@@ -2193,7 +2194,7 @@ export default function Sidebar({
                                                 {mastersOpen && (
                                                     <div className="ml-4 pl-3 border-l border-slate-800 space-y-1 mt-1 animate-in fade-in slide-in-from-top-1 duration-150">
                                                         {masterItems.map((item, idx) => {
-                                                            const isActive = item.matchPaths.some(p => location.pathname === p);
+                                                            const isActive = item.matchPaths.some(p => p.endsWith("/") ? location.pathname.startsWith(p) : location.pathname === p);
                                                             return (
                                                                 <button
                                                                     key={idx}
@@ -2213,7 +2214,7 @@ export default function Sidebar({
                                             </>
                                         ) : (
                                             masterItems.map((item, idx) => {
-                                                const isActive = item.matchPaths.some(p => location.pathname === p);
+                                                const isActive = item.matchPaths.some(p => p.endsWith("/") ? location.pathname.startsWith(p) : location.pathname === p);
                                                 return (
                                                     <button
                                                         key={idx}

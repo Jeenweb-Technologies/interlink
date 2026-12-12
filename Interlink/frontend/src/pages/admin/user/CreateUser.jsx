@@ -1,13 +1,35 @@
-import { useState, useEffect } from "react";
-import { createUserByAdmin, getAllUsers } from "../../../api/authApi";
+import { useState, useEffect, useCallback } from "react";
+import { createUserByAdmin, getAllUsers, updateUserByAdmin } from "../../../api/authApi";
 import { getUserTypes } from "../../../api/userTypeMasterApi";
 import { getDepartments } from "../../../api/departmentApi";
 import { getCompanies } from "../../../api/companyApi";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams, useLocation } from "react-router-dom";
 import toast from "react-hot-toast";
+
+const buildInitialForm = () => ({
+    name: "",
+    username: "",
+    email: "",
+    password: "",
+    designation: "",
+    employeeCode: "",
+    managerId: "",
+    userTypeId: "",
+    departmentIds: [],
+    departmentId: "",
+    mobNo: "",
+    dateOfJoin: "",
+    deviceVerificationRequired: true,
+    active: true,
+    role: "user"
+});
 
 export default function CreateUser() {
     const navigate = useNavigate();
+    const { id } = useParams();
+    const location = useLocation();
+    const isEditMode = Boolean(id);
+
     const [userTypes, setUserTypes] = useState([]);
     const [departments, setDepartments] = useState([]);
     const [companies, setCompanies] = useState([]);
@@ -18,24 +40,49 @@ export default function CreateUser() {
 
     const [selectedCompanyIds, setSelectedCompanyIds] = useState([String(activeCompanyId)]);
     const [loadingCompanies, setLoadingCompanies] = useState(true);
+    const [loadingUser, setLoadingUser] = useState(isEditMode);
+    const [editingUserName, setEditingUserName] = useState("");
 
-    const [newUserForm, setNewUserForm] = useState({
-        name: "",
-        username: "",
-        email: "",
-        password: "",
-        designation: "",
-        employeeCode: "",
-        managerId: "",
-        userTypeId: "",
-        departmentIds: [],
-        departmentId: "",
-        mobNo: "",
-        dateOfJoin: "",
-        deviceVerificationRequired: true,
-        role: "user"
-    });
+    const [newUserForm, setNewUserForm] = useState(buildInitialForm);
     const [creatingUser, setCreatingUser] = useState(false);
+
+    const applyUserToForm = useCallback((u) => {
+        if (!u) return;
+        const assignedCompIds = (u.allowed_companies && u.allowed_companies.length > 0)
+            ? u.allowed_companies.map((c) => String(c.id))
+            : [String(u.company_id || activeCompanyId)];
+
+        const assignedDeptIds = (u.departments && u.departments.length > 0)
+            ? u.departments.map((d) => String(d.id))
+            : (u.department_ids && u.department_ids.length > 0)
+                ? u.department_ids.map(String)
+                : (u.department_id ? [String(u.department_id)] : []);
+
+        setEditingUserName(u.name || "");
+        setSelectedCompanyIds(assignedCompIds);
+        setNewUserForm({
+            name: u.name || "",
+            username: u.username || "",
+            email: u.email || "",
+            password: "",
+            designation: u.designation || "",
+            employeeCode: u.employee_code || "",
+            managerId: u.manager_id ? String(u.manager_id) : "",
+            userTypeId: u.user_type_id ? String(u.user_type_id) : "",
+            departmentIds: assignedDeptIds,
+            departmentId: assignedDeptIds[0] || "",
+            mobNo: u.mob_no || "",
+            dateOfJoin: u.date_of_join ? String(u.date_of_join).slice(0, 10) : "",
+            deviceVerificationRequired: !(
+                u.device_verification_required === 0 ||
+                u.device_verification_required === false ||
+                u.device_verification_required === "0" ||
+                u.device_verification_required === "false"
+            ),
+            active: u.active !== undefined ? Boolean(u.active) : true,
+            role: u.role || "user"
+        });
+    }, [activeCompanyId]);
 
     const loadUserTypes = async () => {
         try {
@@ -78,14 +125,47 @@ export default function CreateUser() {
         loadUserTypes();
         loadDepartments();
         loadCompanies();
-        getAllUsers(false)
+
+        const stateUser = location.state?.user;
+        if (isEditMode && stateUser && Number(stateUser.id) === Number(id)) {
+            applyUserToForm(stateUser);
+            setLoadingUser(false);
+        } else if (!isEditMode) {
+            setEditingUserName("");
+            setNewUserForm(buildInitialForm());
+            setSelectedCompanyIds([String(activeCompanyId)]);
+            setLoadingUser(false);
+        } else {
+            setLoadingUser(true);
+        }
+
+        getAllUsers(isEditMode)
             .then((res) => {
                 if (res.data?.success && Array.isArray(res.data.users)) {
-                    setManagers(res.data.users);
+                    const allUsers = res.data.users;
+                    setManagers(
+                        allUsers.filter((u) => u.active && (!isEditMode || Number(u.id) !== Number(id)))
+                    );
+                    if (isEditMode) {
+                        const targetUser = allUsers.find((u) => Number(u.id) === Number(id));
+                        if (targetUser) {
+                            applyUserToForm(targetUser);
+                        } else if (!stateUser || Number(stateUser.id) !== Number(id)) {
+                            toast.error("User not found");
+                            navigate("/admin/dashboard");
+                        }
+                    }
                 }
             })
-            .catch(() => {});
-    }, [activeCompanyId]);
+            .catch(() => {
+                if (isEditMode && (!stateUser || Number(stateUser.id) !== Number(id))) {
+                    toast.error("Failed to load user details");
+                }
+            })
+            .finally(() => {
+                setLoadingUser(false);
+            });
+    }, [activeCompanyId, id, isEditMode, applyUserToForm, navigate, location.state]);
 
     const handleToggleCompany = (companyId) => {
         const idStr = String(companyId);
@@ -124,46 +204,67 @@ export default function CreateUser() {
             return;
         }
         const cleanMobNo = String(newUserForm.mobNo || "").trim();
-        if (!/^\d{10}$/.test(cleanMobNo)) {
+        if (isEditMode) {
+            if (cleanMobNo && !/^\d{10}$/.test(cleanMobNo)) {
+                toast.error("Mobile number must be exactly 10 digits");
+                return;
+            }
+        } else if (!/^\d{10}$/.test(cleanMobNo)) {
             toast.error("Mobile number must be exactly 10 digits");
             return;
         }
 
         setCreatingUser(true);
         try {
-            await createUserByAdmin({
-                ...newUserForm,
-                mobNo: cleanMobNo,
-                designation: newUserForm.designation ? newUserForm.designation.trim() : null,
-                employeeCode: newUserForm.employeeCode ? newUserForm.employeeCode.trim() : null,
-                managerId: newUserForm.managerId ? parseInt(newUserForm.managerId, 10) : null,
-                departmentIds: newUserForm.departmentIds.map((id) => parseInt(id, 10)),
-                departmentId: newUserForm.departmentIds[0] ? parseInt(newUserForm.departmentIds[0], 10) : null,
-                companyId: activeCompanyId,
-                companyIds: selectedCompanyIds.map((id) => parseInt(id, 10))
-            });
-            toast.success("User created successfully with assigned company access");
-            setNewUserForm({
-                name: "",
-                username: "",
-                email: "",
-                password: "",
-                designation: "",
-                employeeCode: "",
-                managerId: "",
-                userTypeId: "",
-                departmentIds: [],
-                departmentId: "",
-                mobNo: "",
-                dateOfJoin: "",
-                deviceVerificationRequired: true,
-                role: "user"
-            });
-            setTimeout(() => {
-                navigate("/admin/dashboard");
-            }, 1000);
+            if (isEditMode) {
+                const payload = {
+                    name: newUserForm.name.trim(),
+                    username: newUserForm.username.trim(),
+                    email: newUserForm.email.trim(),
+                    mobNo: cleanMobNo || null,
+                    designation: newUserForm.designation ? newUserForm.designation.trim() : null,
+                    employeeCode: newUserForm.employeeCode ? newUserForm.employeeCode.trim() : null,
+                    managerId: newUserForm.managerId ? parseInt(newUserForm.managerId, 10) : null,
+                    departmentIds: newUserForm.departmentIds.map((deptId) => parseInt(deptId, 10)),
+                    departmentId: newUserForm.departmentIds[0] ? parseInt(newUserForm.departmentIds[0], 10) : null,
+                    userTypeId: newUserForm.userTypeId ? parseInt(newUserForm.userTypeId, 10) : null,
+                    role: newUserForm.role,
+                    active: newUserForm.active,
+                    dateOfJoin: newUserForm.dateOfJoin || null,
+                    deviceVerificationRequired: newUserForm.deviceVerificationRequired,
+                    companyIds: selectedCompanyIds.map((compId) => parseInt(compId, 10))
+                };
+                if (newUserForm.password && newUserForm.password.trim().length > 0) {
+                    payload.password = newUserForm.password.trim();
+                }
+
+                const res = await updateUserByAdmin(id, payload);
+                if (res.data?.success) {
+                    toast.success("User updated successfully");
+                    navigate("/admin/dashboard");
+                } else {
+                    toast.error(res.data?.message || "Failed to update user");
+                }
+            } else {
+                await createUserByAdmin({
+                    ...newUserForm,
+                    mobNo: cleanMobNo,
+                    designation: newUserForm.designation ? newUserForm.designation.trim() : null,
+                    employeeCode: newUserForm.employeeCode ? newUserForm.employeeCode.trim() : null,
+                    managerId: newUserForm.managerId ? parseInt(newUserForm.managerId, 10) : null,
+                    departmentIds: newUserForm.departmentIds.map((deptId) => parseInt(deptId, 10)),
+                    departmentId: newUserForm.departmentIds[0] ? parseInt(newUserForm.departmentIds[0], 10) : null,
+                    companyId: activeCompanyId,
+                    companyIds: selectedCompanyIds.map((compId) => parseInt(compId, 10))
+                });
+                toast.success("User created successfully with assigned company access");
+                setNewUserForm(buildInitialForm());
+                setTimeout(() => {
+                    navigate("/admin/dashboard");
+                }, 1000);
+            }
         } catch (error) {
-            toast.error(error.response?.data?.message || "Failed to create user");
+            toast.error(error.response?.data?.message || (isEditMode ? "Failed to update user" : "Failed to create user"));
         } finally {
             setCreatingUser(false);
         }
@@ -174,19 +275,23 @@ export default function CreateUser() {
                 <div className="mb-6 flex items-center justify-between">
                     <div>
                         <div className="flex items-center gap-3">
-                            <h1 className="text-2xl font-bold text-slate-900">Create New User</h1>
+                            <h1 className="text-2xl font-bold text-slate-900">
+                                {isEditMode ? "Edit User" : "Create New User"}
+                            </h1>
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold shadow-xs">
                                 <i className="fa-solid fa-building text-[10px]"></i>
                                 {activeCompanyName}
                             </span>
                         </div>
                         <p className="text-slate-500 mt-1">
-                            Configure user credentials and assign company workspace access across your organization.
+                            {isEditMode
+                                ? `Modify profile details, department allocation, and workspace access${editingUserName ? ` for ${editingUserName}` : ""}.`
+                                : "Configure user credentials and assign company workspace access across your organization."}
                         </p>
                     </div>
                     <button
                         onClick={() => navigate("/admin/dashboard")}
-                        className="text-slate-500 hover:text-slate-700 font-medium text-sm flex items-center gap-1 transition-colors"
+                        className="text-slate-500 hover:text-slate-700 font-medium text-sm flex items-center gap-1 transition-colors cursor-pointer"
                     >
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
                             <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
@@ -196,6 +301,12 @@ export default function CreateUser() {
                 </div>
 
                 <div className="bg-white p-8 rounded-xl shadow-sm border border-slate-200">
+                    {loadingUser ? (
+                        <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-3">
+                            <i className="fa-solid fa-circle-notch fa-spin text-2xl text-[#0056cf]"></i>
+                            <span className="text-sm font-medium">Loading user details...</span>
+                        </div>
+                    ) : (
                     <form onSubmit={handleCreateUser} className="space-y-6">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                             <div>
@@ -232,14 +343,22 @@ export default function CreateUser() {
                                 />
                             </div>
                             <div>
-                                <label className="block text-sm font-medium text-slate-700 mb-1">Password</label>
+                                <label className="block text-sm font-medium text-slate-700 mb-1">
+                                    {isEditMode ? (
+                                        <>
+                                            Reset Password <span className="text-xs font-normal text-slate-400">(leave blank to keep current)</span>
+                                        </>
+                                    ) : (
+                                        "Password"
+                                    )}
+                                </label>
                                 <input
                                     type="password"
-                                    required
+                                    required={!isEditMode}
                                     value={newUserForm.password}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
                                     className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
-                                    placeholder="Enter Password"
+                                    placeholder={isEditMode ? "••••••••" : "Enter Password"}
                                 />
                             </div>
                             <div>
@@ -308,7 +427,7 @@ export default function CreateUser() {
                                 <input
                                     type="tel"
                                     inputMode="numeric"
-                                    required
+                                    required={!isEditMode}
                                     maxLength={10}
                                     pattern="[0-9]{10}"
                                     title="Enter a valid 10-digit mobile number"
@@ -320,7 +439,7 @@ export default function CreateUser() {
                                         })
                                     }
                                     className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
-                                    placeholder="Enter 10-digit mobile number"
+                                    placeholder={isEditMode ? "Optional (10 digits)" : "Enter 10-digit mobile number"}
                                 />
                             </div>
                             <div>
@@ -373,17 +492,33 @@ export default function CreateUser() {
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-3 pt-2">
-                            <input
-                                id="deviceVerification"
-                                type="checkbox"
-                                checked={newUserForm.deviceVerificationRequired}
-                                onChange={(e) => setNewUserForm({ ...newUserForm, deviceVerificationRequired: e.target.checked })}
-                                className="h-4 w-4 text-[#0056cf] border-slate-300 rounded focus:ring-[#0056cf]"
-                            />
-                            <label htmlFor="deviceVerification" className="text-sm font-medium text-slate-700">
-                                Require device verification for this user
-                            </label>
+                        <div className="flex flex-wrap items-center gap-6 pt-2">
+                            <div className="flex items-center gap-3">
+                                <input
+                                    id="deviceVerification"
+                                    type="checkbox"
+                                    checked={newUserForm.deviceVerificationRequired}
+                                    onChange={(e) => setNewUserForm({ ...newUserForm, deviceVerificationRequired: e.target.checked })}
+                                    className="h-4 w-4 text-[#0056cf] border-slate-300 rounded focus:ring-[#0056cf]"
+                                />
+                                <label htmlFor="deviceVerification" className="text-sm font-medium text-slate-700">
+                                    Require device verification for this user
+                                </label>
+                            </div>
+                            {isEditMode && (
+                                <div className="flex items-center gap-3">
+                                    <input
+                                        id="userAccountActive"
+                                        type="checkbox"
+                                        checked={newUserForm.active}
+                                        onChange={(e) => setNewUserForm({ ...newUserForm, active: e.target.checked })}
+                                        className="h-4 w-4 text-emerald-600 border-slate-300 rounded focus:ring-emerald-500"
+                                    />
+                                    <label htmlFor="userAccountActive" className="text-sm font-medium text-slate-700">
+                                        User account is active
+                                    </label>
+                                </div>
+                            )}
                         </div>
 
                         {/* Company Workspace Access Checkbox Section */}
@@ -457,16 +592,28 @@ export default function CreateUser() {
                                 </div>
                             )}
                         </div>
-                        <div className="pt-4">
+                        <div className="pt-4 flex flex-col sm:flex-row gap-3">
+                            {isEditMode && (
+                                <button
+                                    type="button"
+                                    onClick={() => navigate("/admin/dashboard")}
+                                    className="sm:w-40 flex justify-center py-2.5 px-4 border border-slate-300 rounded-lg text-sm font-semibold text-slate-700 bg-white hover:bg-slate-50 transition-colors cursor-pointer"
+                                >
+                                    Cancel
+                                </button>
+                            )}
                             <button
                                 type="submit"
                                 disabled={creatingUser}
-                                className="w-full flex justify-center py-2.5 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-[#0056cf] hover:bg-[#0040a1] focus:ring-2 focus:ring-offset-2 focus:ring-[#0056cf] disabled:opacity-50 transition-colors"
+                                className="flex-1 flex justify-center py-2.5 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-[#0056cf] hover:bg-[#0040a1] focus:ring-2 focus:ring-offset-2 focus:ring-[#0056cf] disabled:opacity-50 transition-colors cursor-pointer"
                             >
-                                {creatingUser ? "Creating..." : "Create User Account"}
+                                {creatingUser
+                                    ? (isEditMode ? "Saving..." : "Creating...")
+                                    : (isEditMode ? "Save User Changes" : "Create User Account")}
                             </button>
                         </div>
                     </form>
+                    )}
                 </div>
         </div>
     );

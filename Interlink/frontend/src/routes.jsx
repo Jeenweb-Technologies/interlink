@@ -436,6 +436,13 @@ export default function AppRoutes() {
                         />
                     </Route>
 
+                    <Route element={<ProtectedRoute allowedRole="admin" requiredMaster="user_master" requiredAction="update" />}>
+                        <Route
+                            path="/admin/users/:id/edit"
+                            element={<CreateUser />}
+                        />
+                    </Route>
+
                     <Route element={<ProtectedRoute allowedRole="admin" requiredMaster="user_type" requiredAction="read" />}>
                         <Route
                             path="/admin/user-types"
