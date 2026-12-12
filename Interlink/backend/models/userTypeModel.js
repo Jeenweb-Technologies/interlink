@@ -47,6 +47,13 @@ const MASTERS = [
     { key: 'expense_settings', label: 'Allowance & Expense Settings' },
     { key: 'expense_reports', label: 'Expense Reports' },
 
+    // Engagement & Scheduling
+    { key: 'calendar', label: 'Calendar & Schedule' },
+    { key: 'reminders', label: 'Reminder Center' },
+    { key: 'announcements', label: 'Announcements' },
+    { key: 'polls', label: 'Polls & Surveys' },
+    { key: 'workflows', label: 'Workflows & Approvals' },
+
     // Reporting & Analytics
     { key: 'analytics_reports', label: 'Reporting & Analytics Dashboards' },
     { key: 'scheduled_reports', label: 'Scheduled Reports & Delivery' },
@@ -103,7 +110,10 @@ const createUserTypePermissionsTable = async () => {
     // Seed default workspace modules for existing user types if not set
     try {
         const [existingTypes] = await db.execute("SELECT id FROM user_types");
-        const defaultWorkspaceMasters = ['projects', 'tasks', 'notes', 'chat', 'meetings', 'attendance', 'timesheets'];
+        const defaultWorkspaceMasters = [
+            'projects', 'tasks', 'notes', 'chat', 'meetings', 'attendance', 'timesheets',
+            'calendar', 'reminders', 'announcements', 'polls', 'workflows'
+        ];
         for (const ut of existingTypes) {
             for (const mKey of defaultWorkspaceMasters) {
                 await db.execute(

@@ -176,6 +176,22 @@ const findUserByUsername = async (username) => {
     return rows[0];
 };
 
+const findUserByMobile = async (mobNo, excludeUserId = null) => {
+    const cleanMob = String(mobNo || "").trim();
+    if (!cleanMob) return null;
+
+    let query = `SELECT id, name, username FROM users WHERE mob_no = ?`;
+    const params = [cleanMob];
+    if (excludeUserId !== null && excludeUserId !== undefined) {
+        query += ` AND id != ?`;
+        params.push(Number(excludeUserId));
+    }
+    query += ` LIMIT 1`;
+
+    const [rows] = await db.execute(query, params);
+    return rows[0] || null;
+};
+
 const getAllUsers = async (includeInactive = false, organizationId = null, companyId = null) => {
     let whereClauses = [];
     let params = [];
@@ -249,6 +265,7 @@ module.exports = {
     createUser,
     findUserByEmail,
     findUserByUsername,
+    findUserByMobile,
     getAllUsers,
     updateUserProfile,
     updateUserPassword,
