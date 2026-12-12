@@ -1,7 +1,7 @@
 import { Navigate, Outlet } from "react-router-dom";
 import { usePermission } from "../context/PermissionContext";
 
-export default function ProtectedRoute({ allowedRole, allowedModule, requiredMaster, requiredMasters, requiredAction = "read" }) {
+export default function ProtectedRoute({ allowedRole, allowedModule, requiredMaster, requiredMasters, requiredAction = "read", disallowDeveloper = false }) {
     const token = localStorage.getItem("token");
     const user = JSON.parse(localStorage.getItem("user") || "null");
     const { hasPermission, hasModule, loading } = usePermission();
@@ -21,7 +21,12 @@ export default function ProtectedRoute({ allowedRole, allowedModule, requiredMas
         );
     }
 
-    const isDeveloper = user.role === "super admin" || user.role === "super_admin" || user.role === "developer";
+    const roleLower = String(user.role || "").toLowerCase();
+    const isDeveloper = roleLower === "super admin" || roleLower === "super_admin" || roleLower === "developer";
+
+    if (disallowDeveloper && isDeveloper) {
+        return <Navigate to="/developer" replace />;
+    }
 
     // Tenant-level module check applies to ALL tenant users (including tenant admin)
     if (allowedModule && !isDeveloper) {

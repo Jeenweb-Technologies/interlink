@@ -137,10 +137,11 @@ export default function AppRoutes() {
             {/* Authenticated routes wrapped with ProtectedRoute and DashboardLayout */}
             <Route element={<ProtectedRoute />}>
                 <Route element={<DashboardLayout />}>
-                    <Route
-                        path="/user/home"
-                        element={<UserHome />}
-                    />
+                    <Route element={<ProtectedRoute disallowDeveloper />}>
+                        <Route
+                            path="/user/home"
+                            element={<UserHome />}
+                        />
                     
                     <Route element={<ProtectedRoute allowedModule="meetings" requiredMaster="meetings" requiredAction="read" />}>
                         <Route
@@ -391,11 +392,6 @@ export default function AppRoutes() {
                         />
                     </Route>
 
-                    <Route
-                        path="/profile"
-                        element={<Profile />}
-                    />
-
                     <Route element={<ProtectedRoute allowedRole="admin" requiredMasters={["user_master", "device_approval"]} requiredAction="read" />}>
                         <Route
                             path="/admin/dashboard"
@@ -456,6 +452,12 @@ export default function AppRoutes() {
                             element={<CreateUserType />}
                         />
                     </Route>
+                    </Route>
+
+                    <Route
+                        path="/profile"
+                        element={<Profile />}
+                    />
 
                     {/* Developer / Super Admin Console */}
                     <Route element={<ProtectedRoute allowedRole={["super_admin", "super admin", "developer"]} />}>

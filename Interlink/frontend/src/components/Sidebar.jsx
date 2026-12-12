@@ -16,6 +16,8 @@ import {
     markAllNotificationsRead
 } from "../api/notificationApi";
 import Footer from "./Footer";
+import interlinkLogoImg from "../assets/myInterlink (1).png";
+import interlinkFaviconImg from "../assets/myInterlink (2).png";
 
 // ─── Self-Contained Interlink Logo (Light Mode & Dark Mode Support) ────────────
 export function InterlinkLogo({
@@ -23,57 +25,43 @@ export function InterlinkLogo({
     showText = true,
     light = false,
     className = "",
-    textClassName = "",
     subtitle = null
 }) {
     const sizes = {
-        sm: { mark: "w-6 h-6", text: "text-base" },
-        md: { mark: "w-8 h-8", text: "text-xl" },
-        lg: { mark: "w-10 h-10", text: "text-2xl" },
-        xl: { mark: "w-14 h-14", text: "text-3xl" },
+        sm: { logo: "h-7 w-[140px]", mark: "w-8 h-8" },
+        md: { logo: "h-8 sm:h-9 w-[160px] sm:w-[180px]", mark: "w-10 h-10" },
+        lg: { logo: "h-11 w-[220px]", mark: "w-12 h-12" },
+        xl: { logo: "h-14 w-[280px]", mark: "w-16 h-16" },
     };
 
     const s = sizes[size] || sizes.md;
 
     return (
-        <div className={`flex items-center gap-2.5 select-none ${className}`}>
-            <div className={`relative ${s.mark} shrink-0 transition-transform duration-300 hover:scale-105 flex items-center justify-center`}>
-                <svg
-                    viewBox="0 0 36 24"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="w-full h-full drop-shadow-[0_2px_8px_rgba(0,102,255,0.3)]"
-                >
-                    <defs>
-                        <linearGradient id="sbIlG1" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" stopColor="#0056cf" />
-                            <stop offset="50%" stopColor="#0284c7" />
-                            <stop offset="100%" stopColor="#06b6d4" />
-                        </linearGradient>
-                    </defs>
-
-                    <path
-                        d="M18 12 C14 6 6 6 6 12 C6 18 14 18 18 12 C22 6 30 6 30 12 C30 18 22 18 18 12 Z"
-                        stroke="url(#sbIlG1)"
-                        strokeWidth="3.6"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                    />
-                    <circle cx="18" cy="12" r="1.5" fill="#38bdf8" />
-                </svg>
-            </div>
-
-            {showText && (
-                <div className="flex flex-col">
-                    <span className={`font-black tracking-tight leading-none ${s.text} ${textClassName || (light ? "text-white" : "text-slate-900")}`}>
-                        Inter<span className="text-blue-600">link</span>
-                    </span>
-                    {subtitle && (
-                        <span className="text-[9px] font-bold tracking-[0.2em] text-slate-400 uppercase mt-0.5">
-                            {subtitle}
-                        </span>
-                    )}
+        <div className={`inline-flex flex-col select-none ${className}`}>
+            {showText ? (
+                <div className={light ? "bg-white/95 rounded-2xl px-3.5 py-1.5 shadow-sm inline-flex items-center justify-center" : "inline-flex items-center"}>
+                    <div className={`relative ${s.logo} shrink-0 overflow-hidden flex items-center justify-center transition-transform duration-300 hover:scale-[1.02]`}>
+                        <img
+                            src={interlinkLogoImg}
+                            alt="MyInterlink"
+                            className="w-full h-full object-cover object-center scale-[1.12]"
+                        />
+                    </div>
                 </div>
+            ) : (
+                <div className={`relative ${s.mark} shrink-0 overflow-hidden rounded-xl flex items-center justify-center transition-transform duration-300 hover:scale-105`}>
+                    <img
+                        src={interlinkFaviconImg}
+                        alt="MyInterlink"
+                        className="w-full h-full object-cover object-center scale-[1.75]"
+                    />
+                </div>
+            )}
+
+            {subtitle && (
+                <span className="text-[9px] font-bold tracking-[0.2em] text-slate-400 uppercase mt-1">
+                    {subtitle}
+                </span>
             )}
         </div>
     );
@@ -133,7 +121,7 @@ export function TopBar({
     const [pendingPollsCount, setPendingPollsCount] = useState(0);
 
     const fetchNotifications = useCallback(async () => {
-        if (!localStorage.getItem("token")) return;
+        if (!localStorage.getItem("token") || isDeveloper) return;
         setLoadingNotifications(true);
         try {
             const res = await getNotifications(25);
@@ -170,6 +158,9 @@ export function TopBar({
         }
         setIsNotificationOpen(false);
         if (notif.deep_link) {
+            if (isDeveloper && !notif.deep_link.startsWith("/developer") && !notif.deep_link.startsWith("/profile")) {
+                return;
+            }
             navigate(notif.deep_link);
         }
     };
@@ -277,9 +268,15 @@ export function TopBar({
     const searchContainerRef = useRef(null);
     const searchInputRef = useRef(null);
 
-    // Static Navigation Pages
-    const pages = [
-        { id: "p-dash", title: "User Dashboard", category: "Navigation", path: "/user/home", icon: "fa-solid fa-gauge-high text-blue-500", visible: true },
+    // Static Navigation Pages (Platform Control ONLY for developers)
+    const pages = isDeveloper
+        ? [
+            { id: "p-dev-console", title: "Developer Console", category: "Platform", path: "/developer", icon: "fa-solid fa-laptop-code text-purple-500", visible: true },
+            { id: "p-dev-create-org", title: "Create Client Organization", category: "Platform", path: "/developer?createOrg=true", icon: "fa-solid fa-building-circle-plus text-emerald-500", visible: true },
+            { id: "p-prof", title: "Account Profile", category: "Settings", path: "/profile", icon: "fa-regular fa-user text-slate-500", visible: true }
+        ]
+        : [
+            { id: "p-dash", title: "User Dashboard", category: "Navigation", path: "/user/home", icon: "fa-solid fa-gauge-high text-blue-500", visible: true },
         { id: "p-proj", title: "Projects & Portfolio", category: "Navigation", path: "/projects", icon: "fa-solid fa-diagram-project text-indigo-500", visible: hasModule("projects") && (isAdmin || hasPermission("projects", "read")) },
         { id: "p-task", title: "Task Management", category: "Navigation", path: "/tasks", icon: "fa-solid fa-list-check text-emerald-500", visible: hasModule("tasks") && (isAdmin || hasPermission("tasks", "read")) },
         { id: "p-tickets", title: "Support Tickets & Queues", category: "Navigation", path: "/tickets", icon: "fa-solid fa-ticket text-blue-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "read")) },
@@ -336,7 +333,11 @@ export function TopBar({
     ].filter(p => p.visible);
 
     // Quick Actions
-    const quickActions = [
+    const quickActions = isDeveloper
+        ? [
+            { id: "qa-dev-org", title: "Create Client Organization", subtitle: "Provision tenant workspace & admin", path: "/developer?createOrg=true", icon: "fa-solid fa-building-circle-plus text-purple-600", visible: true }
+        ]
+        : [
         { id: "qa-task", title: "Create New Task", subtitle: "Open task drawer", path: "/tasks?openCreate=true", icon: "fa-solid fa-plus-circle text-blue-500", visible: hasModule("tasks") && (isAdmin || hasPermission("tasks", "write")) },
         { id: "qa-expense", title: "Submit Expense Claim", subtitle: "Attach receipts & claim reimbursement", path: "/expenses/new", icon: "fa-solid fa-receipt text-emerald-600", visible: hasModule("expenses") && (isAdmin || hasPermission("expenses", "write")) },
         { id: "qa-ticket", title: "Raise Support Ticket", subtitle: "Open ticket creation form", path: "/tickets/new", icon: "fa-solid fa-ticket text-blue-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "write")) },
@@ -474,7 +475,7 @@ export function TopBar({
 
     // Live Universal Search across ALL records
     useEffect(() => {
-        if (!searchQuery.trim() || searchQuery.trim().length < 2) {
+        if (isDeveloper || !searchQuery.trim() || searchQuery.trim().length < 2) {
             setSearchResults({
                 projects: [],
                 tasks: [],
@@ -523,7 +524,7 @@ export function TopBar({
         }, 200);
 
         return () => clearTimeout(timer);
-    }, [searchQuery]);
+    }, [searchQuery, isDeveloper]);
 
     const handleSelectSearchItem = (path) => {
         if (searchQuery.trim()) {
@@ -657,7 +658,14 @@ export function TopBar({
                             {/* When searching and results exist */}
                             {searchQuery.trim() ? (
                                 <>
-                                    {searchTotal === 0 && !loadingSearch ? (
+                                    {isDeveloper ? (
+                                        filteredPages.length === 0 && (
+                                            <div className="py-8 text-center text-slate-400">
+                                                <i className="fa-solid fa-folder-open text-2xl text-slate-300 mb-2"></i>
+                                                <p className="text-xs font-semibold text-slate-600">No developer pages found for "{searchQuery}"</p>
+                                            </div>
+                                        )
+                                    ) : searchTotal === 0 && !loadingSearch ? (
                                         <div className="py-8 text-center text-slate-400">
                                             <i className="fa-solid fa-folder-open text-2xl text-slate-300 mb-2"></i>
                                             <p className="text-xs font-semibold text-slate-600">No records found for "{searchQuery}"</p>
@@ -1152,32 +1160,34 @@ export function TopBar({
                                 )}
                             </div>
 
-                            <div className="pt-2 px-4 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                                {hasModule("calendar") && (isAdmin || hasPermission("calendar", "read")) ? (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setIsNotificationOpen(false);
-                                            navigate("/calendar");
-                                        }}
-                                        className="font-semibold text-slate-600 hover:text-blue-600 cursor-pointer"
-                                    >
-                                        Calendar
-                                    </button>
-                                ) : <span />}
-                                {hasModule("reminders") && (isAdmin || hasPermission("reminders", "read")) && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setIsNotificationOpen(false);
-                                            navigate("/reminders");
-                                        }}
-                                        className="font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
-                                    >
-                                        Reminder Center &rarr;
-                                    </button>
-                                )}
-                            </div>
+                            {!isDeveloper && (
+                                <div className="pt-2 px-4 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                                    {hasModule("calendar") && (isAdmin || hasPermission("calendar", "read")) ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIsNotificationOpen(false);
+                                                navigate("/calendar");
+                                            }}
+                                            className="font-semibold text-slate-600 hover:text-blue-600 cursor-pointer"
+                                        >
+                                            Calendar
+                                        </button>
+                                    ) : <span />}
+                                    {hasModule("reminders") && (isAdmin || hasPermission("reminders", "read")) && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIsNotificationOpen(false);
+                                                navigate("/reminders");
+                                            }}
+                                            className="font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                                        >
+                                            Reminder Center &rarr;
+                                        </button>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>

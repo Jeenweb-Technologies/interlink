@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import DataTable from "../../components/DataTable";
@@ -39,6 +39,14 @@ export default function DeveloperPanel() {
 
     // Selected organization for details modal
     const [selectedOrg, setSelectedOrg] = useState(null);
+
+    // Status change confirmation modal state: { org, nextStatus }
+    const [pendingStatusAction, setPendingStatusAction] = useState(null);
+
+    const isPlatformOrg = useCallback(
+        (org) => Number(org?.id) === 1 || (user?.organization_id && Number(org?.id) === Number(user.organization_id)),
+        [user?.organization_id]
+    );
 
     // Manage Modules Modal State
     const [modulesModalOrg, setModulesModalOrg] = useState(null);
@@ -83,7 +91,10 @@ export default function DeveloperPanel() {
         }
     }, [location.search]);
 
-    const loadData = async () => {
+    const loadSeqRef = useRef(0);
+
+    const loadData = useCallback(async () => {
+        const reqSeq = ++loadSeqRef.current;
         try {
             setLoading(true);
             const [statsRes, orgsRes, modsRes] = await Promise.all([
@@ -91,6 +102,8 @@ export default function DeveloperPanel() {
                 getAllOrganizations(statusFilter),
                 getAvailableModules().catch(() => null)
             ]);
+
+            if (reqSeq !== loadSeqRef.current) return;
 
             if (statsRes.data?.success) {
                 setStats(statsRes.data.stats);
@@ -102,23 +115,27 @@ export default function DeveloperPanel() {
                 setAvailableModules(modsRes.data.modules);
             }
         } catch (error) {
+            if (reqSeq !== loadSeqRef.current) return;
             console.error("Developer panel load error:", error);
             toast.error(error.response?.data?.message || "Failed to load developer dashboard data");
         } finally {
-            setLoading(false);
+            if (reqSeq === loadSeqRef.current) {
+                setLoading(false);
+            }
         }
-    };
+    }, [statusFilter]);
 
     useEffect(() => {
         loadData();
-    }, [statusFilter]);
+    }, [loadData]);
 
-    const handleStatusChange = async (orgId, newStatus, orgName) => {
+    const handleStatusChange = async (orgId, newStatus) => {
         setActionLoadingId(orgId);
         try {
             const res = await updateOrganizationStatus(orgId, newStatus);
             if (res.data?.success) {
                 toast.success(res.data.message || `Organization ${newStatus}!`);
+                setPendingStatusAction(null);
                 await loadData();
             } else {
                 toast.error(res.data?.message || "Failed to update status");
@@ -129,6 +146,14 @@ export default function DeveloperPanel() {
         } finally {
             setActionLoadingId(null);
         }
+    };
+
+    const requestStatusChange = (org, nextStatus) => {
+        if (isPlatformOrg(org) && (nextStatus === "suspended" || nextStatus === "rejected")) {
+            toast.error("The platform default organization cannot be suspended or rejected.");
+            return;
+        }
+        setPendingStatusAction({ org, nextStatus });
     };
 
     const handleOpenCreateModal = () => {
@@ -204,6 +229,11 @@ export default function DeveloperPanel() {
             toast.error("Password must be at least 6 characters long.");
             return;
         }
+        const cleanMob = form.mob_no.trim();
+        if (cleanMob && !/^\d{10}$/.test(cleanMob)) {
+            toast.error("Phone number must be exactly 10 digits.");
+            return;
+        }
         setCreateStep(2);
     };
 
@@ -223,6 +253,12 @@ export default function DeveloperPanel() {
 
         if (form.password.length < 6) {
             toast.error("Password must be at least 6 characters long.");
+            return;
+        }
+
+        const cleanMob = form.mob_no.trim();
+        if (cleanMob && !/^\d{10}$/.test(cleanMob)) {
+            toast.error("Phone number must be exactly 10 digits.");
             return;
         }
 
@@ -398,25 +434,79 @@ Status: ${createdCredentials.status.toUpperCase()}`;
             label: "Developer Actions",
             render: (row) => {
                 const isLoading = actionLoadingId === row.id;
-                if (row.status === "approved") {
+                const orgStatus = row.status || "pending";
+                const protectedPlatform = isPlatformOrg(row);
+
+                if (orgStatus === "pending") {
                     return (
                         <div className="flex items-center gap-2">
                             <button
                                 type="button"
                                 onClick={() => handleOpenModulesModal(row)}
-                                className="px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-indigo-200 transition-colors cursor-pointer"
+                                disabled={isLoading}
+                                className="px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-indigo-200 transition-colors cursor-pointer disabled:opacity-50"
                                 title="Configure assigned modules"
                             >
                                 Modules
                             </button>
                             <button
-                                onClick={() => handleStatusChange(row.id, "suspended", row.name)}
+                                onClick={() => requestStatusChange(row, "approved")}
                                 disabled={isLoading}
-                                className="px-2.5 py-1 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 transition-colors cursor-pointer"
-                                title="Suspend this tenant account"
+                                className="px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 transition-colors cursor-pointer disabled:opacity-50"
+                                title="Approve this organization"
                             >
-                                Suspend
+                                Approve
                             </button>
+                            {!protectedPlatform && (
+                                <button
+                                    onClick={() => requestStatusChange(row, "rejected")}
+                                    disabled={isLoading}
+                                    className="px-2.5 py-1 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition-colors cursor-pointer disabled:opacity-50"
+                                    title="Reject this organization"
+                                >
+                                    Reject
+                                </button>
+                            )}
+                            <button
+                                onClick={() => setSelectedOrg(row)}
+                                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+                                title="View details"
+                            >
+                                <i className="fa-solid fa-circle-info text-sm"></i>
+                            </button>
+                        </div>
+                    );
+                }
+
+                if (orgStatus === "approved") {
+                    return (
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => handleOpenModulesModal(row)}
+                                disabled={isLoading}
+                                className="px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-indigo-200 transition-colors cursor-pointer disabled:opacity-50"
+                                title="Configure assigned modules"
+                            >
+                                Modules
+                            </button>
+                            {protectedPlatform ? (
+                                <span
+                                    className="px-2.5 py-1 text-[11px] font-bold text-purple-700 bg-purple-50 rounded-lg border border-purple-200"
+                                    title="Platform default organization cannot be suspended"
+                                >
+                                    Platform
+                                </span>
+                            ) : (
+                                <button
+                                    onClick={() => requestStatusChange(row, "suspended")}
+                                    disabled={isLoading}
+                                    className="px-2.5 py-1 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 transition-colors cursor-pointer disabled:opacity-50"
+                                    title="Suspend this tenant organization"
+                                >
+                                    Suspend
+                                </button>
+                            )}
                             <button
                                 onClick={() => setSelectedOrg(row)}
                                 className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
@@ -433,15 +523,16 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                         <button
                             type="button"
                             onClick={() => handleOpenModulesModal(row)}
-                            className="px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-indigo-200 transition-colors cursor-pointer"
+                            disabled={isLoading}
+                            className="px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg border border-indigo-200 transition-colors cursor-pointer disabled:opacity-50"
                             title="Configure assigned modules"
                         >
                             Modules
                         </button>
                         <button
-                            onClick={() => handleStatusChange(row.id, "approved", row.name)}
+                            onClick={() => requestStatusChange(row, "approved")}
                             disabled={isLoading}
-                            className="px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 transition-colors cursor-pointer"
+                            className="px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 transition-colors cursor-pointer disabled:opacity-50"
                             title="Activate this organization"
                         >
                             Activate
@@ -570,19 +661,24 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                 loading={loading}
                 searchPlaceholder="Search organizations by name, admin email..."
                 toggleActions={
-                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
-                        {["all", "approved", "suspended"].map((st) => (
+                    <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+                        {["all", "pending", "approved", "suspended", "rejected"].map((st) => (
                             <button
                                 key={st}
                                 type="button"
                                 onClick={() => setStatusFilter(st)}
-                                className={`px-3 py-1.5 rounded-lg capitalize transition-all cursor-pointer ${
+                                className={`px-3 py-1.5 rounded-lg capitalize transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                                     statusFilter === st
                                         ? "bg-white text-blue-600 shadow-sm font-bold"
                                         : "text-slate-600 hover:text-slate-900"
                                 }`}
                             >
-                                {st === "approved" ? "Active" : st}
+                                <span>{st === "approved" ? "Active" : st}</span>
+                                {st === "pending" && Number(stats.pending_orgs) > 0 && (
+                                    <span className="px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-700 text-[10px] font-bold">
+                                        {stats.pending_orgs}
+                                    </span>
+                                )}
                             </button>
                         ))}
                     </div>
@@ -801,6 +897,83 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                         <span>Save Module Access</span>
                                     </>
                                 )}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Status Change Confirmation Modal */}
+            {pendingStatusAction && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
+                    <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-md p-6 animate-in zoom-in-95 duration-150">
+                        <div className="flex items-start gap-3">
+                            <div
+                                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-base ${
+                                    pendingStatusAction.nextStatus === "approved"
+                                        ? "bg-emerald-50 text-emerald-600 border border-emerald-200"
+                                        : pendingStatusAction.nextStatus === "rejected"
+                                        ? "bg-rose-50 text-rose-600 border border-rose-200"
+                                        : "bg-amber-50 text-amber-600 border border-amber-200"
+                                }`}
+                            >
+                                <i
+                                    className={`fa-solid ${
+                                        pendingStatusAction.nextStatus === "approved"
+                                            ? "fa-circle-check"
+                                            : "fa-triangle-exclamation"
+                                    }`}
+                                ></i>
+                            </div>
+                            <div className="flex-1 min-w-0">
+                                <h3 className="text-base font-bold text-slate-900">
+                                    {pendingStatusAction.nextStatus === "suspended"
+                                        ? "Suspend Organization?"
+                                        : pendingStatusAction.nextStatus === "rejected"
+                                        ? "Reject Organization?"
+                                        : "Activate Organization?"}
+                                </h3>
+                                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                                    {pendingStatusAction.nextStatus === "suspended"
+                                        ? `Suspending "${pendingStatusAction.org.name}" (#${pendingStatusAction.org.id}) will block all users in this organization from signing in until reactivated.`
+                                        : pendingStatusAction.nextStatus === "rejected"
+                                        ? `Rejecting "${pendingStatusAction.org.name}" (#${pendingStatusAction.org.id}) will decline access for all users in this organization.`
+                                        : `Activating "${pendingStatusAction.org.name}" (#${pendingStatusAction.org.id}) will allow active users in this organization to sign in.`}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="mt-6 flex items-center justify-end gap-2.5">
+                            <button
+                                type="button"
+                                onClick={() => setPendingStatusAction(null)}
+                                disabled={actionLoadingId === pendingStatusAction.org.id}
+                                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleStatusChange(pendingStatusAction.org.id, pendingStatusAction.nextStatus)}
+                                disabled={actionLoadingId === pendingStatusAction.org.id}
+                                className={`px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5 ${
+                                    pendingStatusAction.nextStatus === "approved"
+                                        ? "bg-emerald-600 hover:bg-emerald-700"
+                                        : pendingStatusAction.nextStatus === "rejected"
+                                        ? "bg-rose-600 hover:bg-rose-700"
+                                        : "bg-amber-600 hover:bg-amber-700"
+                                }`}
+                            >
+                                {actionLoadingId === pendingStatusAction.org.id && (
+                                    <i className="fa-solid fa-circle-notch fa-spin text-xs"></i>
+                                )}
+                                <span>
+                                    {pendingStatusAction.nextStatus === "suspended"
+                                        ? "Confirm Suspend"
+                                        : pendingStatusAction.nextStatus === "rejected"
+                                        ? "Confirm Reject"
+                                        : "Confirm Activate"}
+                                </span>
                             </button>
                         </div>
                     </div>
@@ -1052,13 +1225,15 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                             {/* Admin Phone */}
                                             <div>
                                                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                                                    Phone Number <span className="text-slate-400 font-normal">(optional)</span>
+                                                    Phone Number <span className="text-slate-400 font-normal">(optional, 10 digits)</span>
                                                 </label>
                                                 <input
-                                                    type="text"
+                                                    type="tel"
+                                                    inputMode="numeric"
+                                                    maxLength={10}
                                                     value={form.mob_no}
-                                                    onChange={(e) => setForm({ ...form, mob_no: e.target.value })}
-                                                    placeholder="e.g. +1 555-0199"
+                                                    onChange={(e) => setForm({ ...form, mob_no: e.target.value.replace(/\D/g, "").slice(0, 10) })}
+                                                    placeholder="e.g. 9876543210"
                                                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
                                                 />
                                             </div>

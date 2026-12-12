@@ -37,18 +37,24 @@ const ColumnsIcon = () => (
  * Rebuild full column array from saved visible-key list.
  * Visible cols appear first (in saved order), hidden cols appended at end.
  */
-const buildOrderedColumns = (initialCols, savedVisibleKeys) => {
+const buildOrderedKeys = (initialCols, savedVisibleKeys) => {
   if (!savedVisibleKeys || !Array.isArray(savedVisibleKeys) || savedVisibleKeys.length === 0)
-    return initialCols;
-  const savedSet = new Set(savedVisibleKeys);
+    return initialCols.map(c => c.key);
+  const initialKeySet = new Set(initialCols.map(c => c.key));
+  const seen = new Set();
   const ordered = [];
   savedVisibleKeys.forEach(key => {
-    const col = initialCols.find(c => c.key === key);
-    if (col) ordered.push(col);
+    if (initialKeySet.has(key) && !seen.has(key)) {
+      ordered.push(key);
+      seen.add(key);
+    }
   });
-  // Append hidden columns at end for position memory
+  // Append hidden/new columns at end for position memory
   initialCols.forEach(col => {
-    if (!savedSet.has(col.key)) ordered.push(col);
+    if (!seen.has(col.key)) {
+      ordered.push(col.key);
+      seen.add(col.key);
+    }
   });
   return ordered;
 };
@@ -77,8 +83,8 @@ export default function DataTable({
   emptyMessage = "No records found",
   tableId = null,
 }) {
-  // Full ordered list (visible + hidden). Visible ones come first.
-  const [columns, setColumns] = useState(initialColumns);
+  // Full ordered column keys (visible + hidden). Visible ones come first.
+  const [columnOrder, setColumnOrder] = useState(() => initialColumns.map(c => c.key));
   // Set of hidden column keys
   const [hiddenColumns, setHiddenColumns] = useState(new Set());
   // Column chooser popover open state
@@ -86,15 +92,34 @@ export default function DataTable({
 
   const columnChooserRef = useRef(null);
   const savedOrderRef = useRef(null);    // last saved visible-key array
-  const prevKeys = useRef('');           // detect initialColumns changes
+
+  // Always pair the stored column order with the latest initialColumns objects so render/label closures never go stale
+  const columns = useMemo(() => {
+    const colMap = new Map(initialColumns.map(c => [c.key, c]));
+    const ordered = [];
+    const seen = new Set();
+    columnOrder.forEach(key => {
+      const col = colMap.get(key);
+      if (col && !seen.has(key)) {
+        ordered.push(col);
+        seen.add(key);
+      }
+    });
+    initialColumns.forEach(col => {
+      if (!seen.has(col.key)) {
+        ordered.push(col);
+        seen.add(col.key);
+      }
+    });
+    return ordered;
+  }, [initialColumns, columnOrder]);
 
   // ── Load preference on mount ──────────────────────────────────────────────
   useEffect(() => {
     const loadPreference = async () => {
       if (!tableId) {
-        setColumns(initialColumns);
+        setColumnOrder(initialColumns.map(c => c.key));
         setHiddenColumns(new Set());
-        prevKeys.current = initialColumns.map(c => c.key).join(',');
         return;
       }
       try {
@@ -102,38 +127,32 @@ export default function DataTable({
         if (response?.data?.success && response.data.data) {
           const savedOrder = response.data.data; // visible keys in order
           savedOrderRef.current = savedOrder;
-          setColumns(buildOrderedColumns(initialColumns, savedOrder));
+          setColumnOrder(buildOrderedKeys(initialColumns, savedOrder));
           setHiddenColumns(buildHiddenSet(initialColumns, savedOrder));
         } else {
-          setColumns(initialColumns);
+          setColumnOrder(initialColumns.map(c => c.key));
           setHiddenColumns(new Set());
         }
       } catch (err) {
         console.error("Failed to load table preference:", err);
-        setColumns(initialColumns);
+        setColumnOrder(initialColumns.map(c => c.key));
         setHiddenColumns(new Set());
       }
-      prevKeys.current = initialColumns.map(c => c.key).join(',');
     };
 
     loadPreference();
   }, [tableId]);
 
-  // ── Re-apply when initialColumns change (e.g. permissions change) ─────────
+  // ── Re-apply saved order/visibility when column keys change ───────────────
+  const columnKeySignature = initialColumns.map(c => c.key).join(',');
   useEffect(() => {
-    const currentKeys = initialColumns.map(c => c.key).join(',');
-    if (currentKeys !== prevKeys.current && prevKeys.current !== '') {
-      const ordered = savedOrderRef.current
-        ? buildOrderedColumns(initialColumns, savedOrderRef.current)
-        : initialColumns;
-      const hidden = savedOrderRef.current
-        ? buildHiddenSet(initialColumns, savedOrderRef.current)
-        : new Set();
-      setColumns(ordered);
-      setHiddenColumns(hidden);
-      prevKeys.current = currentKeys;
+    if (savedOrderRef.current) {
+      setColumnOrder(buildOrderedKeys(initialColumns, savedOrderRef.current));
+      setHiddenColumns(buildHiddenSet(initialColumns, savedOrderRef.current));
+    } else {
+      setColumnOrder(initialColumns.map(c => c.key));
     }
-  }, [initialColumns]);
+  }, [columnKeySignature]);
 
   // ── Click-outside to close column chooser ────────────────────────────────
   useEffect(() => {
@@ -192,9 +211,10 @@ export default function DataTable({
   }, [data, search, sortConfig]);
 
   const totalPages = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedRows = pageSize === 'all'
     ? filteredRows
-    : filteredRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+    : filteredRows.slice((safeCurrentPage - 1) * pageSize, safeCurrentPage * pageSize);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   const handleSort = (key) => {
@@ -226,7 +246,7 @@ export default function DataTable({
     visibleCols.splice(toIndex, 0, removed);
 
     const updated = [...visibleCols, ...hiddenCols];
-    setColumns(updated);
+    setColumnOrder(updated.map(c => c.key));
     setDraggedColumn(null);
 
     if (tableId) {
@@ -257,7 +277,7 @@ export default function DataTable({
   /** Reset all columns to default (all visible, default order). */
   const handleResetColumns = () => {
     setHiddenColumns(new Set());
-    setColumns(initialColumns);
+    setColumnOrder(initialColumns.map(c => c.key));
     setShowColumnChooser(false);
 
     if (tableId) {
@@ -483,7 +503,7 @@ export default function DataTable({
           <div className="flex items-center gap-1 text-sm text-slate-500">
             {pageSize !== 'all' && (
               <span className="mr-3">
-                {Math.min((currentPage - 1) * pageSize + 1, filteredRows.length)}–{Math.min(currentPage * pageSize, filteredRows.length)} of {filteredRows.length}
+                {filteredRows.length === 0 ? 0 : (safeCurrentPage - 1) * pageSize + 1}–{Math.min(safeCurrentPage * pageSize, filteredRows.length)} of {filteredRows.length}
               </span>
             )}
             {pageSize === 'all' && (
@@ -491,8 +511,8 @@ export default function DataTable({
             )}
 
             <button
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              disabled={currentPage === 1 || pageSize === 'all'}
+              onClick={() => setCurrentPage(Math.max(1, safeCurrentPage - 1))}
+              disabled={safeCurrentPage === 1 || pageSize === 'all'}
               className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-500 transition-colors hover:border-slate-400 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
             >
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="h-4 w-4">
@@ -501,7 +521,7 @@ export default function DataTable({
             </button>
 
             {pageSize !== 'all' && Array.from({ length: totalPages }, (_, i) => i + 1)
-              .filter(p => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1)
+              .filter(p => p === 1 || p === totalPages || Math.abs(p - safeCurrentPage) <= 1)
               .reduce((acc, p, idx, arr) => {
                 if (idx > 0 && p - arr[idx - 1] > 1) acc.push('...');
                 acc.push(p);
@@ -515,7 +535,7 @@ export default function DataTable({
                     key={p}
                     onClick={() => setCurrentPage(p)}
                     className={`flex h-8 w-8 items-center justify-center rounded-md text-sm font-medium transition-colors ${
-                      p === currentPage
+                      p === safeCurrentPage
                         ? 'bg-[#17365D] text-white'
                         : 'border border-slate-200 text-slate-600 hover:border-slate-400 hover:text-slate-900'
                     }`}
@@ -526,8 +546,8 @@ export default function DataTable({
               )}
 
             <button
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages || pageSize === 'all'}
+              onClick={() => setCurrentPage(Math.min(totalPages, safeCurrentPage + 1))}
+              disabled={safeCurrentPage === totalPages || pageSize === 'all'}
               className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-500 transition-colors hover:border-slate-400 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30"
             >
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="h-4 w-4">

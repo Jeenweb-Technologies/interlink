@@ -74,12 +74,19 @@ const getAllOrganizations = async (req, res) => {
                 u_admin.mob_no as admin_phone,
                 u_admin.active as admin_active
             FROM organizations o
-            LEFT JOIN users u_admin ON u_admin.organization_id = o.id AND u_admin.role = 'admin'
+            LEFT JOIN users u_admin ON u_admin.id = (
+                SELECT u_sub.id
+                FROM users u_sub
+                WHERE u_sub.organization_id = o.id
+                  AND u_sub.role = 'admin'
+                ORDER BY u_sub.active DESC, u_sub.id ASC
+                LIMIT 1
+            )
         `;
 
         const params = [];
         if (status && status !== 'all') {
-            query += " WHERE o.status = ?";
+            query += " WHERE COALESCE(o.status, 'pending') = ?";
             params.push(status);
         }
 
@@ -136,23 +143,43 @@ const updateOrganizationStatus = async (req, res) => {
         }
         const org = orgRows[0];
 
+        const isPlatformDefaultOrg = Number(org.id) === 1 || (req.user?.organization_id && Number(org.id) === Number(req.user.organization_id));
+        if (isPlatformDefaultOrg && (status === 'suspended' || status === 'rejected')) {
+            return res.status(403).json({
+                success: false,
+                message: "The platform default organization cannot be suspended or rejected."
+            });
+        }
+
         // Update organization status
         await db.execute(
             "UPDATE organizations SET status = ? WHERE id = ?",
             [status, id]
         );
 
-        // Update user active flags accordingly
+        // Ensure legacy suspended/pending orgs with an inactive primary admin can log in upon approval,
+        // without reactivating manually deactivated employees or touching platform developer accounts.
         if (status === 'approved') {
-            await db.execute(
-                "UPDATE users SET active = 1 WHERE organization_id = ?",
+            const [activeAdmins] = await db.execute(
+                `SELECT COUNT(*) AS cnt
+                 FROM users
+                 WHERE organization_id = ?
+                   AND role = 'admin'
+                   AND active = 1`,
                 [id]
             );
-        } else if (status === 'rejected' || status === 'suspended') {
-            await db.execute(
-                "UPDATE users SET active = 0 WHERE organization_id = ?",
-                [id]
-            );
+            if ((activeAdmins[0]?.cnt || 0) === 0) {
+                await db.execute(
+                    `UPDATE users
+                     SET active = 1
+                     WHERE organization_id = ?
+                       AND role = 'admin'
+                       AND LOWER(COALESCE(role, '')) NOT IN ('super_admin', 'super admin', 'developer')
+                     ORDER BY id ASC
+                     LIMIT 1`,
+                    [id]
+                );
+            }
         }
 
         // Audit log
@@ -289,9 +316,9 @@ const createOrganization = async (req, res) => {
             }
         }
 
-        // 3. Create Admin User for this Client
+        // 3. Create Admin User for this Client (org status controls tenant login access)
         const hashedPassword = await bcrypt.hash(password, 10);
-        const isActive = orgStatus === 'approved' ? 1 : 0;
+        const isActive = 1;
 
         const [userResult] = await conn.execute(`
             INSERT INTO users (
