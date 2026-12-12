@@ -1,4 +1,5 @@
 const db = require("../config/db.js");
+const { isModuleEnabledForOrg } = require("../services/moduleService.js");
 
 // Helper: Check effective access scope
 const verifyTaskAccess = async (taskId, user, requiredAction = 'read') => {
@@ -16,7 +17,7 @@ const verifyTaskAccess = async (taskId, user, requiredAction = 'read') => {
     const task = taskRows[0];
 
     // Enforce organization and active company boundaries
-    if (task.tenant_id !== tenantId || task.company_id !== companyId) {
+    if (Number(task.tenant_id) !== Number(tenantId) || Number(task.company_id) !== Number(companyId)) {
         return false;
     }
 
@@ -32,13 +33,7 @@ const verifyTaskAccess = async (taskId, user, requiredAction = 'read') => {
         WHERE t.id = ? AND (t.owner_id = ? OR ta.user_id = ? OR tw.user_id = ?)
     `, [user.id, user.id, taskId, user.id, user.id, user.id]);
 
-    if (rows.length > 0) return true;
-
-    if (requiredAction === 'read') {
-        return true;
-    }
-
-    return false;
+    return rows.length > 0;
 };
 
 // Helper: DFS cycle detection for task dependencies
@@ -105,9 +100,19 @@ const cascadeSuccessorDates = async (predecessorId, shiftDays) => {
 };
 
 // Helper: Synchronize project total logged hours and record completion duration if all tasks done
-const syncProjectDurationAndCompletion = async (projectId) => {
+const syncProjectDurationAndCompletion = async (projectId, tenantId = null) => {
     if (!projectId) return;
     try {
+        if (tenantId) {
+            const projectsEnabled = await isModuleEnabledForOrg(tenantId, "projects");
+            if (!projectsEnabled) return;
+        } else {
+            const [projRows] = await db.execute("SELECT tenant_id FROM projects WHERE id = ? LIMIT 1", [projectId]);
+            if (projRows.length > 0) {
+                const projectsEnabled = await isModuleEnabledForOrg(projRows[0].tenant_id || 1, "projects");
+                if (!projectsEnabled) return;
+            }
+        }
         // 1. Recalculate total logged hours for this project from all tasks
         await db.execute(`
             UPDATE projects
@@ -148,6 +153,27 @@ const syncProjectDurationAndCompletion = async (projectId) => {
     }
 };
 
+const isTaskAdmin = (user) => {
+    const role = String(user?.role || "").toLowerCase();
+    return role === "admin" || role === "super admin" || role === "super_admin" || role === "developer";
+};
+
+const buildTaskScopeFilter = (user, alias = "t", projectAlias = "p") => {
+    const base = ` AND (${alias}.project_id IS NULL OR ${projectAlias}.deleted_at IS NULL)`;
+    if (!user || isTaskAdmin(user)) {
+        return { clause: base, params: [] };
+    }
+    const uid = user.id;
+    return {
+        clause: `${base} AND (
+            ${alias}.owner_id = ?
+            OR ${alias}.id IN (SELECT task_id FROM task_assignees WHERE user_id = ?)
+            OR ${alias}.id IN (SELECT task_id FROM task_watchers WHERE user_id = ?)
+        )`,
+        params: [uid, uid, uid]
+    };
+};
+
 // GET /api/tasks - List tasks with filtering, search, sorting & dependency blockers
 exports.getTasks = async (req, res) => {
     try {
@@ -184,15 +210,9 @@ exports.getTasks = async (req, res) => {
 
         const params = [tenantId, companyId];
 
-        // Scope check for non-admins
-        if (req.user && req.user.role !== 'admin' && req.user.role !== 'super admin') {
-            query += ` AND (
-                t.owner_id = ? 
-                OR t.id IN (SELECT task_id FROM task_assignees WHERE user_id = ?)
-                OR t.id IN (SELECT task_id FROM task_watchers WHERE user_id = ?)
-            )`;
-            params.push(req.user.id, req.user.id, req.user.id);
-        }
+        const scope = buildTaskScopeFilter(req.user, "t", "p");
+        query += scope.clause;
+        params.push(...scope.params);
 
         if (status) {
             query += ` AND t.status = ?`;
@@ -263,12 +283,12 @@ exports.getTasks = async (req, res) => {
             WHERE tlm.task_id IN (?)
         `, [taskIds]);
 
-        // Fetch blocker dependencies (who is blocking each task)
+        // Fetch blocker dependencies (who is blocking each task, excluding deleted predecessors)
         const [blockers] = await db.query(`
             SELECT td.successor_id AS task_id, td.predecessor_id, pred.task_code AS pred_code, pred.title AS pred_title, pred.status AS pred_status
             FROM task_dependencies td
             JOIN tasks pred ON td.predecessor_id = pred.id
-            WHERE td.successor_id IN (?)
+            WHERE td.successor_id IN (?) AND pred.deleted_at IS NULL
         `, [taskIds]);
 
         // Group metadata by task_id
@@ -293,8 +313,8 @@ exports.getTasks = async (req, res) => {
         // Attach enriched data
         const enrichedTasks = tasks.map(t => {
             const myBlockers = blockerMap[t.id] || [];
-            // A task is considered actively blocked if any predecessor is not 'done'
-            const activeBlockers = myBlockers.filter(b => b.pred_status !== 'done');
+            // A task is considered actively blocked if any predecessor is not 'done' or 'cancelled'
+            const activeBlockers = myBlockers.filter(b => b.pred_status !== 'done' && b.pred_status !== 'cancelled');
             const isBlocked = activeBlockers.length > 0;
 
             return {
@@ -394,7 +414,7 @@ exports.getTaskById = async (req, res) => {
                    p.id, p.task_code, p.title, p.status, p.priority, p.due_date
             FROM task_dependencies td
             JOIN tasks p ON td.predecessor_id = p.id
-            WHERE td.successor_id = ?
+            WHERE td.successor_id = ? AND p.deleted_at IS NULL
         `, [id]);
 
         // Dependencies: Blocks (successors)
@@ -403,7 +423,7 @@ exports.getTaskById = async (req, res) => {
                    s.id, s.task_code, s.title, s.status, s.priority, s.due_date
             FROM task_dependencies td
             JOIN tasks s ON td.successor_id = s.id
-            WHERE td.predecessor_id = ?
+            WHERE td.predecessor_id = ? AND s.deleted_at IS NULL
         `, [id]);
 
         // Comments
@@ -443,7 +463,7 @@ exports.getTaskById = async (req, res) => {
             LIMIT 50
         `, [id]);
 
-        const activeBlockers = predecessors.filter(p => p.status !== 'done');
+        const activeBlockers = predecessors.filter(p => p.status !== 'done' && p.status !== 'cancelled');
 
         res.status(200).json({
             success: true,
@@ -467,6 +487,21 @@ exports.getTaskById = async (req, res) => {
         console.error("getTaskById error:", error);
         res.status(500).json({ success: false, message: "Error loading task details", error: error.message });
     }
+};
+
+const isDueBeforeStart = (startVal, dueVal) => {
+    if (!startVal || !dueVal) return false;
+    const sStr = String(startVal).trim();
+    const dStr = String(dueVal).trim();
+    const sYmd = sStr.match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
+    const dYmd = dStr.match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
+    if (sYmd && dYmd && dYmd < sYmd) return true;
+    const sDate = new Date(sStr.replace(" ", "T"));
+    const dDate = new Date(dStr.replace(" ", "T"));
+    if (!Number.isNaN(sDate.getTime()) && !Number.isNaN(dDate.getTime())) {
+        return dDate.getTime() < sDate.getTime();
+    }
+    return false;
 };
 
 // POST /api/tasks - Create task with full metadata & dependencies
@@ -495,15 +530,23 @@ exports.createTask = async (req, res) => {
         if (!title || title.trim() === '') {
             return res.status(400).json({ success: false, message: "Task title is required." });
         }
-
-        // Generate task code
-        const [countRow] = await db.execute("SELECT COUNT(*) AS total FROM tasks");
-        const nextNum = 1000 + countRow[0].total + 1;
-        const taskCode = `TSK-${nextNum}`;
+        if (isDueBeforeStart(start_date, due_date)) {
+            return res.status(400).json({ success: false, message: "Due date cannot be earlier than start date." });
+        }
 
         const ownerId = req.user ? req.user.id : 1;
         const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
         const companyId = req.user?.company_id || 1;
+        const projectsEnabled = await isModuleEnabledForOrg(tenantId, "projects");
+        const effectiveProjectId = projectsEnabled ? (project_id || null) : null;
+
+        // Generate atomic per-tenant task code
+        const [maxRow] = await db.execute(
+            "SELECT COALESCE(MAX(CAST(SUBSTRING(task_code, 5) AS UNSIGNED)), 1000) AS max_num FROM tasks WHERE tenant_id = ? AND task_code REGEXP '^TSK-[0-9]+$'",
+            [tenantId]
+        );
+        const nextNum = (Number(maxRow[0]?.max_num) || 1000) + 1;
+        const taskCode = `TSK-${nextNum}`;
 
         const [result] = await db.execute(`
             INSERT INTO tasks (
@@ -520,7 +563,7 @@ exports.createTask = async (req, res) => {
             status,
             priority,
             ownerId,
-            project_id || null,
+            effectiveProjectId,
             ticket_id || null,
             meeting_id || null,
             document_id || null,
@@ -533,10 +576,10 @@ exports.createTask = async (req, res) => {
 
         const taskId = result.insertId;
 
-        // Assignees (only assign members under the project if project_id is present)
+        // Assignees (only assign members under the project if project_id is present and projects module enabled)
         if (Array.isArray(assignees) && assignees.length > 0) {
             let validAssignees = assignees;
-            if (project_id) {
+            if (effectiveProjectId) {
                 const [validRows] = await db.execute(`
                     SELECT DISTINCT u.id 
                     FROM users u
@@ -555,7 +598,7 @@ exports.createTask = async (req, res) => {
                     AND u.organization_id = p.tenant_id
                     AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id))
                     AND u.active = 1
-                `, [project_id, tenantId]);
+                `, [effectiveProjectId, tenantId]);
                 const validSet = new Set(validRows.map(r => Number(r.id)));
                 validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
             } else {
@@ -599,9 +642,11 @@ exports.createTask = async (req, res) => {
         // Dependencies (blocked_by_ids)
         if (Array.isArray(blocked_by_ids) && blocked_by_ids.length > 0) {
             for (const predId of blocked_by_ids) {
+                const predAccess = await verifyTaskAccess(predId, req.user, 'read');
+                if (!predAccess) continue;
                 const isCircular = await hasCircularDependency(predId, taskId);
                 if (!isCircular) {
-                    await db.execute("INSERT IGNORE INTO task_dependencies (tenant_id, predecessor_id, successor_id) VALUES (1, ?, ?)", [predId, taskId]);
+                    await db.execute("INSERT IGNORE INTO task_dependencies (tenant_id, predecessor_id, successor_id) VALUES (?, ?, ?)", [tenantId, predId, taskId]);
                 }
             }
         }
@@ -664,7 +709,7 @@ exports.updateTask = async (req, res) => {
                 SELECT pred.task_code, pred.title 
                 FROM task_dependencies td
                 JOIN tasks pred ON td.predecessor_id = pred.id
-                WHERE td.successor_id = ? AND pred.status != 'done'
+                WHERE td.successor_id = ? AND pred.deleted_at IS NULL AND pred.status NOT IN ('done', 'cancelled')
             `, [id]);
 
             if (blockers.length > 0) {
@@ -673,6 +718,16 @@ exports.updateTask = async (req, res) => {
                     message: `Cannot complete task: Blocked by unfinished predecessor #${blockers[0].task_code} ("${blockers[0].title}").`
                 });
             }
+        }
+
+        // Validate start/due date order when either is explicitly updated (skip if only shifting via auto_cascade/other updates unless both present)
+        const nextStartDate = start_date !== undefined ? start_date : prev.start_date;
+        const nextDueDate = due_date !== undefined ? due_date : prev.due_date;
+        if ((start_date !== undefined || due_date !== undefined) && isDueBeforeStart(nextStartDate, nextDueDate)) {
+            return res.status(400).json({
+                success: false,
+                message: "Due date cannot be earlier than start date."
+            });
         }
 
         // Check if due_date shifted and auto_cascade is enabled
@@ -725,6 +780,7 @@ exports.updateTask = async (req, res) => {
 
         // Update assignees if provided
         if (Array.isArray(assignees)) {
+            const projectsEnabled = await isModuleEnabledForOrg(tenantId, "projects");
             const [existingAssigneeRows] = await db.execute(
                 "SELECT user_id FROM task_assignees WHERE task_id = ?",
                 [id]
@@ -732,7 +788,7 @@ exports.updateTask = async (req, res) => {
             const existingAssigneeSet = new Set(existingAssigneeRows.map(r => Number(r.user_id)));
 
             await db.execute("DELETE FROM task_assignees WHERE task_id = ?", [id]);
-            const effectiveProjId = project_id !== undefined ? project_id : prev.project_id;
+            const effectiveProjId = projectsEnabled ? (project_id !== undefined ? project_id : prev.project_id) : null;
             let validAssignees = assignees;
             if (effectiveProjId) {
                 const [validRows] = await db.execute(`
@@ -805,7 +861,7 @@ exports.updateTask = async (req, res) => {
         // Automatically synchronize project duration and completion if all tasks completed
         const effectiveProjectId = project_id !== undefined ? project_id : prev.project_id;
         if (effectiveProjectId) {
-            await syncProjectDurationAndCompletion(effectiveProjectId);
+            await syncProjectDurationAndCompletion(effectiveProjectId, tenantId);
         }
 
         res.status(200).json({ success: true, message: "Task updated successfully." });
@@ -836,26 +892,111 @@ exports.deleteTask = async (req, res) => {
 exports.bulkUpdateTasks = async (req, res) => {
     try {
         const { task_ids, action, value } = req.body;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        const companyId = req.user?.company_id || 1;
 
         if (!Array.isArray(task_ids) || task_ids.length === 0) {
             return res.status(400).json({ success: false, message: "No task IDs provided." });
         }
 
-        if (action === 'status') {
-            await db.query("UPDATE tasks SET status = ? WHERE id IN (?)", [value, task_ids]);
-        } else if (action === 'priority') {
-            await db.query("UPDATE tasks SET priority = ? WHERE id IN (?)", [value, task_ids]);
-        } else if (action === 'due_date') {
-            await db.query("UPDATE tasks SET due_date = ? WHERE id IN (?)", [value, task_ids]);
-        } else if (action === 'delete') {
-            await db.query("UPDATE tasks SET deleted_at = NOW() WHERE id IN (?)", [task_ids]);
-        } else if (action === 'assign') {
-            for (const tId of task_ids) {
-                await db.execute("INSERT IGNORE INTO task_assignees (task_id, user_id) VALUES (?, ?)", [tId, value]);
+        const ALLOWED_ACTIONS = ["status", "priority", "due_date", "delete", "assign"];
+        const ALLOWED_STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "cancelled", "blocked"];
+        const ALLOWED_PRIORITIES = ["low", "medium", "high", "urgent"];
+
+        if (!ALLOWED_ACTIONS.includes(action)) {
+            return res.status(400).json({ success: false, message: "Invalid bulk action." });
+        }
+        if (action === "status" && !ALLOWED_STATUSES.includes(value)) {
+            return res.status(400).json({ success: false, message: "Invalid task status." });
+        }
+        if (action === "priority" && !ALLOWED_PRIORITIES.includes(value)) {
+            return res.status(400).json({ success: false, message: "Invalid task priority." });
+        }
+
+        const cleanIds = [...new Set(task_ids.map(Number).filter(id => Number.isInteger(id) && id > 0))];
+        if (cleanIds.length === 0) {
+            return res.status(400).json({ success: false, message: "No valid task IDs provided." });
+        }
+
+        // Verify tenant/company and user access scope for every task ID
+        const authorizedIds = [];
+        for (const tId of cleanIds) {
+            const hasAccess = await verifyTaskAccess(tId, req.user, "write");
+            if (hasAccess) {
+                authorizedIds.push(tId);
             }
         }
 
-        res.status(200).json({ success: true, message: `Bulk updated ${task_ids.length} tasks.` });
+        if (authorizedIds.length === 0) {
+            return res.status(403).json({ success: false, message: "Access Denied: You do not have permission to modify the selected tasks." });
+        }
+
+        // Blocker check when bulk-marking tasks as done
+        if (action === "status" && value === "done") {
+            const [blockers] = await db.query(`
+                SELECT DISTINCT td.successor_id, pred.task_code, pred.title
+                FROM task_dependencies td
+                JOIN tasks pred ON td.predecessor_id = pred.id
+                WHERE td.successor_id IN (?) AND pred.deleted_at IS NULL AND pred.status NOT IN ('done', 'cancelled')
+                LIMIT 1
+            `, [authorizedIds]);
+            if (blockers.length > 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Cannot complete blocked task: Blocked by unfinished predecessor #${blockers[0].task_code} ("${blockers[0].title}").`
+                });
+            }
+        }
+
+        const [affectedProjects] = await db.query(
+            "SELECT DISTINCT project_id FROM tasks WHERE id IN (?) AND project_id IS NOT NULL AND tenant_id = ? AND company_id = ?",
+            [authorizedIds, tenantId, companyId]
+        );
+
+        if (action === "status") {
+            await db.query(
+                `UPDATE tasks
+                 SET status = ?,
+                     completed_at = CASE WHEN ? = 'done' THEN COALESCE(completed_at, NOW()) ELSE NULL END
+                 WHERE id IN (?) AND tenant_id = ? AND company_id = ? AND deleted_at IS NULL`,
+                [value, value, authorizedIds, tenantId, companyId]
+            );
+        } else if (action === "priority") {
+            await db.query(
+                "UPDATE tasks SET priority = ? WHERE id IN (?) AND tenant_id = ? AND company_id = ? AND deleted_at IS NULL",
+                [value, authorizedIds, tenantId, companyId]
+            );
+        } else if (action === "due_date") {
+            await db.query(
+                "UPDATE tasks SET due_date = ? WHERE id IN (?) AND tenant_id = ? AND company_id = ? AND deleted_at IS NULL",
+                [value || null, authorizedIds, tenantId, companyId]
+            );
+        } else if (action === "delete") {
+            await db.query(
+                "UPDATE tasks SET deleted_at = NOW() WHERE id IN (?) AND tenant_id = ? AND company_id = ? AND deleted_at IS NULL",
+                [authorizedIds, tenantId, companyId]
+            );
+        } else if (action === "assign") {
+            const assigneeId = Number(value);
+            const [validUser] = await db.execute(
+                "SELECT id FROM users WHERE id = ? AND organization_id = ? AND active = 1",
+                [assigneeId, tenantId]
+            );
+            if (validUser.length === 0) {
+                return res.status(400).json({ success: false, message: "Invalid assignee user for this organization." });
+            }
+            for (const tId of authorizedIds) {
+                await db.execute("INSERT IGNORE INTO task_assignees (task_id, user_id) VALUES (?, ?)", [tId, assigneeId]);
+            }
+        }
+
+        for (const row of affectedProjects) {
+            if (row.project_id) {
+                await syncProjectDurationAndCompletion(row.project_id, tenantId);
+            }
+        }
+
+        res.status(200).json({ success: true, message: `Bulk updated ${authorizedIds.length} task(s).` });
     } catch (error) {
         console.error("bulkUpdateTasks error:", error);
         res.status(500).json({ success: false, message: "Error during bulk update", error: error.message });
@@ -865,88 +1006,132 @@ exports.bulkUpdateTasks = async (req, res) => {
 // GET /api/tasks/dashboard - Metrics for TASK-01
 exports.getDashboardMetrics = async (req, res) => {
     try {
-        const tenantId = req.user?.organization_id || 1;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
         const companyId = req.user?.company_id || 1;
+        const scope = buildTaskScopeFilter(req.user, "t", "p");
 
         const [counts] = await db.execute(`
             SELECT 
                 COUNT(*) AS total,
-                SUM(CASE WHEN status NOT IN ('done', 'cancelled') AND due_date < NOW() THEN 1 ELSE 0 END) AS overdue_count,
-                SUM(CASE WHEN DATE(due_date) = CURDATE() THEN 1 ELSE 0 END) AS due_today_count,
-                SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress_count,
-                SUM(CASE WHEN status = 'done' AND YEARWEEK(updated_at, 1) = YEARWEEK(CURDATE(), 1) THEN 1 ELSE 0 END) AS completed_this_week
-            FROM tasks
-            WHERE deleted_at IS NULL AND tenant_id = ? AND company_id = ?
-        `, [tenantId, companyId]);
+                SUM(CASE WHEN t.status NOT IN ('done', 'cancelled') AND t.due_date < NOW() THEN 1 ELSE 0 END) AS overdue_count,
+                SUM(CASE WHEN DATE(t.due_date) = CURDATE() THEN 1 ELSE 0 END) AS due_today_count,
+                SUM(CASE WHEN t.status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress_count,
+                SUM(CASE WHEN t.status = 'done' AND YEARWEEK(t.updated_at, 1) = YEARWEEK(CURDATE(), 1) THEN 1 ELSE 0 END) AS completed_this_week
+            FROM tasks t
+            LEFT JOIN projects p ON t.project_id = p.id
+            WHERE t.deleted_at IS NULL AND t.tenant_id = ? AND t.company_id = ?
+            ${scope.clause}
+        `, [tenantId, companyId, ...scope.params]);
 
         // Priority breakdown
         const [priorities] = await db.execute(`
-            SELECT priority, COUNT(*) AS count
-            FROM tasks
-            WHERE deleted_at IS NULL AND tenant_id = ? AND company_id = ?
-            GROUP BY priority
-        `, [tenantId, companyId]);
+            SELECT t.priority, COUNT(*) AS count
+            FROM tasks t
+            LEFT JOIN projects p ON t.project_id = p.id
+            WHERE t.deleted_at IS NULL AND t.tenant_id = ? AND t.company_id = ?
+            ${scope.clause}
+            GROUP BY t.priority
+        `, [tenantId, companyId, ...scope.params]);
 
         // Status breakdown
         const [statuses] = await db.execute(`
-            SELECT status, COUNT(*) AS count
-            FROM tasks
-            WHERE deleted_at IS NULL AND tenant_id = ? AND company_id = ?
-            GROUP BY status
-        `, [tenantId, companyId]);
+            SELECT t.status, COUNT(*) AS count
+            FROM tasks t
+            LEFT JOIN projects p ON t.project_id = p.id
+            WHERE t.deleted_at IS NULL AND t.tenant_id = ? AND t.company_id = ?
+            ${scope.clause}
+            GROUP BY t.status
+        `, [tenantId, companyId, ...scope.params]);
 
         // Workload distribution by user
+        const isAdminUser = isTaskAdmin(req.user);
+        const uid = req.user?.id || 0;
         const [workload] = await db.execute(`
             SELECT 
                 u.id AS user_id,
                 u.name,
                 u.email,
-                COUNT(ta.task_id) AS active_tasks,
+                COUNT(DISTINCT t.id) AS active_tasks,
                 COALESCE(SUM(t.estimated_hours), 0) AS total_estimated_hours,
                 COALESCE(SUM(t.actual_hours), 0) AS total_logged_hours
             FROM users u
             LEFT JOIN task_assignees ta ON u.id = ta.user_id
-            LEFT JOIN tasks t ON ta.task_id = t.id AND t.deleted_at IS NULL AND t.status NOT IN ('done', 'cancelled') AND t.tenant_id = ? AND t.company_id = ?
-            WHERE u.active = 1 AND u.organization_id = ? AND u.company_id = ?
+            LEFT JOIN tasks t ON ta.task_id = t.id
+                AND t.deleted_at IS NULL
+                AND t.status NOT IN ('done', 'cancelled')
+                AND t.tenant_id = ?
+                AND t.company_id = ?
+                AND (t.project_id IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.deleted_at IS NULL))
+            WHERE u.active = 1 AND u.organization_id = ? AND (u.company_id = ? OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = ?))
+              ${!isAdminUser ? "AND u.id = ?" : ""}
             GROUP BY u.id, u.name, u.email
             ORDER BY total_estimated_hours DESC
             LIMIT 10
-        `, [tenantId, companyId, tenantId, companyId]);
+        `, !isAdminUser ? [tenantId, companyId, tenantId, companyId, companyId, uid] : [tenantId, companyId, tenantId, companyId, companyId]);
 
-        // Critical / Blocked tasks stream
+        // Critical / Blocked tasks stream (strictly scoped to live, accessible, non-deleted tasks & blockers)
         const [blockedStream] = await db.execute(`
             SELECT 
                 t.id, t.task_code, t.title, t.priority, t.due_date,
                 pred.id AS blocker_id, pred.task_code AS blocker_code, pred.title AS blocker_title, pred.status AS blocker_status
             FROM tasks t
+            LEFT JOIN projects p ON t.project_id = p.id
             JOIN task_dependencies td ON t.id = td.successor_id
             JOIN tasks pred ON td.predecessor_id = pred.id
-            WHERE t.deleted_at IS NULL AND t.status NOT IN ('done', 'cancelled') AND pred.status != 'done'
+            LEFT JOIN projects pred_p ON pred.project_id = pred_p.id
+            WHERE t.deleted_at IS NULL
+              AND t.tenant_id = ?
+              AND t.company_id = ?
+              AND t.status NOT IN ('done', 'cancelled')
+              AND pred.deleted_at IS NULL
+              AND pred.tenant_id = t.tenant_id
+              AND pred.company_id = t.company_id
+              AND pred.status NOT IN ('done', 'cancelled')
+              AND (pred.project_id IS NULL OR pred_p.deleted_at IS NULL)
+              ${scope.clause}
+            ORDER BY t.due_date ASC, t.id DESC
             LIMIT 5
-        `);
+        `, [tenantId, companyId, ...scope.params]);
 
-        // Project Durations & Logged Hours (Tracking time durations in which projects completed)
-        const [projectDurations] = await db.execute(`
-            SELECT 
-                p.id,
-                p.code,
-                p.name,
-                p.status,
-                p.start_date,
-                p.end_date,
-                p.completed_at,
-                p.actual_completion_duration_days,
-                COALESCE(p.total_logged_hours, 0) AS total_logged_hours,
-                COUNT(t.id) AS total_tasks,
-                SUM(CASE WHEN t.status = 'done' THEN 1 ELSE 0 END) AS completed_tasks,
-                COALESCE(SUM(t.estimated_hours), 0) AS total_estimated_hours,
-                COALESCE(SUM(t.actual_hours), 0) AS total_actual_hours
-            FROM projects p
-            LEFT JOIN tasks t ON p.id = t.project_id AND t.deleted_at IS NULL
-            WHERE p.deleted_at IS NULL
-            GROUP BY p.id
-            ORDER BY (p.status = 'completed') DESC, p.id ASC
-        `);
+        // Project Durations & Logged Hours (only when projects module is enabled for tenant)
+        const projectsEnabled = await isModuleEnabledForOrg(tenantId, "projects");
+        let projectDurations = [];
+        if (projectsEnabled) {
+            let projectScopeClause = "";
+            const projectDurationParams = [tenantId, companyId];
+            if (!isAdminUser) {
+                projectScopeClause = ` AND (
+                    p.owner_id = ?
+                    OR p.sponsor_id = ?
+                    OR p.id IN (SELECT project_id FROM project_members WHERE user_id = ?)
+                )`;
+                projectDurationParams.push(uid, uid, uid);
+            }
+
+            const [rows] = await db.execute(`
+                SELECT 
+                    p.id,
+                    p.code,
+                    p.name,
+                    p.status,
+                    p.start_date,
+                    p.end_date,
+                    p.completed_at,
+                    p.actual_completion_duration_days,
+                    COALESCE(p.total_logged_hours, 0) AS total_logged_hours,
+                    COUNT(t.id) AS total_tasks,
+                    SUM(CASE WHEN t.status = 'done' THEN 1 ELSE 0 END) AS completed_tasks,
+                    COALESCE(SUM(t.estimated_hours), 0) AS total_estimated_hours,
+                    COALESCE(SUM(t.actual_hours), 0) AS total_actual_hours
+                FROM projects p
+                LEFT JOIN tasks t ON p.id = t.project_id AND t.deleted_at IS NULL
+                WHERE p.deleted_at IS NULL AND p.tenant_id = ? AND COALESCE(p.company_id, 1) = ?
+                ${projectScopeClause}
+                GROUP BY p.id
+                ORDER BY (p.status = 'completed') DESC, p.id ASC
+            `, projectDurationParams);
+            projectDurations = rows;
+        }
 
         const completedProjects = projectDurations.filter(p => p.status === 'completed');
         const totalDurationDays = completedProjects.reduce((acc, p) => acc + (parseFloat(p.actual_completion_duration_days) || 0), 0);
@@ -979,9 +1164,18 @@ exports.getDashboardMetrics = async (req, res) => {
 exports.addDependency = async (req, res) => {
     try {
         const { predecessor_id, successor_id, dependency_type = 'FS', lag_days = 0 } = req.body;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
 
         if (!predecessor_id || !successor_id) {
             return res.status(400).json({ success: false, message: "Both predecessor and successor IDs are required." });
+        }
+
+        const [predAccess, succAccess] = await Promise.all([
+            verifyTaskAccess(predecessor_id, req.user, 'read'),
+            verifyTaskAccess(successor_id, req.user, 'write')
+        ]);
+        if (!predAccess || !succAccess) {
+            return res.status(403).json({ success: false, message: "Access Denied: You do not have permission to link these tasks." });
         }
 
         // Circular dependency check
@@ -995,8 +1189,8 @@ exports.addDependency = async (req, res) => {
 
         await db.execute(`
             INSERT INTO task_dependencies (tenant_id, predecessor_id, successor_id, dependency_type, lag_days)
-            VALUES (1, ?, ?, ?, ?)
-        `, [predecessor_id, successor_id, dependency_type, lag_days]);
+            VALUES (?, ?, ?, ?, ?)
+        `, [tenantId, predecessor_id, successor_id, dependency_type, lag_days]);
 
         // Auto-adjust successor start date if predecessor due date > successor start date under FS
         const [pred] = await db.execute("SELECT due_date FROM tasks WHERE id = ?", [predecessor_id]);
@@ -1024,6 +1218,14 @@ exports.addDependency = async (req, res) => {
 exports.deleteDependency = async (req, res) => {
     try {
         const { id } = req.params;
+        const [depRows] = await db.execute("SELECT successor_id FROM task_dependencies WHERE id = ?", [id]);
+        if (depRows.length === 0) {
+            return res.status(404).json({ success: false, message: "Dependency not found." });
+        }
+        const hasAccess = await verifyTaskAccess(depRows[0].successor_id, req.user, 'write');
+        if (!hasAccess) {
+            return res.status(403).json({ success: false, message: "Access Denied." });
+        }
         await db.execute("DELETE FROM task_dependencies WHERE id = ?", [id]);
         res.status(200).json({ success: true, message: "Dependency removed." });
     } catch (error) {
@@ -1038,6 +1240,11 @@ exports.addChecklistItem = async (req, res) => {
         const { id } = req.params;
         const { title } = req.body;
         if (!title || !title.trim()) return res.status(400).json({ success: false, message: "Title is required" });
+
+        const hasAccess = await verifyTaskAccess(id, req.user, 'write');
+        if (!hasAccess) {
+            return res.status(403).json({ success: false, message: "Access Denied." });
+        }
 
         const [result] = await db.execute(`
             INSERT INTO task_checklists (task_id, title)
@@ -1057,6 +1264,15 @@ exports.toggleChecklistItem = async (req, res) => {
         const { is_completed } = req.body;
         const userId = req.user ? req.user.id : null;
 
+        const [clRows] = await db.execute("SELECT task_id FROM task_checklists WHERE id = ?", [id]);
+        if (clRows.length === 0) {
+            return res.status(404).json({ success: false, message: "Checklist item not found." });
+        }
+        const hasAccess = await verifyTaskAccess(clRows[0].task_id, req.user, 'write');
+        if (!hasAccess) {
+            return res.status(403).json({ success: false, message: "Access Denied." });
+        }
+
         await db.execute(`
             UPDATE task_checklists
             SET is_completed = ?, completed_by = ?, completed_at = ?
@@ -1075,6 +1291,11 @@ exports.addComment = async (req, res) => {
         const { id } = req.params;
         const { comment_text } = req.body;
         if (!comment_text || !comment_text.trim()) return res.status(400).json({ success: false, message: "Comment cannot be empty." });
+
+        const hasAccess = await verifyTaskAccess(id, req.user, 'read');
+        if (!hasAccess) {
+            return res.status(403).json({ success: false, message: "Access Denied." });
+        }
 
         const userId = req.user ? req.user.id : 1;
         const [result] = await db.execute(`
@@ -1134,18 +1355,48 @@ exports.startTimer = async (req, res) => {
     try {
         const { id } = req.params;
         const userId = req.user ? req.user.id : 1;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+
+        const hasAccess = await verifyTaskAccess(id, req.user, 'write');
+        if (!hasAccess) {
+            return res.status(403).json({ success: false, message: "Access Denied." });
+        }
+
+        // Find any currently running timer(s) for this user before stopping them
+        const [prevRunning] = await db.execute(
+            "SELECT DISTINCT task_id FROM task_time_entries WHERE user_id = ? AND end_time IS NULL",
+            [userId]
+        );
 
         // Stop any currently running timer for this user
         await db.execute(`
             UPDATE task_time_entries
-            SET end_time = NOW(), duration_minutes = TIMESTAMPDIFF(MINUTE, start_time, NOW())
+            SET end_time = NOW(), duration_minutes = GREATEST(1, TIMESTAMPDIFF(MINUTE, start_time, NOW()))
             WHERE user_id = ? AND end_time IS NULL
         `, [userId]);
 
+        // Recalculate actual_hours and project logged hours for any auto-stopped previous task
+        for (const prevRow of prevRunning) {
+            await db.execute(`
+                UPDATE tasks
+                SET actual_hours = (
+                    SELECT COALESCE(SUM(duration_minutes) / 60.0, 0)
+                    FROM task_time_entries
+                    WHERE task_id = ?
+                )
+                WHERE id = ?
+            `, [prevRow.task_id, prevRow.task_id]);
+
+            const [tProj] = await db.execute("SELECT project_id FROM tasks WHERE id = ?", [prevRow.task_id]);
+            if (tProj.length > 0 && tProj[0].project_id) {
+                await syncProjectDurationAndCompletion(tProj[0].project_id, tenantId);
+            }
+        }
+
         const [result] = await db.execute(`
             INSERT INTO task_time_entries (tenant_id, task_id, user_id, start_time)
-            VALUES (1, ?, ?, NOW())
-        `, [id, userId]);
+            VALUES (?, ?, ?, NOW())
+        `, [tenantId, id, userId]);
 
         res.status(201).json({ success: true, data: { entry_id: result.insertId, task_id: id, start_time: new Date() } });
     } catch (error) {
@@ -1157,7 +1408,8 @@ exports.startTimer = async (req, res) => {
 exports.stopTimer = async (req, res) => {
     try {
         const userId = req.user ? req.user.id : 1;
-        const { notes = '', is_billable = true } = req.body;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        const { notes = '', is_billable = true, elapsed_seconds } = req.body;
 
         const [running] = await db.execute(`
             SELECT id, task_id, start_time FROM task_time_entries
@@ -1172,7 +1424,14 @@ exports.stopTimer = async (req, res) => {
         const entry = running[0];
         const now = new Date();
         const start = new Date(entry.start_time);
-        const diffMinutes = Math.max(1, Math.round((now.getTime() - start.getTime()) / 60000));
+        const wallClockMinutes = Math.max(1, Math.round((now.getTime() - start.getTime()) / 60000));
+
+        // Respect client paused/idle-deducted duration, clamped to [1, wallClockMinutes]
+        let diffMinutes = wallClockMinutes;
+        if (elapsed_seconds !== undefined && elapsed_seconds !== null && !Number.isNaN(Number(elapsed_seconds))) {
+            const clientMinutes = Math.max(1, Math.round(Number(elapsed_seconds) / 60));
+            diffMinutes = Math.min(wallClockMinutes, clientMinutes);
+        }
 
         await db.execute(`
             UPDATE task_time_entries
@@ -1194,7 +1453,7 @@ exports.stopTimer = async (req, res) => {
         // Sync project logged duration
         const [taskRow] = await db.execute("SELECT project_id FROM tasks WHERE id = ?", [entry.task_id]);
         if (taskRow.length > 0 && taskRow[0].project_id) {
-            await syncProjectDurationAndCompletion(taskRow[0].project_id);
+            await syncProjectDurationAndCompletion(taskRow[0].project_id, tenantId);
         }
 
         res.status(200).json({ success: true, message: `Logged ${diffMinutes} minutes.`, duration_minutes: diffMinutes });
@@ -1216,6 +1475,12 @@ exports.logManualTime = async (req, res) => {
             is_billable = true
         } = req.body;
         const userId = req.user ? req.user.id : 1;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+
+        const hasAccess = await verifyTaskAccess(id, req.user, 'write');
+        if (!hasAccess) {
+            return res.status(403).json({ success: false, message: "Access Denied." });
+        }
 
         let finalStart = null;
         let finalEnd = null;
@@ -1250,8 +1515,8 @@ exports.logManualTime = async (req, res) => {
 
         await db.execute(`
             INSERT INTO task_time_entries (tenant_id, task_id, user_id, start_time, end_time, duration_minutes, is_billable, notes)
-            VALUES (1, ?, ?, ?, ?, ?, ?, ?)
-        `, [id, userId, finalStart, finalEnd, finalDurationMinutes, is_billable ? 1 : 0, notes]);
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `, [tenantId, id, userId, finalStart, finalEnd, finalDurationMinutes, is_billable ? 1 : 0, notes]);
 
         // Update actual_hours on task
         await db.execute(`
@@ -1267,7 +1532,7 @@ exports.logManualTime = async (req, res) => {
         // Sync project logged duration
         const [manualTaskRow] = await db.execute("SELECT project_id FROM tasks WHERE id = ?", [id]);
         if (manualTaskRow.length > 0 && manualTaskRow[0].project_id) {
-            await syncProjectDurationAndCompletion(manualTaskRow[0].project_id);
+            await syncProjectDurationAndCompletion(manualTaskRow[0].project_id, tenantId);
         }
 
         res.status(201).json({
@@ -1288,12 +1553,19 @@ exports.logManualTime = async (req, res) => {
 exports.deleteTimeEntry = async (req, res) => {
     try {
         const { id } = req.params;
-        const [entryRows] = await db.execute("SELECT task_id FROM task_time_entries WHERE id = ?", [id]);
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        const [entryRows] = await db.execute("SELECT task_id, user_id FROM task_time_entries WHERE id = ?", [id]);
         if (entryRows.length === 0) {
             return res.status(404).json({ success: false, message: "Time entry not found." });
         }
 
         const taskId = entryRows[0].task_id;
+        const hasAccess = await verifyTaskAccess(taskId, req.user, 'write');
+        const isOwnerOrAdmin = Number(entryRows[0].user_id) === Number(req.user?.id) || isTaskAdmin(req.user);
+        if (!hasAccess || !isOwnerOrAdmin) {
+            return res.status(403).json({ success: false, message: "Access Denied: You cannot delete this time entry." });
+        }
+
         await db.execute("DELETE FROM task_time_entries WHERE id = ?", [id]);
 
         // Recalculate task actual_hours
@@ -1310,7 +1582,7 @@ exports.deleteTimeEntry = async (req, res) => {
         // Recalculate project total_logged_hours
         const [taskRow] = await db.execute("SELECT project_id FROM tasks WHERE id = ?", [taskId]);
         if (taskRow.length > 0 && taskRow[0].project_id) {
-            await syncProjectDurationAndCompletion(taskRow[0].project_id);
+            await syncProjectDurationAndCompletion(taskRow[0].project_id, tenantId);
         }
 
         res.json({ success: true, message: "Time entry removed successfully." });
@@ -1329,23 +1601,34 @@ exports.getTaskMetadata = async (req, res) => {
         const isAdmin = userRole === "admin" || userRole === "super admin" || userRole === "super_admin" || userRole === "developer";
         const { project_id } = req.query;
 
-        let projectsQuery = "SELECT id, name, code, status FROM projects WHERE deleted_at IS NULL AND tenant_id = ? AND company_id = ?";
-        const projectsParams = [tenantId, companyId];
-        if (!isAdmin) {
-            projectsQuery += " AND (owner_id = ? OR sponsor_id = ? OR id IN (SELECT project_id FROM project_members WHERE user_id = ?) OR parent_project_id IN (SELECT project_id FROM project_members WHERE user_id = ?))";
-            projectsParams.push(userId, userId, userId, userId);
+        const projectsEnabled = await isModuleEnabledForOrg(tenantId, "projects");
+
+        let projects = [];
+        if (projectsEnabled) {
+            let projectsQuery = "SELECT id, name, code, status FROM projects WHERE deleted_at IS NULL AND tenant_id = ? AND company_id = ?";
+            const projectsParams = [tenantId, companyId];
+            if (!isAdmin) {
+                projectsQuery += " AND (owner_id = ? OR sponsor_id = ? OR id IN (SELECT project_id FROM project_members WHERE user_id = ?) OR parent_project_id IN (SELECT project_id FROM project_members WHERE user_id = ?))";
+                projectsParams.push(userId, userId, userId, userId);
+            }
+            projectsQuery += " ORDER BY name ASC";
+            const [projRows] = await db.execute(projectsQuery, projectsParams);
+            projects = projRows;
         }
-        projectsQuery += " ORDER BY name ASC";
-        const [projects] = await db.execute(projectsQuery, projectsParams);
 
         let users;
-        if (project_id) {
+        if (projectsEnabled && project_id) {
             const [projUsers] = await db.execute(`
                 SELECT DISTINCT 
                     u.id, u.name, u.username, u.email, u.role, u.company_id, u.department_id,
                     COALESCE(c.name, 'Default Company') as company_name,
                     COALESCE(dept.department_name, 'General') as department_name,
-                    COALESCE(pm.role, CASE WHEN p.owner_id = u.id THEN 'project_manager' WHEN p.sponsor_id = u.id THEN 'sponsor' ELSE 'contributor' END) as project_role
+                    CASE
+                        WHEN p.owner_id = u.id THEN 'project_manager'
+                        WHEN pm.role IS NOT NULL THEN pm.role
+                        WHEN p.sponsor_id = u.id THEN 'sponsor'
+                        ELSE 'contributor'
+                    END as project_role
                 FROM users u
                 JOIN projects p ON p.id = ? AND p.tenant_id = ? AND p.deleted_at IS NULL
                 LEFT JOIN project_members pm ON pm.user_id = u.id AND pm.project_id = p.id
@@ -1385,29 +1668,49 @@ exports.getTaskMetadata = async (req, res) => {
             users = compUsers;
         }
 
-        // Project members mapping across accessible projects (strictly verified to project's tenant and company)
-        const [projectMembers] = await db.execute(`
-            SELECT pm.project_id, pm.user_id 
-            FROM project_members pm
-            JOIN projects p ON pm.project_id = p.id
-            JOIN users u ON pm.user_id = u.id
-            WHERE p.deleted_at IS NULL AND p.tenant_id = ? AND p.company_id = ?
-              AND u.organization_id = p.tenant_id AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id)) AND u.active = 1
-            UNION
-            SELECT p.id as project_id, p.owner_id as user_id
-            FROM projects p
-            JOIN users u ON p.owner_id = u.id
-            WHERE p.deleted_at IS NULL AND p.tenant_id = ? AND p.company_id = ?
-              AND u.organization_id = p.tenant_id AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id)) AND u.active = 1
-            UNION
-            SELECT p.id as project_id, p.sponsor_id as user_id
-            FROM projects p
-            JOIN users u ON p.sponsor_id = u.id
-            WHERE p.deleted_at IS NULL AND p.tenant_id = ? AND p.company_id = ? AND p.sponsor_id IS NOT NULL
-              AND u.organization_id = p.tenant_id AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id)) AND u.active = 1
-        `, [tenantId, companyId, tenantId, companyId, tenantId, companyId]);
+        // Project members mapping across accessible projects (only when projects module is enabled)
+        let projectMembers = [];
+        if (projectsEnabled) {
+            const [pmRows] = await db.execute(`
+                SELECT pm.project_id, pm.user_id 
+                FROM project_members pm
+                JOIN projects p ON pm.project_id = p.id
+                JOIN users u ON pm.user_id = u.id
+                WHERE p.deleted_at IS NULL AND p.tenant_id = ? AND p.company_id = ?
+                  AND u.organization_id = p.tenant_id AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id)) AND u.active = 1
+                UNION
+                SELECT p.id as project_id, p.owner_id as user_id
+                FROM projects p
+                JOIN users u ON p.owner_id = u.id
+                WHERE p.deleted_at IS NULL AND p.tenant_id = ? AND p.company_id = ?
+                  AND u.organization_id = p.tenant_id AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id)) AND u.active = 1
+                UNION
+                SELECT p.id as project_id, p.sponsor_id as user_id
+                FROM projects p
+                JOIN users u ON p.sponsor_id = u.id
+                WHERE p.deleted_at IS NULL AND p.tenant_id = ? AND p.company_id = ? AND p.sponsor_id IS NOT NULL
+                  AND u.organization_id = p.tenant_id AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id)) AND u.active = 1
+            `, [tenantId, companyId, tenantId, companyId, tenantId, companyId]);
+            projectMembers = pmRows;
+        }
 
-        const [labels] = await db.execute("SELECT id, name, color FROM task_labels WHERE tenant_id = ? ORDER BY name ASC", [tenantId]);
+        let [labels] = await db.execute("SELECT id, name, color FROM task_labels WHERE tenant_id = ? ORDER BY name ASC", [tenantId]);
+        if (labels.length === 0) {
+            const defaultLabels = [
+                ['Frontend', '#2878C7'],
+                ['Backend', '#17365D'],
+                ['Bug', '#EF4444'],
+                ['Urgent', '#DC2626'],
+                ['Security', '#7C3AED'],
+                ['Design', '#F59E0B'],
+                ['DevOps', '#10B981']
+            ];
+            for (const [name, color] of defaultLabels) {
+                await db.execute("INSERT IGNORE INTO task_labels (tenant_id, name, color) VALUES (?, ?, ?)", [tenantId, name, color]);
+            }
+            [labels] = await db.execute("SELECT id, name, color FROM task_labels WHERE tenant_id = ? ORDER BY name ASC", [tenantId]);
+        }
+
         const [companies] = await db.execute("SELECT id, name FROM companies WHERE organization_id = ? ORDER BY name ASC", [tenantId]);
         const [departments] = await db.execute("SELECT id, department_name FROM departments WHERE company_id = ? ORDER BY department_name ASC", [companyId]);
 
@@ -1433,11 +1736,12 @@ exports.getTaskMetadata = async (req, res) => {
 exports.getSavedViews = async (req, res) => {
     try {
         const userId = req.user ? req.user.id : 1;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
         const [views] = await db.execute(`
             SELECT * FROM task_saved_views
-            WHERE user_id = ? OR is_shared = 1
+            WHERE tenant_id = ? AND (user_id = ? OR is_shared = 1)
             ORDER BY is_default DESC, name ASC
-        `, [userId]);
+        `, [tenantId, userId]);
         res.status(200).json({ success: true, data: views });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
@@ -1447,12 +1751,13 @@ exports.getSavedViews = async (req, res) => {
 exports.createSavedView = async (req, res) => {
     try {
         const userId = req.user ? req.user.id : 1;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
         const { name, view_type, filter_criteria, sort_criteria, is_shared = false } = req.body;
 
         const [result] = await db.execute(`
             INSERT INTO task_saved_views (tenant_id, user_id, name, view_type, filter_criteria, sort_criteria, is_shared)
-            VALUES (1, ?, ?, ?, ?, ?, ?)
-        `, [userId, name, view_type, JSON.stringify(filter_criteria || {}), JSON.stringify(sort_criteria || {}), is_shared ? 1 : 0]);
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        `, [tenantId, userId, name, view_type, JSON.stringify(filter_criteria || {}), JSON.stringify(sort_criteria || {}), is_shared ? 1 : 0]);
 
         res.status(201).json({ success: true, data: { id: result.insertId, name } });
     } catch (error) {
@@ -1463,7 +1768,8 @@ exports.createSavedView = async (req, res) => {
 // Templates: GET & POST /api/tasks/templates
 exports.getTemplates = async (req, res) => {
     try {
-        const [templates] = await db.execute("SELECT * FROM task_templates ORDER BY created_at DESC");
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        const [templates] = await db.execute("SELECT * FROM task_templates WHERE tenant_id = ? ORDER BY created_at DESC", [tenantId]);
         res.status(200).json({ success: true, data: templates });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
@@ -1473,12 +1779,13 @@ exports.getTemplates = async (req, res) => {
 exports.createTemplate = async (req, res) => {
     try {
         const userId = req.user ? req.user.id : 1;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
         const { title, description, default_priority, estimated_hours, checklist_template } = req.body;
 
         const [result] = await db.execute(`
             INSERT INTO task_templates (tenant_id, title, description, default_priority, estimated_hours, checklist_template, created_by)
-            VALUES (1, ?, ?, ?, ?, ?, ?)
-        `, [title, description, default_priority || 'medium', estimated_hours || 0, JSON.stringify(checklist_template || []), userId]);
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        `, [tenantId, title, description, default_priority || 'medium', estimated_hours || 0, JSON.stringify(checklist_template || []), userId]);
 
         res.status(201).json({ success: true, data: { id: result.insertId, title } });
     } catch (error) {

@@ -42,6 +42,51 @@ const slugify = (text = "") => {
 };
 
 /**
+ * Resolve eligible active support agents/admins for seeding empty auto-assign queues.
+ */
+const getDefaultQueueAgents = async (tenantId = 1, companyId = 1) => {
+    const [companyAgents] = await db.execute(
+        `SELECT DISTINCT u.id, u.role
+         FROM users u
+         LEFT JOIN user_companies uc ON uc.user_id = u.id AND uc.company_id = ?
+         LEFT JOIN user_type_permissions utp ON utp.user_type_id = u.user_type_id AND utp.master_name = 'tickets'
+         WHERE u.active = 1
+           AND u.organization_id = ?
+           AND (u.company_id = ? OR uc.company_id IS NOT NULL)
+           AND (
+               LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer')
+               OR utp.can_update = 1
+           )
+         ORDER BY FIELD(LOWER(u.role), 'admin', 'super admin', 'super_admin', 'developer', 'user'), u.id ASC
+         LIMIT 10`,
+        [companyId, tenantId, companyId]
+    );
+    if (companyAgents.length > 0) return companyAgents;
+
+    const [companyUsers] = await db.execute(
+        `SELECT DISTINCT u.id, u.role
+         FROM users u
+         LEFT JOIN user_companies uc ON uc.user_id = u.id AND uc.company_id = ?
+         WHERE u.active = 1
+           AND u.organization_id = ?
+           AND (u.company_id = ? OR uc.company_id IS NOT NULL)
+         ORDER BY u.id ASC
+         LIMIT 5`,
+        [companyId, tenantId, companyId]
+    );
+    if (companyUsers.length > 0) return companyUsers;
+
+    const [orgUsers] = await db.execute(
+        `SELECT id, role FROM users
+         WHERE active = 1 AND organization_id = ?
+         ORDER BY FIELD(LOWER(role), 'admin', 'super admin', 'super_admin', 'developer', 'user'), id ASC
+         LIMIT 5`,
+        [tenantId]
+    );
+    return orgUsers;
+};
+
+/**
  * Ensure baseline categories, queues, and SLA policies exist for a given company
  */
 const ensureCompanyTicketDefaults = async (tenantId = 1, companyId = 1) => {
@@ -147,6 +192,33 @@ const ensureCompanyTicketDefaults = async (tenantId = 1, companyId = 1) => {
                     [tenantId, companyId, q.name, q.slug, q.description, q.strategy, q.is_default]
                 );
                 queueMap.set(q.slug, ins.insertId);
+            }
+        }
+
+        // 2b. Ensure unconfigured auto-assign queues (e.g. seeded defaults) have at least one available agent
+        const [emptyAutoQueues] = await db.execute(
+            `SELECT q.id, q.slug
+             FROM ticket_queues q
+             LEFT JOIN ticket_queue_members tqm ON tqm.queue_id = q.id
+             WHERE q.tenant_id = ? AND q.company_id = ?
+               AND q.is_active = 1
+               AND q.assignment_strategy IN ('round_robin', 'least_loaded')
+               AND (q.slug IN ('general-service-desk', 'it-infrastructure', 'people-hr-support') OR q.updated_at = q.created_at)
+             GROUP BY q.id, q.slug
+             HAVING COUNT(tqm.id) = 0`,
+            [tenantId, companyId]
+        );
+        if (emptyAutoQueues.length > 0) {
+            const defaultAgents = await getDefaultQueueAgents(tenantId, companyId);
+            for (const q of emptyAutoQueues) {
+                for (let idx = 0; idx < defaultAgents.length; idx++) {
+                    const ag = defaultAgents[idx];
+                    await db.execute(
+                        `INSERT IGNORE INTO ticket_queue_members (queue_id, user_id, member_role, is_available)
+                         VALUES (?, ?, ?, 1)`,
+                        [q.id, ag.id, idx === 0 ? "lead" : "agent"]
+                    );
+                }
             }
         }
 
@@ -520,8 +592,16 @@ const initTicketTables = async () => {
         }
     } catch (_) {}
 
-    // Seed defaults for default tenant/company
+    // Seed defaults for default tenant/company and backfill existing companies' empty auto-assign queues
     await ensureCompanyTicketDefaults(1, 1);
+    try {
+        const [existingScopes] = await db.execute(
+            `SELECT DISTINCT tenant_id, company_id FROM ticket_queues WHERE NOT (tenant_id = 1 AND company_id = 1)`
+        );
+        for (const scope of existingScopes) {
+            await ensureCompanyTicketDefaults(scope.tenant_id, scope.company_id);
+        }
+    } catch (_) {}
 
     console.log("Internal Ticket Management tables initialized successfully.");
 };
@@ -529,6 +609,7 @@ const initTicketTables = async () => {
 module.exports = {
     initTicketTables,
     ensureCompanyTicketDefaults,
+    getDefaultQueueAgents,
     ensureColumn,
     safeJsonParse,
     slugify

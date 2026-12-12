@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
-import { createProject } from "../../api/projectApi";
-import { getTaskMetadata } from "../../api/taskApi";
+import { createProject, getProjectMetadata } from "../../api/projectApi";
 import AssigneeMultiSelect from "../tasks/AssigneeMultiSelect";
 
 export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentProject = null }) {
@@ -25,7 +24,7 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
     const [sponsorId, setSponsorId] = useState("");
     const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
     const [endDate, setEndDate] = useState("");
-    const [currency, setCurrency] = useState("USD");
+    const [currency, setCurrency] = useState("INR");
     const [estimatedBudget, setEstimatedBudget] = useState("");
     const [approvedBudget, setApprovedBudget] = useState("");
     const [isBudgetApproved, setIsBudgetApproved] = useState(false);
@@ -47,7 +46,7 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                 setSponsorId(parentProject.sponsor_id || "");
                 setStartDate(parentProject.start_date ? parentProject.start_date.slice(0, 10) : new Date().toISOString().slice(0, 10));
                 setEndDate(parentProject.end_date ? parentProject.end_date.slice(0, 10) : "");
-                setCurrency(parentProject.currency || "USD");
+                setCurrency(parentProject.currency || "INR");
                 setEstimatedBudget("");
                 setApprovedBudget("");
                 setIsBudgetApproved(false);
@@ -69,14 +68,14 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                 setSponsorId("");
                 setStartDate(new Date().toISOString().slice(0, 10));
                 setEndDate("");
-                setCurrency("USD");
+                setCurrency("INR");
                 setEstimatedBudget("");
                 setApprovedBudget("");
                 setIsBudgetApproved(false);
                 setSelectedMemberIds([]);
             }
 
-            getTaskMetadata()
+            getProjectMetadata()
                 .then((metaRes) => {
                     if (metaRes.data?.success && metaRes.data.data) {
                         setUsers(metaRes.data.data.users || []);
@@ -428,8 +427,8 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                                             onChange={(e) => setCurrency(e.target.value)}
                                             className="w-full text-sm px-3.5 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7]/20 focus:border-[#2878C7]"
                                         >
-                                            <option value="USD">USD ($)</option>
                                             <option value="INR">INR (₹)</option>
+                                            <option value="USD">USD ($)</option>
                                             <option value="EUR">EUR (€)</option>
                                             <option value="GBP">GBP (£)</option>
                                         </select>

@@ -5,6 +5,10 @@ export const getPortfolioMetrics = async () => {
     return apiClient.get("/projects/portfolio");
 };
 
+export const getProjectMetadata = async () => {
+    return apiClient.get("/projects/metadata");
+};
+
 export const getProjects = async (params = {}) => {
     return apiClient.get("/projects", { params });
 };

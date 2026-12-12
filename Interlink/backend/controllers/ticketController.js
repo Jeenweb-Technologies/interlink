@@ -12,8 +12,31 @@ const {
     resolveEscalationTarget
 } = require("../services/ticketSlaService.js");
 const { getUserAclContext, buildAclSqlFilter } = require("../models/knowledgeBaseModel.js");
+const { isModuleEnabledForOrg } = require("../services/moduleService.js");
 const { createAuditLog } = require("../models/auditLogModel.js");
 const { getIO } = require("../socket.js");
+
+const isKbModuleEnabledForUser = async (reqUser) => {
+    const roleLower = String(reqUser?.role || "").toLowerCase();
+    if (roleLower === "super admin" || roleLower === "super_admin" || roleLower === "developer") {
+        return true;
+    }
+    const orgId = Number(reqUser?.organization_id || 1);
+    return isModuleEnabledForOrg(orgId, "knowledge_base");
+};
+
+const ensureKbModuleEnabled = async (req, res) => {
+    if (await isKbModuleEnabledForUser(req.user)) {
+        return true;
+    }
+    res.status(403).json({
+        success: false,
+        code: "MODULE_NOT_ENABLED",
+        module: "knowledge_base",
+        message: "The 'knowledge_base' module is not enabled for your organization."
+    });
+    return false;
+};
 
 const STOPWORDS = new Set([
     "the", "and", "for", "with", "that", "this", "from", "have", "are", "was", "were",
@@ -576,6 +599,7 @@ exports.getTicketById = async (req, res) => {
 
         // Strict server-side isolation: never expose internal_note comments to non-agent requesters
         const commentVisibilitySql = ctx.isAgent ? "" : "AND tc.visibility = 'public_reply'";
+        const kbEnabled = await isKbModuleEnabledForUser(req.user);
 
         const [
             [comments],
@@ -625,7 +649,7 @@ exports.getTicketById = async (req, res) => {
                  ORDER BY tk.created_at DESC`,
                 [ticketId]
             ),
-            db.execute(
+            kbEnabled ? db.execute(
                 `SELECT tkl.id AS link_id, tkl.link_type, tkl.is_helpful, tkl.created_at AS linked_at,
                         a.id AS article_id, a.title, a.summary, a.article_type, c.name AS category_name
                  FROM ticket_kb_links tkl
@@ -634,7 +658,7 @@ exports.getTicketById = async (req, res) => {
                  WHERE tkl.ticket_id = ?
                  ORDER BY tkl.created_at DESC`,
                 [ticketId]
-            ),
+            ) : Promise.resolve([[]]),
             db.execute(
                 `SELECT id, ticket_code, subject, status, merged_into_ticket_id, duplicate_of_ticket_id
                  FROM tickets
@@ -1690,6 +1714,9 @@ exports.reopenTicket = async (req, res) => {
 
 exports.getTicketKbSuggestions = async (req, res) => {
     try {
+        if (!(await isKbModuleEnabledForUser(req.user))) {
+            return res.status(200).json({ success: true, suggestions: [] });
+        }
         const kbCtx = await getUserAclContext(req.user);
         if (!kbCtx.kbPerm.canRead && !kbCtx.isAdmin) {
             return res.status(200).json({ success: true, suggestions: [] });
@@ -1749,6 +1776,7 @@ exports.getTicketKbSuggestions = async (req, res) => {
 
 exports.recordKbDeflection = async (req, res) => {
     try {
+        if (!(await ensureKbModuleEnabled(req, res))) return;
         const ctx = await getTicketPermissionContext(req.user);
         const { article_id, category_id = null, search_query = "", outcome = "viewed" } = req.body || {};
         if (!article_id) {
@@ -1770,6 +1798,7 @@ exports.recordKbDeflection = async (req, res) => {
 
 exports.linkKbArticle = async (req, res) => {
     try {
+        if (!(await ensureKbModuleEnabled(req, res))) return;
         const ctx = await getTicketPermissionContext(req.user);
         const ticketId = Number(req.params.id);
         const { article_id, link_type = "resolution_cited", is_helpful = true } = req.body || {};
@@ -1805,6 +1834,7 @@ exports.linkKbArticle = async (req, res) => {
 
 exports.unlinkKbArticle = async (req, res) => {
     try {
+        if (!(await ensureKbModuleEnabled(req, res))) return;
         const ctx = await getTicketPermissionContext(req.user);
         const ticketId = Number(req.params.id);
         const articleId = Number(req.params.articleId);
@@ -2066,7 +2096,7 @@ exports.getTicketReports = async (req, res) => {
 
         const kpi = kpiRows[0] || {};
         const total = Number(kpi.total_tickets || 0);
-        const slaCompliancePct = total > 0 ? Math.round((Number(kpi.sla_compliant_count || 0) / total) * 1000) / 10 : 100;
+        const slaCompliancePct = total > 0 ? Math.round((Number(kpi.sla_compliant_count || 0) / total) * 1000) / 10 : null;
         const reopenRatePct = total > 0 ? Math.round((Number(kpi.reopened_tickets || 0) / total) * 1000) / 10 : 0;
         const escalationRatePct = total > 0 ? Math.round((Number(kpi.escalated_tickets || 0) / total) * 1000) / 10 : 0;
 
@@ -2191,6 +2221,41 @@ exports.saveQueue = async (req, res) => {
 
         if (!name || !name.trim()) return res.status(400).json({ success: false, message: "Queue name is required." });
 
+        const usesAutoAssign = assignment_strategy === "round_robin" || assignment_strategy === "least_loaded";
+        if (is_active && usesAutoAssign) {
+            let activeCandidateCount = 0;
+            if (Array.isArray(members)) {
+                const candidateIds = members
+                    .filter((m) => m && m.is_available !== false && m.is_available !== 0)
+                    .map((m) => Number(m.user_id || m))
+                    .filter((uid) => Number.isInteger(uid) && uid > 0);
+                if (candidateIds.length > 0) {
+                    const placeholders = candidateIds.map(() => "?").join(",");
+                    const [activeUsers] = await db.execute(
+                        `SELECT COUNT(*) AS cnt FROM users WHERE id IN (${placeholders}) AND active = 1`,
+                        candidateIds
+                    );
+                    activeCandidateCount = Number(activeUsers[0]?.cnt || 0);
+                }
+            } else if (id) {
+                const [existingAvail] = await db.execute(
+                    `SELECT COUNT(*) AS cnt
+                     FROM ticket_queue_members tqm
+                     JOIN users u ON u.id = tqm.user_id AND u.active = 1
+                     WHERE tqm.queue_id = ? AND tqm.is_available = 1`,
+                    [id]
+                );
+                activeCandidateCount = Number(existingAvail[0]?.cnt || 0);
+            }
+
+            if (activeCandidateCount === 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Queue "${name.trim()}" uses ${assignment_strategy === "round_robin" ? "Round Robin" : "Least Loaded"} auto-assign and requires at least one available agent (or switch to Manual Triage).`
+                });
+            }
+        }
+
         if (is_default) {
             await db.execute("UPDATE ticket_queues SET is_default = 0 WHERE tenant_id = ? AND company_id = ?", [ctx.tenantId, ctx.companyId]);
         }
@@ -2228,22 +2293,8 @@ exports.saveQueue = async (req, res) => {
             }
         }
 
-        const [availRows] = await db.execute(
-            `SELECT COUNT(*) AS cnt
-             FROM ticket_queue_members tqm
-             JOIN users u ON u.id = tqm.user_id AND u.active = 1
-             WHERE tqm.queue_id = ? AND tqm.is_available = 1`,
-            [queueId]
-        );
-        const availableAgentCount = Number(availRows[0]?.cnt || 0);
-        const usesAutoAssign = assignment_strategy === "round_robin" || assignment_strategy === "least_loaded";
-        const warning =
-            is_active && usesAutoAssign && availableAgentCount === 0
-                ? `Queue "${name.trim()}" uses ${assignment_strategy === "round_robin" ? "Round Robin" : "Least Loaded"} auto-assign but has 0 available agents. Incoming tickets will remain unassigned until agents are added.`
-                : null;
-
         await createAuditLog(ctx.userId, req.user?.username, null, "Ticket Queues", id ? "UPDATE" : "CREATE", null, { name, assignment_strategy }, null, ctx.companyId);
-        return res.status(200).json({ success: true, message: `Queue ${id ? "updated" : "created"}.`, queueId, warning });
+        return res.status(200).json({ success: true, message: `Queue ${id ? "updated" : "created"}.`, queueId });
     } catch (err) {
         console.error("[Tickets] saveQueue error:", err);
         return res.status(500).json({ success: false, message: "Failed to save queue." });

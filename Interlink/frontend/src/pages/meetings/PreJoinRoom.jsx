@@ -3,10 +3,12 @@ import { useParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getMeetingDetails, getMeetingToken, joinMeetingLobby, cancelMeeting } from "../../api/meetingApi";
 import { getMeetingSocket } from "../../utils/meetingSocket";
+import { useActiveMeeting } from "../../context/ActiveMeetingContext";
 
 export default function PreJoinRoom() {
     const { roomCode } = useParams();
     const navigate = useNavigate();
+    const { activeRoomCode, enterMeeting, maximizeMeeting } = useActiveMeeting();
     const user = JSON.parse(localStorage.getItem("user") || "{}");
     const isAuthenticated = Boolean(user && user.id);
 
@@ -58,9 +60,21 @@ export default function PreJoinRoom() {
         userRef.current = user;
     }, [user]);
 
+    // If user is already active in this meeting (e.g. minimized), return directly to the live room
+    useEffect(() => {
+        if (activeRoomCode && activeRoomCode === roomCode) {
+            hasJoinedRef.current = true;
+            maximizeMeeting();
+        }
+    }, [activeRoomCode, roomCode, maximizeMeeting]);
+
     // If host unmounts/navigates away from an instant meeting before joining, cancel it
     useEffect(() => {
         return () => {
+            if (socketRef.current) {
+                socketRef.current.disconnect();
+                socketRef.current = null;
+            }
             const currentMeeting = meetingRef.current;
             const currentUser = userRef.current;
             if (
@@ -75,6 +89,26 @@ export default function PreJoinRoom() {
             }
         };
     }, [roomCode]);
+
+    // Track Green Room socket presence & listen for meeting expiration/cancellation
+    useEffect(() => {
+        if (!meeting || meeting.status === "ended" || meeting.status === "cancelled" || isMeetingEnded) {
+            return;
+        }
+        if (!socketRef.current) {
+            socketRef.current = getMeetingSocket();
+        }
+        const socket = socketRef.current;
+        const handleEnded = () => {
+            setIsWaitingInLobby(false);
+            setIsMeetingEnded(true);
+        };
+        socket.emit("join_lobby", { roomCode });
+        socket.on("meeting_ended", handleEnded);
+        return () => {
+            socket.off("meeting_ended", handleEnded);
+        };
+    }, [meeting, roomCode, isMeetingEnded]);
 
     // 1. Fetch meeting info
     useEffect(() => {
@@ -128,7 +162,7 @@ export default function PreJoinRoom() {
 
     // 2. Hardware Enumerate & Stream Initialization
     const initMediaDevices = useCallback(async () => {
-        if (isMeetingEnded) return;
+        if (isMeetingEnded || activeRoomCode === roomCode) return;
         try {
             // Stop any previous stream
             if (streamRef.current) {
@@ -336,15 +370,13 @@ export default function PreJoinRoom() {
                         sessionStorage.setItem(`meeting_token_${roomCode}`, res.data.token);
                     }
                     hasJoinedRef.current = true;
-                    navigate(`/meetings/room/${roomCode}`, {
-                        state: {
-                            initialMicMuted: isMicMuted,
-                            initialCamOff: isCamOff,
-                            selectedVideoId,
-                            selectedAudioInputId,
-                            displayName: payload.guest_name
-                        }
-                    });
+                    enterMeeting(roomCode, {
+                        initialMicMuted: isMicMuted,
+                        initialCamOff: isCamOff,
+                        selectedVideoId,
+                        selectedAudioInputId,
+                        displayName: payload.guest_name
+                    }, { replace: false });
                 } else if (res.data?.status === "ended") {
                     setIsWaitingInLobby(false);
                     setIsMeetingEnded(true);
@@ -358,7 +390,7 @@ export default function PreJoinRoom() {
         }, 3000);
 
         return () => clearInterval(interval);
-    }, [isWaitingInLobby, roomCode, guestName, guestEmail, passcode, isMicMuted, isCamOff, selectedVideoId, selectedAudioInputId, user.name, user.email, navigate]);
+    }, [isWaitingInLobby, roomCode, guestName, guestEmail, passcode, isMicMuted, isCamOff, selectedVideoId, selectedAudioInputId, user.name, user.email, enterMeeting]);
 
     // Join Meeting Execution
     const handleJoinMeeting = async () => {
@@ -433,16 +465,13 @@ export default function PreJoinRoom() {
                         }
 
                         hasJoinedRef.current = true;
-                        navigate(`/meetings/room/${roomCode}`, {
-                            replace: true,
-                            state: {
-                                initialMicMuted: isMicMuted,
-                                initialCamOff: isCamOff,
-                                selectedVideoId,
-                                selectedAudioInputId,
-                                displayName: payload.guest_name
-                            }
-                        });
+                        enterMeeting(roomCode, {
+                            initialMicMuted: isMicMuted,
+                            initialCamOff: isCamOff,
+                            selectedVideoId,
+                            selectedAudioInputId,
+                            displayName: payload.guest_name
+                        }, { replace: true });
                     }
                 });
 
@@ -460,16 +489,13 @@ export default function PreJoinRoom() {
                 }
 
                 hasJoinedRef.current = true;
-                navigate(`/meetings/room/${roomCode}`, {
-                    replace: true,
-                    state: {
-                        initialMicMuted: isMicMuted,
-                        initialCamOff: isCamOff,
-                        selectedVideoId,
-                        selectedAudioInputId,
-                        displayName: payload.guest_name
-                    }
-                });
+                enterMeeting(roomCode, {
+                    initialMicMuted: isMicMuted,
+                    initialCamOff: isCamOff,
+                    selectedVideoId,
+                    selectedAudioInputId,
+                    displayName: payload.guest_name
+                }, { replace: true });
             } else {
                 toast.error(res.data?.message || "Failed to join meeting");
             }

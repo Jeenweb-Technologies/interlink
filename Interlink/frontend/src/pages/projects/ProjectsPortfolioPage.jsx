@@ -8,9 +8,13 @@ import ProjectCard from "../../components/projects/ProjectCard";
 import ProjectCreateModal from "../../components/projects/ProjectCreateModal";
 import ProjectEditModal from "../../components/projects/ProjectEditModal";
 import ProjectDeleteConfirmModal from "../../components/projects/ProjectDeleteConfirmModal";
+import { formatCurrency } from "../../utils/currency";
+import { usePermission } from "../../context/PermissionContext";
 
 export default function ProjectsPortfolioPage() {
     const navigate = useNavigate();
+    const { hasPermission } = usePermission();
+    const canWriteProject = hasPermission("projects", "write");
 
     // Data States
     const [metrics, setMetrics] = useState(null);
@@ -27,6 +31,10 @@ export default function ProjectsPortfolioPage() {
     const [viewBy, setViewBy] = useState("none"); // 'none' | 'status' | 'priority'
     const [viewByOpen, setViewByOpen] = useState(false);
     const viewByRef = useRef(null);
+
+    // Milestones watchlist state
+    const [milestonesPanelOpen, setMilestonesPanelOpen] = useState(true);
+    const [milestonesTab, setMilestonesTab] = useState("overdue"); // 'overdue' | 'upcoming'
 
     // Modals
     const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -76,7 +84,10 @@ export default function ProjectsPortfolioPage() {
             ]);
 
             if (metricsRes.data?.success) {
-                setMetrics(metricsRes.data.data);
+                const metricsData = metricsRes.data.data;
+                setMetrics(metricsData);
+                const overdueLen = Number(metricsData?.overdueMilestonesCount ?? metricsData?.overdueMilestones?.length ?? 0);
+                setMilestonesTab(overdueLen > 0 ? "overdue" : "upcoming");
             }
             if (projectsRes.data?.success) {
                 setProjects(projectsRes.data.data || []);
@@ -185,20 +196,30 @@ export default function ProjectsPortfolioPage() {
                         </div>
                     )}
                     <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                        {row.subprojects_count > 0 && (
+                        {Number(row.subprojects_count || 0) > 0 && (
                             <span className="text-blue-600 font-semibold inline-flex items-center gap-1">
                                 <i className="fa-solid fa-folder-tree text-[10px]"></i>
-                                {row.subprojects_count} Sub-projects
+                                {row.subprojects_count} Sub-project{Number(row.subprojects_count) === 1 ? "" : "s"}
                             </span>
                         )}
                         <span>
                             {Number(row.tasks_count || 0) > 0
-                                ? `${row.completed_tasks_count || 0}/${row.tasks_count} Tasks`
+                                ? `${row.completed_tasks_count || 0}/${row.tasks_count} Task${Number(row.tasks_count) === 1 ? "" : "s"}`
                                 : "0 Tasks"}
                         </span>
-                        {row.open_risks_count > 0 && (
+                        {Number(row.open_risks_count || 0) > 0 && (
                             <span className="text-amber-600 font-semibold">
-                                &bull; {row.open_risks_count} Risks
+                                &bull; {row.open_risks_count} Risk{Number(row.open_risks_count) === 1 ? "" : "s"}
+                            </span>
+                        )}
+                        {Number(row.overdue_milestones_count || 0) > 0 && (
+                            <span className="text-rose-600 font-semibold">
+                                &bull; {row.overdue_milestones_count} Overdue Milestone{Number(row.overdue_milestones_count) === 1 ? "" : "s"}
+                            </span>
+                        )}
+                        {Number(row.upcoming_milestones_count || 0) > 0 && (
+                            <span className="text-[#2878C7] font-semibold">
+                                &bull; {row.upcoming_milestones_count} Upcoming Milestone{Number(row.upcoming_milestones_count) === 1 ? "" : "s"}
                             </span>
                         )}
                     </div>
@@ -277,11 +298,11 @@ export default function ProjectsPortfolioPage() {
             render: (row) => (
                 <div className="text-xs">
                     <span className="font-bold text-[#17212F]">
-                        {row.currency || "$"} {Number(row.approved_budget || 0).toLocaleString()}
+                        {formatCurrency(row.approved_budget || 0, row.currency || "INR")}
                     </span>
                     {Number(row.actual_cost) > 0 && (
                         <p className="text-[10px] text-slate-400">
-                            Spent: {row.currency || "$"} {Number(row.actual_cost || 0).toLocaleString()}
+                            Spent: {formatCurrency(row.actual_cost || 0, row.currency || "INR")}
                         </p>
                     )}
                 </div>
@@ -369,7 +390,7 @@ export default function ProjectsPortfolioPage() {
     );
 
     // Far-right addition button: Exactly like in Task Management
-    const createButton = (
+    const createButton = canWriteProject ? (
         <button
             type="button"
             onClick={() => setCreateModalOpen(true)}
@@ -378,7 +399,7 @@ export default function ProjectsPortfolioPage() {
         >
             <i className="fa-solid fa-plus"></i>
         </button>
-    );
+    ) : null;
 
     // View By dropdown + View Switcher (Grid/Table)
     const viewByDropdown = (
@@ -456,23 +477,38 @@ export default function ProjectsPortfolioPage() {
         </div>
     );
 
+    const formatMilestoneDate = (dateValue) => {
+        if (!dateValue) return "—";
+        const ymd = String(dateValue).slice(0, 10);
+        const parts = ymd.split("-").map(Number);
+        if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+            return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString();
+        }
+        return new Date(dateValue).toLocaleDateString();
+    };
+
     const summary = metrics?.summary || {};
     const health = metrics?.health || { onTrack: 0, atRisk: 0, delayed: 0 };
     const upcomingMilestones = metrics?.upcomingMilestones || [];
+    const overdueMilestones = metrics?.overdueMilestones || [];
+    const upcomingMilestonesCount = Number(metrics?.upcomingMilestonesCount ?? upcomingMilestones.length);
+    const upcoming30DaysCount = Number(metrics?.upcoming30DaysCount ?? upcomingMilestonesCount);
+    const overdueMilestonesCount = Number(metrics?.overdueMilestonesCount ?? overdueMilestones.length);
+    const activeMilestonesList = milestonesTab === "overdue" ? overdueMilestones : upcomingMilestones;
     const totalApproved = Number(summary.total_approved_budget) || 0;
     const totalActual = Number(summary.total_actual_cost) || 0;
 
     return (
         <div className="min-h-screen bg-[#F6F8FB] p-4 sm:p-6 lg:p-8 space-y-6">
             {/* Portfolio Executive KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 {/* Active Projects */}
                 <div className="bg-white rounded-xl border border-[#E2E8F0] p-4 shadow-sm flex items-center justify-between">
                     <div>
                         <p className="text-[11px] font-bold text-[#5B6573] uppercase tracking-wider">Active Projects</p>
                         <h3 className="text-2xl font-black text-[#17212F] mt-1">{summary.active_projects || 0}</h3>
                         <p className="text-[11px] text-slate-400 mt-0.5">
-                            {summary.total_projects || 0} total initiatives
+                            {summary.total_projects || 0} total initiative{Number(summary.total_projects || 0) === 1 ? "" : "s"}
                             {Number(summary.planning_projects || 0) > 0 && (
                                 <span className="text-[#5B6573]">
                                     {" "}({Number(summary.in_progress_projects || 0)} active, {Number(summary.planning_projects || 0)} planning)
@@ -514,10 +550,10 @@ export default function ProjectsPortfolioPage() {
                     <div>
                         <p className="text-[11px] font-bold text-[#5B6573] uppercase tracking-wider">Total Approved Budget</p>
                         <h3 className="text-2xl font-black text-[#17212F] mt-1">
-                            ${totalApproved.toLocaleString()}
+                            {formatCurrency(totalApproved, summary.currency || "INR")}
                         </h3>
                         <p className="text-[11px] text-[#5B6573] mt-0.5">
-                            Spent: <span className="font-semibold text-[#17212F]">${totalActual.toLocaleString()}</span>
+                            Spent: <span className="font-semibold text-[#17212F]">{formatCurrency(totalActual, summary.currency || "INR")}</span>
                         </p>
                     </div>
                     <div className="w-11 h-11 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center text-lg border border-purple-100">
@@ -526,26 +562,196 @@ export default function ProjectsPortfolioPage() {
                 </div>
 
                 {/* Upcoming Milestones */}
-                <div className="bg-white rounded-xl border border-[#E2E8F0] p-4 shadow-sm flex items-center justify-between">
+                <div
+                    onClick={() => {
+                        setMilestonesTab("upcoming");
+                        setMilestonesPanelOpen(true);
+                    }}
+                    className="bg-white rounded-xl border border-[#E2E8F0] hover:border-amber-300 p-4 shadow-sm flex items-center justify-between cursor-pointer transition-colors"
+                    title="Click to view upcoming and overdue milestones"
+                >
                     <div>
                         <p className="text-[11px] font-bold text-[#5B6573] uppercase tracking-wider">Upcoming Milestones</p>
                         <h3 className="text-2xl font-black text-[#17212F] mt-1">
-                            {upcomingMilestones.length}
+                            {upcomingMilestonesCount}
                         </h3>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                            Targeted next 30 days
-                            {Number(metrics?.overdueMilestonesCount || 0) > 0 && (
-                                <span className="text-rose-600 font-bold ml-1.5">
-                                    &bull; {metrics.overdueMilestonesCount} overdue
-                                </span>
+                        <p className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                            <span>
+                                {upcomingMilestonesCount > 0
+                                    ? (upcoming30DaysCount > 0 ? `${upcoming30DaysCount} in next 30 days` : "Scheduled beyond 30 days")
+                                    : "Targeted next 30 days"}
+                            </span>
+                            {overdueMilestonesCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setMilestonesTab("overdue");
+                                        setMilestonesPanelOpen(true);
+                                    }}
+                                    className="text-rose-600 font-bold hover:underline cursor-pointer"
+                                >
+                                    &bull; {overdueMilestonesCount} overdue
+                                </button>
                             )}
                         </p>
                     </div>
-                    <div className="w-11 h-11 rounded-xl bg-amber-50 text-[#F59E0B] flex items-center justify-center text-lg border border-amber-100">
+                    <div className="w-11 h-11 rounded-xl bg-amber-50 text-[#F59E0B] flex items-center justify-center text-lg border border-amber-100 shrink-0">
                         <i className="fa-solid fa-flag-checkered"></i>
                     </div>
                 </div>
             </div>
+
+            {/* Portfolio Milestones & Overdue Gates Watchlist */}
+            {(overdueMilestonesCount > 0 || upcomingMilestonesCount > 0) && (
+                <div className="bg-white rounded-xl border border-[#E2E8F0] shadow-sm overflow-hidden">
+                    <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-[#F8FAFC]">
+                        <div className="flex items-center gap-2.5">
+                            <span className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs border ${
+                                overdueMilestonesCount > 0
+                                    ? "bg-rose-50 text-rose-600 border-rose-200"
+                                    : "bg-amber-50 text-[#F59E0B] border-amber-200"
+                            }`}>
+                                <i className="fa-solid fa-flag-checkered"></i>
+                            </span>
+                            <div>
+                                <h4 className="text-xs font-bold text-[#17212F] uppercase tracking-wider">
+                                    Portfolio Milestones &amp; Gates
+                                </h4>
+                                <p className="text-[11px] text-[#5B6573]">
+                                    Click any milestone to jump directly to its project stage gates
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setMilestonesTab("overdue");
+                                    setMilestonesPanelOpen(true);
+                                }}
+                                className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                                    milestonesTab === "overdue" && milestonesPanelOpen
+                                        ? "bg-rose-600 text-white border-rose-600 shadow-2xs"
+                                        : overdueMilestonesCount > 0
+                                        ? "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                                        : "bg-white text-slate-500 border-slate-200 hover:bg-slate-50"
+                                }`}
+                            >
+                                <span>Overdue</span>
+                                <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                                    milestonesTab === "overdue" && milestonesPanelOpen
+                                        ? "bg-white/20 text-white"
+                                        : "bg-rose-100 text-rose-700"
+                                }`}>
+                                    {overdueMilestonesCount}
+                                </span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setMilestonesTab("upcoming");
+                                    setMilestonesPanelOpen(true);
+                                }}
+                                className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                                    milestonesTab === "upcoming" && milestonesPanelOpen
+                                        ? "bg-[#17365D] text-white border-[#17365D] shadow-2xs"
+                                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                                }`}
+                            >
+                                <span>Upcoming</span>
+                                <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                                    milestonesTab === "upcoming" && milestonesPanelOpen
+                                        ? "bg-white/20 text-white"
+                                        : "bg-amber-100 text-amber-800"
+                                }`}>
+                                    {upcomingMilestonesCount}
+                                </span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setMilestonesPanelOpen(!milestonesPanelOpen)}
+                                className="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-[#17365D] hover:bg-slate-50 flex items-center justify-center text-xs cursor-pointer transition-colors"
+                                title={milestonesPanelOpen ? "Collapse milestones list" : "Expand milestones list"}
+                            >
+                                <i className={`fa-solid fa-chevron-${milestonesPanelOpen ? "up" : "down"}`}></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    {milestonesPanelOpen && (
+                        <div className="p-4">
+                            {activeMilestonesList.length === 0 ? (
+                                <p className="text-xs text-slate-500 py-2 text-center">
+                                    {milestonesTab === "overdue"
+                                        ? "No overdue milestones across active projects."
+                                        : "No upcoming milestones scheduled."}
+                                </p>
+                            ) : (
+                                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 max-h-64 overflow-y-auto pr-1">
+                                    {activeMilestonesList.map((m) => {
+                                        const isOverdue = milestonesTab === "overdue";
+                                        const daysCount = isOverdue ? Number(m.days_overdue || 0) : Number(m.days_remaining || 0);
+                                        return (
+                                            <div
+                                                key={`${milestonesTab}-${m.id}`}
+                                                onClick={() => navigate(`/projects/${m.project_id}?tab=milestones_risks`)}
+                                                className={`p-3 rounded-xl border transition-all cursor-pointer flex items-start justify-between gap-2.5 ${
+                                                    isOverdue
+                                                        ? "bg-rose-50/50 border-rose-200 hover:border-rose-300 hover:bg-rose-50"
+                                                        : "bg-[#F8FAFC] border-slate-200 hover:border-[#2878C7]/60 hover:bg-blue-50/30"
+                                                }`}
+                                            >
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex items-center gap-1.5 mb-1">
+                                                        <span className="font-mono text-[10px] font-bold text-[#17365D] bg-white px-1.5 py-0.2 rounded border border-slate-200 shrink-0">
+                                                            {m.project_code}
+                                                        </span>
+                                                        <span className="text-[11px] font-medium text-[#5B6573] truncate">
+                                                            {m.project_name}
+                                                        </span>
+                                                    </div>
+                                                    <h5 className="text-xs font-bold text-[#17212F] truncate" title={m.title}>
+                                                        {m.title}
+                                                    </h5>
+                                                    <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500">
+                                                        <span className={isOverdue ? "text-rose-600 font-semibold" : ""}>
+                                                            <i className="fa-regular fa-calendar mr-1"></i>
+                                                            {formatMilestoneDate(m.due_date)}
+                                                        </span>
+                                                        {m.phase_name && (
+                                                            <span className="text-[10px] bg-slate-200/70 text-slate-700 px-1.5 rounded truncate max-w-[110px]">
+                                                                {m.phase_name}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
+                                                    isOverdue
+                                                        ? "bg-rose-100 text-rose-700 border-rose-300"
+                                                        : daysCount === 0
+                                                        ? "bg-amber-100 text-amber-800 border-amber-300"
+                                                        : "bg-blue-50 text-[#17365D] border-blue-200"
+                                                }`}>
+                                                    {isOverdue
+                                                        ? `${daysCount}d overdue`
+                                                        : daysCount === 0
+                                                        ? "Due today"
+                                                        : `In ${daysCount}d`}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
 
             {/* Main Portfolio Content with 6 UI States */}
             <ProjectStateWrapper

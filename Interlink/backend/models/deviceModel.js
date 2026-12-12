@@ -139,10 +139,59 @@ const getDeviceHistoryForUser = async (userId) => {
         LEFT JOIN users approver ON approver.id = d.approved_by
         LEFT JOIN users closer ON closer.id = d.closed_by
         WHERE d.user_id = ?
-        ORDER BY d.submitted_at DESC
+        ORDER BY d.submitted_at DESC, d.id DESC
     `;
     const [rows] = await db.execute(query, [userId]);
     return rows;
+};
+
+// Get the authoritative device summary for a user (never leaks another user's device)
+const getUserDeviceSummary = async (userId) => {
+    const approved = await getApprovedDevice(userId);
+    if (approved) {
+        let approvedByName = null;
+        if (approved.approved_by) {
+            const [approverRows] = await db.execute("SELECT name FROM users WHERE id = ?", [approved.approved_by]);
+            approvedByName = approverRows[0]?.name || null;
+        }
+        return {
+            device_id: approved.device_id,
+            device_status: "approved",
+            active_device: { ...approved, approved_by_name: approvedByName },
+            pending_device: null
+        };
+    }
+
+    const pending = await getPendingDevice(userId);
+    if (pending) {
+        return {
+            device_id: null,
+            device_status: "pending",
+            active_device: null,
+            pending_device: pending
+        };
+    }
+
+    const [latestRows] = await db.execute(
+        `SELECT * FROM user_devices WHERE user_id = ? ORDER BY submitted_at DESC, id DESC LIMIT 1`,
+        [userId]
+    );
+    const latest = latestRows[0] || null;
+    if (latest && latest.status === "revoked") {
+        return {
+            device_id: null,
+            device_status: "revoked",
+            active_device: null,
+            pending_device: null
+        };
+    }
+
+    return {
+        device_id: null,
+        device_status: null,
+        active_device: null,
+        pending_device: null
+    };
 };
 
 // Get all device history across all users (scoped by organization and company)
@@ -205,6 +254,7 @@ module.exports = {
     revokeDevice,
     revokeAllActiveDevices,
     getDeviceHistoryForUser,
+    getUserDeviceSummary,
     getAllDeviceHistory,
     getPendingDevicesAllUsers
 };

@@ -67,6 +67,16 @@ const PERMISSION_SECTIONS = [
     ]
   },
   {
+    title: "Engagement & Scheduling",
+    masters: [
+      { key: "calendar",              label: "Calendar & Schedule" },
+      { key: "reminders",             label: "Reminder Center" },
+      { key: "announcements",         label: "Announcements" },
+      { key: "polls",                 label: "Polls & Surveys" },
+      { key: "workflows",             label: "Workflows & Approvals" },
+    ]
+  },
+  {
     title: "Reporting & Analytics",
     masters: [
       { key: "analytics_reports",     label: "Reporting & Analytics Dashboards" },

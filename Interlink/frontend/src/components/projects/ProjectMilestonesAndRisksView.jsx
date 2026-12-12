@@ -4,24 +4,78 @@ import {
     getProjectMilestones,
     createProjectMilestone,
     updateProjectMilestone,
+    deleteProjectMilestone,
     getProjectRisks,
     createProjectRisk,
     updateProjectRisk
 } from "../../api/projectApi";
+import { usePermission } from "../../context/PermissionContext";
 
-export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }) {
+export default function ProjectMilestonesAndRisksView({ projectId, project = null, phases = [], onUpdated = null, openCreateSignal = 0 }) {
+    const { hasPermission } = usePermission();
+    const canEditProject = hasPermission("projects", "update") || hasPermission("projects", "write");
+    const canDeleteMilestone = hasPermission("projects", "delete") || hasPermission("projects", "update");
     const [milestones, setMilestones] = useState([]);
     const [risksData, setRisksData] = useState({ risks: [], matrix: {} });
     const [loading, setLoading] = useState(true);
 
     // Modals
-    const [createMilestoneOpen, setCreateMilestoneOpen] = useState(false);
+    const [milestoneModalOpen, setMilestoneModalOpen] = useState(false);
+    const [editingMilestone, setEditingMilestone] = useState(null);
     const [createRiskOpen, setCreateRiskOpen] = useState(false);
 
     // Milestone Form
     const [milestoneTitle, setMilestoneTitle] = useState("");
     const [milestoneDate, setMilestoneDate] = useState("");
     const [milestonePhaseId, setMilestonePhaseId] = useState("");
+    const [milestoneSubmitting, setMilestoneSubmitting] = useState(false);
+
+    const projectStartYmd = project?.start_date ? String(project.start_date).slice(0, 10) : "";
+    const projectEndYmd = project?.end_date ? String(project.end_date).slice(0, 10) : "";
+
+    const formatDisplayDate = (dateValue) => {
+        if (!dateValue) return "—";
+        const ymd = String(dateValue).slice(0, 10);
+        const parts = ymd.split("-").map(Number);
+        if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+            return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString();
+        }
+        return new Date(dateValue).toLocaleDateString();
+    };
+
+    const validateMilestoneDate = (dueYmd, phaseId) => {
+        if (!dueYmd) {
+            return { error: "Target due date is required.", warning: null };
+        }
+        if (projectStartYmd && dueYmd < projectStartYmd) {
+            return {
+                error: `Target due date (${formatDisplayDate(dueYmd)}) cannot be before the project start date (${formatDisplayDate(projectStartYmd)}).`,
+                warning: null
+            };
+        }
+        if (projectEndYmd && dueYmd > projectEndYmd) {
+            return {
+                error: `Target due date (${formatDisplayDate(dueYmd)}) cannot be after the project end date (${formatDisplayDate(projectEndYmd)}).`,
+                warning: null
+            };
+        }
+        if (phaseId) {
+            const phase = phases.find((p) => String(p.id) === String(phaseId));
+            const phaseStart = phase?.start_date ? String(phase.start_date).slice(0, 10) : "";
+            const phaseEnd = phase?.end_date ? String(phase.end_date).slice(0, 10) : "";
+            if ((phaseStart && dueYmd < phaseStart) || (phaseEnd && dueYmd > phaseEnd)) {
+                return {
+                    error: null,
+                    warning: `Note: Date falls outside the "${phase.name}" phase window (${phaseStart ? formatDisplayDate(phaseStart) : "—"} to ${phaseEnd ? formatDisplayDate(phaseEnd) : "—"}).`
+                };
+            }
+        }
+        return { error: null, warning: null };
+    };
+
+    const milestoneDateValidation = milestoneDate
+        ? validateMilestoneDate(milestoneDate, milestonePhaseId)
+        : { error: null, warning: null };
 
     // Risk Form
     const [riskTitle, setRiskTitle] = useState("");
@@ -51,32 +105,71 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
         if (projectId) loadAll();
     }, [projectId]);
 
-    const handleCreateMilestone = async (e) => {
+    useEffect(() => {
+        if (openCreateSignal > 0) {
+            openCreateMilestoneModal();
+        }
+    }, [openCreateSignal]);
+
+    const openCreateMilestoneModal = () => {
+        setEditingMilestone(null);
+        setMilestoneTitle("");
+        setMilestoneDate("");
+        setMilestonePhaseId("");
+        setMilestoneModalOpen(true);
+    };
+
+    const openEditMilestoneModal = (m) => {
+        setEditingMilestone(m);
+        setMilestoneTitle(m.title || "");
+        setMilestoneDate(m.due_date ? String(m.due_date).slice(0, 10) : "");
+        setMilestonePhaseId(m.phase_id ? String(m.phase_id) : "");
+        setMilestoneModalOpen(true);
+    };
+
+    const handleSaveMilestone = async (e) => {
         e.preventDefault();
         if (!milestoneTitle.trim() || !milestoneDate) {
             toast.error("Title and due date are required");
             return;
         }
 
+        const validation = validateMilestoneDate(milestoneDate, milestonePhaseId);
+        if (validation.error) {
+            toast.error(validation.error);
+            return;
+        }
+
         try {
-            const res = await createProjectMilestone(projectId, {
+            setMilestoneSubmitting(true);
+            const payload = {
                 title: milestoneTitle.trim(),
                 due_date: milestoneDate,
                 phase_id: milestonePhaseId || null
-            });
+            };
+            const res = editingMilestone
+                ? await updateProjectMilestone(editingMilestone.id, payload)
+                : await createProjectMilestone(projectId, payload);
+
             if (res.data?.success) {
-                toast.success("Milestone created!");
+                toast.success(editingMilestone ? "Milestone updated!" : "Milestone created!");
+                setEditingMilestone(null);
                 setMilestoneTitle("");
                 setMilestoneDate("");
-                setCreateMilestoneOpen(false);
-                loadAll();
+                setMilestonePhaseId("");
+                setMilestoneModalOpen(false);
+                await loadAll();
+                if (onUpdated) onUpdated();
             }
         } catch (err) {
-            toast.error("Failed to create milestone");
+            toast.error(err.response?.data?.message || (editingMilestone ? "Failed to update milestone" : "Failed to create milestone"));
+        } finally {
+            setMilestoneSubmitting(false);
         }
     };
 
     const handleToggleMilestone = async (m) => {
+        if (!canEditProject) return;
         const nextStatus = m.status === "achieved" ? "pending" : "achieved";
         const achievedDate = nextStatus === "achieved" ? new Date().toISOString().slice(0, 10) : null;
         try {
@@ -85,9 +178,23 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
                 achieved_date: achievedDate
             });
             toast.success(`Milestone marked as ${nextStatus}`);
-            loadAll();
+            await loadAll();
+            if (onUpdated) onUpdated();
         } catch (err) {
-            toast.error("Failed to update milestone");
+            toast.error(err.response?.data?.message || "Failed to update milestone");
+        }
+    };
+
+    const handleDeleteMilestone = async (m) => {
+        if (!canDeleteMilestone) return;
+        if (!window.confirm(`Delete milestone "${m.title}"?`)) return;
+        try {
+            await deleteProjectMilestone(m.id);
+            toast.success("Milestone deleted");
+            await loadAll();
+            if (onUpdated) onUpdated();
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to delete milestone");
         }
     };
 
@@ -151,12 +258,14 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
                             </h3>
                             <p className="text-[11px] text-[#5B6573]">Key checkpoints for stage releases</p>
                         </div>
-                        <button
-                            onClick={() => setCreateMilestoneOpen(true)}
-                            className="px-2.5 py-1 text-xs font-bold text-[#17365D] bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 cursor-pointer"
-                        >
-                            + Add Gate
-                        </button>
+                        {canEditProject && (
+                            <button
+                                onClick={openCreateMilestoneModal}
+                                className="px-2.5 py-1 text-xs font-bold text-[#17365D] bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 cursor-pointer"
+                            >
+                                + Add Gate
+                            </button>
+                        )}
                     </div>
 
                     {milestones.length === 0 ? (
@@ -171,6 +280,9 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
                                 const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
                                 const dueYmd = m.due_date ? String(m.due_date).slice(0, 10) : "";
                                 const isOverdue = !isDone && (Boolean(m.is_overdue) || (Boolean(dueYmd) && dueYmd < localToday));
+                                const isBeforeProjectStart = Boolean(m.is_before_project_start) || (Boolean(projectStartYmd) && Boolean(dueYmd) && dueYmd < projectStartYmd);
+                                const isAfterProjectEnd = Boolean(m.is_after_project_end) || (Boolean(projectEndYmd) && Boolean(dueYmd) && dueYmd > projectEndYmd);
+                                const hasDateMismatch = isBeforeProjectStart || isAfterProjectEnd;
                                 return (
                                     <div
                                         key={m.id}
@@ -199,10 +311,10 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
                                                 <h4 className={`text-xs font-bold leading-snug truncate ${isDone ? "line-through text-slate-500" : "text-[#17212F]"}`}>
                                                     {m.title}
                                                 </h4>
-                                                <div className={`flex items-center gap-2 mt-1 text-[11px] ${isOverdue ? "text-rose-600 font-semibold" : "text-slate-500"}`}>
+                                                <div className={`flex flex-wrap items-center gap-2 mt-1 text-[11px] ${isOverdue ? "text-rose-600 font-semibold" : "text-slate-500"}`}>
                                                     <span>
                                                         <i className="fa-regular fa-calendar mr-1"></i>
-                                                        {new Date(m.due_date).toLocaleDateString()}
+                                                        {formatDisplayDate(m.due_date)}
                                                         {isOverdue && " • Overdue"}
                                                     </span>
                                                     {m.phase_name && (
@@ -210,19 +322,52 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
                                                             {m.phase_name}
                                                         </span>
                                                     )}
+                                                    {hasDateMismatch && (
+                                                        <span
+                                                            className="bg-amber-100 text-amber-800 border border-amber-300 px-1.5 py-0.2 rounded text-[10px] font-bold flex items-center gap-1"
+                                                            title={isBeforeProjectStart
+                                                                ? `Due date is before project start (${formatDisplayDate(projectStartYmd)})`
+                                                                : `Due date is after project end (${formatDisplayDate(projectEndYmd)})`}
+                                                        >
+                                                            <i className="fa-solid fa-triangle-exclamation text-[9px]"></i>
+                                                            {isBeforeProjectStart ? "Before project start" : "After project end"}
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </div>
                                         </div>
 
-                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border capitalize shrink-0 ${
-                                            isDone
-                                                ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                                                : isOverdue
-                                                ? "bg-rose-100 text-rose-700 border-rose-300"
-                                                : "bg-slate-200 text-slate-700 border-slate-300"
-                                        }`}>
-                                            {isOverdue ? "Overdue" : m.status}
-                                        </span>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border capitalize ${
+                                                isDone
+                                                    ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                                    : isOverdue
+                                                    ? "bg-rose-100 text-rose-700 border-rose-300"
+                                                    : "bg-slate-200 text-slate-700 border-slate-300"
+                                            }`}>
+                                                {isOverdue ? "Overdue" : m.status}
+                                            </span>
+                                            {canEditProject && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openEditMilestoneModal(m)}
+                                                    className="w-6 h-6 rounded-md text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 flex items-center justify-center transition-colors cursor-pointer"
+                                                    title="Edit Milestone"
+                                                >
+                                                    <i className="fa-regular fa-pen-to-square text-[11px]"></i>
+                                                </button>
+                                            )}
+                                            {canDeleteMilestone && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteMilestone(m)}
+                                                    className="w-6 h-6 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer"
+                                                    title="Delete Milestone"
+                                                >
+                                                    <i className="fa-regular fa-trash-can text-[11px]"></i>
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
                                 );
                             })}
@@ -342,17 +487,19 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
                 </div>
             </div>
 
-            {/* Create Milestone Modal */}
-            {createMilestoneOpen && (
+            {/* Create / Edit Milestone Modal */}
+            {milestoneModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-150">
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4">
                         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                            <h3 className="text-base font-bold text-[#17212F]">Add Stage Milestone</h3>
-                            <button onClick={() => setCreateMilestoneOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                            <h3 className="text-base font-bold text-[#17212F]">
+                                {editingMilestone ? "Edit Stage Milestone" : "Add Stage Milestone"}
+                            </h3>
+                            <button onClick={() => setMilestoneModalOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
                                 <i className="fa-solid fa-xmark"></i>
                             </button>
                         </div>
-                        <form onSubmit={handleCreateMilestone} className="space-y-3">
+                        <form onSubmit={handleSaveMilestone} className="space-y-3">
                             <div>
                                 <label className="block text-xs font-semibold text-[#17212F] mb-1">Milestone Title *</label>
                                 <input
@@ -365,14 +512,37 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
                                 />
                             </div>
                             <div>
-                                <label className="block text-xs font-semibold text-[#17212F] mb-1">Target Due Date *</label>
+                                <div className="flex items-center justify-between mb-1">
+                                    <label className="block text-xs font-semibold text-[#17212F]">Target Due Date *</label>
+                                    {(projectStartYmd || projectEndYmd) && (
+                                        <span className="text-[10px] text-slate-500 font-medium">
+                                            Project: {projectStartYmd ? formatDisplayDate(projectStartYmd) : "—"} to {projectEndYmd ? formatDisplayDate(projectEndYmd) : "—"}
+                                        </span>
+                                    )}
+                                </div>
                                 <input
                                     type="date"
                                     value={milestoneDate}
+                                    min={projectStartYmd || undefined}
+                                    max={projectEndYmd || undefined}
                                     onChange={(e) => setMilestoneDate(e.target.value)}
-                                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-300"
+                                    className={`w-full text-xs px-3 py-2 rounded-lg border ${
+                                        milestoneDateValidation.error ? "border-rose-400 bg-rose-50/40" : "border-slate-300"
+                                    }`}
                                     required
                                 />
+                                {milestoneDateValidation.error && (
+                                    <p className="mt-1.5 text-[11px] font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5">
+                                        <i className="fa-solid fa-circle-exclamation mt-0.5 shrink-0"></i>
+                                        <span>{milestoneDateValidation.error}</span>
+                                    </p>
+                                )}
+                                {!milestoneDateValidation.error && milestoneDateValidation.warning && (
+                                    <p className="mt-1.5 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5">
+                                        <i className="fa-solid fa-triangle-exclamation mt-0.5 shrink-0"></i>
+                                        <span>{milestoneDateValidation.warning}</span>
+                                    </p>
+                                )}
                             </div>
                             {phases.length > 0 && (
                                 <div>
@@ -390,8 +560,14 @@ export default function ProjectMilestonesAndRisksView({ projectId, phases = [] }
                                 </div>
                             )}
                             <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                                <button type="button" onClick={() => setCreateMilestoneOpen(false)} className="px-3 py-1.5 text-xs text-slate-600 bg-slate-100 rounded-lg">Cancel</button>
-                                <button type="submit" className="px-4 py-1.5 text-xs font-bold text-white bg-[#17365D] rounded-lg">Save Milestone</button>
+                                <button type="button" onClick={() => setMilestoneModalOpen(false)} className="px-3 py-1.5 text-xs text-slate-600 bg-slate-100 rounded-lg cursor-pointer">Cancel</button>
+                                <button
+                                    type="submit"
+                                    disabled={milestoneSubmitting || Boolean(milestoneDateValidation.error)}
+                                    className="px-4 py-1.5 text-xs font-bold text-white bg-[#17365D] hover:bg-[#102642] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg cursor-pointer"
+                                >
+                                    {milestoneSubmitting ? "Saving..." : editingMilestone ? "Update Milestone" : "Save Milestone"}
+                                </button>
                             </div>
                         </form>
                     </div>

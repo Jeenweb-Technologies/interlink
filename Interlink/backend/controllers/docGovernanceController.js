@@ -101,19 +101,6 @@ exports.updateClassificationPolicyHandler = async (req, res) => {
             ]
         );
 
-        await syncModuleDecisionToWorkflow({
-            organizationId: ctx.organizationId,
-            companyId: ctx.companyId,
-            processType: "ACCESS_REQUEST",
-            sourceEntityId: reqId,
-            actorId: ctx.userId,
-            action: decision === "approved" ? "APPROVE" : "REJECT",
-            comment: decisionNote,
-            finalOutcome: true,
-            io,
-            deviceId: ctx.deviceId
-        });
-
         await createAuditLog(
             ctx.userId,
             ctx.userName,
@@ -279,19 +266,6 @@ exports.upsertDocumentPermissionHandler = async (req, res) => {
             reason: "permissions_updated"
         });
 
-        await syncModuleDecisionToWorkflow({
-            organizationId: ctx.organizationId,
-            companyId: ctx.companyId,
-            processType: "ACCESS_REQUEST",
-            sourceEntityId: reqId,
-            actorId: ctx.userId,
-            action: decision === "approved" ? "APPROVE" : "REJECT",
-            comment: decisionNote,
-            finalOutcome: true,
-            io,
-            deviceId: ctx.deviceId
-        });
-
         await createAuditLog(
             ctx.userId,
             ctx.userName,
@@ -357,19 +331,6 @@ exports.revokeDocumentPermissionHandler = async (req, res) => {
             reason: "permission_revoked"
         });
 
-        await syncModuleDecisionToWorkflow({
-            organizationId: ctx.organizationId,
-            companyId: ctx.companyId,
-            processType: "ACCESS_REQUEST",
-            sourceEntityId: reqId,
-            actorId: ctx.userId,
-            action: decision === "approved" ? "APPROVE" : "REJECT",
-            comment: decisionNote,
-            finalOutcome: true,
-            io,
-            deviceId: ctx.deviceId
-        });
-
         await createAuditLog(
             ctx.userId,
             ctx.userName,
@@ -409,6 +370,29 @@ exports.requestDocumentMfaHandler = async (req, res) => {
         const ctx = await getCtx(req);
         const documentId = Number(req.params.id);
         const purpose = req.body?.purpose || "doc_view";
+
+        const doc = await getDocumentById({ ...ctx, documentId });
+        if (!doc || doc.deleted_at) {
+            return res.status(404).json({ success: false, message: "Document not found." });
+        }
+
+        const eff = await resolveEffectiveDocumentPermissions({ ...ctx, document: doc });
+        if (!eff.permissions.view) {
+            const [activeLinks] = await db.execute(
+                `SELECT id, recipient_email FROM doc_share_links
+                 WHERE organization_id = ? AND company_id = ? AND document_id = ?
+                   AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())
+                   AND (max_views IS NULL OR view_count < max_views)
+                 LIMIT 20`,
+                [ctx.organizationId, ctx.companyId, documentId]
+            );
+            const hasMatchingShare = activeLinks.some(
+                (l) => !l.recipient_email || (ctx.email && l.recipient_email.toLowerCase() === ctx.email.toLowerCase())
+            );
+            if (!hasMatchingShare) {
+                return res.status(403).json({ success: false, message: "Access denied for MFA verification on this document." });
+            }
+        }
 
         const [uRows] = await db.execute(`SELECT email, name FROM users WHERE id = ? LIMIT 1`, [ctx.userId]);
         const targetEmail = uRows[0]?.email || ctx.email;
@@ -612,7 +596,11 @@ exports.createDocumentShareLinkHandler = async (req, res) => {
         const requireOtpMfa = linkType === "external_authenticated" ? req.body.requireOtpMfa !== false : !!req.body.requireOtpMfa;
         const expiresAt =
             req.body.expiresAt ||
-            new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19).replace("T", " ");
+            (() => {
+                const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+                const pad = (n) => String(n).padStart(2, "0");
+                return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+            })();
 
         const rawToken = crypto.randomBytes(24).toString("hex");
         const tokenHash = hashToken(rawToken);
@@ -636,19 +624,6 @@ exports.createDocumentShareLinkHandler = async (req, res) => {
                 ctx.userId
             ]
         );
-
-        await syncModuleDecisionToWorkflow({
-            organizationId: ctx.organizationId,
-            companyId: ctx.companyId,
-            processType: "ACCESS_REQUEST",
-            sourceEntityId: reqId,
-            actorId: ctx.userId,
-            action: decision === "approved" ? "APPROVE" : "REJECT",
-            comment: decisionNote,
-            finalOutcome: true,
-            io,
-            deviceId: ctx.deviceId
-        });
 
         await createAuditLog(
             ctx.userId,
@@ -748,6 +723,9 @@ exports.accessSharedLinkHandler = async (req, res) => {
         if (link.expires_at && new Date(link.expires_at) < new Date()) {
             return res.status(403).json({ success: false, message: "This share link has expired." });
         }
+        if (link.max_views && Number(link.view_count) >= Number(link.max_views)) {
+            return res.status(403).json({ success: false, message: "This share link has reached its maximum view limit." });
+        }
         if (Number(link.organization_id) !== ctx.organizationId) {
             return res.status(403).json({ success: false, message: "Cross-tenant link access denied." });
         }
@@ -775,15 +753,38 @@ exports.accessSharedLinkHandler = async (req, res) => {
             companyId: link.company_id,
             documentId: link.document_id
         });
-        if (!doc) return res.status(404).json({ success: false, message: "Shared document no longer exists." });
+        if (!doc || doc.deleted_at) return res.status(404).json({ success: false, message: "Shared document no longer exists." });
+
+        const eff = await resolveEffectiveDocumentPermissions({ ...ctx, companyId: link.company_id, document: doc });
+        const ipAddress = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.ip || "";
+        const dlpRes = await evaluateDlpForAction({
+            organizationId: link.organization_id,
+            companyId: link.company_id,
+            userId: ctx.userId,
+            userName: ctx.userName,
+            document: doc,
+            actionType: "view",
+            ipAddress,
+            deviceId: ctx.deviceId,
+            requireManagedDeviceByTier: eff.policy?.require_managed_device,
+            io: req.app?.get("io")
+        });
+        if (!dlpRes.allowed) {
+            return res.status(403).json({
+                success: false,
+                code: dlpRes.code || "DLP_BLOCKED",
+                message: dlpRes.reason || "Blocked by DLP policy."
+            });
+        }
 
         await db.execute(`UPDATE doc_share_links SET view_count = view_count + 1 WHERE id = ?`, [link.id]);
 
         return res.status(200).json({
             success: true,
             document: doc,
+            policy: eff.policy,
             shareCapabilities: {
-                allowDownload: !!link.allow_download,
+                allowDownload: !!link.allow_download && !eff.policy?.force_rendered_preview_only,
                 linkType: link.link_type
             }
         });
@@ -1113,10 +1114,10 @@ exports.decideAccessReviewItemHandler = async (req, res) => {
         const notes = req.body?.notes || null;
 
         const [rows] = await db.execute(
-            `SELECT i.*, r.organization_id FROM doc_access_review_items i
+            `SELECT i.*, r.organization_id, r.company_id FROM doc_access_review_items i
              JOIN doc_access_reviews r ON r.id = i.review_id
-             WHERE i.id = ? AND r.organization_id = ? LIMIT 1`,
-            [itemId, ctx.organizationId]
+             WHERE i.id = ? AND r.organization_id = ? AND r.company_id = ? LIMIT 1`,
+            [itemId, ctx.organizationId, ctx.companyId]
         );
         if (rows.length === 0) return res.status(404).json({ success: false, message: "Review item not found." });
         const item = rows[0];
@@ -1138,6 +1139,18 @@ exports.decideAccessReviewItemHandler = async (req, res) => {
                 userId: item.principal_type === "user" ? Number(item.principal_id) : null,
                 io,
                 reason: "access_review_revoked"
+            });
+            await recordDocAuditEvent({
+                organizationId: ctx.organizationId,
+                companyId: ctx.companyId,
+                actorUserId: ctx.userId,
+                actorName: ctx.userName,
+                documentId: item.document_id,
+                action: "permission_revoked",
+                outcome: "success",
+                ipAddress: req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.ip || "",
+                deviceId: ctx.deviceId,
+                metadata: { reviewItemId: itemId, permissionId: item.permission_id, source: "access_review" }
             });
         }
 

@@ -420,7 +420,9 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
     if (isGlobalAdmin) {
         return {
             is_admin: true,
+            department_id: u.department_id || null,
             chat_scope: "COMPANY_WIDE",
+            allowed_department_ids: [],
             can_direct_chat: true,
             can_create_group: globalSettings.allow_group_creation !== "DISABLED",
             can_create_broadcast: globalSettings.allow_broadcast_creation !== "DISABLED",
@@ -467,9 +469,22 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
     const userCanSendFiles = resolveCap("can_send_files", true);
     const userCanDownload = resolveCap("can_download_files", true);
 
+    let parsedAllowedDepts = [];
+    if (udp?.allowed_department_ids) {
+        try {
+            parsedAllowedDepts = typeof udp.allowed_department_ids === "string"
+                ? JSON.parse(udp.allowed_department_ids)
+                : udp.allowed_department_ids;
+        } catch (_) {
+            parsedAllowedDepts = [];
+        }
+    }
+
     return {
         is_admin: false,
-        chat_scope: udp?.chat_scope || (globalSettings.cross_department_chat ? "DEPARTMENT_ONLY" : "DEPARTMENT_ONLY"),
+        department_id: u.department_id || null,
+        chat_scope: udp?.chat_scope || "DEPARTMENT_ONLY",
+        allowed_department_ids: Array.isArray(parsedAllowedDepts) ? parsedAllowedDepts : [],
         can_direct_chat: globalSettings.allow_direct_messaging && userCanDirect,
         can_create_group: globalSettings.allow_group_creation === "ALL" && userCanGroup,
         can_create_broadcast: globalSettings.allow_broadcast_creation === "ALL" && userCanBroadcast,
@@ -518,10 +533,10 @@ const getOrCreateDirectConversation = async (currentUserId, targetUserId, compan
         if (!target) throw new Error("Target colleague not found");
 
         if (perm.chat_scope === "DEPARTMENT_ONLY") {
-            const senderDept = sender?.department_id || null;
-            const targetDept = target?.department_id || null;
-            if (senderDept !== targetDept || senderDept === null) {
-                throw new Error("Department Policy: You can only chat with members in your own department.");
+            const senderDept = sender?.department_id ?? null;
+            const targetDept = target?.department_id ?? null;
+            if (senderDept === null || targetDept === null || Number(senderDept) !== Number(targetDept)) {
+                throw new Error("Department Policy: You can only chat with members in your own assigned department.");
             }
         } else if (perm.chat_scope === "MULTI_DEPARTMENT") {
             let allowed = [];
@@ -532,10 +547,12 @@ const getOrCreateDirectConversation = async (currentUserId, targetUserId, compan
                         : perm.allowed_department_ids;
                 } catch (_) { allowed = []; }
             }
-            const senderDept = sender?.department_id;
-            const targetDept = target?.department_id;
-            const isMatch = targetDept === senderDept || (targetDept && allowed.includes(targetDept));
-            if (!isMatch) {
+            const senderDept = sender?.department_id ?? null;
+            const targetDept = target?.department_id ?? null;
+            const allowedIds = Array.isArray(allowed) ? allowed.map(Number) : [];
+            const inOwnDept = senderDept !== null && targetDept !== null && Number(targetDept) === Number(senderDept);
+            const inAllowedDept = targetDept !== null && allowedIds.includes(Number(targetDept));
+            if (!inOwnDept && !inAllowedDept) {
                 throw new Error("Department Policy: You are not authorized to message members outside your designated departments.");
             }
         }
@@ -721,6 +738,7 @@ const getUserConversations = async (userId, companyId = 1) => {
             other_u.username AS other_user_username,
             other_u.email AS other_user_email,
             other_u.role AS other_user_role,
+            other_u.department_id AS other_user_department_id,
             other_dept.department_name AS other_user_department,
             other_cp.last_read_message_id AS other_last_read_message_id,
             -- Last Visible Message Details (respecting removed_at and scheduled publish_at)
@@ -963,6 +981,36 @@ const sendMessage = async ({
     }
 
     const effectivePerms = await getMyUserChatPermissions(senderId, conv.company_id || companyId);
+    if (conv.type === 'DIRECT' && !isGlobalAdmin && !effectivePerms.is_admin) {
+        if (!effectivePerms.can_direct_chat) {
+            throw new Error("Direct 1-on-1 messaging is disabled by workspace policy or your account permissions.");
+        }
+        const [otherRows] = await db.execute(
+            `SELECT u.department_id
+             FROM chat_participants cp
+             JOIN users u ON u.id = cp.user_id
+             WHERE cp.conversation_id = ? AND cp.user_id != ?
+             LIMIT 1`,
+            [conversationId, senderId]
+        );
+        const targetDept = otherRows[0]?.department_id ?? null;
+        const senderDept = effectivePerms.department_id ?? null;
+
+        if (effectivePerms.chat_scope === 'DEPARTMENT_ONLY') {
+            if (senderDept === null || targetDept === null || Number(senderDept) !== Number(targetDept)) {
+                throw new Error("Department Policy: You can only chat with members in your own assigned department.");
+            }
+        } else if (effectivePerms.chat_scope === 'MULTI_DEPARTMENT') {
+            const allowedIds = Array.isArray(effectivePerms.allowed_department_ids)
+                ? effectivePerms.allowed_department_ids.map(Number)
+                : [];
+            const inOwnDept = senderDept !== null && targetDept !== null && Number(senderDept) === Number(targetDept);
+            const inAllowedDept = targetDept !== null && allowedIds.includes(Number(targetDept));
+            if (!inOwnDept && !inAllowedDept) {
+                throw new Error("Department Policy: You are not authorized to message members outside your designated departments.");
+            }
+        }
+    }
     if (fileUrl) {
         if (!effectivePerms.is_admin && !effectivePerms.can_send_files) {
             throw new Error("File attachments are disabled by workspace policy or your account permissions.");
@@ -1589,13 +1637,16 @@ const getAllUserChatPermissions = async (companyId = 1) => {
             u.department_id, 
             dept.department_name, 
             ut.type_name,
-            COALESCE(cudp.chat_scope, 'DEPARTMENT_ONLY') AS chat_scope,
+            CASE
+                WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN 'COMPANY_WIDE'
+                ELSE COALESCE(cudp.chat_scope, 'DEPARTMENT_ONLY')
+            END AS chat_scope,
             cudp.allowed_department_ids,
-            COALESCE(cudp.can_direct_chat, TRUE) AS can_direct_chat,
-            COALESCE(cudp.can_create_group, TRUE) AS can_create_group,
-            COALESCE(cudp.can_create_broadcast, FALSE) AS can_create_broadcast,
-            COALESCE(cudp.can_send_files, TRUE) AS can_send_files,
-            COALESCE(cudp.can_download_files, TRUE) AS can_download_files
+            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_direct_chat, TRUE) END AS can_direct_chat,
+            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_create_group, TRUE) END AS can_create_group,
+            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_create_broadcast, FALSE) END AS can_create_broadcast,
+            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_send_files, TRUE) END AS can_send_files,
+            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_download_files, TRUE) END AS can_download_files
         FROM users u
         LEFT JOIN departments dept ON dept.id = u.department_id
         LEFT JOIN user_types ut ON ut.id = u.user_type_id

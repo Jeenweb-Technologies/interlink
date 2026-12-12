@@ -22,6 +22,7 @@ export default function TicketReportsPage() {
     const loadReports = useCallback(async () => {
         setLoading(true);
         setError("");
+        setPermissionDenied(false);
         try {
             const [repRes, metaRes] = await Promise.all([
                 getTicketReports({
@@ -60,7 +61,7 @@ export default function TicketReportsPage() {
             ["Window (Days)", reports.days],
             ["Total Tickets", reports.kpi.total_tickets],
             ["Resolved Tickets", reports.kpi.resolved_tickets],
-            ["SLA Compliance (%)", reports.kpi.sla_compliance_pct],
+            ["SLA Compliance (%)", reports.kpi.sla_compliance_pct ?? "N/A"],
             ["Avg First Response (mins)", Math.round(reports.kpi.avg_first_response_mins || 0)],
             ["Avg Resolution (mins)", Math.round(reports.kpi.avg_resolution_mins || 0)],
             ["Reopen Rate (%)", reports.kpi.reopen_rate_pct],
@@ -68,7 +69,12 @@ export default function TicketReportsPage() {
             ["KB Deflections", reports.kpi.deflected_count],
             ["KB Deflection Rate (%)", reports.kpi.deflection_rate_pct]
         ];
-        const csv = rows.map((r) => r.join(",")).join("\n");
+        const escapeCsvCell = (val) => {
+            const raw = val === null || val === undefined ? "" : String(val);
+            const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+            return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+        };
+        const csv = rows.map((r) => r.map(escapeCsvCell).join(",")).join("\n");
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -101,10 +107,13 @@ export default function TicketReportsPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                     <button
+                        type="button"
                         onClick={() => navigate("/tickets")}
+                        aria-label="Back"
+                        title="Back"
                         className="w-9 h-9 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] flex items-center justify-center text-[#5B6573] cursor-pointer"
                     >
-                        <i className="fa-solid fa-arrow-left" />
+                        <i className="fa-solid fa-arrow-left" aria-hidden="true" />
                     </button>
                     <div>
                         <h1 className="text-2xl font-bold text-[#17212F] tracking-tight">Ticket Reports &amp; SLA Analytics</h1>
@@ -165,7 +174,11 @@ export default function TicketReportsPage() {
                         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                             {[
                                 { label: "Total Tickets", value: Number(kpi.total_tickets || 0), sub: `${Number(kpi.active_tickets || 0)} active` },
-                                { label: "SLA Compliance", value: `${kpi.sla_compliance_pct ?? 100}%`, sub: `${Number(kpi.sla_breached_count || 0)} breached` },
+                                {
+                                    label: "SLA Compliance",
+                                    value: kpi.sla_compliance_pct !== null && kpi.sla_compliance_pct !== undefined ? `${kpi.sla_compliance_pct}%` : "—",
+                                    sub: `${Number(kpi.sla_breached_count || 0)} breached`
+                                },
                                 { label: "Avg First Response", value: formatDurationCompact(kpi.avg_first_response_mins), sub: "Agent public reply" },
                                 { label: "Avg Resolution", value: formatDurationCompact(kpi.avg_resolution_mins), sub: "Excl. paused SLA" },
                                 { label: "Reopen Rate", value: `${kpi.reopen_rate_pct ?? 0}%`, sub: `${Number(kpi.reopened_tickets || 0)} reopened` },

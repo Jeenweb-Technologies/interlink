@@ -5,7 +5,8 @@ import {
     TaskPriorityBadge,
     BlockedWorkBadge,
     AssigneeAvatarGroup,
-    TaskLabelChip
+    TaskLabelChip,
+    TASK_STATUS_OPTIONS
 } from "./TaskBadges";
 
 export default function TaskListView({
@@ -15,8 +16,11 @@ export default function TaskListView({
     onSelectAll,
     onOpenDetail,
     onBulkAction,
-    onOpenCreate = () => {},
-    title = null
+    onOpenCreate = null,
+    title = null,
+    projectsEnabled = true,
+    canUpdate = true,
+    canDelete = true
 }) {
     // "View By" state (renamed from group by, icon removed)
     const [viewBy, setViewBy] = useState("none"); // 'none' | 'status' | 'priority' | 'project'
@@ -56,33 +60,39 @@ export default function TaskListView({
         return copy;
     }, [tasks, viewBy]);
 
+    const canBulkEdit = canUpdate || canDelete;
+
     // DataTable columns definition
-    const columns = useMemo(() => [
-        {
-            key: "select",
-            label: (
-                <input
-                    type="checkbox"
-                    checked={allSelected}
-                    onChange={onSelectAll}
-                    className="rounded border-white/20 text-[#2878C7] focus:ring-0 cursor-pointer"
-                    title="Select All"
-                />
-            ),
-            sortable: false,
-            minWidth: "45px",
-            render: (row) => (
-                <input
-                    type="checkbox"
-                    checked={selectedTaskIds.includes(row.id)}
-                    onChange={(e) => {
-                        e.stopPropagation();
-                        onToggleSelectTask(row.id);
-                    }}
-                    className="rounded border-slate-300 text-[#2878C7] focus:ring-[#2878C7] cursor-pointer"
-                />
-            )
-        },
+    const columns = useMemo(() => {
+        const cols = [];
+        if (canBulkEdit) {
+            cols.push({
+                key: "select",
+                label: (
+                    <input
+                        type="checkbox"
+                        checked={allSelected}
+                        onChange={onSelectAll}
+                        className="rounded border-white/20 text-[#2878C7] focus:ring-0 cursor-pointer"
+                        title="Select All"
+                    />
+                ),
+                sortable: false,
+                minWidth: "45px",
+                render: (row) => (
+                    <input
+                        type="checkbox"
+                        checked={selectedTaskIds.includes(row.id)}
+                        onChange={(e) => {
+                            e.stopPropagation();
+                            onToggleSelectTask(row.id);
+                        }}
+                        className="rounded border-slate-300 text-[#2878C7] focus:ring-[#2878C7] cursor-pointer"
+                    />
+                )
+            });
+        }
+        cols.push(
         {
             key: "task_code",
             label: "ID",
@@ -96,20 +106,28 @@ export default function TaskListView({
         {
             key: "title",
             label: "Title & Blockers",
-            minWidth: "260px",
-            render: (row) => (
-                <div
-                    className="flex flex-col gap-1 py-1 cursor-pointer group"
-                    onClick={() => onOpenDetail(row.id)}
-                >
-                    <div className="flex items-center gap-2">
-                        <span className="font-semibold text-xs text-[#17212F] group-hover:text-[#2878C7] transition-colors line-clamp-1">
-                            {row.title}
-                        </span>
-                        {row.is_blocked && (
-                            <BlockedWorkBadge blockers={row.active_blockers} />
-                        )}
-                    </div>
+            minWidth: "240px",
+                render: (row) => {
+                const isOverdue = Boolean(row.due_date) && new Date(row.due_date) < new Date() && row.status !== "done" && row.status !== "cancelled";
+                return (
+                    <div
+                        className="flex flex-col gap-1 py-1 cursor-pointer group"
+                        onClick={() => onOpenDetail(row.id)}
+                    >
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-semibold text-xs text-[#17212F] group-hover:text-[#2878C7] transition-colors line-clamp-1">
+                                {row.title}
+                            </span>
+                            {isOverdue && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold">
+                                    <i className="fa-solid fa-clock text-[9px]"></i>
+                                    Overdue
+                                </span>
+                            )}
+                            {row.is_blocked && (
+                                <BlockedWorkBadge blockers={row.active_blockers} />
+                            )}
+                        </div>
                     <div className="flex items-center gap-2 text-[11px] text-slate-400">
                         {row.checklist_total > 0 && (
                             <span className="inline-flex items-center gap-1">
@@ -128,25 +146,31 @@ export default function TaskListView({
                         ))}
                     </div>
                 </div>
-            )
-        },
-        {
-            key: "project_code",
-            label: "Project",
-            minWidth: "110px",
-            render: (row) => (
-                <div className="flex flex-col">
-                    <span className="text-[#17365D] font-mono font-bold text-xs">
-                        {row.project_code || "—"}
-                    </span>
-                    {row.project_name && (
-                        <span className="text-[10px] text-slate-400 truncate max-w-[120px]" title={row.project_name}>
-                            {row.project_name}
+                );
+            }
+        });
+
+        if (projectsEnabled) {
+            cols.push({
+                key: "project_code",
+                label: "Project",
+                minWidth: "110px",
+                render: (row) => (
+                    <div className="flex flex-col">
+                        <span className="text-[#17365D] font-mono font-bold text-xs">
+                            {row.project_code || "—"}
                         </span>
-                    )}
-                </div>
-            )
-        },
+                        {row.project_name && (
+                            <span className="text-[10px] text-slate-400 truncate max-w-[120px]" title={row.project_name}>
+                                {row.project_name}
+                            </span>
+                        )}
+                    </div>
+                )
+            });
+        }
+
+        cols.push(
         {
             key: "status",
             label: "Status",
@@ -169,12 +193,26 @@ export default function TaskListView({
         {
             key: "due_date",
             label: "Due Date",
-            minWidth: "105px",
+            minWidth: "125px",
             render: (row) => {
-                const isOverdue = row.due_date && new Date(row.due_date) < new Date() && row.status !== "done";
+                const isOverdue = Boolean(row.due_date) && new Date(row.due_date) < new Date() && row.status !== "done" && row.status !== "cancelled";
+                if (!row.due_date) {
+                    return <span className="text-xs text-slate-400">—</span>;
+                }
+                if (isOverdue) {
+                    return (
+                        <span
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-red-50 text-red-700 border border-red-200 text-xs font-bold"
+                            title="Task is overdue"
+                        >
+                            <i className="fa-solid fa-triangle-exclamation text-[10px]"></i>
+                            <span>{new Date(row.due_date).toLocaleDateString()}</span>
+                        </span>
+                    );
+                }
                 return (
-                    <span className={`text-xs ${isOverdue ? "text-red-600 font-bold" : "text-slate-600"}`}>
-                        {row.due_date ? new Date(row.due_date).toLocaleDateString() : "—"}
+                    <span className="text-xs text-slate-600">
+                        {new Date(row.due_date).toLocaleDateString()}
                     </span>
                 );
             }
@@ -203,8 +241,9 @@ export default function TaskListView({
                     View
                 </button>
             )
-        }
-    ], [allSelected, selectedTaskIds, onSelectAll, onToggleSelectTask, onOpenDetail]);
+        });
+        return cols;
+    }, [allSelected, selectedTaskIds, onSelectAll, onToggleSelectTask, onOpenDetail, canBulkEdit, projectsEnabled]);
 
     // Custom Title: Decreased icon size, Increased font size, Total active badge REMOVED
     const customTitle = (
@@ -238,7 +277,7 @@ export default function TaskListView({
 
             {/* View By Popover Menu */}
             {viewByOpen && (
-                <div className="absolute right-0 mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-xl z-50 py-1.5 animate-in fade-in duration-150">
+                <div className="absolute right-0 top-full mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-xl z-20 py-1.5 animate-in fade-in duration-150">
                     <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
                         View By
                     </div>
@@ -246,7 +285,7 @@ export default function TaskListView({
                         { key: "none", label: "None (Default)" },
                         { key: "status", label: "Status" },
                         { key: "priority", label: "Priority" },
-                        { key: "project", label: "Project" }
+                        ...(projectsEnabled ? [{ key: "project", label: "Project" }] : [])
                     ].map((item) => (
                         <button
                             key={item.key}
@@ -270,8 +309,8 @@ export default function TaskListView({
         </div>
     );
 
-    // Far right '+' button only
-    const createButton = (
+    // Far right '+' button only (hidden if user cannot create tasks)
+    const createButton = onOpenCreate ? (
         <button
             type="button"
             onClick={onOpenCreate}
@@ -280,7 +319,7 @@ export default function TaskListView({
         >
             <i className="fa-solid fa-plus"></i>
         </button>
-    );
+    ) : null;
 
     return (
         <div className="relative flex flex-col w-full" data-testid="TASK-02-list">
@@ -294,79 +333,86 @@ export default function TaskListView({
                 actionButton={createButton}
             />
 
-            {/* Floating Bulk Edit Bar when tasks are checked */}
-            {selectedTaskIds.length > 0 && (
-                <div className="absolute bottom-6 left-1/2 transform -translate-x-1/2 z-40 bg-[#17365D] text-white px-5 py-3 rounded-xl shadow-2xl border border-white/10 flex items-center gap-4 animate-in fade-in duration-200">
+            {/* Sticky Bulk Edit Bar when tasks are checked */}
+            {canBulkEdit && selectedTaskIds.length > 0 && (
+                <div className="sticky bottom-4 self-center mt-4 z-20 max-w-full bg-[#17365D] text-white px-4 py-2.5 rounded-xl shadow-2xl border border-white/10 flex flex-wrap items-center justify-center gap-3 animate-in fade-in duration-200">
                     <span className="text-xs font-bold text-sky-300">
                         {selectedTaskIds.length} Task{selectedTaskIds.length > 1 ? "s" : ""} Selected
                     </span>
 
-                    <div className="h-4 w-px bg-white/20"></div>
+                    <div className="h-4 w-px bg-white/20 hidden sm:block"></div>
 
-                    {/* Bulk Status */}
-                    <div className="flex items-center gap-1.5">
-                        <select
-                            value={bulkStatus}
-                            onChange={(e) => setBulkStatus(e.target.value)}
-                            className="bg-white/10 text-white text-xs px-2 py-1 rounded border border-white/20 focus:outline-hidden cursor-pointer"
-                        >
-                            <option value="" className="text-slate-900">Change Status...</option>
-                            <option value="todo" className="text-slate-900">To Do</option>
-                            <option value="in_progress" className="text-slate-900">In Progress</option>
-                            <option value="in_review" className="text-slate-900">In Review</option>
-                            <option value="done" className="text-slate-900">Done</option>
-                        </select>
-                        {bulkStatus && (
-                            <button
-                                onClick={() => {
-                                    onBulkAction("status", bulkStatus);
-                                    setBulkStatus("");
-                                }}
-                                className="px-2 py-1 bg-[#2878C7] hover:bg-blue-600 text-white rounded text-xs font-semibold cursor-pointer"
-                            >
-                                Apply
-                            </button>
-                        )}
-                    </div>
+                    {canUpdate && (
+                        <>
+                            {/* Bulk Status */}
+                            <div className="flex items-center gap-1.5">
+                                <select
+                                    value={bulkStatus}
+                                    onChange={(e) => setBulkStatus(e.target.value)}
+                                    className="bg-white/10 text-white text-xs px-2 py-1 rounded border border-white/20 focus:outline-hidden cursor-pointer"
+                                >
+                                    <option value="" className="text-slate-900">Change Status...</option>
+                                    {TASK_STATUS_OPTIONS.map((opt) => (
+                                        <option key={opt.value} value={opt.value} className="text-slate-900">
+                                            {opt.label}
+                                        </option>
+                                    ))}
+                                </select>
+                                {bulkStatus && (
+                                    <button
+                                        onClick={() => {
+                                            onBulkAction("status", bulkStatus);
+                                            setBulkStatus("");
+                                        }}
+                                        className="px-2 py-1 bg-[#2878C7] hover:bg-blue-600 text-white rounded text-xs font-semibold cursor-pointer"
+                                    >
+                                        Apply
+                                    </button>
+                                )}
+                            </div>
 
-                    {/* Bulk Priority */}
-                    <div className="flex items-center gap-1.5">
-                        <select
-                            value={bulkPriority}
-                            onChange={(e) => setBulkPriority(e.target.value)}
-                            className="bg-white/10 text-white text-xs px-2 py-1 rounded border border-white/20 focus:outline-hidden cursor-pointer"
-                        >
-                            <option value="" className="text-slate-900">Change Priority...</option>
-                            <option value="low" className="text-slate-900">Low</option>
-                            <option value="medium" className="text-slate-900">Medium</option>
-                            <option value="high" className="text-slate-900">High</option>
-                            <option value="urgent" className="text-slate-900">Urgent</option>
-                        </select>
-                        {bulkPriority && (
-                            <button
-                                onClick={() => {
-                                    onBulkAction("priority", bulkPriority);
-                                    setBulkPriority("");
-                                }}
-                                className="px-2 py-1 bg-[#2878C7] hover:bg-blue-600 text-white rounded text-xs font-semibold cursor-pointer"
-                            >
-                                Apply
-                            </button>
-                        )}
-                    </div>
+                            {/* Bulk Priority */}
+                            <div className="flex items-center gap-1.5">
+                                <select
+                                    value={bulkPriority}
+                                    onChange={(e) => setBulkPriority(e.target.value)}
+                                    className="bg-white/10 text-white text-xs px-2 py-1 rounded border border-white/20 focus:outline-hidden cursor-pointer"
+                                >
+                                    <option value="" className="text-slate-900">Change Priority...</option>
+                                    <option value="low" className="text-slate-900">Low</option>
+                                    <option value="medium" className="text-slate-900">Medium</option>
+                                    <option value="high" className="text-slate-900">High</option>
+                                    <option value="urgent" className="text-slate-900">Urgent</option>
+                                </select>
+                                {bulkPriority && (
+                                    <button
+                                        onClick={() => {
+                                            onBulkAction("priority", bulkPriority);
+                                            setBulkPriority("");
+                                        }}
+                                        className="px-2 py-1 bg-[#2878C7] hover:bg-blue-600 text-white rounded text-xs font-semibold cursor-pointer"
+                                    >
+                                        Apply
+                                    </button>
+                                )}
+                            </div>
+                        </>
+                    )}
 
                     {/* Bulk Delete */}
-                    <button
-                        onClick={() => {
-                            if (window.confirm(`Delete ${selectedTaskIds.length} tasks?`)) {
-                                onBulkAction("delete", true);
-                            }
-                        }}
-                        className="px-2.5 py-1 bg-red-600/80 hover:bg-red-600 text-white rounded text-xs font-semibold cursor-pointer"
-                    >
-                        <i className="fa-solid fa-trash-can mr-1"></i>
-                        Delete
-                    </button>
+                    {canDelete && (
+                        <button
+                            onClick={() => {
+                                if (window.confirm(`Delete ${selectedTaskIds.length} tasks?`)) {
+                                    onBulkAction("delete", true);
+                                }
+                            }}
+                            className="px-2.5 py-1 bg-red-600/80 hover:bg-red-600 text-white rounded text-xs font-semibold cursor-pointer"
+                        >
+                            <i className="fa-solid fa-trash-can mr-1"></i>
+                            Delete
+                        </button>
+                    )}
                 </div>
             )}
         </div>

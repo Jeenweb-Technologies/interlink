@@ -70,11 +70,11 @@ export default function UserHome() {
     const user = useMemo(() => JSON.parse(localStorage.getItem("user") || "{}"), []);
     const isDeveloper = user.role === "developer" || user.role === "super_admin" || user.role === "super admin";
     const isAdmin = (user.role === "admin" || user.role === "super admin") && !isDeveloper;
-    const canAnnouncements = hasModule("announcements");
-    const canPolls = hasModule("polls");
+    const canAnnouncements = hasModule("announcements") && (isAdmin || hasPermission("announcements", "read"));
+    const canPolls = hasModule("polls") && (isAdmin || hasPermission("polls", "read"));
     const canTasks = hasModule("tasks") && (isAdmin || hasPermission("tasks", "read"));
-    const canReminders = hasModule("reminders");
-    const canWorkflows = hasModule("workflows");
+    const canReminders = hasModule("reminders") && (isAdmin || hasPermission("reminders", "read"));
+    const canWorkflows = hasModule("workflows") && (isAdmin || hasPermission("workflows", "read"));
     const showMyWork = canTasks || canReminders || canWorkflows;
 
     const [recentAnnouncements, setRecentAnnouncements] = useState([]);

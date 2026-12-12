@@ -39,7 +39,8 @@ exports.searchAllRecords = async (req, res) => {
         const term = `%${query}%`;
         const userId = req.user?.id || 0;
         const userTypeId = req.user?.user_type_id || -1;
-        const isPrivileged = req.user?.role === 'admin' || req.user?.role === 'super_admin' || req.user?.role === 'developer';
+        const userRole = (req.user?.role || "").toLowerCase();
+        const isPrivileged = userRole === "admin" || userRole === "super_admin" || userRole === "super admin" || userRole === "developer";
         const kbCtx = await getUserAclContext(req.user);
         const kbAcl = buildAclSqlFilter(kbCtx, "a", { includeUnpublishedForAuthor: false });
 
@@ -65,19 +66,45 @@ exports.searchAllRecords = async (req, res) => {
         ] = await Promise.allSettled([
             // 1. Projects
             hasMod("projects") ? db.execute(
-                `SELECT id, name AS title, code AS subtitle, description, status, priority, 'project' AS entity_type
-                 FROM projects
-                 WHERE name LIKE ? OR code LIKE ? OR description LIKE ? OR client_name LIKE ?
+                `SELECT p.id, p.name AS title, p.code AS subtitle, p.description, p.status, p.priority, 'project' AS entity_type
+                 FROM projects p
+                 WHERE p.deleted_at IS NULL
+                   AND p.tenant_id = ? AND COALESCE(p.company_id, 1) = ?
+                   AND (
+                       ? = 1
+                       OR p.owner_id = ?
+                       OR p.sponsor_id = ?
+                       OR p.id IN (SELECT project_id FROM project_members WHERE user_id = ?)
+                       OR p.parent_project_id IN (
+                           SELECT project_id FROM project_members WHERE user_id = ?
+                           UNION
+                           SELECT id FROM projects WHERE owner_id = ? OR sponsor_id = ?
+                       )
+                   )
+                   AND (p.name LIKE ? OR p.code LIKE ? OR p.description LIKE ?)
+                 ORDER BY p.created_at DESC
                  LIMIT 8`,
-                [term, term, term, term]
+                [
+                    tenantId, companyId,
+                    isPrivileged ? 1 : 0,
+                    userId, userId, userId, userId, userId, userId,
+                    term, term, term
+                ]
             ) : emptyRes,
             // 2. Tasks
             hasMod("tasks") ? db.execute(
-                `SELECT id, title, task_code AS subtitle, description, status, priority, project_id, 'task' AS entity_type
-                 FROM tasks
-                 WHERE title LIKE ? OR task_code LIKE ? OR description LIKE ?
+                `SELECT t.id, t.title, t.task_code AS subtitle, t.description, t.status, t.priority, t.project_id, 'task' AS entity_type
+                 FROM tasks t
+                 LEFT JOIN projects p ON t.project_id = p.id
+                 WHERE t.deleted_at IS NULL
+                   AND t.tenant_id = ? AND t.company_id = ?
+                   AND (t.project_id IS NULL OR p.deleted_at IS NULL)
+                   AND (? = 1 OR t.owner_id = ?
+                        OR t.id IN (SELECT task_id FROM task_assignees WHERE user_id = ?)
+                        OR t.id IN (SELECT task_id FROM task_watchers WHERE user_id = ?))
+                   AND (t.title LIKE ? OR t.task_code LIKE ? OR t.description LIKE ?)
                  LIMIT 8`,
-                [term, term, term]
+                [tenantId, companyId, isPrivileged ? 1 : 0, userId, userId, userId, term, term, term]
             ) : emptyRes,
             // 2b. Support Tickets
             hasMod("tickets") ? db.execute(
@@ -164,14 +191,30 @@ exports.searchAllRecords = async (req, res) => {
                    AND (
                        ? = 1 OR d.owner_id = ?
                        OR (s.space_type = 'personal' AND s.owner_user_id = ?)
-                       OR (s.space_type = 'department' AND EXISTS (SELECT 1 FROM user_departments ud WHERE ud.department_id = s.department_id AND ud.user_id = ?))
-                       OR (s.space_type = 'team' AND EXISTS (SELECT 1 FROM doc_team_members tm WHERE tm.team_id = s.team_id AND tm.user_id = ?))
-                       OR (s.space_type = 'project' AND EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = s.project_id AND pm.user_id = ?))
+                       OR (s.space_type = 'department' AND (
+                           EXISTS (SELECT 1 FROM user_departments ud WHERE ud.department_id = s.department_id AND ud.user_id = ?)
+                           OR EXISTS (SELECT 1 FROM users u2 WHERE u2.id = ? AND u2.department_id = s.department_id)
+                       ))
+                       OR (s.space_type = 'team' AND (
+                           EXISTS (SELECT 1 FROM doc_team_members tm WHERE tm.team_id = s.team_id AND tm.user_id = ?)
+                           OR EXISTS (SELECT 1 FROM doc_teams dt WHERE dt.id = s.team_id AND dt.lead_user_id = ?)
+                       ))
+                       OR (s.space_type = 'project' AND (
+                           EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = s.project_id AND pm.user_id = ?)
+                           OR EXISTS (SELECT 1 FROM projects p2 WHERE p2.id = s.project_id AND p2.owner_id = ?)
+                       ))
+                       OR EXISTS (
+                           SELECT 1 FROM document_permissions dp
+                           WHERE dp.organization_id = d.organization_id AND dp.company_id = d.company_id
+                             AND dp.resource_type = 'document' AND dp.resource_id = d.id
+                             AND dp.revoked_at IS NULL AND (dp.expires_at IS NULL OR dp.expires_at > NOW())
+                             AND dp.can_view = 1 AND dp.principal_type = 'user' AND dp.principal_id = ?
+                       )
                    )
                    AND (d.title LIKE ? OR d.doc_code LIKE ? OR d.description LIKE ?)
                  ORDER BY d.updated_at DESC
                  LIMIT 8`,
-                [tenantId, companyId, isPrivileged ? 1 : 0, userId, userId, userId, userId, userId, term, term, term]
+                [tenantId, companyId, isPrivileged ? 1 : 0, userId, userId, userId, userId, userId, userId, userId, userId, userId, term, term, term]
             ) : emptyRes,
             // 6. User Types (Roles)
             db.execute(
@@ -196,6 +239,25 @@ exports.searchAllRecords = async (req, res) => {
                 : Promise.resolve([])
         ]);
 
+        const searchBuckets = [
+            ["projects", projectsRes],
+            ["tasks", tasksRes],
+            ["tickets", ticketsRes],
+            ["expense_claims", expensesRes],
+            ["notes", notesRes],
+            ["kb_articles", kbRes],
+            ["users", usersRes],
+            ["documents", documentsRes],
+            ["user_types", userTypesRes],
+            ["audit_logs", auditLogsRes],
+            ["chat_messages", chatMsgsRes]
+        ];
+        for (const [label, result] of searchBuckets) {
+            if (result.status === "rejected") {
+                console.error(`Global search query failed (${label}):`, result.reason?.message || result.reason);
+            }
+        }
+
         const projects = projectsRes.status === "fulfilled" && projectsRes.value[0] ? projectsRes.value[0] : [];
         const tasks = tasksRes.status === "fulfilled" && tasksRes.value[0] ? tasksRes.value[0] : [];
         const tickets = ticketsRes.status === "fulfilled" && ticketsRes.value[0] ? ticketsRes.value[0] : [];
@@ -216,7 +278,7 @@ exports.searchAllRecords = async (req, res) => {
             entity_type: "chat_message"
         }));
 
-        const total = projects.length + tasks.length + tickets.length + expense_claims.length + notes.length + kb_articles.length + users.length + documents.length + userTypes.length + auditLogs.length;
+        const total = projects.length + tasks.length + tickets.length + expense_claims.length + notes.length + kb_articles.length + users.length + documents.length + userTypes.length + auditLogs.length + chat_messages.length;
 
         return res.status(200).json({
             success: true,

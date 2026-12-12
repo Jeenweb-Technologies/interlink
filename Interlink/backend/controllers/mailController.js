@@ -16,6 +16,7 @@ const {
 const {
     getAdapter,
     getConnectionRuntimeContext,
+    isMailDummyMode,
     PROVIDER_METADATA
 } = require("../services/mailProviders/providerFactory.js");
 const { sanitizeEmailHtml, buildPlainTextSnippet } = require("../services/mailProviders/adapterInterface.js");
@@ -145,6 +146,20 @@ exports.startOAuthConnection = async (req, res) => {
             returnPath: "/mail/connections"
         });
 
+        // In dummy mode (or when OAuth client ID is not configured), return simulated local callback
+        const hasEnvClient =
+            (provider === "google_oauth" && process.env.GOOGLE_CLIENT_ID) ||
+            (provider === "microsoft_oauth" && process.env.MS_CLIENT_ID) ||
+            (provider === "zoho_oauth" && process.env.ZOHO_CLIENT_ID);
+
+        if (isMailDummyMode() || !hasEnvClient) {
+            const backendUrl = (
+                process.env.BACKEND_PUBLIC_URL || `http://localhost:${process.env.PORT || 5000}`
+            ).replace(/\/+$/, "");
+            const authUrl = `${backendUrl}/api/mail/oauth/callback?code=dummy_oauth_code&state=${encodeURIComponent(state)}`;
+            return res.json({ success: true, authUrl, dummy: true });
+        }
+
         const authUrl = adapter.getAuthorizationUrl({
             state,
             includeDirectoryScopes: Boolean(includeDirectoryScopes),
@@ -167,7 +182,25 @@ exports.handleOAuthCallback = async (req, res) => {
         }
         const payload = verifyOAuthState(String(state || ""));
         const adapter = getAdapter(payload.provider);
-        const tokenRes = await adapter.exchangeCodeForTokens(String(code || ""));
+        let tokenRes;
+        if (String(code || "") === "dummy_oauth_code" || isMailDummyMode()) {
+            const [uRows] = await db.execute("SELECT name, email FROM users WHERE id = ? LIMIT 1", [payload.userId]);
+            const baseEmail = uRows[0]?.email || `demo.${payload.provider.replace("_oauth", "")}@interlink.local`;
+            const displayName = uRows[0]?.name || baseEmail;
+            tokenRes = {
+                emailAddress: String(baseEmail).trim().toLowerCase(),
+                displayName,
+                secrets: {
+                    is_dummy: true,
+                    access_token: `dummy_access_${Date.now()}`,
+                    refresh_token: `dummy_refresh_${Date.now()}`
+                },
+                expiresAt: new Date(Date.now() + 3600 * 1000),
+                grantedScopes: PROVIDER_METADATA[payload.provider]?.recommendedScopes || []
+            };
+        } else {
+            tokenRes = await adapter.exchangeCodeForTokens(String(code || ""));
+        }
         const encrypted = encryptSecret(tokenRes.secrets, CURRENT_KEY_VERSION);
         const capabilities = PROVIDER_METADATA[payload.provider]?.defaultCapabilities || {};
 
@@ -279,29 +312,35 @@ exports.createImapConnection = async (req, res) => {
         if (!policy.allow_imap_fallback || !policy.allowed_providers.includes(providerType)) {
             return res.status(403).json({ success: false, message: "IMAP/SMTP connections are disabled by tenant policy." });
         }
-        if (!emailAddress || !imapHost || !password) {
+        if (!emailAddress || (!isMailDummyMode() && (!imapHost || !password))) {
             return res.status(400).json({ success: false, message: "Email address, IMAP host, and password/app-password are required." });
         }
 
         const cleanEmail = String(emailAddress).trim().toLowerCase();
         const config = {
             emailAddress: cleanEmail,
-            imapHost: String(imapHost).trim(),
+            imapHost: String(imapHost || `mail.${cleanEmail.split("@")[1] || "example.com"}`).trim(),
             imapPort: Number(imapPort) || 993,
             imapSecure: Boolean(imapSecure),
             imapUser: String(imapUser || cleanEmail).trim(),
-            smtpHost: String(smtpHost || imapHost).trim(),
+            smtpHost: String(smtpHost || imapHost || `mail.${cleanEmail.split("@")[1] || "example.com"}`).trim(),
             smtpPort: Number(smtpPort) || 465,
             smtpSecure: Boolean(smtpSecure),
             smtpUser: String(smtpUser || imapUser || cleanEmail).trim()
         };
         const secrets = {
-            password: String(password),
-            smtpPassword: smtpPassword ? String(smtpPassword) : String(password)
+            is_dummy: isMailDummyMode(),
+            password: String(password || "dummy-password"),
+            smtpPassword: smtpPassword ? String(smtpPassword) : String(password || "dummy-password")
         };
 
-        const adapter = getAdapter(providerType);
-        const validation = await adapter.validateConnection({ config, secrets, providerType });
+        const capabilities =
+            PROVIDER_METADATA[providerType]?.defaultCapabilities || PROVIDER_METADATA.generic_imap.defaultCapabilities;
+        let validation = { valid: true, capabilities };
+        if (!isMailDummyMode()) {
+            const adapter = getAdapter(providerType);
+            validation = await adapter.validateConnection({ config, secrets, providerType });
+        }
 
         const encryptedSecrets = encryptSecret(secrets, CURRENT_KEY_VERSION);
         const [ins] = await db.execute(
@@ -791,6 +830,34 @@ exports.sendMessage = async (req, res) => {
                 externalThreadId
             }
         });
+
+        // Record sent email locally when in dummy mode so Sent folder reflects it immediately
+        if (sendResult?.deliveryMetadata?.dummy || isMailDummyMode()) {
+            await db.execute(
+                `INSERT INTO mail_messages (
+                    organization_id, company_id, connection_id, external_message_id,
+                    direction, from_name, from_email, to_json, cc_json, bcc_json, subject,
+                    snippet, body_html_sanitized, body_text, is_indexed, is_read, is_draft,
+                    delivery_metadata_json, sent_at, received_at
+                 ) VALUES (?, ?, ?, ?, 'OUTBOUND', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, ?, NOW(), NOW())`,
+                [
+                    access.conn.organization_id,
+                    access.conn.company_id,
+                    access.conn.id,
+                    sendResult.externalMessageId,
+                    access.conn.display_name || access.conn.email_address,
+                    access.conn.email_address,
+                    JSON.stringify(toList),
+                    JSON.stringify(ruleEval.finalCc),
+                    JSON.stringify(ruleEval.finalBcc),
+                    String(subject || "(No Subject)").slice(0, 500),
+                    buildPlainTextSnippet(html || text, 220),
+                    sanitizeEmailHtml(html || ""),
+                    text || buildPlainTextSnippet(html, 8000),
+                    JSON.stringify(sendResult.deliveryMetadata || {})
+                ]
+            ).catch(() => {});
+        }
 
         await logMailActivity({
             organizationId: access.conn.organization_id,

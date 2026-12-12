@@ -23,17 +23,20 @@ const {
     softDeleteDocument,
     restoreDocument,
     permanentlyPurgeDocument,
-    listClassifications
+    listClassifications,
+    buildUserDocAccessClause
 } = require("../models/documentModel.js");
 const {
     storeTempFileInVault,
-    openVaultReadStream
+    openVaultReadStream,
+    secureDeleteVaultObject
 } = require("../services/vaultStorageService.js");
 const { evaluateUploadPolicy } = require("../services/docUploadPolicyService.js");
 const { cleanupTempFiles } = require("../middleware/docUploadMiddleware.js");
 const {
     resolveEffectiveDocumentPermissions,
-    hasVerifiedMfaForDocument
+    hasVerifiedMfaForDocument,
+    hashToken
 } = require("../services/docPermissionService.js");
 const { getWatermarkPolicy, buildWatermarkRenderSpec } = require("../services/docWatermarkService.js");
 const { prepareWatermarkedDownload } = require("../services/docRenderService.js");
@@ -61,6 +64,7 @@ const getCtx = async (req) => {
         companyId,
         userId,
         userName: req.user?.name || req.user?.username || "User",
+        email: req.user?.email || "",
         departmentId,
         deviceId: req.headers["x-device-id"] || req.headers["device-id"] || null,
         isPrivileged
@@ -105,14 +109,16 @@ exports.getRepositoryOverview = async (req, res) => {
             listTeams(ctx)
         ]);
 
+        const accessClause = !ctx.isPrivileged ? buildUserDocAccessClause(ctx.userId) : null;
         const [countsRows] = await db.execute(
             `SELECT
-                SUM(CASE WHEN deleted_at IS NULL AND is_archived = 0 THEN 1 ELSE 0 END) AS active_count,
-                SUM(CASE WHEN deleted_at IS NULL AND is_archived = 1 THEN 1 ELSE 0 END) AS archived_count,
-                SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS trash_count
-             FROM documents
-             WHERE organization_id = ? AND company_id = ? AND owner_id = ?`,
-            [ctx.organizationId, ctx.companyId, ctx.userId]
+                SUM(CASE WHEN d.deleted_at IS NULL AND d.is_archived = 0 THEN 1 ELSE 0 END) AS active_count,
+                SUM(CASE WHEN d.deleted_at IS NULL AND d.is_archived = 1 THEN 1 ELSE 0 END) AS archived_count,
+                SUM(CASE WHEN d.deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS trash_count
+             FROM documents d
+             LEFT JOIN doc_spaces s ON s.id = d.space_id
+             WHERE d.organization_id = ? AND d.company_id = ?${accessClause ? ` AND ${accessClause.sql}` : ""}`,
+            accessClause ? [ctx.organizationId, ctx.companyId, ...accessClause.params] : [ctx.organizationId, ctx.companyId]
         );
 
         return res.status(200).json({
@@ -200,6 +206,8 @@ exports.browseSpaceHandler = async (req, res) => {
                 companyId: ctx.companyId,
                 spaceId,
                 folderId,
+                userId: ctx.userId,
+                isPrivileged: ctx.isPrivileged,
                 viewMode,
                 search: req.query.q || "",
                 classificationKey: req.query.classification || "",
@@ -318,7 +326,26 @@ exports.deleteFolderHandler = async (req, res) => {
         const access = await canUserAccessSpace({ ...ctx, spaceId: rows[0].space_id });
         if (!access.allowed) return res.status(403).json({ success: false, message: "Access denied." });
 
-        await db.execute(`UPDATE doc_folders SET deleted_at = NOW() WHERE id = ?`, [folderId]);
+        const [subtreeFolders] = await db.execute(
+            `SELECT id FROM doc_folders
+             WHERE space_id = ? AND organization_id = ? AND company_id = ?
+               AND deleted_at IS NULL AND materialized_path LIKE ?`,
+            [rows[0].space_id, ctx.organizationId, ctx.companyId, `${rows[0].materialized_path}%`]
+        );
+        const folderIdsToDelete = subtreeFolders.map((f) => f.id);
+        if (!folderIdsToDelete.includes(folderId)) folderIdsToDelete.push(folderId);
+        const placeholders = folderIdsToDelete.map(() => "?").join(",");
+
+        await db.execute(
+            `UPDATE doc_folders SET deleted_at = NOW() WHERE id IN (${placeholders}) AND organization_id = ? AND company_id = ?`,
+            [...folderIdsToDelete, ctx.organizationId, ctx.companyId]
+        );
+        await db.execute(
+            `UPDATE documents
+             SET deleted_at = NOW(), deleted_by = ?, purge_after_at = DATE_ADD(NOW(), INTERVAL 30 DAY)
+             WHERE folder_id IN (${placeholders}) AND organization_id = ? AND company_id = ? AND deleted_at IS NULL`,
+            [ctx.userId, ...folderIdsToDelete, ctx.organizationId, ctx.companyId]
+        );
         return res.status(200).json({ success: true, message: "Folder moved to trash." });
     } catch (err) {
         return res.status(500).json({ success: false, message: err.message });
@@ -347,7 +374,9 @@ exports.uploadDocumentsBatchHandler = async (req, res) => {
         const policy = quota.policy;
 
         const totalBatchBytes = uploadedFiles.reduce((acc, f) => acc + Number(f.size || 0), 0);
-        if (quota.tenant_used_bytes + totalBatchBytes > policy.max_storage_bytes) {
+        const usedAgainstPolicy =
+            policy.scope_type === "user" ? quota.user_used_bytes : quota.tenant_used_bytes;
+        if (usedAgainstPolicy + totalBatchBytes > policy.max_storage_bytes) {
             cleanupTempFiles(uploadedFiles);
             return res.status(413).json({
                 success: false,
@@ -395,31 +424,38 @@ exports.uploadDocumentsBatchHandler = async (req, res) => {
                 companyId: ctx.companyId
             });
 
-            const created = await createDocumentWithInitialVersion({
-                organizationId: ctx.organizationId,
-                companyId: ctx.companyId,
-                spaceId,
-                folderId,
-                title: customTitle || path.parse(file.originalname).name || file.originalname,
-                description,
-                classificationKey,
-                priority,
-                labels,
-                customMetadata,
-                ownerId: ctx.userId,
-                departmentId: access.space.department_id || null,
-                teamId: access.space.team_id || null,
-                projectId: access.space.project_id || null,
-                storageKey: vaultObj.storageKey,
-                originalFilename: file.originalname,
-                mimeType: file.mimetype || "application/octet-stream",
-                extension: evalRes.extension,
-                sizeBytes: vaultObj.sizeBytes,
-                sha256Hash: vaultObj.sha256Hash,
-                isEncrypted: false,
-                isPreviewSupported: evalRes.isPreviewSupported,
-                revisionNotes
-            });
+            let created;
+            try {
+                created = await createDocumentWithInitialVersion({
+                    organizationId: ctx.organizationId,
+                    companyId: ctx.companyId,
+                    spaceId,
+                    folderId,
+                    title: customTitle || path.parse(file.originalname).name || file.originalname,
+                    description,
+                    classificationKey,
+                    priority,
+                    labels,
+                    customMetadata,
+                    ownerId: ctx.userId,
+                    departmentId: access.space.department_id || null,
+                    teamId: access.space.team_id || null,
+                    projectId: access.space.project_id || null,
+                    storageKey: vaultObj.storageKey,
+                    originalFilename: file.originalname,
+                    mimeType: file.mimetype || "application/octet-stream",
+                    extension: evalRes.extension,
+                    sizeBytes: vaultObj.sizeBytes,
+                    sha256Hash: vaultObj.sha256Hash,
+                    isEncrypted: false,
+                    isPreviewSupported: evalRes.isPreviewSupported,
+                    status: !evalRes.isPreviewSupported && evalRes.unsupportedMode === "quarantine" ? "quarantined" : "active",
+                    revisionNotes
+                });
+            } catch (dbErr) {
+                await secureDeleteVaultObject(vaultObj.storageKey);
+                throw dbErr;
+            }
 
             results.push({
                 id: created.documentId,
@@ -542,6 +578,25 @@ exports.updateDocumentHandler = async (req, res) => {
             return res.status(403).json({ success: false, message: "You do not have edit permission for this document." });
         }
 
+        if (req.body.title !== undefined && !String(req.body.title).trim()) {
+            return res.status(400).json({ success: false, message: "Document title cannot be empty." });
+        }
+        if (req.body.priority !== undefined && !["low", "medium", "high", "urgent"].includes(req.body.priority)) {
+            return res.status(400).json({ success: false, message: "Invalid priority value." });
+        }
+        if (req.body.classificationKey !== undefined && req.body.classificationKey !== doc.classification_key) {
+            if (!eff.isOwner && !ctx.isPrivileged && !eff.permissions.manage_permissions) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Only the document owner, ACL managers, or admins can change classification."
+                });
+            }
+            const validClasses = await listClassifications(ctx);
+            if (!validClasses.some((c) => c.level_key === req.body.classificationKey)) {
+                return res.status(400).json({ success: false, message: "Invalid classification key." });
+            }
+        }
+
         await updateDocumentMetadata({
             organizationId: ctx.organizationId,
             companyId: ctx.companyId,
@@ -596,19 +651,35 @@ exports.moveDocumentHandler = async (req, res) => {
         });
         if (!doc) return res.status(404).json({ success: false, message: "Document not found." });
 
+        const eff = await resolveEffectiveDocumentPermissions({ ...ctx, document: doc });
+        if (!eff.permissions.edit) {
+            return res.status(403).json({ success: false, message: "Edit permission is required to move this document." });
+        }
+
+        const resolvedTargetSpaceId = targetSpaceId || doc.space_id;
         const [srcAccess, dstAccess] = await Promise.all([
             canUserAccessSpace({ ...ctx, spaceId: doc.space_id }),
-            canUserAccessSpace({ ...ctx, spaceId: targetSpaceId || doc.space_id })
+            canUserAccessSpace({ ...ctx, spaceId: resolvedTargetSpaceId })
         ]);
         if (!srcAccess.allowed || !dstAccess.allowed) {
             return res.status(403).json({ success: false, message: "Access denied to move document." });
+        }
+
+        if (targetFolderId) {
+            const [fRows] = await db.execute(
+                `SELECT id FROM doc_folders WHERE id = ? AND space_id = ? AND organization_id = ? AND company_id = ? AND deleted_at IS NULL LIMIT 1`,
+                [targetFolderId, resolvedTargetSpaceId, ctx.organizationId, ctx.companyId]
+            );
+            if (fRows.length === 0) {
+                return res.status(400).json({ success: false, message: "Target folder not found in destination space." });
+            }
         }
 
         await moveDocumentToFolder({
             organizationId: ctx.organizationId,
             companyId: ctx.companyId,
             documentId,
-            targetSpaceId: targetSpaceId || doc.space_id,
+            targetSpaceId: resolvedTargetSpaceId,
             targetFolderId
         });
 
@@ -796,7 +867,27 @@ exports.streamDocumentContentHandler = async (req, res) => {
 
         const ipAddress = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.ip || req.socket?.remoteAddress || "";
         const eff = await resolveEffectiveDocumentPermissions({ ...ctx, document: doc });
-        if (!eff.permissions.view) {
+
+        const shareToken = String(req.headers["x-share-token"] || req.query.shareToken || "").trim();
+        let validShareLink = null;
+        if (shareToken) {
+            const [sRows] = await db.execute(
+                `SELECT * FROM doc_share_links WHERE token_hash = ? AND document_id = ? AND organization_id = ? LIMIT 1`,
+                [hashToken(shareToken), documentId, ctx.organizationId]
+            );
+            const l = sRows[0];
+            if (
+                l &&
+                !l.revoked_at &&
+                (!l.expires_at || new Date(l.expires_at) >= new Date()) &&
+                (!l.max_views || Number(l.view_count) <= Number(l.max_views)) &&
+                (!l.recipient_email || ctx.isPrivileged || (ctx.email && l.recipient_email.toLowerCase() === ctx.email.toLowerCase()))
+            ) {
+                validShareLink = l;
+            }
+        }
+
+        if (!eff.permissions.view && !validShareLink) {
             await recordDocAuditEvent({
                 organizationId: ctx.organizationId,
                 companyId: ctx.companyId,
@@ -813,7 +904,11 @@ exports.streamDocumentContentHandler = async (req, res) => {
             return res.status(403).json({ success: false, message: "Access denied to document content." });
         }
 
-        if (eff.mfaRequiredForView || (mode === "download" && eff.mfaRequiredForDownload)) {
+        const needsMfa =
+            eff.mfaRequiredForView ||
+            (mode === "download" && eff.mfaRequiredForDownload) ||
+            (validShareLink && !!validShareLink.require_otp_mfa && !ctx.isPrivileged);
+        if (needsMfa) {
             const verified = await hasVerifiedMfaForDocument({
                 organizationId: ctx.organizationId,
                 userId: ctx.userId,
@@ -841,7 +936,8 @@ exports.streamDocumentContentHandler = async (req, res) => {
             }
         }
 
-        if (mode === "download" && !eff.permissions.download_original) {
+        const canDownloadViaShare = validShareLink && !!validShareLink.allow_download && !eff.policy.force_rendered_preview_only;
+        if (mode === "download" && !eff.permissions.download_original && !canDownloadViaShare) {
             await recordDocAuditEvent({
                 organizationId: ctx.organizationId,
                 companyId: ctx.companyId,
@@ -1003,6 +1099,41 @@ exports.streamDocumentContentHandler = async (req, res) => {
             metadata: { mode }
         });
 
+        const [userRows] = await db.execute(
+            `SELECT id, name, username, email, employee_code FROM users WHERE id = ? LIMIT 1`,
+            [ctx.userId]
+        );
+        const [compRows] = await db.execute(`SELECT name FROM companies WHERE id = ? LIMIT 1`, [ctx.companyId]);
+        const wmPolicy = await getWatermarkPolicy(ctx);
+        const previewWatermarkSpec = buildWatermarkRenderSpec({
+            policy: wmPolicy,
+            viewer: userRows[0] || { id: ctx.userId, name: ctx.userName },
+            companyName: compRows[0]?.name || "Interlink",
+            docCode: doc.doc_code,
+            ipAddress,
+            forceActive: !!eff.policy.require_watermark
+        });
+
+        if (previewWatermarkSpec.active || eff.policy.force_rendered_preview_only) {
+            const dl = await prepareWatermarkedDownload({
+                storageKey: doc.storage_key,
+                extension: doc.extension,
+                mimeType: doc.mime_type,
+                watermarkSpec: previewWatermarkSpec
+            });
+            res.setHeader("Content-Type", dl.contentType || doc.mime_type || "application/octet-stream");
+            if (dl.buffer) {
+                return res.status(200).send(dl.buffer);
+            }
+            dl.stream.on("error", (streamErr) => {
+                console.error("Vault stream error:", streamErr.message);
+                if (!res.headersSent) {
+                    res.status(500).json({ success: false, message: "Failed to stream document." });
+                }
+            });
+            return dl.stream.pipe(res);
+        }
+
         const stream = await openVaultReadStream(doc.storage_key);
         res.setHeader("Content-Type", doc.mime_type || "application/octet-stream");
         stream.on("error", (streamErr) => {
@@ -1104,7 +1235,7 @@ exports.upsertStoragePolicyHandler = async (req, res) => {
 
         await upsertStoragePolicy({
             organizationId: ctx.organizationId,
-            companyId: ctx.companyId,
+            companyId: scopeType === "tenant" ? 0 : ctx.companyId,
             scopeType,
             scopeId: Number(scopeId || (scopeType === "tenant" ? ctx.organizationId : scopeType === "company" ? ctx.companyId : 0)),
             maxStorageBytes: Number(maxStorageBytes || 10 * 1024 * 1024 * 1024),

@@ -123,11 +123,17 @@ export default function CreateUser() {
             toast.error("Please select at least one company for user access.");
             return;
         }
+        const cleanMobNo = String(newUserForm.mobNo || "").trim();
+        if (!/^\d{10}$/.test(cleanMobNo)) {
+            toast.error("Mobile number must be exactly 10 digits");
+            return;
+        }
 
         setCreatingUser(true);
         try {
             await createUserByAdmin({
                 ...newUserForm,
+                mobNo: cleanMobNo,
                 designation: newUserForm.designation ? newUserForm.designation.trim() : null,
                 employeeCode: newUserForm.employeeCode ? newUserForm.employeeCode.trim() : null,
                 managerId: newUserForm.managerId ? parseInt(newUserForm.managerId, 10) : null,
@@ -301,11 +307,20 @@ export default function CreateUser() {
                                 <label className="block text-sm font-medium text-slate-700 mb-1">Mobile Number</label>
                                 <input
                                     type="tel"
+                                    inputMode="numeric"
                                     required
+                                    maxLength={10}
+                                    pattern="[0-9]{10}"
+                                    title="Enter a valid 10-digit mobile number"
                                     value={newUserForm.mobNo}
-                                    onChange={(e) => setNewUserForm({ ...newUserForm, mobNo: e.target.value })}
+                                    onChange={(e) =>
+                                        setNewUserForm({
+                                            ...newUserForm,
+                                            mobNo: e.target.value.replace(/\D/g, "").slice(0, 10)
+                                        })
+                                    }
                                     className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
-                                    placeholder="Enter mobile number"
+                                    placeholder="Enter 10-digit mobile number"
                                 />
                             </div>
                             <div>

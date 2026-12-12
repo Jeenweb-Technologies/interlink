@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
 import toast from "react-hot-toast";
+import { usePermission } from "./PermissionContext";
 import {
     getActiveTimer,
     startTimer as apiStartTimer,
@@ -13,6 +14,9 @@ const STORAGE_KEY = "interlink_active_task_timer";
 const IDLE_THRESHOLD_MS = 15 * 60 * 1000; // 15 minutes of inactivity
 
 export function TaskTimerProvider({ children }) {
+    const { hasModule, hasPermission, loading: permissionLoading } = usePermission();
+    const canUseTasks = !permissionLoading && hasModule("tasks") && hasPermission("tasks", "read");
+
     const [activeTimer, setActiveTimer] = useState(() => {
         try {
             const saved = localStorage.getItem(STORAGE_KEY);
@@ -33,6 +37,15 @@ export function TaskTimerProvider({ children }) {
         const syncWithBackend = async () => {
             const token = localStorage.getItem("token");
             if (!token) {
+                setActiveTimer(null);
+                setElapsedSeconds(0);
+                localStorage.removeItem(STORAGE_KEY);
+                return;
+            }
+
+            if (permissionLoading) return;
+
+            if (!canUseTasks) {
                 setActiveTimer(null);
                 setElapsedSeconds(0);
                 return;
@@ -63,6 +76,10 @@ export function TaskTimerProvider({ children }) {
                         localStorage.setItem(STORAGE_KEY, JSON.stringify(synced));
                         return synced;
                     });
+                } else if (res.data?.success && !res.data.data) {
+                    setActiveTimer(null);
+                    setElapsedSeconds(0);
+                    localStorage.removeItem(STORAGE_KEY);
                 }
             } catch (err) {
                 // If 401 / unauthenticated, silently ignore
@@ -80,7 +97,7 @@ export function TaskTimerProvider({ children }) {
 
         window.addEventListener("auth-change", handleAuthChange);
         return () => window.removeEventListener("auth-change", handleAuthChange);
-    }, []);
+    }, [permissionLoading, canUseTasks]);
 
     // Save timer state to localStorage whenever changed
     useEffect(() => {
@@ -231,9 +248,18 @@ export function TaskTimerProvider({ children }) {
     const stopAndSave = useCallback(async (notes = "") => {
         if (!activeTimer) return;
         try {
-            const res = await apiStopTimer({ notes, is_billable: true });
+            const currentRunSec = activeTimer.isPaused || !activeTimer.lastResumeTime
+                ? 0
+                : Math.max(0, Math.floor((Date.now() - activeTimer.lastResumeTime) / 1000));
+            const totalElapsed = Math.max(1, (activeTimer.accumulatedSeconds || 0) + currentRunSec);
+
+            const res = await apiStopTimer({
+                notes,
+                is_billable: true,
+                elapsed_seconds: totalElapsed
+            });
             if (res.data?.success) {
-                const loggedMins = res.data.duration_minutes || Math.max(1, Math.round(elapsedSeconds / 60));
+                const loggedMins = res.data.duration_minutes || Math.max(1, Math.round(totalElapsed / 60));
                 toast.success(`Logged ${loggedMins}m to #${activeTimer.taskCode}`);
                 const finishedTaskId = activeTimer.taskId;
                 setActiveTimer(null);
@@ -246,7 +272,7 @@ export function TaskTimerProvider({ children }) {
             console.error("Stop timer error:", err);
             toast.error(err.response?.data?.message || "Failed to stop timer");
         }
-    }, [activeTimer, elapsedSeconds]);
+    }, [activeTimer]);
 
     // Public API: Discard
     const discard = useCallback(async () => {

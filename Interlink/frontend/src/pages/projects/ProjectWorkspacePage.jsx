@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { getProjectById, createProjectBaseline } from "../../api/projectApi";
+import { getProjectById, getProjectMetadata, createProjectBaseline } from "../../api/projectApi";
 import { getTasks, getTaskMetadata, updateTask, bulkUpdateTasks } from "../../api/taskApi";
 import { createInstantMeeting, getMeetings } from "../../api/meetingApi";
+import { usePermission } from "../../context/PermissionContext";
 import ProjectStateWrapper from "../../components/projects/ProjectStateWrapper";
 import ProjectHeader from "../../components/projects/ProjectHeader";
 import ProjectEmailTeamModal from "../../components/projects/ProjectEmailTeamModal";
@@ -18,14 +19,32 @@ import ProjectMilestonesAndRisksView from "../../components/projects/ProjectMile
 import ProjectWorkloadView from "../../components/projects/ProjectWorkloadView";
 import ProjectDocumentsView from "../../components/projects/ProjectDocumentsView";
 import ProjectReportView from "../../components/projects/ProjectReportView";
+import { useActiveMeeting } from "../../context/ActiveMeetingContext";
+import { getMeetingScheduleInfo } from "../../utils/meetingStatus";
+
+const VALID_WORKSPACE_TABS = ["overview", "tasks", "subprojects", "gantt", "milestones_risks", "workload", "documents", "meetings", "report"];
 
 export default function ProjectWorkspacePage() {
     const { id } = useParams();
     const [searchParams, setSearchParams] = useSearchParams();
     const navigate = useNavigate();
+    const { activeRoomCode, maximizeMeeting } = useActiveMeeting();
+    const { hasModule, hasPermission } = usePermission();
+    const canTasksModule = hasModule("tasks") && hasPermission("tasks", "read");
+    const canCreateTask = hasModule("tasks") && hasPermission("tasks", "write");
+    const canMeetingsModule = hasModule("meetings") && hasPermission("meetings", "read");
+    const canStartMeeting = hasModule("meetings") && hasPermission("meetings", "write");
+    const canUpdateProject = hasPermission("projects", "update");
+    const canWriteProject = hasPermission("projects", "write");
+
+    const [startingMeeting, setStartingMeeting] = useState(false);
+    const startingMeetingRef = useRef(false);
 
     const handleStartProjectMeeting = async () => {
-        if (!project) return;
+        if (!project || startingMeetingRef.current) return;
+        startingMeetingRef.current = true;
+        setStartingMeeting(true);
+        let didNavigate = false;
         try {
             const res = await createInstantMeeting({
                 title: `${project.name} - Project Sync`,
@@ -34,6 +53,7 @@ export default function ProjectWorkspacePage() {
                 invite_project_members: true
             });
             if (res.data?.success && res.data.meeting) {
+                didNavigate = true;
                 const count = Number(res.data.invitedCount || 0);
                 toast.success(
                     count > 0
@@ -44,11 +64,17 @@ export default function ProjectWorkspacePage() {
             }
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to start meeting");
+        } finally {
+            if (!didNavigate) {
+                startingMeetingRef.current = false;
+                setStartingMeeting(false);
+            }
         }
     };
 
     // Active workspace tab
-    const [activeTab, setActiveTab] = useState("tasks"); // 'overview' | 'tasks' | 'subprojects' | 'gantt' | 'milestones_risks' | 'workload' | 'documents' | 'report'
+    const initialTabParam = searchParams.get("tab");
+    const [activeTab, setActiveTab] = useState(VALID_WORKSPACE_TABS.includes(initialTabParam) ? initialTabParam : "overview");
 
     // Data states
     const [project, setProject] = useState(null);
@@ -60,6 +86,7 @@ export default function ProjectWorkspacePage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [permissionDenied, setPermissionDenied] = useState(false);
+    const [notFound, setNotFound] = useState(false);
 
     // Drawers & Modals
     const [createTaskDrawerOpen, setCreateTaskDrawerOpen] = useState(false);
@@ -67,6 +94,8 @@ export default function ProjectWorkspacePage() {
     const [emailTeamModalOpen, setEmailTeamModalOpen] = useState(false);
     const [editModalOpen, setEditModalOpen] = useState(false);
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+    const [ganttRefreshKey, setGanttRefreshKey] = useState(0);
+    const [openMilestoneModalSignal, setOpenMilestoneModalSignal] = useState(0);
 
     // Current user & admin / owner permission check for deletion
     const currentUser = React.useMemo(() => {
@@ -127,47 +156,69 @@ export default function ProjectWorkspacePage() {
             setLoading(true);
             setError(null);
             setPermissionDenied(false);
+            setNotFound(false);
 
-            const [pRes, tRes, mRes, mtgRes] = await Promise.all([
-                getProjectById(id),
-                getTasks({ project_id: id }),
-                getTaskMetadata({ project_id: id }),
-                getMeetings({ project_id: id }).catch(() => ({ data: { meetings: [] } }))
-            ]);
-
+            const pRes = await getProjectById(id);
             if (pRes.data?.success) {
                 setProject(pRes.data.data);
             }
-            if (tRes.data?.success) {
+
+            const [tRes, mRes, mtgRes] = await Promise.all([
+                canTasksModule
+                    ? getTasks({ project_id: id }).catch(() => ({ data: { data: [] } }))
+                    : Promise.resolve({ data: { data: [] } }),
+                canTasksModule
+                    ? getTaskMetadata({ project_id: id }).catch(() => null)
+                    : getProjectMetadata().catch(() => null),
+                canMeetingsModule
+                    ? getMeetings({ project_id: id }).catch(() => ({ data: { meetings: [] } }))
+                    : Promise.resolve({ data: { meetings: [] } })
+            ]);
+
+            if (tRes?.data?.success) {
                 setTasks(tRes.data.data || []);
+            } else {
+                setTasks([]);
             }
-            if (mRes.data?.success) {
+            if (mRes?.data?.success) {
                 setMetadata(mRes.data.data || {});
             }
-            if (mtgRes.data?.success) {
+            if (mtgRes?.data?.success) {
                 setProjectMeetings(mtgRes.data.meetings || []);
+            } else {
+                setProjectMeetings([]);
             }
         } catch (err) {
-            console.error("Workspace load error:", err);
             if (err.response?.status === 403) {
                 setPermissionDenied(true);
+            } else if (err.response?.status === 404) {
+                setNotFound(true);
             } else {
+                console.error("Workspace load error:", err);
                 setError(err.response?.data?.message || "Failed to load project workspace");
             }
         } finally {
             setLoading(false);
         }
-    }, [id]);
+    }, [id, canTasksModule, canMeetingsModule]);
 
     useEffect(() => {
-        if (id) loadProject();
+        if (id) {
+            const qTab = searchParams.get("tab");
+            setActiveTab(qTab && VALID_WORKSPACE_TABS.includes(qTab) ? qTab : "overview");
+            loadProject();
+        }
     }, [id, loadProject]);
 
-    // Handle deep-linked task opening
+    // Handle deep-linked task or tab opening
     useEffect(() => {
         const qTaskId = searchParams.get("taskId");
         if (qTaskId) {
             setSelectedTaskIdForDetail(Number(qTaskId));
+        }
+        const qTab = searchParams.get("tab");
+        if (qTab && VALID_WORKSPACE_TABS.includes(qTab)) {
+            setActiveTab(qTab);
         }
     }, [searchParams]);
 
@@ -198,6 +249,7 @@ export default function ProjectWorkspacePage() {
             });
             if (res.data?.success) {
                 toast.success(res.data.message || "Baseline frozen!");
+                setGanttRefreshKey((k) => k + 1);
                 loadProject();
             }
         } catch (err) {
@@ -207,13 +259,13 @@ export default function ProjectWorkspacePage() {
 
     const tabs = [
         { id: "overview", label: "Overview" },
-        { id: "tasks", label: `Tasks (${tasks.length})` },
+        ...(canTasksModule ? [{ id: "tasks", label: `Tasks (${tasks.length})` }] : []),
         { id: "subprojects", label: `Sub-projects (${project?.metrics?.subprojects_count || 0})` },
         { id: "gantt", label: "Gantt & Timeline" },
         { id: "milestones_risks", label: "Milestones & Risks" },
         { id: "workload", label: "Team Workload" },
         { id: "documents", label: `Files (${project?.metrics?.total_documents || 0})` },
-        { id: "meetings", label: `Meetings (${projectMeetings.length})` },
+        ...(canMeetingsModule ? [{ id: "meetings", label: `Meetings (${projectMeetings.length})` }] : []),
         { id: "report", label: "Status Report" }
     ];
 
@@ -224,29 +276,38 @@ export default function ProjectWorkspacePage() {
                 error={error}
                 onRetry={loadProject}
                 permissionDenied={permissionDenied}
+                notFound={notFound}
             >
                 {project && (
                     <>
                         {/* Project Header Banner */}
                         <ProjectHeader
                             project={project}
-                            onOpenCreateTask={() => setCreateTaskDrawerOpen(true)}
-                            onOpenCreateMilestone={() => setActiveTab("milestones_risks")}
-                            onOpenBaselineModal={handleFreezeBaseline}
-                            onStartMeeting={handleStartProjectMeeting}
-                            onOpenEmailTeamModal={() => setEmailTeamModalOpen(true)}
-                            onOpenEditModal={() => setEditModalOpen(true)}
+                            onOpenCreateTask={canCreateTask ? () => setCreateTaskDrawerOpen(true) : null}
+                            onOpenCreateMilestone={
+                                canUpdateProject || canWriteProject
+                                    ? () => {
+                                          setActiveTab("milestones_risks");
+                                          setOpenMilestoneModalSignal((s) => s + 1);
+                                      }
+                                    : null
+                            }
+                            onOpenBaselineModal={canUpdateProject ? handleFreezeBaseline : null}
+                            onStartMeeting={canStartMeeting ? handleStartProjectMeeting : null}
+                            startingMeeting={startingMeeting}
+                            onOpenEmailTeamModal={canUpdateProject || canWriteProject ? () => setEmailTeamModalOpen(true) : null}
+                            onOpenEditModal={canUpdateProject ? () => setEditModalOpen(true) : null}
                             onDeleteProject={canDeleteProject(project) ? () => setDeleteModalOpen(true) : null}
                         />
 
-                        {/* Navigation Filter / Workspace Tabs Bar: Horizontally scrollable with uniform gap */}
-                        <div className="w-full bg-white rounded-xl border border-[#E2E8F0] shadow-sm overflow-x-auto thin-scrollbar">
-                            <div className="flex items-center gap-2 px-2 w-max min-w-full text-xs font-bold">
+                        {/* Navigation Filter / Workspace Tabs Bar: Wraps cleanly across sidebar open/close */}
+                        <div className="w-full bg-white rounded-xl border border-[#E2E8F0] shadow-sm">
+                            <div className="flex flex-wrap items-center gap-1 px-2 text-xs font-bold">
                                 {tabs.map((tab) => (
                                     <button
                                         key={tab.id}
                                         onClick={() => setActiveTab(tab.id)}
-                                        className={`shrink-0 py-3.5 px-4 border-b-2 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap text-center ${
+                                        className={`shrink-0 py-3 px-3 border-b-2 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap text-center ${
                                             activeTab === tab.id
                                                 ? "border-b-[#17365D] text-[#17365D] bg-blue-50/20"
                                                 : "border-b-transparent text-[#5B6573] hover:text-[#17212F] hover:bg-slate-50/50"
@@ -307,19 +368,29 @@ export default function ProjectWorkspacePage() {
                                                 Project Members ({project.members?.length || 0})
                                             </h3>
                                             <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
-                                                {project.members?.map((m) => (
-                                                    <div key={m.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50 text-xs">
-                                                        <div className="flex items-center gap-2">
-                                                            <div className="w-6 h-6 rounded-full bg-blue-100 text-[#17365D] font-bold text-[10px] flex items-center justify-center">
-                                                                {m.name ? m.name[0].toUpperCase() : "U"}
+                                                {project.members?.map((m) => {
+                                                    const isLead = Number(m.id) === Number(project.owner_id) || m.role === "project_manager";
+                                                    const roleLabel = isLead
+                                                        ? "Project Lead"
+                                                        : m.role?.replace("_", " ");
+                                                    return (
+                                                        <div key={m.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50 text-xs">
+                                                            <div className="flex items-center gap-2">
+                                                                <div className="w-6 h-6 rounded-full bg-blue-100 text-[#17365D] font-bold text-[10px] flex items-center justify-center">
+                                                                    {m.name ? m.name[0].toUpperCase() : "U"}
+                                                                </div>
+                                                                <span className="font-semibold text-[#17212F]">{m.name}</span>
                                                             </div>
-                                                            <span className="font-semibold text-[#17212F]">{m.name}</span>
+                                                            <span className={`text-[10px] font-semibold capitalize ${
+                                                                isLead
+                                                                    ? "px-2 py-0.5 rounded-full bg-blue-50 text-[#17365D] border border-blue-200 font-bold"
+                                                                    : "text-slate-500"
+                                                            }`}>
+                                                                {roleLabel}
+                                                            </span>
                                                         </div>
-                                                        <span className="text-[10px] font-semibold text-slate-500 capitalize">
-                                                            {m.role?.replace("_", " ")}
-                                                        </span>
-                                                    </div>
-                                                ))}
+                                                    );
+                                                })}
                                             </div>
                                         </div>
                                     </div>
@@ -357,14 +428,24 @@ export default function ProjectWorkspacePage() {
                             {/* 4. Gantt & Timeline Tab */}
                             {activeTab === "gantt" && (
                                 <div className="animate-in fade-in duration-150">
-                                    <ProjectGanttView projectId={id} />
+                                    <ProjectGanttView
+                                        projectId={id}
+                                        refreshKey={ganttRefreshKey}
+                                        canFreezeBaseline={canUpdateProject}
+                                    />
                                 </div>
                             )}
 
                             {/* 5. Milestones & Risks Tab */}
                             {activeTab === "milestones_risks" && (
                                 <div className="animate-in fade-in duration-150">
-                                    <ProjectMilestonesAndRisksView projectId={id} phases={project.phases} />
+                                    <ProjectMilestonesAndRisksView
+                                        projectId={id}
+                                        project={project}
+                                        phases={project.phases}
+                                        onUpdated={loadProject}
+                                        openCreateSignal={openMilestoneModalSignal}
+                                    />
                                 </div>
                             )}
 
@@ -406,10 +487,11 @@ export default function ProjectWorkspacePage() {
                                             <button
                                                 type="button"
                                                 onClick={handleStartProjectMeeting}
-                                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                                disabled={startingMeeting}
+                                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                                             >
-                                                <i className="fa-solid fa-bolt"></i>
-                                                <span>Start Private Sync</span>
+                                                <i className={`fa-solid ${startingMeeting ? "fa-circle-notch fa-spin" : "fa-bolt"}`}></i>
+                                                <span>{startingMeeting ? "Starting..." : "Start Private Sync"}</span>
                                             </button>
                                         </div>
                                     </div>
@@ -426,6 +508,7 @@ export default function ProjectWorkspacePage() {
                                             {projectMeetings.map((m) => {
                                                 const isLive = m.status === "live";
                                                 const isEnded = m.status === "ended";
+                                                const scheduleInfo = getMeetingScheduleInfo(m);
                                                 return (
                                                     <div
                                                         key={m.id}
@@ -457,8 +540,8 @@ export default function ProjectWorkspacePage() {
                                                             </div>
                                                             <div className="text-[11px] text-slate-500">
                                                                 Hosted by <span className="font-semibold text-slate-700">{m.host_name || "Host"}</span>
-                                                                {m.scheduled_start
-                                                                    ? ` • ${new Date(m.scheduled_start).toLocaleDateString([], { month: "short", day: "numeric" })} at ${new Date(m.scheduled_start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                                                                {scheduleInfo
+                                                                    ? ` • ${scheduleInfo.dateLabel} • ${scheduleInfo.timeRangeLabel}${scheduleInfo.durationLabel ? ` (${scheduleInfo.durationLabel})` : ""}`
                                                                     : ""}
                                                             </div>
                                                         </div>
@@ -472,6 +555,15 @@ export default function ProjectWorkspacePage() {
                                                                 >
                                                                     <i className="fa-solid fa-file-lines text-blue-600"></i>
                                                                     <span>View Recap</span>
+                                                                </button>
+                                                            ) : activeRoomCode === m.room_code ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => maximizeMeeting()}
+                                                                    className="px-3.5 py-1.5 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer bg-emerald-600 hover:bg-emerald-700"
+                                                                >
+                                                                    <i className="fa-solid fa-expand"></i>
+                                                                    <span>Resume Call</span>
                                                                 </button>
                                                             ) : (
                                                                 <button

@@ -1,10 +1,12 @@
 import React from "react";
+import { Link } from "react-router-dom";
 
 export default function ProjectStateWrapper({
     loading = false,
     error = null,
     onRetry = null,
     permissionDenied = false,
+    notFound = false,
     isEmpty = false,
     isFilterEmpty = false,
     onClearFilters = null,
@@ -68,6 +70,39 @@ export default function ProjectStateWrapper({
                             Retry Access
                         </button>
                     )}
+                </div>
+            </div>
+        );
+    }
+
+    // 2b. Not Found (404)
+    if (notFound) {
+        return (
+            <div className="min-h-[400px] flex flex-col items-center justify-center p-8 text-center bg-white rounded-xl border border-slate-200 shadow-sm" data-testid="project-not-found">
+                <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center text-3xl mb-4 border border-blue-200">
+                    <i className="fa-solid fa-compass"></i>
+                </div>
+                <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold tracking-wider uppercase bg-slate-100 text-slate-600 border border-slate-200 mb-3">
+                    Error 404
+                </span>
+                <h3 className="text-xl font-bold text-[#17212F] mb-2">Project Not Found</h3>
+                <p className="text-sm text-[#5B6573] max-w-md mb-6 leading-relaxed">
+                    The project workspace you requested does not exist or may have been removed.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                    <Link
+                        to="/user/home"
+                        className="px-5 py-2.5 text-sm font-semibold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm transition-all inline-flex items-center gap-2"
+                    >
+                        <i className="fa-solid fa-house text-xs"></i>
+                        <span>Back to Dashboard</span>
+                    </Link>
+                    <Link
+                        to="/projects"
+                        className="px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                    >
+                        View All Projects
+                    </Link>
                 </div>
             </div>
         );

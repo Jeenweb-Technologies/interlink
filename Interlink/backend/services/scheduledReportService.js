@@ -12,6 +12,37 @@ let isSweeping = false;
 
 const VALID_FREQUENCIES = new Set(["DAILY", "WEEKLY", "MONTHLY"]);
 const VALID_FORMATS = new Set(["CSV", "XLSX", "PDF"]);
+const TIME_UTC_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+
+const escapeHtml = (str) =>
+    String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
+const normalizeRunTimeUtc = (val, fallback = "08:00:00") => {
+    if (val === undefined || val === null || val === "") return fallback;
+    const raw = String(val).trim();
+    if (!TIME_UTC_RE.test(raw)) {
+        const err = new Error("run_time_utc must be a valid 24-hour time (HH:MM or HH:MM:SS).");
+        err.statusCode = 400;
+        throw err;
+    }
+    return raw.length === 5 ? `${raw}:00` : raw;
+};
+
+const parseBoundedInt = (val, min, max, label, fallback) => {
+    if (val === undefined || val === null || val === "") return fallback;
+    const n = Number(val);
+    if (!Number.isInteger(n) || n < min || n > max) {
+        const err = new Error(`${label} must be an integer between ${min} and ${max}.`);
+        err.statusCode = 400;
+        throw err;
+    }
+    return n;
+};
 
 /**
  * Compute next UTC run datetime from frequency, day_of_week (0=Sun..6=Sat), day_of_month (1..28), and run_time_utc (HH:MM:SS).
@@ -131,11 +162,9 @@ const createScheduledReport = async (ctx, payload) => {
     const dashboardKey = String(payload.dashboard_key || "").trim();
     const exportFormat = String(payload.export_format || "PDF").toUpperCase();
     const frequency = String(payload.frequency || "WEEKLY").toUpperCase();
-    const dayOfWeek = payload.day_of_week !== undefined && payload.day_of_week !== null ? Number(payload.day_of_week) : 1;
-    const dayOfMonth = payload.day_of_month !== undefined && payload.day_of_month !== null ? Number(payload.day_of_month) : 1;
-    const runTimeUtc = /^\d{2}:\d{2}(:\d{2})?$/.test(String(payload.run_time_utc || ""))
-        ? (String(payload.run_time_utc).length === 5 ? `${payload.run_time_utc}:00` : String(payload.run_time_utc))
-        : "08:00:00";
+    const dayOfWeek = parseBoundedInt(payload.day_of_week, 0, 6, "day_of_week", 1);
+    const dayOfMonth = parseBoundedInt(payload.day_of_month, 1, 28, "day_of_month", 1);
+    const runTimeUtc = normalizeRunTimeUtc(payload.run_time_utc, "08:00:00");
 
     if (!name) {
         const err = new Error("Schedule name is required.");
@@ -230,22 +259,40 @@ const updateScheduledReport = async (ctx, scheduleId, payload) => {
         throw err;
     }
 
-    const name = payload.name !== undefined ? String(payload.name).trim() : existing.name;
+    const name = payload.name !== undefined ? String(payload.name || "").trim() : existing.name;
     const dashboardKey = payload.dashboard_key !== undefined ? String(payload.dashboard_key).trim() : existing.dashboard_key;
     const exportFormat = payload.export_format !== undefined ? String(payload.export_format).toUpperCase() : existing.export_format;
     const frequency = payload.frequency !== undefined ? String(payload.frequency).toUpperCase() : existing.frequency;
-    const dayOfWeek = payload.day_of_week !== undefined ? Number(payload.day_of_week) : existing.day_of_week;
-    const dayOfMonth = payload.day_of_month !== undefined ? Number(payload.day_of_month) : existing.day_of_month;
+    const dayOfWeek = payload.day_of_week !== undefined
+        ? parseBoundedInt(payload.day_of_week, 0, 6, "day_of_week", 1)
+        : Number(existing.day_of_week ?? 1);
+    const dayOfMonth = payload.day_of_month !== undefined
+        ? parseBoundedInt(payload.day_of_month, 1, 28, "day_of_month", 1)
+        : Number(existing.day_of_month ?? 1);
     const runTimeUtc = payload.run_time_utc !== undefined
-        ? (String(payload.run_time_utc).length === 5 ? `${payload.run_time_utc}:00` : String(payload.run_time_utc))
+        ? normalizeRunTimeUtc(payload.run_time_utc, existing.run_time_utc || "08:00:00")
         : existing.run_time_utc;
     const isActive = payload.is_active !== undefined ? (payload.is_active ? 1 : 0) : existing.is_active;
     const filters = payload.filters !== undefined ? payload.filters : safeJsonParse(existing.filters_json, {});
 
+    if (!name) {
+        const err = new Error("Schedule name is required.");
+        err.statusCode = 400;
+        throw err;
+    }
     if (!DASHBOARD_KEYS.includes(dashboardKey) || !VALID_FORMATS.has(exportFormat) || !VALID_FREQUENCIES.has(frequency)) {
         const err = new Error("Invalid dashboard_key, export_format, or frequency.");
         err.statusCode = 400;
         throw err;
+    }
+
+    if (dashboardKey !== existing.dashboard_key) {
+        const permCheck = await isUserPermittedForDashboard(ctx.userId, ctx.organizationId, ctx.companyId, dashboardKey);
+        if (!permCheck.permitted) {
+            const err = new Error(`You do not have permission to schedule '${dashboardKey}' reports.`);
+            err.statusCode = 403;
+            throw err;
+        }
     }
 
     const rawRecipients = payload.recipient_user_ids !== undefined
@@ -429,16 +476,23 @@ const executeScheduledReport = async (sched, io = null) => {
                 skipAudit: false
             });
 
+            const safeName = escapeHtml(sched.name);
+            const safeUserName = escapeHtml(check.ctx.userName || "User");
+            const safeDashboard = escapeHtml(String(sched.dashboard_key || "").toUpperCase());
+            const safeFormat = escapeHtml(sched.export_format);
+            const safeScope = escapeHtml(exportResult.reportData.effective_scope);
+            const safeDataAsOf = escapeHtml(exportResult.reportData.freshness?.data_as_of || "");
+
             const html = wrapInterlinkTemplate({
-                title: `Scheduled Report: ${sched.name}`,
-                preheader: `${sched.dashboard_key.toUpperCase()} analytics report (${sched.export_format})`,
+                title: `Scheduled Report: ${safeName}`,
+                preheader: `${safeDashboard} analytics report (${safeFormat})`,
                 contentHtml: `
-                    <p>Hello ${check.ctx.userName || "User"},</p>
-                    <p>Your scheduled report <strong>${sched.name}</strong> (${sched.dashboard_key.toUpperCase()}) has been generated.</p>
+                    <p>Hello ${safeUserName},</p>
+                    <p>Your scheduled report <strong>${safeName}</strong> (${safeDashboard}) has been generated.</p>
                     <ul>
-                        <li><strong>Format:</strong> ${sched.export_format}</li>
-                        <li><strong>Scope:</strong> ${exportResult.reportData.effective_scope}</li>
-                        <li><strong>Data As Of:</strong> ${exportResult.reportData.freshness?.data_as_of || ""}</li>
+                        <li><strong>Format:</strong> ${safeFormat}</li>
+                        <li><strong>Scope:</strong> ${safeScope}</li>
+                        <li><strong>Data As Of:</strong> ${safeDataAsOf}</li>
                         <li><strong>Records Included:</strong> ${exportResult.rowCount}</li>
                     </ul>
                     <p>The report file is attached to this email.</p>

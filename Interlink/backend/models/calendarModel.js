@@ -36,7 +36,7 @@ const initCalendarTables = async () => {
             project_id INT NULL,
             is_default BOOLEAN DEFAULT FALSE,
             is_public BOOLEAN DEFAULT FALSE,
-            timezone VARCHAR(64) DEFAULT 'UTC',
+            timezone VARCHAR(64) DEFAULT 'Asia/Kolkata',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -79,7 +79,7 @@ const initCalendarTables = async () => {
             is_all_day BOOLEAN DEFAULT FALSE,
             start_time DATETIME NOT NULL,
             end_time DATETIME NOT NULL,
-            timezone VARCHAR(64) DEFAULT 'UTC',
+            timezone VARCHAR(64) DEFAULT 'Asia/Kolkata',
             category ENUM('general', 'meeting', 'task', 'reminder', 'holiday', 'out_of_office') DEFAULT 'general',
             color_override VARCHAR(32) NULL,
             
@@ -234,7 +234,7 @@ const createCalendar = async (calData) => {
         project_id = null,
         is_default = false,
         is_public = false,
-        timezone = 'UTC'
+        timezone = 'Asia/Kolkata'
     } = calData;
 
     const [result] = await db.execute(`
@@ -360,7 +360,7 @@ const createCalendarEvent = async (eventData) => {
         is_all_day = false,
         start_time,
         end_time,
-        timezone = 'UTC',
+        timezone = 'Asia/Kolkata',
         category = 'general',
         color_override = null,
         is_recurring = false,
