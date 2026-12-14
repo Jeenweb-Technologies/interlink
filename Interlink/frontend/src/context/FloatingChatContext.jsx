@@ -16,6 +16,19 @@ import {
 } from "../utils/chatHelpers";
 
 const MAX_FLOATING_CHATS = 2;
+const CHAT_PREFS_STORAGE_KEY = "interlink_floating_chat_prefs";
+
+const readChatPrefs = () => {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(CHAT_PREFS_STORAGE_KEY) || "{}");
+        return {
+            soundEnabled: parsed.soundEnabled !== false,
+            autoPopupEnabled: parsed.autoPopupEnabled !== false
+        };
+    } catch {
+        return { soundEnabled: true, autoPopupEnabled: true };
+    }
+};
 
 const FloatingChatContext = createContext(null);
 
@@ -58,12 +71,15 @@ export function FloatingChatProvider({ children }) {
     const [typingByConvId, setTypingByConvId] = useState({});
     const [myChatPermissions, setMyChatPermissions] = useState(null);
     const [focusedConvId, setFocusedConvId] = useState(null);
+    const [isLauncherOpenState, setIsLauncherOpenState] = useState(false);
+    const [chatPrefs, setChatPrefs] = useState(readChatPrefs);
 
     const socketRef = useRef(null);
     const openChatsRef = useRef(openChats);
     const conversationsRef = useRef(conversationsById);
     const isOnChatRouteRef = useRef(isOnChatRoute);
     const focusedConvIdRef = useRef(focusedConvId);
+    const chatPrefsRef = useRef(chatPrefs);
     const userIdRef = useRef(user?.id);
     const fetchedMessageConvsRef = useRef(new Set());
 
@@ -79,13 +95,32 @@ export function FloatingChatProvider({ children }) {
         isOnChatRouteRef.current = isOnChatRoute;
         if (isOnChatRoute) {
             focusedConvIdRef.current = null;
-            queueMicrotask(() => setFocusedConvId(null));
+            queueMicrotask(() => {
+                setFocusedConvId(null);
+                setIsLauncherOpenState(false);
+            });
         }
     }, [isOnChatRoute]);
 
     useEffect(() => {
         focusedConvIdRef.current = focusedConvId;
     }, [focusedConvId]);
+
+    useEffect(() => {
+        chatPrefsRef.current = chatPrefs;
+    }, [chatPrefs]);
+
+    const updateChatPrefs = useCallback((patch) => {
+        setChatPrefs((prev) => {
+            const next = { ...prev, ...patch };
+            try {
+                localStorage.setItem(CHAT_PREFS_STORAGE_KEY, JSON.stringify(next));
+            } catch {
+                // Ignore storage quota errors
+            }
+            return next;
+        });
+    }, []);
 
     useEffect(() => {
         userIdRef.current = user?.id;
@@ -360,6 +395,7 @@ export function FloatingChatProvider({ children }) {
                             last_message_text: sentMsg.message_text,
                             last_message_type: sentMsg.message_type,
                             last_message_time: sentMsg.created_at,
+                            last_message_sender_id: sentMsg.sender_id,
                             last_message_sender_name: sentMsg.sender_name,
                             unread_count: 0
                         }
@@ -514,6 +550,7 @@ export function FloatingChatProvider({ children }) {
                             last_message_text: resolvedMsg.message_text,
                             last_message_type: resolvedMsg.message_type,
                             last_message_time: resolvedMsg.created_at,
+                            last_message_sender_id: resolvedMsg.sender_id,
                             last_message_sender_name: resolvedMsg.sender_name,
                             unread_count: isFromMe || isFocused ? 0 : Number(cur.unread_count || 0) + 1
                         }
@@ -529,8 +566,12 @@ export function FloatingChatProvider({ children }) {
             // Skip sound & popup for muted conversations
             if (convMeta?.is_muted) return;
 
-            playChatNotificationChime();
-            await openFloatingChat(resolvedMsg.conversation_id, { fromNotification: true });
+            if (chatPrefsRef.current.soundEnabled) {
+                playChatNotificationChime();
+            }
+            if (chatPrefsRef.current.autoPopupEnabled) {
+                await openFloatingChat(resolvedMsg.conversation_id, { fromNotification: true });
+            }
         });
 
         socket.on("conversation_read", ({ conversationId, userId: readerId, lastReadMessageId }) => {
@@ -649,6 +690,25 @@ export function FloatingChatProvider({ children }) {
         };
     }, [canUseFloatingChat, openFloatingChat, syncConversationsCache]);
 
+    const isLauncherOpen = canUseFloatingChat && !isOnChatRoute && isLauncherOpenState;
+
+    const setIsLauncherOpen = useCallback(
+        (next) => {
+            if (!canUseFloatingChat || isOnChatRouteRef.current) {
+                setIsLauncherOpenState(false);
+                return;
+            }
+            setIsLauncherOpenState((prev) =>
+                typeof next === "function" ? Boolean(next(prev)) : Boolean(next)
+            );
+        },
+        [canUseFloatingChat]
+    );
+
+    const toggleLauncher = useCallback(() => {
+        setIsLauncherOpen((prev) => !prev);
+    }, [setIsLauncherOpen]);
+
     const value = useMemo(
         () => ({
             openChats,
@@ -662,6 +722,12 @@ export function FloatingChatProvider({ children }) {
             focusedConvId,
             canUseFloatingChat,
             isOnChatRoute,
+            isLauncherOpen,
+            setIsLauncherOpen,
+            toggleLauncher,
+            chatPrefs,
+            updateChatPrefs,
+            syncConversationsCache,
             openFloatingChat,
             closeFloatingChat,
             toggleMinimizeFloatingChat,
@@ -683,6 +749,12 @@ export function FloatingChatProvider({ children }) {
             focusedConvId,
             canUseFloatingChat,
             isOnChatRoute,
+            isLauncherOpen,
+            setIsLauncherOpen,
+            toggleLauncher,
+            chatPrefs,
+            updateChatPrefs,
+            syncConversationsCache,
             openFloatingChat,
             closeFloatingChat,
             toggleMinimizeFloatingChat,
