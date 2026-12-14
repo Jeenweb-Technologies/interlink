@@ -46,6 +46,8 @@ const sendLoginSuccess = async (res, {
         { expiresIn: "1d" }
     );
 
+    db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [user.id]).catch(() => {});
+
     const deviceSummary = await getUserDeviceSummary(user.id);
 
     return res.status(200).json({

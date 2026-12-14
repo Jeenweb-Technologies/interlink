@@ -265,6 +265,7 @@ const createChatTables = async () => {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
     await ensureColumn("chat_message_reports", "resolution_note", "VARCHAR(255) NULL");
+    await ensureColumn("users", "last_active_at", "TIMESTAMP NULL");
 
     // 8b. Personal Message Bookmarks Table
     await db.execute(`
@@ -739,6 +740,7 @@ const getUserConversations = async (userId, companyId = 1) => {
             other_u.email AS other_user_email,
             other_u.role AS other_user_role,
             other_u.department_id AS other_user_department_id,
+            other_u.last_active_at AS other_user_last_active,
             other_dept.department_name AS other_user_department,
             other_cp.last_read_message_id AS other_last_read_message_id,
             -- Last Visible Message Details (respecting removed_at and scheduled publish_at)

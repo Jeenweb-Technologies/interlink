@@ -1,0 +1,56 @@
+import { useState, useEffect } from "react";
+import { useLocation } from "react-router-dom";
+import { useFloatingChat } from "../../context/FloatingChatContext";
+import { useTaskTimer } from "../../context/TaskTimerContext";
+import { useActiveMeeting } from "../../context/ActiveMeetingContext";
+import FloatingChatBox from "./FloatingChatBox";
+
+export default function FloatingChatDock() {
+    const location = useLocation();
+    const floatingChat = useFloatingChat();
+    const { activeTimer } = useTaskTimer();
+    const { activeRoomCode, isMinimized: isMeetingFloating } = useActiveMeeting();
+
+    const [isMobile, setIsMobile] = useState(() =>
+        typeof window !== "undefined" ? window.innerWidth < 768 : false
+    );
+
+    useEffect(() => {
+        const handleResize = () => setIsMobile(window.innerWidth < 768);
+        window.addEventListener("resize", handleResize);
+        return () => window.removeEventListener("resize", handleResize);
+    }, []);
+
+    if (!floatingChat) return null;
+    const { openChats, canUseFloatingChat, isOnChatRoute } = floatingChat;
+
+    if (!canUseFloatingChat || isOnChatRoute || openChats.length === 0) {
+        return null;
+    }
+
+    // On mobile viewports, display only the most recently used chat window
+    const visibleChats = isMobile
+        ? [[...openChats].sort((a, b) => b.lastUsedAt - a.lastUsedAt)[0]]
+        : openChats;
+
+    const onMeetingRoomRoute = location.pathname.startsWith("/meetings/room/");
+    const hasFloatingMeeting = Boolean(activeRoomCode && isMeetingFloating && !onMeetingRoomRoute);
+    const hasTaskTimer = Boolean(activeTimer);
+
+    const rightStyle = isMobile
+        ? { right: "12px", left: "12px" }
+        : {
+              right: hasFloatingMeeting ? "364px" : hasTaskTimer ? "252px" : "24px"
+          };
+
+    return (
+        <div
+            style={rightStyle}
+            className="fixed bottom-0 z-[60] flex items-end justify-end gap-3 pointer-events-none"
+        >
+            {visibleChats.map((slot) => (
+                <FloatingChatBox key={slot.conversationId} chatSlot={slot} />
+            ))}
+        </div>
+    );
+}

@@ -167,7 +167,8 @@ const initSocket = (server, app) => {
             const wasOffline = set.size === 0;
             set.add(socket.id);
             if (wasOffline) {
-                io.emit("presence_update", { userId: key, online: true });
+                db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
+                io.emit("presence_update", { userId: key, online: true, lastActiveAt: new Date().toISOString() });
             }
             socket.emit("online_users_list", { userIds: getOnlineUserIds() });
         }
@@ -508,7 +509,8 @@ const initSocket = (server, app) => {
                     set.delete(socket.id);
                     if (set.size === 0) {
                         onlineUserSockets.delete(key);
-                        io.emit("presence_update", { userId: key, online: false });
+                        db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
+                        io.emit("presence_update", { userId: key, online: false, lastActiveAt: new Date().toISOString() });
                     }
                 }
             }
