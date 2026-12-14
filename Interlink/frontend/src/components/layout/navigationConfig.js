@@ -3,6 +3,9 @@
  * for the dual-rail Interlink shell (LeftRail, RightRail, AppsLauncherModal, SearchModal, TopBar).
  */
 
+export const DEFAULT_LEFT_RAIL_IDS = ["home", "projects", "chat", "mail", "tickets"];
+export const DEFAULT_DEV_LEFT_RAIL_IDS = ["dev-console", "dev-new-org"];
+
 export function buildNavigationModel({
     isAdmin,
     isDeveloper,
@@ -12,6 +15,7 @@ export function buildNavigationModel({
     pendingApprovalsCount = 0,
     unackAnnouncementsCount = 0,
     pendingPollsCount = 0,
+    sidebarPreferences = null,
 }) {
     const canReadUsers = isAdmin || hasPermission("user_master", "read") || hasPermission("device_approval", "read");
     const canReadCompany = isAdmin || hasPermission("company_master", "read");
@@ -49,62 +53,75 @@ export function buildNavigationModel({
     const canReadPolls = hasModule("polls") && (isAdmin || hasPermission("polls", "read"));
     const canReadWorkflows = hasModule("workflows") && (isAdmin || hasPermission("workflows", "read"));
 
-    // ─── Primary Left Rail Modules (max 6 items so the rail never scrolls) ──────
-    const primaryModules = isDeveloper
+    // ─── Core & Module Catalog (Customizable for Left Rail & Apps Launcher) ───
+    const coreLeftRailCandidates = isDeveloper
         ? [
             {
                 id: "dev-console",
                 label: "Console",
+                name: "Developer Console",
                 fullTitle: "Developer Console",
+                subtitle: "Tenant & platform governance",
                 path: "/developer",
                 icon: "fa-solid fa-laptop-code",
+                accent: "text-purple-600 bg-purple-50",
+                matchPaths: ["/developer", "/admin/developer"],
                 match: (pathname, search) =>
                     (pathname === "/developer" || pathname === "/admin/developer") &&
                     !search.includes("createOrg=true"),
+                visible: true,
             },
             {
                 id: "dev-new-org",
                 label: "New Org",
+                name: "Create Client Org",
                 fullTitle: "Create Client Organization",
+                subtitle: "Provision tenant workspace",
                 path: "/developer?createOrg=true",
                 icon: "fa-solid fa-building-circle-plus",
+                accent: "text-emerald-600 bg-emerald-50",
+                matchPaths: ["/developer"],
                 match: (_pathname, search) => search.includes("createOrg=true"),
+                visible: true,
             },
         ]
         : [
             {
                 id: "home",
                 label: "Home",
+                name: "Dashboard",
                 fullTitle: "User Dashboard",
+                subtitle: "Overview, search & my work",
                 path: "/user/home",
                 icon: "fa-solid fa-house",
+                accent: "text-blue-600 bg-blue-50",
+                matchPaths: ["/user/home"],
                 match: (pathname) => pathname === "/user/home",
                 visible: true,
             },
             {
                 id: "projects",
                 label: "Projects",
+                name: "Projects",
                 fullTitle: "Projects & Portfolio",
+                subtitle: "Initiatives, milestones & Gantt",
                 path: "/projects",
                 icon: "fa-solid fa-diagram-project",
+                accent: "text-indigo-600 bg-indigo-50",
+                matchPaths: ["/projects"],
                 match: (pathname) => pathname.startsWith("/projects"),
                 visible: canReadProjects,
             },
             {
-                id: "tasks",
-                label: "Tasks",
-                fullTitle: "Task Management",
-                path: "/tasks",
-                icon: "fa-solid fa-list-check",
-                match: (pathname) => pathname.startsWith("/tasks"),
-                visible: canReadTasks,
-            },
-            {
                 id: "chat",
                 label: "Chat",
+                name: "Chat",
                 fullTitle: "Chat & Communication",
+                subtitle: "Direct & group channels",
                 path: "/chat",
                 icon: "fa-solid fa-comments",
+                accent: "text-cyan-600 bg-cyan-50",
+                matchPaths: ["/chat"],
                 match: (pathname) => pathname.startsWith("/chat"),
                 badge: unreadChatCount,
                 visible: canReadChat,
@@ -112,132 +129,185 @@ export function buildNavigationModel({
             {
                 id: "mail",
                 label: "Mail",
+                name: "Business Email",
                 fullTitle: "Business Email",
+                subtitle: "Unified inbox & rules",
                 path: "/mail",
                 icon: "fa-solid fa-envelope",
+                accent: "text-blue-600 bg-blue-50",
+                matchPaths: ["/mail"],
                 match: (pathname) => pathname.startsWith("/mail"),
                 visible: canReadMail,
             },
             {
                 id: "tickets",
                 label: "Tickets",
+                name: "Support Tickets",
                 fullTitle: "Support Tickets",
+                subtitle: "Helpdesk queues & SLAs",
                 path: "/tickets",
                 icon: "fa-solid fa-ticket",
+                accent: "text-sky-600 bg-sky-50",
+                matchPaths: ["/tickets"],
                 match: (pathname) => pathname.startsWith("/tickets"),
                 visible: canReadTickets,
+            },
+            {
+                id: "tasks",
+                label: "Tasks",
+                name: "Tasks",
+                fullTitle: "Task Management",
+                subtitle: "Boards, list & timelines",
+                path: "/tasks",
+                icon: "fa-solid fa-list-check",
+                accent: "text-emerald-600 bg-emerald-50",
+                matchPaths: ["/tasks"],
+                match: (pathname) => pathname.startsWith("/tasks"),
+                visible: canReadTasks,
             },
         ].filter((item) => item.visible !== false);
 
     // ─── Secondary Modules inside the 3x3 Apps Launcher ─────────────────────────
-    const secondaryModules = isDeveloper
+    const secondaryModulesBase = isDeveloper
         ? []
         : [
             {
                 id: "meetings",
+                label: "Meetings",
                 name: "Meetings",
+                fullTitle: "Meetings & Video Chat",
                 subtitle: "Video & whiteboard",
                 path: "/meetings",
                 icon: "fa-solid fa-video",
                 accent: "text-teal-600 bg-teal-50",
                 matchPaths: ["/meetings"],
+                match: (pathname) => pathname.startsWith("/meetings"),
                 visible: canReadMeetings,
             },
             {
                 id: "notes",
+                label: "Notes",
                 name: "Notes",
+                fullTitle: "Notes & Scratchpad",
                 subtitle: "Personal & shared notes",
                 path: "/notes",
                 icon: "fa-solid fa-note-sticky",
                 accent: "text-amber-600 bg-amber-50",
                 matchPaths: ["/notes"],
+                match: (pathname) => pathname.startsWith("/notes"),
                 visible: canReadNotes,
             },
             {
                 id: "knowledge",
+                label: "Knowledge",
                 name: "Knowledge Base",
+                fullTitle: "Knowledge Base",
                 subtitle: "Articles & guides",
                 path: "/knowledge",
                 icon: "fa-solid fa-book-open",
                 accent: "text-sky-600 bg-sky-50",
                 matchPaths: ["/knowledge"],
+                match: (pathname) => pathname.startsWith("/knowledge"),
                 visible: canReadKb,
             },
             {
                 id: "documents",
+                label: "Docs",
                 name: "Documents",
+                fullTitle: "Document Center",
                 subtitle: "Enterprise vault",
                 path: "/documents",
                 icon: "fa-solid fa-folder-tree",
                 accent: "text-blue-600 bg-blue-50",
                 matchPaths: ["/documents"],
+                match: (pathname) => pathname.startsWith("/documents"),
                 visible: canReadDocuments,
             },
             {
                 id: "calendar",
+                label: "Calendar",
                 name: "Calendar",
+                fullTitle: "Calendar & Schedule",
                 subtitle: "Schedule & events",
                 path: "/calendar",
                 icon: "fa-solid fa-calendar-days",
                 accent: "text-indigo-600 bg-indigo-50",
                 matchPaths: ["/calendar"],
+                match: (pathname) => pathname.startsWith("/calendar"),
                 visible: canReadCalendar,
             },
             {
                 id: "reminders",
+                label: "Reminders",
                 name: "Reminders",
+                fullTitle: "Reminder Center",
                 subtitle: "Alerts & follow-ups",
                 path: "/reminders",
                 icon: "fa-solid fa-bell",
                 accent: "text-rose-600 bg-rose-50",
                 matchPaths: ["/reminders"],
+                match: (pathname) => pathname.startsWith("/reminders"),
                 visible: canReadReminders,
             },
             {
                 id: "announcements",
+                label: "Notices",
                 name: "Announcements",
+                fullTitle: "Announcements",
                 subtitle: "Company updates",
                 path: "/announcements",
                 icon: "fa-solid fa-bullhorn",
                 accent: "text-amber-600 bg-amber-50",
                 matchPaths: ["/announcements"],
+                match: (pathname) => pathname.startsWith("/announcements"),
                 badge: unackAnnouncementsCount,
                 visible: canReadAnnouncements,
             },
             {
                 id: "polls",
+                label: "Polls",
                 name: "Polls & Surveys",
+                fullTitle: "Polls & Surveys",
                 subtitle: "Feedback & voting",
                 path: "/polls",
                 icon: "fa-solid fa-square-poll-vertical",
                 accent: "text-teal-600 bg-teal-50",
                 matchPaths: ["/polls"],
+                match: (pathname) => pathname.startsWith("/polls"),
                 badge: pendingPollsCount,
                 visible: canReadPolls,
             },
             {
                 id: "attendance",
+                label: "Attend.",
                 name: "Attendance",
+                fullTitle: "Attendance & Shifts",
                 subtitle: "Shifts & check-ins",
                 path: "/attendance",
                 icon: "fa-solid fa-user-clock",
                 accent: "text-blue-600 bg-blue-50",
                 matchPaths: ["/attendance"],
+                match: (pathname) => pathname.startsWith("/attendance"),
                 visible: canReadAttendance,
             },
             {
                 id: "timesheets",
+                label: "Time",
                 name: "Timesheets",
+                fullTitle: "Timesheets",
                 subtitle: "Weekly time logs",
                 path: "/timesheets",
                 icon: "fa-solid fa-business-time",
                 accent: "text-indigo-600 bg-indigo-50",
                 matchPaths: ["/timesheets"],
+                match: (pathname) => pathname.startsWith("/timesheets"),
                 visible: canReadTimesheets,
             },
             {
                 id: "performance",
+                label: "Perf.",
                 name: "Performance",
+                fullTitle: "Performance",
                 subtitle: "Goals, OKRs & reviews",
                 path: canReadPerformance
                     ? "/performance"
@@ -249,11 +319,14 @@ export function buildNavigationModel({
                 icon: "fa-solid fa-chart-line",
                 accent: "text-sky-600 bg-sky-50",
                 matchPaths: ["/performance"],
+                match: (pathname) => pathname.startsWith("/performance"),
                 visible: canReadPerformance || canReadPerfReviews || canReadPerfAdmin || canReadPerfReports,
             },
             {
                 id: "expenses",
+                label: "Expenses",
                 name: "Expenses",
+                fullTitle: "Expenses & Allowances",
                 subtitle: "Claims & allowances",
                 path: canReadExpenses
                     ? "/expenses"
@@ -265,16 +338,20 @@ export function buildNavigationModel({
                 icon: "fa-solid fa-receipt",
                 accent: "text-emerald-600 bg-emerald-50",
                 matchPaths: ["/expenses"],
+                match: (pathname) => pathname.startsWith("/expenses"),
                 visible: canReadExpenses || canReadExpenseApprovals || canReadExpenseFinance || canReadExpenseSettings || canReadExpenseReports,
             },
             {
                 id: "approvals",
+                label: "Approvals",
                 name: "Approvals",
+                fullTitle: "Approvals Inbox",
                 subtitle: "Workflow inbox",
                 path: "/workflows/inbox",
                 icon: "fa-solid fa-clipboard-check",
                 accent: "text-blue-600 bg-blue-50",
                 matchPaths: ["/workflows"],
+                match: (pathname) => pathname.startsWith("/workflows"),
                 badge: pendingApprovalsCount,
                 visible: canReadWorkflows,
             },
@@ -459,10 +536,19 @@ export function buildNavigationModel({
             },
         ].filter((item) => item.visible);
 
-    // ─── Right Rail Utility Icons (fixed, no scroll) ─────────────────────────────
+    // ─── Right Rail Utility Icons (Tasks moved here + Notes, Announcements, Calendar, Reminders)
     const rightRailUtilities = isDeveloper
         ? []
         : [
+            {
+                id: "rr-tasks",
+                title: "Task Management",
+                path: "/tasks",
+                icon: "fa-solid fa-list-check",
+                activeColor: "text-emerald-300 bg-emerald-500/20 border-emerald-400/40",
+                match: (pathname) => pathname.startsWith("/tasks"),
+                visible: canReadTasks,
+            },
             {
                 id: "rr-notes",
                 title: "Notes & Scratchpad",
@@ -584,13 +670,64 @@ export function buildNavigationModel({
             { id: "qa-rem", title: "Set Reminder", subtitle: "Open reminder center", path: "/reminders", icon: "fa-solid fa-bell text-rose-500", visible: hasModule("reminders") },
         ].filter((a) => a.visible);
 
-    const hasAppsMenu = secondaryModules.length > 0 || masterItems.length > 0 || reportItems.length > 0;
+    // ─── Resolve Left Rail Items & Customizable Catalog ────────────────────────
+    const normalizeCatalogItem = (item, groupLabel) => ({
+        ...item,
+        label: item.label || item.name,
+        fullTitle: item.fullTitle || item.name,
+        groupLabel,
+        match:
+            item.match ||
+            ((pathname) =>
+                (item.matchPaths || [item.path]).some((p) =>
+                    p.endsWith("/")
+                        ? pathname.startsWith(p)
+                        : pathname === p || pathname.startsWith(`${p}/`)
+                )),
+    });
+
+    const customizableModules = [
+        ...coreLeftRailCandidates.map((item) => normalizeCatalogItem(item, isDeveloper ? "Platform" : "Workspace")),
+        ...secondaryModulesBase.map((item) => normalizeCatalogItem(item, "Modules")),
+        ...masterItems.map((item) => normalizeCatalogItem(item, "Masters")),
+        ...reportItems.map((item) => normalizeCatalogItem(item, "Reports")),
+    ];
+
+    const catalogById = new Map(customizableModules.map((item) => [item.id, item]));
+    const defaultLeftRailIds = (isDeveloper ? DEFAULT_DEV_LEFT_RAIL_IDS : DEFAULT_LEFT_RAIL_IDS).filter((id) =>
+        catalogById.has(id)
+    );
+
+    const hasSavedLeftRail = Array.isArray(sidebarPreferences?.leftRailModules);
+    const activeLeftRailIds = hasSavedLeftRail
+        ? sidebarPreferences.leftRailModules.filter((id) => catalogById.has(id))
+        : defaultLeftRailIds;
+
+    const primaryModules = activeLeftRailIds.map((id) => catalogById.get(id)).filter(Boolean);
+    const activeLeftRailSet = new Set(activeLeftRailIds);
+
+    // Ensure any core/secondary module not currently in LeftRail stays reachable in Apps Grid
+    const secondaryModules = isDeveloper
+        ? []
+        : [
+            ...coreLeftRailCandidates.filter((item) => !activeLeftRailSet.has(item.id)),
+            ...secondaryModulesBase,
+        ];
+
+    const hasAppsMenu =
+        secondaryModules.length > 0 ||
+        masterItems.length > 0 ||
+        reportItems.length > 0 ||
+        customizableModules.length > 0;
 
     return {
         primaryModules,
         secondaryModules,
         masterItems,
         reportItems,
+        customizableModules,
+        defaultLeftRailIds,
+        activeLeftRailIds,
         rightRailUtilities,
         searchPages,
         quickActions,

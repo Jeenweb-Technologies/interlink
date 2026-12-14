@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useLocation } from "react-router-dom";
+import { useFloatingChat } from "../../context/FloatingChatContext";
+import FloatingChatLauncher from "../chat/FloatingChatLauncher";
 
 /**
  * Slim, non-scrolling Right Utility Rail.
@@ -28,11 +30,17 @@ export default function RightRail({
     onNavigate = () => {},
 }) {
     const location = useLocation();
+    const floatingChat = useFloatingChat();
+    const isChatLauncherOpen = Boolean(floatingChat?.isLauncherOpen);
+    const setChatLauncherOpen = floatingChat?.setIsLauncherOpen;
+    const toggleChatLauncher = floatingChat?.toggleLauncher;
+
     const [orgOpen, setOrgOpen] = useState(false);
     const [notifOpen, setNotifOpen] = useState(false);
     const [nowMs, setNowMs] = useState(() => Date.now());
     const orgRef = useRef(null);
     const notifRef = useRef(null);
+    const chatRef = useRef(null);
 
     useEffect(() => {
         const handleOutside = (e) => {
@@ -42,10 +50,33 @@ export default function RightRail({
             if (notifRef.current && !notifRef.current.contains(e.target)) {
                 setNotifOpen(false);
             }
+            const clickedFloatingDock = Boolean(
+                e.target?.closest?.('[data-floating-chat-dock="true"]')
+            );
+            if (
+                chatRef.current &&
+                !chatRef.current.contains(e.target) &&
+                !clickedFloatingDock
+            ) {
+                setChatLauncherOpen?.(false);
+            }
+        };
+        const handleKeyDown = (e) => {
+            if (e.key === "Escape") {
+                setOrgOpen(false);
+                setNotifOpen(false);
+                setChatLauncherOpen?.(false);
+            }
         };
         document.addEventListener("mousedown", handleOutside);
-        return () => document.removeEventListener("mousedown", handleOutside);
-    }, []);
+        document.addEventListener("keydown", handleKeyDown);
+        return () => {
+            document.removeEventListener("mousedown", handleOutside);
+            document.removeEventListener("keydown", handleKeyDown);
+        };
+    }, [setChatLauncherOpen]);
+
+    const isOnChatRoute = location.pathname.startsWith("/chat");
 
     const activeCompany =
         companies.find((c) => String(c.id) === String(activeCompanyId)) || companies[0];
@@ -88,6 +119,7 @@ export default function RightRail({
     };
 
     const handleNav = (path) => {
+        setChatLauncherOpen?.(false);
         onNavigate(path);
         onMobileClose();
     };
@@ -116,6 +148,7 @@ export default function RightRail({
                             type="button"
                             onClick={() => {
                                 setNotifOpen(false);
+                                setChatLauncherOpen?.(false);
                                 setOrgOpen((v) => !v);
                             }}
                             title={isDeveloper ? "Platform Control (Developer Scope)" : `Organization: ${activeCompanyName}`}
@@ -228,6 +261,7 @@ export default function RightRail({
                                 type="button"
                                 onClick={() => {
                                     setOrgOpen(false);
+                                    setChatLauncherOpen?.(false);
                                     const next = !notifOpen;
                                     setNotifOpen(next);
                                     if (next) {
@@ -385,26 +419,49 @@ export default function RightRail({
                     })}
                 </div>
 
-                {/* Bottom Chat Quick Button */}
-                <div className="pt-2 border-t border-white/15 w-full flex flex-col items-center shrink-0">
+                {/* Bottom Chat Quick Button + Floating Launcher */}
+                <div
+                    ref={chatRef}
+                    className="relative pt-2 border-t border-white/15 w-full flex flex-col items-center shrink-0"
+                >
                     {canReadChat && !isDeveloper && (
-                        <button
-                            type="button"
-                            onClick={() => handleNav("/chat")}
-                            title="Chat & Communication"
-                            className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
-                                location.pathname.startsWith("/chat")
-                                    ? "bg-blue-600 text-white shadow-lg shadow-blue-600/30"
-                                    : "bg-sky-500/25 text-sky-300 hover:bg-sky-500 hover:text-white"
-                            }`}
-                        >
-                            <i className="fa-solid fa-comment-dots text-sm"></i>
-                            {unreadChatCount > 0 && (
-                                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center leading-none ring-2 ring-slate-900/50">
-                                    {unreadChatCount > 99 ? "99+" : unreadChatCount}
-                                </span>
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (isOnChatRoute) {
+                                        handleNav("/chat");
+                                        return;
+                                    }
+                                    setOrgOpen(false);
+                                    setNotifOpen(false);
+                                    toggleChatLauncher?.();
+                                }}
+                                title="Chat & Communication"
+                                className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                                    isOnChatRoute || isChatLauncherOpen
+                                        ? "bg-blue-600 text-white shadow-lg shadow-blue-600/30"
+                                        : "bg-sky-500/25 text-sky-300 hover:bg-sky-500 hover:text-white"
+                                }`}
+                            >
+                                <i className="fa-solid fa-comment-dots text-sm"></i>
+                                {unreadChatCount > 0 && (
+                                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center leading-none ring-2 ring-slate-900/50">
+                                        {unreadChatCount > 99 ? "99+" : unreadChatCount}
+                                    </span>
+                                )}
+                            </button>
+
+                            {isChatLauncherOpen && (
+                                <FloatingChatLauncher
+                                    onClose={() => setChatLauncherOpen?.(false)}
+                                    onChatOpened={onMobileClose}
+                                    onNavigate={handleNav}
+                                    isAdmin={isAdmin}
+                                    hasPermission={hasPermission}
+                                />
                             )}
-                        </button>
+                        </>
                     )}
                 </div>
             </aside>

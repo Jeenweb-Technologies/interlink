@@ -657,7 +657,7 @@ export default function UserHome() {
                     </button>
                 </div>
             ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5 items-stretch">
+                <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 grid-flow-dense gap-5 items-stretch">
                     {visibleWidgets.map(renderWidget)}
                 </div>
             )}
