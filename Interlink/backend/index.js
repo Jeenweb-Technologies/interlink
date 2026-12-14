@@ -78,6 +78,10 @@ const { startReminderDaemon } = require("./services/reminderDaemon.js");
 const app = express();
 
 const allowedOrigins = [
+    "https://myinterlink.in",
+    "http://myinterlink.in",
+    "https://www.myinterlink.in",
+    "http://www.myinterlink.in",
     "https://interlink.jeenhost.in",
     "http://interlink.jeenhost.in",
     "http://localhost:5173",
