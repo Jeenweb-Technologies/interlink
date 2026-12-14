@@ -6,6 +6,7 @@ import { Toaster } from "react-hot-toast";
 import { PermissionProvider } from "./context/PermissionContext";
 import { TaskTimerProvider } from "./context/TaskTimerContext";
 import { ActiveMeetingProvider } from "./context/ActiveMeetingContext";
+import { FloatingChatProvider } from "./context/FloatingChatContext";
 import TaskFloatingTimer from "./components/tasks/TaskFloatingTimer";
 
 import App from "./App";
@@ -19,9 +20,11 @@ ReactDOM.createRoot(
         <PermissionProvider>
             <TaskTimerProvider>
                 <ActiveMeetingProvider>
-                    <App />
-                    <TaskFloatingTimer />
-                    <Toaster position="top-right" />
+                    <FloatingChatProvider>
+                        <App />
+                        <TaskFloatingTimer />
+                        <Toaster position="top-right" />
+                    </FloatingChatProvider>
                 </ActiveMeetingProvider>
             </TaskTimerProvider>
         </PermissionProvider>

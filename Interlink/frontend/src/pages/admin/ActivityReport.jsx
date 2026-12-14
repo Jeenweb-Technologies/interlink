@@ -230,7 +230,20 @@ export default function ActivityReport() {
   ], []);
 
   return (
-    <div className="w-full mx-auto py-8 px-4 sm:px-6 lg:px-8">
+    <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 space-y-6 bg-[#F6F8FB] min-h-full">
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center text-base shadow-2xs shrink-0">
+          <i className="fa-solid fa-clock-rotate-left"></i>
+        </div>
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
+            Activity Report
+          </h1>
+          <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
+            Inspect system audit logs and track configuration or user record changes.
+          </p>
+        </div>
+      </div>
       <div className="flex-1 flex flex-col mb-8">
           <DataTable
             tableId="user_activity_report"

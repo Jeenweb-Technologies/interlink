@@ -551,20 +551,20 @@ Status: ${createdCredentials.status.toUpperCase()}`;
     ];
 
     return (
-        <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-            {/* Top Developer Bar */}
+        <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 bg-[#F6F8FB] min-h-full">
+            {/* Page Toolbar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
                 <div>
                     <div className="flex items-center gap-2.5">
-                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                        <span className="text-[11px] font-black uppercase tracking-wider text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                            DEVELOPER CONSOLE ACTIVE
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                            Developer Console Active
                         </span>
-                        <span className="text-xs text-slate-400">|</span>
+                        <span className="text-xs text-slate-300">|</span>
                         <span className="text-xs text-slate-500 font-mono">Role: {user.role || 'super_admin'}</span>
                     </div>
-                    <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mt-1 flex items-center gap-2.5">
-                        <i className="fa-solid fa-laptop-code text-blue-600"></i>
+                    <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight mt-1.5 flex items-center gap-2.5">
+                        <i className="fa-solid fa-laptop-code text-[#2878C7]"></i>
                         <span>Developer Panel</span>
                     </h1>
                 </div>

@@ -427,12 +427,12 @@ export default function CalendarPage() {
     }, [currentView, dateRange, feedItems, timezone]);
 
     return (
-        <div className="flex-1 flex flex-col bg-[#F6F8FB] min-h-[calc(100vh-4rem)] select-none" data-testid="CAL-01-calendar">
-            {/* Top Navigation & View Controller */}
-            <div className="bg-white border-b border-slate-200 px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-20 shadow-xs">
+        <div className="flex-1 flex flex-col bg-[#F6F8FB] min-h-full select-none" data-testid="CAL-01-calendar">
+            {/* Calendar Controls Bar */}
+            <div className="bg-[#F6F8FB]/95 backdrop-blur-xs border-b border-slate-200/80 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-10">
                 {/* Left: Month title & Nav Buttons */}
                 <div className="flex items-center gap-4">
-                    <div className="flex items-center gap-1.5 bg-slate-100/80 p-1 rounded-xl border border-slate-200/80">
+                    <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200/80 shadow-2xs">
                         <button
                             onClick={handlePrev}
                             className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-white transition-all cursor-pointer shadow-2xs"

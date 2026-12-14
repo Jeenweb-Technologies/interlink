@@ -244,7 +244,7 @@ export default function MeetingInviteManager() {
     if (invites.length === 0) return null;
 
     return (
-        <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-3 max-w-sm w-full px-4 sm:px-0 pointer-events-none select-none">
+        <div className="fixed bottom-5 right-5 lg:right-[74px] z-[100] flex flex-col gap-3 max-w-sm w-full px-4 sm:px-0 pointer-events-none select-none">
             {invites.map((invite) => {
                 const inviterInitial = (invite.inviterName || "U")[0].toUpperCase();
 

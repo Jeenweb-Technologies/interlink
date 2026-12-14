@@ -173,7 +173,7 @@ export default function UnifiedMailboxPage() {
     const activeConn = connections.find((c) => String(c.id) === String(selectedConnId));
 
     return (
-        <div className="min-h-screen bg-[#F6F8FB] flex flex-col">
+        <div className="min-h-full bg-[#F6F8FB] flex flex-col">
             <MailModuleNav screenId="MAIL-01" />
 
             {/* Top Action Bar */}

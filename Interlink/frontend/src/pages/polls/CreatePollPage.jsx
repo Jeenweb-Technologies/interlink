@@ -423,7 +423,7 @@ export default function CreatePollPage() {
 
     if (fetchingPoll) {
         return (
-            <div className="w-full min-h-screen bg-slate-50 flex items-center justify-center p-8">
+            <div className="w-full min-h-full bg-slate-50 flex items-center justify-center p-8">
                 <div className="flex flex-col items-center gap-3 text-slate-500">
                     <i className="fa-solid fa-spinner fa-spin text-3xl text-teal-600"></i>
                     <p className="text-sm font-semibold">Loading poll configuration...</p>
@@ -433,7 +433,7 @@ export default function CreatePollPage() {
     }
 
     return (
-        <div className="w-full min-h-screen bg-slate-50/70 flex flex-col pb-24">
+        <div className="w-full min-h-full bg-slate-50/70 flex flex-col pb-24">
             {/* ═════════════════ TOP STICKY BAR ═════════════════ */}
             <div className="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-xs">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
