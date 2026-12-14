@@ -4,7 +4,9 @@ const {
     login,
     logout,
     registerOrganization,
+    getProfileController,
     updateProfileController,
+    changePasswordController,
     requestDeviceRegistration,
     getMyPermissions,
     getActiveUsersController
@@ -18,7 +20,9 @@ router.post("/register-org", registerOrganization);
 router.post("/register-company", registerOrganization);
 router.post("/request-device", requestDeviceRegistration);
 router.post("/logout", logout);
+router.get("/profile", verifyToken, getProfileController);
 router.put("/update-profile", verifyToken, updateProfileController);
+router.put("/change-password", verifyToken, changePasswordController);
 router.get("/my-permissions", verifyToken, getMyPermissions);
 router.get("/active-users", verifyToken, getActiveUsersController);
 

@@ -17,8 +17,36 @@ const {
 } = require("../models/calendarModel.js");
 const { createReminder, deleteRemindersBySource } = require("../models/reminderModel.js");
 const { notifyUser } = require("../models/notificationModel.js");
-const { getIO } = require("../socket.js");
+const { getIO, clearRoomWhiteboard } = require("../socket.js");
 const { getUnifiedFeed, checkAvailability } = require("../services/unifiedCalendarService.js");
+const { reconcileCompanyMeetings } = require("../services/meetingLifecycleService.js");
+
+const isAdminUser = (user) => {
+    const role = String(user?.role || "").toLowerCase();
+    return role === "admin" || role === "super_admin" || role === "super admin" || role === "developer";
+};
+
+const parseEventDateTime = (val) => {
+    if (!val) return null;
+    if (val instanceof Date) return Number.isNaN(val.getTime()) ? null : val;
+    const normalized = String(val).trim().replace(" ", "T");
+    const dt = new Date(normalized);
+    return Number.isNaN(dt.getTime()) ? null : dt;
+};
+
+const validateEventTiming = (startTimeVal, endTimeVal, isAllDay) => {
+    const startDt = parseEventDateTime(startTimeVal);
+    const endDt = parseEventDateTime(endTimeVal);
+    if (!startDt || !endDt) {
+        return "Invalid start time or end time.";
+    }
+    if (Boolean(isAllDay) ? endDt < startDt : endDt <= startDt) {
+        return Boolean(isAllDay)
+            ? "End date cannot be before start date."
+            : "End time must be after start time.";
+    }
+    return null;
+};
 
 const formatMySQLDateTime = (d) => {
     const pad = (n) => String(n).padStart(2, "0");
@@ -71,7 +99,7 @@ const syncEventReminders = async (evt, reminderMinutesBefore) => {
                 source_id: evt.id,
                 deep_link_url: `/calendar?event=${evt.id}`,
                 trigger_at: triggerAt,
-                timezone: evt.timezone || "UTC"
+                timezone: evt.timezone || "Asia/Kolkata"
             });
         }
     } catch (err) {
@@ -113,11 +141,20 @@ exports.getCalendarFeed = async (req, res) => {
                 .filter(Boolean);
         }
 
+        if (includeMeetings !== 'false') {
+            try {
+                await reconcileCompanyMeetings(companyId, getIO(), clearRoomWhiteboard);
+            } catch (reconErr) {
+                console.warn("[CalendarController] Meeting reconciliation notice:", reconErr.message);
+            }
+        }
+
         const items = await getUnifiedFeed({
             organizationId,
             companyId,
             userId,
             userDepartmentId,
+            isAdmin: isAdminUser(req.user),
             startDate,
             endDate,
             filters: {
@@ -198,7 +235,7 @@ exports.createCalendar = async (req, res) => {
             project_id: project_id || null,
             is_default: false,
             is_public: Boolean(is_public),
-            timezone: timezone || 'UTC'
+            timezone: timezone || 'Asia/Kolkata'
         });
 
         return res.status(201).json({
@@ -409,6 +446,10 @@ exports.createEvent = async (req, res) => {
         if (!start_time || !end_time) {
             return res.status(400).json({ success: false, message: "Start time and end time are required." });
         }
+        const timingError = validateEventTiming(start_time, end_time, is_all_day);
+        if (timingError) {
+            return res.status(400).json({ success: false, message: timingError });
+        }
 
         // If calendar_id is missing, find user's default calendar
         let targetCalId = calendar_id;
@@ -430,7 +471,7 @@ exports.createEvent = async (req, res) => {
             is_all_day: Boolean(is_all_day),
             start_time,
             end_time,
-            timezone: timezone || 'UTC',
+            timezone: timezone || 'Asia/Kolkata',
             category: category || 'general',
             color_override,
             is_recurring: Boolean(is_recurring),
@@ -517,6 +558,15 @@ exports.updateEvent = async (req, res) => {
         const { attendees } = updates;
 
         const prevEvent = await getCalendarEventById(eventId);
+        if (updates.start_time !== undefined || updates.end_time !== undefined || updates.is_all_day !== undefined) {
+            const nextStart = updates.start_time !== undefined ? updates.start_time : prevEvent?.start_time;
+            const nextEnd = updates.end_time !== undefined ? updates.end_time : prevEvent?.end_time;
+            const nextAllDay = updates.is_all_day !== undefined ? updates.is_all_day : prevEvent?.is_all_day;
+            const timingError = validateEventTiming(nextStart, nextEnd, nextAllDay);
+            if (timingError) {
+                return res.status(400).json({ success: false, message: timingError });
+            }
+        }
         const prevUserIds = new Set(
             (prevEvent?.attendees || []).map((a) => (a.user_id ? Number(a.user_id) : null)).filter(Boolean)
         );

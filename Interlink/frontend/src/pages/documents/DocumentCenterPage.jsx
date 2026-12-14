@@ -141,9 +141,12 @@ export default function DocumentCenterPage() {
             setSpaces(list);
             setQuota(res.data?.quota || null);
             setCounts(res.data?.counts || { active_count: 0, archived_count: 0, trash_count: 0 });
-            if (list.length > 0 && !selectedSpaceId) {
-                const personal = list.find((s) => s.space_type === "personal") || list[0];
-                setSelectedSpaceId(personal.id);
+            if (list.length > 0) {
+                setSelectedSpaceId((prev) => {
+                    if (prev) return prev;
+                    const personal = list.find((s) => s.space_type === "personal") || list[0];
+                    return personal.id;
+                });
             }
         } catch (err) {
             if (err.response?.status === 403) {
@@ -154,7 +157,7 @@ export default function DocumentCenterPage() {
         } finally {
             setLoadingOverview(false);
         }
-    }, [selectedSpaceId]);
+    }, []);
 
     const loadContents = useCallback(async () => {
         if (!selectedSpaceId && viewMode === "active" && !hasActiveFilters) {
@@ -351,6 +354,28 @@ export default function DocumentCenterPage() {
         }
     };
 
+    const applyPolicyToForm = (pol, fallbackScope = "tenant") => {
+        if (!pol) {
+            setPolicyForm({
+                scopeType: fallbackScope,
+                maxStorageGb: 50,
+                maxFileSizeMb: 50,
+                blockedExtensions: ".exe, .dll, .bat, .cmd, .sh, .ps1",
+                allowedExtensions: "",
+                unsupportedHandlingMode: "store_no_preview"
+            });
+            return;
+        }
+        setPolicyForm({
+            scopeType: pol.scope_type || fallbackScope,
+            maxStorageGb: Math.max(1, Math.round(Number(pol.max_storage_bytes) / (1024 * 1024 * 1024))),
+            maxFileSizeMb: Math.max(1, Math.round(Number(pol.max_file_size_bytes) / (1024 * 1024))),
+            blockedExtensions: (pol.blocked_extensions || []).join(", "),
+            allowedExtensions: (pol.allowed_extensions || []).join(", "),
+            unsupportedHandlingMode: pol.unsupported_handling_mode || "store_no_preview"
+        });
+    };
+
     const openPolicyModal = async () => {
         setShowPolicyModal(true);
         try {
@@ -359,14 +384,7 @@ export default function DocumentCenterPage() {
             setPolicies(list);
             const tenantPolicy = list.find((p) => p.scope_type === "tenant") || list[0];
             if (tenantPolicy) {
-                setPolicyForm({
-                    scopeType: tenantPolicy.scope_type,
-                    maxStorageGb: Math.max(1, Math.round(Number(tenantPolicy.max_storage_bytes) / (1024 * 1024 * 1024))),
-                    maxFileSizeMb: Math.max(1, Math.round(Number(tenantPolicy.max_file_size_bytes) / (1024 * 1024))),
-                    blockedExtensions: (tenantPolicy.blocked_extensions || []).join(", "),
-                    allowedExtensions: (tenantPolicy.allowed_extensions || []).join(", "),
-                    unsupportedHandlingMode: tenantPolicy.unsupported_handling_mode || "store_no_preview"
-                });
+                applyPolicyToForm(tenantPolicy, tenantPolicy.scope_type);
             }
         } catch {
             // keep defaults
@@ -413,8 +431,9 @@ export default function DocumentCenterPage() {
         project: spaces.filter((s) => s.space_type === "project")
     };
 
-    const usedBytes = quota?.space_used_bytes ?? quota?.tenant_used_bytes ?? 0;
-    const maxBytes = quota?.space_quota_bytes || quota?.policy?.max_storage_bytes || 1;
+    const showSpaceQuota = viewMode === "active" && Boolean(quota?.space_quota_bytes);
+    const usedBytes = showSpaceQuota ? (quota?.space_used_bytes ?? 0) : (quota?.tenant_used_bytes ?? 0);
+    const maxBytes = (showSpaceQuota ? quota?.space_quota_bytes : quota?.policy?.max_storage_bytes) || 1;
     const quotaPct = Math.min(100, Math.round((usedBytes / maxBytes) * 100));
 
     return (
@@ -1072,10 +1091,14 @@ export default function DocumentCenterPage() {
                                                                     <button
                                                                         type="button"
                                                                         onClick={async () => {
-                                                                            await archiveDocument(doc.id, true);
-                                                                            toast.success("Archived.");
-                                                                            loadContents();
-                                                                            loadOverview();
+                                                                            try {
+                                                                                await archiveDocument(doc.id, true);
+                                                                                toast.success("Archived.");
+                                                                                loadContents();
+                                                                                loadOverview();
+                                                                            } catch (err) {
+                                                                                toast.error(err.response?.data?.message || "Failed to archive document.");
+                                                                            }
                                                                         }}
                                                                         className="p-1.5 rounded-lg text-[#5B6573] hover:text-amber-700 hover:bg-amber-50 cursor-pointer"
                                                                         title="Archive"
@@ -1087,10 +1110,14 @@ export default function DocumentCenterPage() {
                                                                     <button
                                                                         type="button"
                                                                         onClick={async () => {
-                                                                            await trashDocument(doc.id);
-                                                                            toast.success("Moved to trash.");
-                                                                            loadContents();
-                                                                            loadOverview();
+                                                                            try {
+                                                                                await trashDocument(doc.id);
+                                                                                toast.success("Moved to trash.");
+                                                                                loadContents();
+                                                                                loadOverview();
+                                                                            } catch (err) {
+                                                                                toast.error(err.response?.data?.message || "Failed to move document to trash.");
+                                                                            }
                                                                         }}
                                                                         className="p-1.5 rounded-lg text-[#5B6573] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                                                                         title="Move to Trash"
@@ -1105,10 +1132,14 @@ export default function DocumentCenterPage() {
                                                                 <button
                                                                     type="button"
                                                                     onClick={async () => {
-                                                                        await restoreDocument(doc.id);
-                                                                        toast.success("Document restored.");
-                                                                        loadContents();
-                                                                        loadOverview();
+                                                                        try {
+                                                                            await restoreDocument(doc.id);
+                                                                            toast.success("Document restored.");
+                                                                            loadContents();
+                                                                            loadOverview();
+                                                                        } catch (err) {
+                                                                            toast.error(err.response?.data?.message || "Failed to restore document.");
+                                                                        }
                                                                     }}
                                                                     className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold cursor-pointer"
                                                                 >
@@ -1118,10 +1149,14 @@ export default function DocumentCenterPage() {
                                                                     <button
                                                                         type="button"
                                                                         onClick={async () => {
-                                                                            await purgeDocument(doc.id);
-                                                                            toast.success("Permanently destroyed.");
-                                                                            loadContents();
-                                                                            loadOverview();
+                                                                            try {
+                                                                                await purgeDocument(doc.id);
+                                                                                toast.success("Permanently destroyed.");
+                                                                                loadContents();
+                                                                                loadOverview();
+                                                                            } catch (err) {
+                                                                                toast.error(err.response?.data?.message || "Failed to purge document.");
+                                                                            }
                                                                         }}
                                                                         className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
                                                                     >
@@ -1179,18 +1214,90 @@ export default function DocumentCenterPage() {
                                                             >
                                                                 Open
                                                             </button>
+                                                            {viewMode === "active" && (
+                                                                <>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleSafeDownload(doc)}
+                                                                        className="px-2 py-1 rounded-lg bg-[#F6F8FB] text-[#17365D] font-bold text-[11px] cursor-pointer"
+                                                                    >
+                                                                        Download
+                                                                    </button>
+                                                                    {canUpdate && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={async () => {
+                                                                                try {
+                                                                                    await archiveDocument(doc.id, true);
+                                                                                    toast.success("Archived.");
+                                                                                    loadContents();
+                                                                                    loadOverview();
+                                                                                } catch (err) {
+                                                                                    toast.error(err.response?.data?.message || "Failed to archive document.");
+                                                                                }
+                                                                            }}
+                                                                            className="px-2 py-1 rounded-lg bg-amber-50 text-amber-700 font-bold text-[11px] cursor-pointer"
+                                                                        >
+                                                                            Archive
+                                                                        </button>
+                                                                    )}
+                                                                    {canDelete && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={async () => {
+                                                                                try {
+                                                                                    await trashDocument(doc.id);
+                                                                                    toast.success("Moved to trash.");
+                                                                                    loadContents();
+                                                                                    loadOverview();
+                                                                                } catch (err) {
+                                                                                    toast.error(err.response?.data?.message || "Failed to move document to trash.");
+                                                                                }
+                                                                            }}
+                                                                            className="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold text-[11px] cursor-pointer"
+                                                                        >
+                                                                            Trash
+                                                                        </button>
+                                                                    )}
+                                                                </>
+                                                            )}
                                                             {(viewMode === "archived" || viewMode === "trash") && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={async () => {
-                                                                        await restoreDocument(doc.id);
-                                                                        toast.success("Restored.");
-                                                                        loadContents();
-                                                                    }}
-                                                                    className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold text-[11px] cursor-pointer"
-                                                                >
-                                                                    Restore
-                                                                </button>
+                                                                <>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={async () => {
+                                                                            try {
+                                                                                await restoreDocument(doc.id);
+                                                                                toast.success("Restored.");
+                                                                                loadContents();
+                                                                                loadOverview();
+                                                                            } catch (err) {
+                                                                                toast.error(err.response?.data?.message || "Failed to restore document.");
+                                                                            }
+                                                                        }}
+                                                                        className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold text-[11px] cursor-pointer"
+                                                                    >
+                                                                        Restore
+                                                                    </button>
+                                                                    {viewMode === "trash" && canDelete && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={async () => {
+                                                                                try {
+                                                                                    await purgeDocument(doc.id);
+                                                                                    toast.success("Permanently destroyed.");
+                                                                                    loadContents();
+                                                                                    loadOverview();
+                                                                                } catch (err) {
+                                                                                    toast.error(err.response?.data?.message || "Failed to purge document.");
+                                                                                }
+                                                                            }}
+                                                                            className="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold text-[11px] cursor-pointer"
+                                                                        >
+                                                                            Purge
+                                                                        </button>
+                                                                    )}
+                                                                </>
                                                             )}
                                                         </div>
                                                     </td>
@@ -1325,7 +1432,11 @@ export default function DocumentCenterPage() {
                                 <label className="block text-xs font-bold text-[#17212F] mb-1">Scope</label>
                                 <select
                                     value={policyForm.scopeType}
-                                    onChange={(e) => setPolicyForm((p) => ({ ...p, scopeType: e.target.value }))}
+                                    onChange={(e) => {
+                                        const nextScope = e.target.value;
+                                        const match = policies.find((p) => p.scope_type === nextScope);
+                                        applyPolicyToForm(match, nextScope);
+                                    }}
                                     className="w-full px-3 py-2 text-xs rounded-xl border border-[#E2E8F0]"
                                 >
                                     <option value="tenant">Tenant Default</option>

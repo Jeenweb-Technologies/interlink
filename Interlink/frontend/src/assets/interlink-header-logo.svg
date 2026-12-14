@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 48" width="392" height="96" fill="none">
+  <defs>
+    <linearGradient id="sbIlG1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0056cf" />
+      <stop offset="50%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#06b6d4" />
+    </linearGradient>
+    <filter id="headerLogoShadow" x="-20%" y="-30%" width="140%" height="180%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#0066ff" flood-opacity="0.28" />
+    </filter>
+  </defs>
+  <g transform="translate(4, 8) scale(1.3333)" filter="url(#headerLogoShadow)">
+    <path
+      d="M18 12 C14 6 6 6 6 12 C6 18 14 18 18 12 C22 6 30 6 30 12 C30 18 22 18 18 12 Z"
+      stroke="url(#sbIlG1)"
+      stroke-width="3.6"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <circle cx="18" cy="12" r="1.5" fill="#38bdf8" />
+  </g>
+  <text
+    x="60"
+    y="33.5"
+    font-family="'Segoe UI', Inter, Arial, sans-serif"
+    font-size="28"
+    font-weight="900"
+    letter-spacing="-0.8"
+  >
+    <tspan fill="#0f172a">Inter</tspan><tspan fill="#2563eb">link</tspan>
+  </text>
+</svg>

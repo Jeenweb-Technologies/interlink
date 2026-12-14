@@ -13,6 +13,7 @@
     "@fingerprintjs/fingerprintjs": "^5.2.0",
     "@tailwindcss/vite": "^4.3.0",
     "axios": "^1.16.1",
+    "dompurify": "^3.5.1",
     "konva": "^10.11.0",
     "lucide-react": "^1.78.0",
     "mammoth": "^1.13.0",

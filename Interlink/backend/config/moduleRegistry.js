@@ -54,6 +54,14 @@ const TENANT_MODULES = [
         masters: ["meetings"],
     },
     {
+        key: "mail",
+        label: "Business Email & Integrations",
+        category: "Workspace & Collaboration",
+        description: "Connected mailboxes (Google, Microsoft 365, Zoho, cPanel/IMAP), directory, CC/BCC rules, and sync health.",
+        icon: "fa-solid fa-envelope",
+        masters: ["mail", "mail_connections", "mail_rules", "mail_directory", "mail_audit"],
+    },
+    {
         key: "knowledge_base",
         label: "Knowledge Base",
         category: "Workspace & Collaboration",
@@ -130,7 +138,7 @@ const TENANT_MODULES = [
         category: "Engagement & Scheduling",
         description: "Approval inbox, workflow designer, templates, and delegations.",
         icon: "fa-solid fa-clipboard-check",
-        masters: [],
+        masters: ["workflows"],
     },
     {
         key: "calendar",
@@ -138,7 +146,7 @@ const TENANT_MODULES = [
         category: "Engagement & Scheduling",
         description: "Shared calendars, events, availability checks, and RSVPs.",
         icon: "fa-solid fa-calendar-days",
-        masters: [],
+        masters: ["calendar"],
     },
     {
         key: "reminders",
@@ -146,7 +154,7 @@ const TENANT_MODULES = [
         category: "Engagement & Scheduling",
         description: "Personal & scheduled reminders with alert preferences.",
         icon: "fa-solid fa-bell",
-        masters: [],
+        masters: ["reminders"],
     },
     {
         key: "announcements",
@@ -154,7 +162,7 @@ const TENANT_MODULES = [
         category: "Engagement & Scheduling",
         description: "Company-wide announcements, acknowledgements, and comments.",
         icon: "fa-solid fa-bullhorn",
-        masters: [],
+        masters: ["announcements"],
     },
     {
         key: "polls",
@@ -162,7 +170,7 @@ const TENANT_MODULES = [
         category: "Engagement & Scheduling",
         description: "Interactive polls, surveys, form builder, and results analytics.",
         icon: "fa-solid fa-square-poll-vertical",
-        masters: [],
+        masters: ["polls"],
     },
 
     // Reporting & Analytics

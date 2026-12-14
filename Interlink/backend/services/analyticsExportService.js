@@ -2,12 +2,21 @@ const XLSX = require("xlsx");
 const { PDFDocument, StandardFonts, rgb } = require("pdf-lib");
 const db = require("../config/db.js");
 const { createAuditLog } = require("../models/auditLogModel.js");
+const { DASHBOARD_KEYS } = require("./analyticsMetricRegistry.js");
 const { getDashboardData } = require("./analyticsQueryService.js");
 
 const VALID_FORMATS = new Set(["CSV", "XLSX", "PDF"]);
 
+const neutralizeFormula = (str) => {
+    if (str && /^[=+\-@\t\r]/.test(str)) {
+        return `'${str}`;
+    }
+    return str;
+};
+
 const escapeCsvField = (val) => {
-    const str = val === null || val === undefined ? "" : typeof val === "object" ? JSON.stringify(val) : String(val);
+    const raw = val === null || val === undefined ? "" : typeof val === "object" ? JSON.stringify(val) : String(val);
+    const str = neutralizeFormula(raw);
     if (/[",\n\r]/.test(str)) {
         return `"${str.replace(/"/g, '""')}"`;
     }
@@ -33,27 +42,29 @@ const logReportExport = async ({
     status = "SUCCESS",
     denialReason = null
 }) => {
-    try {
-        await db.execute(
-            `INSERT INTO report_export_logs
-                (organization_id, company_id, user_id, username, device_id, dashboard_key, export_format, filters_json, row_count, status, denial_reason)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [
-                ctx.organizationId,
-                ctx.companyId,
-                ctx.userId || null,
-                ctx.username || null,
-                ctx.deviceId || null,
-                dashboardKey,
-                format,
-                JSON.stringify(filters || {}),
-                rowCount,
-                status,
-                denialReason
-            ]
-        );
-    } catch (err) {
-        console.error("[AnalyticsExport] report_export_logs insert failed:", err.message);
+    if (DASHBOARD_KEYS.includes(dashboardKey)) {
+        try {
+            await db.execute(
+                `INSERT INTO report_export_logs
+                    (organization_id, company_id, user_id, username, device_id, dashboard_key, export_format, filters_json, row_count, status, denial_reason)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    ctx.organizationId,
+                    ctx.companyId,
+                    ctx.userId || null,
+                    ctx.username || null,
+                    ctx.deviceId || null,
+                    dashboardKey,
+                    format,
+                    JSON.stringify(filters || {}),
+                    rowCount,
+                    status,
+                    denialReason
+                ]
+            );
+        } catch (err) {
+            console.error("[AnalyticsExport] report_export_logs insert failed:", err.message);
+        }
     }
 
     try {
@@ -128,7 +139,7 @@ const buildXlsxBuffer = (reportData) => {
     const dataRows = (reportData.rows || []).map((r) => {
         const clean = {};
         for (const [k, v] of Object.entries(r)) {
-            clean[k] = formatCell(v);
+            clean[k] = neutralizeFormula(formatCell(v));
         }
         return clean;
     });
@@ -152,8 +163,15 @@ const buildXlsxBuffer = (reportData) => {
     return XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
 };
 
+const sanitizePdfText = (str) =>
+    String(str ?? "")
+        .replace(/₹/g, "INR ")
+        .replace(/[—–]/g, "-")
+        .replace(/•/g, "*")
+        .replace(/[^\x20-\x7E]/g, " ");
+
 const truncateText = (str, maxLen = 28) => {
-    const s = String(str ?? "").replace(/[^\x20-\x7E]/g, " ");
+    const s = sanitizePdfText(str);
     return s.length > maxLen ? `${s.slice(0, maxLen - 3)}...` : s;
 };
 
@@ -177,7 +195,7 @@ const buildPdfBuffer = async (reportData) => {
 
     const drawText = (text, x, size = 9, bold = false, color = rgb(0.1, 0.14, 0.2)) => {
         if (y < margin + 20) addPage();
-        page.drawText(String(text).replace(/[^\x20-\x7E]/g, " "), {
+        page.drawText(sanitizePdfText(text), {
             x,
             y,
             size,
@@ -249,6 +267,16 @@ const buildPdfBuffer = async (reportData) => {
             cols.forEach((col, idx) => {
                 drawText(truncateText(formatCell(row[col]), 20), margin + idx * colWidth, 8, false);
             });
+            y -= lineHeight;
+        }
+        if (rows.length > maxRows) {
+            drawText(
+                `Showing first ${maxRows} of ${rows.length} rows. Export CSV or XLSX for complete records.`,
+                margin,
+                8,
+                true,
+                rgb(0.45, 0.25, 0.1)
+            );
             y -= lineHeight;
         }
     }

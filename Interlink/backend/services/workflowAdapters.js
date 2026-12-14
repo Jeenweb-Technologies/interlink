@@ -100,9 +100,12 @@ const fetchSourceSnapshot = async ({
 
         case "DOCUMENT_REVIEW": {
             const [rows] = await db.execute(
-                `SELECT d.*, cp.name AS classification_name, u.department_id
+                `SELECT d.*, cp.display_name AS classification_name, u.department_id
                  FROM documents d
-                 LEFT JOIN doc_classification_policies cp ON cp.id = d.classification_id
+                 LEFT JOIN doc_classification_policies cp
+                        ON cp.organization_id = d.organization_id
+                       AND cp.company_id = d.company_id
+                       AND cp.level_key = d.classification_key
                  LEFT JOIN users u ON u.id = d.owner_id
                  WHERE d.id = ? AND d.organization_id = ? AND d.company_id = ? AND d.deleted_at IS NULL
                  LIMIT 1`,
@@ -120,7 +123,7 @@ const fetchSourceSnapshot = async ({
                 currency: "DOC",
                 payload: {
                     doc_code: doc.doc_code,
-                    classification_id: doc.classification_id,
+                    classification_key: doc.classification_key,
                     classification_tier: doc.classification_name || "Internal",
                     priority: doc.priority,
                     resource_owner_id: doc.owner_id,
@@ -132,7 +135,7 @@ const fetchSourceSnapshot = async ({
         case "ACCESS_REQUEST": {
             const [rows] = await db.execute(
                 `SELECT r.*, d.title AS doc_title, d.doc_code, d.owner_id AS doc_owner_id,
-                        d.classification_id, u.department_id
+                        d.classification_key, u.department_id
                  FROM doc_access_requests r
                  JOIN documents d ON d.id = r.document_id
                  LEFT JOIN users u ON u.id = r.requester_id

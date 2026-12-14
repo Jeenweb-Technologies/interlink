@@ -66,7 +66,7 @@ const verifyToken = async (req, res, next) => {
 };
 
 const verifyAdmin = (req, res, next) => {
-    if (!req.user || (req.user.role !== "admin" && req.user.role !== "super admin")) {
+    if (!req.user || (req.user.role !== "admin" && !isPlatformDeveloperRole(req.user.role))) {
         return res.status(403).json({
             success: false,
             message: "Access denied. Admin only."
@@ -207,8 +207,9 @@ const verifyReportPermission = async (req, res, next) => {
             });
         }
 
-        // Admin/Super Admin bypass all permission checks
-        if (req.user.role === "admin" || req.user.role === "super admin") {
+        // Admin/Super Admin/Developer bypass all permission checks
+        const roleLower = String(req.user.role || "").toLowerCase();
+        if (["admin", "super admin", "super_admin", "developer"].includes(roleLower)) {
             return next();
         }
 
@@ -229,11 +230,11 @@ const verifyReportPermission = async (req, res, next) => {
 
         const userTypeId = userRows[0].user_type_id;
 
-        // Check if they have read permission on activity_report
+        // Check if they have read permission on activity_report or closed_inquiry_report
         const query = `
             SELECT can_read AS permitted 
             FROM user_type_permissions 
-            WHERE user_type_id = ? AND master_name = 'activity_report'
+            WHERE user_type_id = ? AND master_name IN ('activity_report', 'closed_inquiry_report')
         `;
         const [permRows] = await db.execute(query, [userTypeId]);
         const hasAnyPerm = permRows.some(row => row.permitted === 1);

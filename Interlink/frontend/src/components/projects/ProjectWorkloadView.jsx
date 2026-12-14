@@ -4,6 +4,7 @@ import { getProjectWorkload } from "../../api/projectApi";
 
 export default function ProjectWorkloadView({ projectId }) {
     const [workload, setWorkload] = useState([]);
+    const [unassigned, setUnassigned] = useState(null);
     const [loading, setLoading] = useState(true);
 
     const loadWorkload = async () => {
@@ -12,6 +13,7 @@ export default function ProjectWorkloadView({ projectId }) {
             const res = await getProjectWorkload(projectId);
             if (res.data?.success) {
                 setWorkload(res.data.data || []);
+                setUnassigned(res.data.unassigned || null);
             }
         } catch (err) {
             console.error("Load workload error:", err);
@@ -50,10 +52,24 @@ export default function ProjectWorkloadView({ projectId }) {
                 {overAllocatedCount > 0 && (
                     <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-xs px-3 py-1.5 rounded-lg font-bold">
                         <i className="fa-solid fa-triangle-exclamation"></i>
-                        <span>{overAllocatedCount} Member(s) Over-Allocated (&gt;100% Capacity)</span>
+                        <span>{overAllocatedCount} Member{overAllocatedCount === 1 ? "" : "s"} Over-Allocated (&gt;100% Capacity)</span>
                     </div>
                 )}
             </div>
+
+            {unassigned && Number(unassigned.assigned_tasks) > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 border border-amber-200 text-amber-800 text-xs px-4 py-2.5 rounded-xl">
+                    <div className="flex items-center gap-2 font-semibold">
+                        <i className="fa-solid fa-circle-info text-amber-600"></i>
+                        <span>
+                            {unassigned.assigned_tasks} active unassigned task{Number(unassigned.assigned_tasks) > 1 ? "s" : ""} ({unassigned.total_estimated_hours}h estimated)
+                        </span>
+                    </div>
+                    <span className="text-[11px] text-amber-700">
+                        Assign team members on those tasks to include them in capacity calculations.
+                    </span>
+                </div>
+            )}
 
             {workload.length === 0 ? (
                 <div className="p-8 text-center bg-white rounded-xl border border-dashed border-slate-300">
@@ -77,9 +93,20 @@ export default function ProjectWorkloadView({ projectId }) {
                                             {w.name ? w.name[0].toUpperCase() : "U"}
                                         </div>
                                         <div>
-                                            <h4 className="text-sm font-bold text-[#17212F]">{w.name}</h4>
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                <h4 className="text-sm font-bold text-[#17212F]">{w.name}</h4>
+                                                {w.role === "task_assignee" && (
+                                                    <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-blue-50 text-[#2878C7] border border-blue-200">
+                                                        Task Assignee
+                                                    </span>
+                                                )}
+                                            </div>
                                             <p className="text-xs text-[#5B6573] capitalize">
-                                                {w.role?.replace("_", " ")} &bull; {w.allocation_percentage}% assigned
+                                                {w.role === "task_assignee"
+                                                    ? "Assigned via project tasks"
+                                                    : w.role === "project_manager"
+                                                    ? "Project Lead"
+                                                    : w.role?.replace("_", " ")} &bull; {utilization}% assigned
                                             </p>
                                         </div>
                                     </div>
@@ -118,7 +145,7 @@ export default function ProjectWorkloadView({ projectId }) {
                                 <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-[#5B6573]">
                                     <span>
                                         <i className="fa-solid fa-list-check mr-1.5 text-slate-400"></i>
-                                        {w.assigned_tasks} Active Task(s)
+                                        {w.assigned_tasks} Active Task{Number(w.assigned_tasks) === 1 ? "" : "s"}
                                     </span>
                                     <span>
                                         Actual Spent: <strong>{w.total_actual_hours}h</strong>

@@ -222,6 +222,20 @@ const resolveUserAllowanceProfile = async (userId, organizationId = 1, companyId
     };
 };
 
+const isValidYmd = (ymd) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return false;
+    const [y, m, d] = ymd.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+};
+
+const toLocalYmd = (date = new Date()) => {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+};
+
 /**
  * Validate and normalize multi-line expense items against categories, FX rates, and allowance policies
  */
@@ -234,6 +248,7 @@ const validateAndNormalizeClaimItems = async ({
 }) => {
     const profile = await resolveUserAllowanceProfile(userId, organizationId, companyId, excludeClaimId);
     const baseCurrency = profile.base_currency;
+    const todayYmd = toLocalYmd(new Date());
 
     const [catRows] = await db.execute(
         `SELECT * FROM expense_categories WHERE organization_id = ? AND company_id = ? AND is_active = 1`,
@@ -269,8 +284,11 @@ const validateAndNormalizeClaimItems = async ({
         }
 
         const expenseDate = raw.expense_date ? String(raw.expense_date).slice(0, 10) : null;
-        if (!expenseDate || !/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) {
+        if (!expenseDate || !isValidYmd(expenseDate)) {
             throw new Error(`Line #${lineNum}: Valid expense date (YYYY-MM-DD) is required.`);
+        }
+        if (expenseDate > todayYmd) {
+            throw new Error(`Line #${lineNum}: Expense date cannot be in the future.`);
         }
 
         let currency = String(raw.currency || baseCurrency).toUpperCase().slice(0, 10);
@@ -281,7 +299,7 @@ const validateAndNormalizeClaimItems = async ({
         let perDiemDays = raw.per_diem_days !== undefined && raw.per_diem_days !== null && raw.per_diem_days !== "" ? Number(raw.per_diem_days) : null;
 
         if (lineType === "MILEAGE") {
-            if (!distanceUnits || distanceUnits <= 0) {
+            if (!distanceUnits || !Number.isFinite(distanceUnits) || distanceUnits <= 0) {
                 throw new Error(`Line #${lineNum}: Distance must be greater than zero for mileage claims.`);
             }
             rateApplied = profile.mileage_rate_per_unit;
@@ -289,17 +307,21 @@ const validateAndNormalizeClaimItems = async ({
             amount = Number((distanceUnits * rateApplied).toFixed(2));
             currency = baseCurrency;
         } else if (lineType === "PER_DIEM") {
-            if (!perDiemDays || perDiemDays <= 0) {
+            if (!perDiemDays || !Number.isFinite(perDiemDays) || perDiemDays <= 0) {
                 throw new Error(`Line #${lineNum}: Number of days must be greater than zero for per-diem claims.`);
             }
             rateApplied = profile.per_diem_daily_rate;
             amount = Number((perDiemDays * rateApplied).toFixed(2));
             currency = baseCurrency;
-        } else if (isNaN(amount) || amount <= 0) {
+        } else if (!Number.isFinite(amount) || amount <= 0) {
             throw new Error(`Line #${lineNum}: Amount must be greater than zero.`);
         }
 
-        let fxRate = raw.fx_rate ? Number(raw.fx_rate) : null;
+        const hasExplicitFx = raw.fx_rate !== undefined && raw.fx_rate !== null && raw.fx_rate !== "";
+        let fxRate = hasExplicitFx ? Number(raw.fx_rate) : null;
+        if (hasExplicitFx && (!Number.isFinite(fxRate) || fxRate <= 0)) {
+            throw new Error(`Line #${lineNum}: FX rate must be greater than zero.`);
+        }
         if (!fxRate || fxRate <= 0) {
             const fxRes = await getFxRate(organizationId, companyId, currency, baseCurrency);
             fxRate = fxRes.rate;

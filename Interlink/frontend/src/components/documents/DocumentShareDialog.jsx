@@ -56,11 +56,13 @@ export default function DocumentShareDialog({ isOpen, onClose, documentItem, pol
     if (!isOpen || !documentItem) return null;
 
     const computeExpiryIso = () => {
-        if (expiryPreset === "custom" && customExpiry) {
-            return new Date(customExpiry).toISOString().slice(0, 19).replace("T", " ");
-        }
-        const hours = expiryPreset === "24h" ? 24 : expiryPreset === "30d" ? 24 * 30 : 24 * 7;
-        return new Date(Date.now() + hours * 3600 * 1000).toISOString().slice(0, 19).replace("T", " ");
+        const d =
+            expiryPreset === "custom" && customExpiry
+                ? new Date(customExpiry)
+                : new Date(Date.now() + (expiryPreset === "24h" ? 24 : expiryPreset === "30d" ? 24 * 30 : 24 * 7) * 3600 * 1000);
+        if (Number.isNaN(d.getTime())) return null;
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
     };
 
     const handleInternalDirectShare = async (e) => {

@@ -4,9 +4,12 @@ import toast from "react-hot-toast";
 import { createTicket, getTicketMetadata } from "../../api/ticketApi";
 import TicketKbSuggestionsPanel from "../../components/tickets/TicketKbSuggestionsPanel";
 import { TicketStateWrapper } from "../../components/tickets/TicketBadges";
+import { usePermission } from "../../context/PermissionContext";
 
 export default function CreateTicketPage() {
     const navigate = useNavigate();
+    const { hasModule, hasPermission } = usePermission();
+    const canUseKb = hasModule("knowledge_base") && hasPermission("knowledge_base", "read");
     const currentUser = useMemo(() => JSON.parse(localStorage.getItem("user") || "{}"), []);
 
     const [loadingMeta, setLoadingMeta] = useState(true);
@@ -143,6 +146,9 @@ export default function CreateTicketPage() {
             const res = await createTicket(fd);
             if (res.data?.success && res.data.ticket) {
                 toast.success(res.data.message || "Ticket created!");
+                if (res.data.warning) {
+                    toast(res.data.warning, { icon: "⚠️", duration: 6000 });
+                }
                 navigate(`/tickets/${res.data.ticket.id}`);
             }
         } catch (err) {
@@ -151,6 +157,22 @@ export default function CreateTicketPage() {
             setSubmitting(false);
         }
     };
+
+    // Detect if auto-assign target queue has 0 available agents
+    const autoAssignTargetQueue = useMemo(() => {
+        if (!isAgent || assigneeId) return null;
+        const targetId = queueId || selectedCategory?.default_queue_id || null;
+        const targetQueue = targetId
+            ? metadata.queues.find((q) => String(q.id) === String(targetId))
+            : metadata.queues.find((q) => q.is_default && q.is_active) || metadata.queues[0];
+        if (!targetQueue) return null;
+        const usesAuto = targetQueue.assignment_strategy === "round_robin" || targetQueue.assignment_strategy === "least_loaded";
+        if (!usesAuto || targetQueue.default_assignee_id) return null;
+        const availCount = (targetQueue.members || []).filter(
+            (m) => m.is_available !== false && m.is_available !== 0 && m.active !== 0
+        ).length;
+        return availCount === 0 ? targetQueue : null;
+    }, [isAgent, assigneeId, queueId, selectedCategory, metadata.queues]);
 
     // Preview expected SLA target based on selection
     const expectedSla = useMemo(() => {
@@ -177,9 +199,11 @@ export default function CreateTicketPage() {
                     <button
                         type="button"
                         onClick={() => navigate("/tickets")}
+                        aria-label="Back"
+                        title="Back"
                         className="w-9 h-9 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] flex items-center justify-center text-[#5B6573] cursor-pointer"
                     >
-                        <i className="fa-solid fa-arrow-left" />
+                        <i className="fa-solid fa-arrow-left" aria-hidden="true" />
                     </button>
                     <div>
                         <h1 className="text-2xl font-bold text-[#17212F] tracking-tight">Create Support Ticket</h1>
@@ -225,7 +249,7 @@ export default function CreateTicketPage() {
                         {/* Left Column: Ticket Form */}
                         <form
                             onSubmit={handleSubmit}
-                            className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs space-y-4"
+                            className={`${canUseKb ? "lg:col-span-7" : "lg:col-span-12"} bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs space-y-4`}
                         >
                             {/* Category Picker Cards */}
                             <div>
@@ -241,6 +265,8 @@ export default function CreateTicketPage() {
                                                 <button
                                                     key={cat.id}
                                                     type="button"
+                                                    aria-label={cat.name}
+                                                    aria-pressed={active}
                                                     onClick={() => handleCategoryChange(String(cat.id))}
                                                     className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                                                         active
@@ -253,7 +279,7 @@ export default function CreateTicketPage() {
                                                             className="w-7 h-7 rounded-lg flex items-center justify-center text-white text-xs shrink-0"
                                                             style={{ backgroundColor: cat.color || "#2878C7" }}
                                                         >
-                                                            <i className={`fa-solid ${cat.icon || "fa-ticket"}`} />
+                                                            <i className={`fa-solid ${cat.icon || "fa-ticket"}`} aria-hidden="true" />
                                                         </span>
                                                         <span className="text-xs font-bold text-[#17212F] truncate">{cat.name}</span>
                                                     </div>
@@ -341,46 +367,58 @@ export default function CreateTicketPage() {
 
                             {/* Agent Routing Controls */}
                             {isAgent && (
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 p-3.5 rounded-xl bg-[#F6F8FB] border border-[#E2E8F0]">
-                                    <div>
-                                        <label className="block text-[11px] font-bold text-[#5B6573] mb-1">Queue</label>
-                                        <select
-                                            value={queueId}
-                                            onChange={(e) => setQueueId(e.target.value)}
-                                            className="w-full px-2.5 py-1.5 text-xs border border-[#E2E8F0] rounded-lg bg-white"
-                                        >
-                                            <option value="">Auto-route by Rules</option>
-                                            {metadata.queues.map((q) => (
-                                                <option key={q.id} value={q.id}>{q.name}</option>
-                                            ))}
-                                        </select>
+                                <div className="space-y-2.5 p-3.5 rounded-xl bg-[#F6F8FB] border border-[#E2E8F0]">
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-[#5B6573] mb-1">Queue</label>
+                                            <select
+                                                value={queueId}
+                                                onChange={(e) => setQueueId(e.target.value)}
+                                                className="w-full px-2.5 py-1.5 text-xs border border-[#E2E8F0] rounded-lg bg-white"
+                                            >
+                                                <option value="">Auto-route by Rules</option>
+                                                {metadata.queues.map((q) => (
+                                                    <option key={q.id} value={q.id}>{q.name}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-[#5B6573] mb-1">Assignee</label>
+                                            <select
+                                                value={assigneeId}
+                                                onChange={(e) => setAssigneeId(e.target.value)}
+                                                className="w-full px-2.5 py-1.5 text-xs border border-[#E2E8F0] rounded-lg bg-white"
+                                            >
+                                                <option value="">Auto-assign (Queue Strategy)</option>
+                                                {metadata.users.map((u) => (
+                                                    <option key={u.id} value={u.id}>{u.name}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-[#5B6573] mb-1">SLA Policy</label>
+                                            <select
+                                                value={slaPolicyId}
+                                                onChange={(e) => setSlaPolicyId(e.target.value)}
+                                                className="w-full px-2.5 py-1.5 text-xs border border-[#E2E8F0] rounded-lg bg-white"
+                                            >
+                                                <option value="">Auto-match SLA</option>
+                                                {metadata.slaPolicies.map((s) => (
+                                                    <option key={s.id} value={s.id}>{s.name}</option>
+                                                ))}
+                                            </select>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <label className="block text-[11px] font-bold text-[#5B6573] mb-1">Assignee</label>
-                                        <select
-                                            value={assigneeId}
-                                            onChange={(e) => setAssigneeId(e.target.value)}
-                                            className="w-full px-2.5 py-1.5 text-xs border border-[#E2E8F0] rounded-lg bg-white"
-                                        >
-                                            <option value="">Auto-assign (Queue Strategy)</option>
-                                            {metadata.users.map((u) => (
-                                                <option key={u.id} value={u.id}>{u.name}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block text-[11px] font-bold text-[#5B6573] mb-1">SLA Policy</label>
-                                        <select
-                                            value={slaPolicyId}
-                                            onChange={(e) => setSlaPolicyId(e.target.value)}
-                                            className="w-full px-2.5 py-1.5 text-xs border border-[#E2E8F0] rounded-lg bg-white"
-                                        >
-                                            <option value="">Auto-match SLA</option>
-                                            {metadata.slaPolicies.map((s) => (
-                                                <option key={s.id} value={s.id}>{s.name}</option>
-                                            ))}
-                                        </select>
-                                    </div>
+                                    {autoAssignTargetQueue && (
+                                        <div className="p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-[11px] flex items-start gap-2">
+                                            <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0" />
+                                            <span>
+                                                Queue <strong>{autoAssignTargetQueue.name}</strong> uses{" "}
+                                                <strong>{autoAssignTargetQueue.assignment_strategy === "round_robin" ? "Round Robin" : "Least Loaded"}</strong>{" "}
+                                                but has <strong>0 available agents</strong>. Select an Assignee manually or add agents in Assignment Settings.
+                                            </span>
+                                        </div>
+                                    )}
                                 </div>
                             )}
 
@@ -451,9 +489,11 @@ export default function CreateTicketPage() {
                                                 <button
                                                     type="button"
                                                     onClick={() => removeFile(i)}
+                                                    aria-label={`Remove ${f.name}`}
+                                                    title={`Remove ${f.name}`}
                                                     className="text-rose-500 hover:text-rose-700 cursor-pointer ml-2"
                                                 >
-                                                    <i className="fa-solid fa-xmark" />
+                                                    <i className="fa-solid fa-xmark" aria-hidden="true" />
                                                 </button>
                                             </div>
                                         ))}
@@ -505,19 +545,21 @@ export default function CreateTicketPage() {
                         </form>
 
                         {/* Right Column: Live Knowledge Base Suggestions */}
-                        <div className="lg:col-span-5">
-                            <TicketKbSuggestionsPanel
-                                mode="create"
-                                subject={subject}
-                                description={description}
-                                categoryId={categoryId ? Number(categoryId) : null}
-                                categoryName={selectedCategory?.name || ""}
-                                onViewedArticle={(id) =>
-                                    setViewedKbIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
-                                }
-                                onDeflected={(art) => setDeflectedArticle(art)}
-                            />
-                        </div>
+                        {canUseKb && (
+                            <div className="lg:col-span-5">
+                                <TicketKbSuggestionsPanel
+                                    mode="create"
+                                    subject={subject}
+                                    description={description}
+                                    categoryId={categoryId ? Number(categoryId) : null}
+                                    categoryName={selectedCategory?.name || ""}
+                                    onViewedArticle={(id) =>
+                                        setViewedKbIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
+                                    }
+                                    onDeflected={(art) => setDeflectedArticle(art)}
+                                />
+                            </div>
+                        )}
                     </div>
                 )}
             </TicketStateWrapper>

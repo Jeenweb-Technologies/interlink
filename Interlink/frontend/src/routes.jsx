@@ -16,13 +16,21 @@ import CompanyMaster from "./pages/admin/CompanyMaster";
 import DepartmentMaster from "./pages/admin/DepartmentMaster";
 import ChatSettingsMaster from "./pages/admin/ChatSettingsMaster";
 import ChatPage from "./pages/chat/ChatPage";
+import UnifiedMailboxPage from "./pages/mail/UnifiedMailboxPage";
+import ComposeEmailPage from "./pages/mail/ComposeEmailPage";
+import MessageDetailPage from "./pages/mail/MessageDetailPage";
+import MailboxConnectionsPage from "./pages/mail/MailboxConnectionsPage";
+import MailAutomationRulesPage from "./pages/mail/MailAutomationRulesPage";
+import AutoReplySettingsPage from "./pages/mail/AutoReplySettingsPage";
+import CompanyMailDirectoryPage from "./pages/mail/CompanyMailDirectoryPage";
+import MailboxActivityHealthPage from "./pages/mail/MailboxActivityHealthPage";
 import TasksPage from "./pages/tasks/TasksPage";
 import ProjectsPortfolioPage from "./pages/projects/ProjectsPortfolioPage";
 import ProjectWorkspacePage from "./pages/projects/ProjectWorkspacePage";
 import NotesPage from "./pages/notes/NotesPage";
 import MeetingsPage from "./pages/meetings/MeetingsPage";
 import PreJoinRoom from "./pages/meetings/PreJoinRoom";
-import MeetingRoom from "./pages/meetings/MeetingRoom";
+import MeetingRoomRoute from "./pages/meetings/MeetingRoomRoute";
 import MeetingSummaryPage from "./pages/meetings/MeetingSummaryPage";
 import AttendancePage from "./pages/attendance/AttendancePage";
 import TimesheetsPage from "./pages/timesheets/TimesheetsPage";
@@ -81,6 +89,7 @@ import AnalyticsDashboardPage from "./pages/analytics/AnalyticsDashboardPage";
 import ScheduledReportsPage from "./pages/analytics/ScheduledReportsPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
+import NotFound from "./pages/NotFound";
 
 export default function AppRoutes() {
     return (
@@ -122,16 +131,17 @@ export default function AppRoutes() {
             />
             <Route
                 path="/meetings/room/:roomCode"
-                element={<MeetingRoom />}
+                element={<MeetingRoomRoute />}
             />
 
             {/* Authenticated routes wrapped with ProtectedRoute and DashboardLayout */}
             <Route element={<ProtectedRoute />}>
                 <Route element={<DashboardLayout />}>
-                    <Route
-                        path="/user/home"
-                        element={<UserHome />}
-                    />
+                    <Route element={<ProtectedRoute disallowDeveloper />}>
+                        <Route
+                            path="/user/home"
+                            element={<UserHome />}
+                        />
                     
                     <Route element={<ProtectedRoute allowedModule="meetings" requiredMaster="meetings" requiredAction="read" />}>
                         <Route
@@ -164,6 +174,24 @@ export default function AppRoutes() {
                             path="/chat"
                             element={<ChatPage />}
                         />
+                    </Route>
+
+                    {/* Business Email Management & Integrations (MAIL-01..MAIL-08) */}
+                    <Route element={<ProtectedRoute allowedModule="mail" requiredMaster="mail" requiredAction="read" />}>
+                        <Route path="/mail" element={<UnifiedMailboxPage />} />
+                        <Route path="/mail/messages/:connectionId/:messageId" element={<MessageDetailPage />} />
+                        <Route path="/mail/rules" element={<MailAutomationRulesPage />} />
+                        <Route path="/mail/activity" element={<MailboxActivityHealthPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute allowedModule="mail" requiredMaster="mail" requiredAction="write" />}>
+                        <Route path="/mail/compose" element={<ComposeEmailPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute allowedModule="mail" requiredMaster="mail_connections" requiredAction="read" />}>
+                        <Route path="/mail/connections" element={<MailboxConnectionsPage />} />
+                        <Route path="/mail/auto-reply" element={<AutoReplySettingsPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute allowedModule="mail" requiredMaster="mail_directory" requiredAction="read" />}>
+                        <Route path="/mail/directory" element={<CompanyMailDirectoryPage />} />
                     </Route>
 
                     <Route element={<ProtectedRoute allowedModule="projects" requiredMaster="projects" requiredAction="read" />}>
@@ -313,7 +341,7 @@ export default function AppRoutes() {
                     </Route>
 
                     {/* Workflow & Approval Management (WF-01 to WF-06) */}
-                    <Route element={<ProtectedRoute allowedModule="workflows" />}>
+                    <Route element={<ProtectedRoute allowedModule="workflows" requiredMaster="workflows" requiredAction="read" />}>
                         <Route path="/workflows/inbox" element={<WorkflowInboxPage />} />
                         <Route path="/workflows/requests/:id" element={<WorkflowRequestDetailPage />} />
                         <Route path="/workflows/delegations" element={<WorkflowDelegationsPage />} />
@@ -326,28 +354,28 @@ export default function AppRoutes() {
                         </Route>
                     </Route>
 
-                    <Route element={<ProtectedRoute allowedModule="calendar" />}>
+                    <Route element={<ProtectedRoute allowedModule="calendar" requiredMaster="calendar" requiredAction="read" />}>
                         <Route
                             path="/calendar"
                             element={<CalendarPage />}
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute allowedModule="reminders" />}>
+                    <Route element={<ProtectedRoute allowedModule="reminders" requiredMaster="reminders" requiredAction="read" />}>
                         <Route
                             path="/reminders"
                             element={<ReminderCenterPage />}
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute allowedModule="announcements" />}>
+                    <Route element={<ProtectedRoute allowedModule="announcements" requiredMaster="announcements" requiredAction="read" />}>
                         <Route
                             path="/announcements"
                             element={<AnnouncementsPage />}
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute allowedModule="polls" />}>
+                    <Route element={<ProtectedRoute allowedModule="polls" requiredMaster="polls" requiredAction="read" />}>
                         <Route
                             path="/polls"
                             element={<PollsSurveysPage />}
@@ -363,11 +391,6 @@ export default function AppRoutes() {
                             element={<CreatePollPage />}
                         />
                     </Route>
-
-                    <Route
-                        path="/profile"
-                        element={<Profile />}
-                    />
 
                     <Route element={<ProtectedRoute allowedRole="admin" requiredMasters={["user_master", "device_approval"]} requiredAction="read" />}>
                         <Route
@@ -409,6 +432,13 @@ export default function AppRoutes() {
                         />
                     </Route>
 
+                    <Route element={<ProtectedRoute allowedRole="admin" requiredMaster="user_master" requiredAction="update" />}>
+                        <Route
+                            path="/admin/users/:id/edit"
+                            element={<CreateUser />}
+                        />
+                    </Route>
+
                     <Route element={<ProtectedRoute allowedRole="admin" requiredMaster="user_type" requiredAction="read" />}>
                         <Route
                             path="/admin/user-types"
@@ -422,6 +452,12 @@ export default function AppRoutes() {
                             element={<CreateUserType />}
                         />
                     </Route>
+                    </Route>
+
+                    <Route
+                        path="/profile"
+                        element={<Profile />}
+                    />
 
                     {/* Developer / Super Admin Console */}
                     <Route element={<ProtectedRoute allowedRole={["super_admin", "super admin", "developer"]} />}>
@@ -436,6 +472,12 @@ export default function AppRoutes() {
                     </Route>
                 </Route>
             </Route>
+
+            {/* Fallback 404 Route */}
+            <Route
+                path="*"
+                element={<NotFound />}
+            />
         </Routes>
     );
 }

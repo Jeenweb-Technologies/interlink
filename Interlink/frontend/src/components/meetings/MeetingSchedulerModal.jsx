@@ -104,6 +104,12 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
             return;
         }
 
+        const cleanPasscode = passcode.trim();
+        if (requiresPasscode && !/^\d{4,8}$/.test(cleanPasscode)) {
+            toast.error("Room passcode must be 4 to 8 digits");
+            return;
+        }
+
         const scheduledStart = new Date(`${date}T${time}:00`);
         const scheduledEnd = new Date(scheduledStart.getTime() + durationMinutes * 60000);
 
@@ -121,7 +127,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                 is_recording_allowed: isRecordingAllowed,
                 is_guest_allowed: isPrivate ? false : isGuestAllowed,
                 is_private: isPrivate,
-                passcode: requiresPasscode && passcode.trim() ? passcode.trim() : null,
+                passcode: requiresPasscode && cleanPasscode ? cleanPasscode : null,
                 participant_ids: invitedAttendees.filter((a) => a.user_id).map((a) => Number(a.user_id)),
                 participants: invitedAttendees
             };
@@ -379,10 +385,12 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                                 </label>
                                 <input
                                     type="text"
+                                    inputMode="numeric"
+                                    pattern="[0-9]*"
                                     placeholder="e.g. 7482"
                                     value={passcode}
                                     maxLength={8}
-                                    onChange={(e) => setPasscode(e.target.value)}
+                                    onChange={(e) => setPasscode(e.target.value.replace(/\D/g, "").slice(0, 8))}
                                     className="w-48 px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-mono tracking-widest"
                                 />
                             </div>

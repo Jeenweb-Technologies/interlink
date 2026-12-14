@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { recordAnnouncementView } from "../../api/announcementApi";
+import { apiClient } from "../../api/authApi";
 import { getCategoryTheme } from "../../utils/announcementColors";
 
 export default function ViewAnnouncementModal({
@@ -200,13 +201,34 @@ export default function ViewAnnouncementModal({
                                 Attachments ({announcement.attachments.length})
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                {announcement.attachments.map((file, idx) => (
+                                {announcement.attachments.map((file, idx) => {
+                                    const isProtectedApiFile = typeof file.url === "string" && file.url.startsWith("/api/");
+                                    const handleProtectedDownload = async (e) => {
+                                        if (!isProtectedApiFile) return;
+                                        e.preventDefault();
+                                        try {
+                                            const res = await apiClient.get(file.url.replace(/^\/api/, ""), { responseType: "blob" });
+                                            const blobUrl = window.URL.createObjectURL(res.data);
+                                            const link = document.createElement("a");
+                                            link.href = blobUrl;
+                                            link.download = file.name || "attachment";
+                                            document.body.appendChild(link);
+                                            link.click();
+                                            link.remove();
+                                            setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+                                        } catch (err) {
+                                            console.error("Failed to download attachment:", err);
+                                        }
+                                    };
+
+                                    return (
                                     <a
                                         key={idx}
                                         href={file.url}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        download
+                                        download={file.name || true}
+                                        onClick={handleProtectedDownload}
                                         className="flex items-center justify-between p-3 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-100 hover:border-blue-200 transition-all text-xs font-medium text-slate-700 group"
                                     >
                                         <div className="flex items-center gap-2.5 truncate">
@@ -226,7 +248,8 @@ export default function ViewAnnouncementModal({
                                         </div>
                                         <i className="fa-solid fa-download text-slate-400 group-hover:text-[#0056cf] ml-2 text-xs"></i>
                                     </a>
-                                ))}
+                                    );
+                                })}
                             </div>
                         </div>
                     )}

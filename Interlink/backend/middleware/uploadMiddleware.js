@@ -2,6 +2,13 @@ const multer = require("multer");
 const path = require("path");
 const { uploadDir } = require("../config/uploadConfig");
 
+const BLOCKED_PUBLIC_UPLOAD_EXTS = new Set([
+    ".exe", ".dll", ".bat", ".cmd", ".sh", ".ps1", ".vbs", ".vbe",
+    ".js", ".jse", ".wsf", ".wsh", ".msi", ".msp", ".scr", ".pif",
+    ".com", ".jar", ".hta", ".cpl", ".reg", ".sys", ".drv",
+    ".html", ".htm", ".xhtml", ".svg"
+]);
+
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
         cb(null, uploadDir);
@@ -14,7 +21,14 @@ const storage = multer.diskStorage({
 
 const upload = multer({
     storage: storage,
-    limits: { fileSize: 10 * 1024 * 1024 } // 10MB file limit
+    limits: { fileSize: 10 * 1024 * 1024 }, // 10MB file limit
+    fileFilter: (req, file, cb) => {
+        const ext = path.extname(String(file.originalname || "")).toLowerCase();
+        if (BLOCKED_PUBLIC_UPLOAD_EXTS.has(ext) || String(file.mimetype || "").toLowerCase() === "image/svg+xml") {
+            return cb(new Error(`File type "${ext || file.mimetype}" is blocked for security reasons.`));
+        }
+        cb(null, true);
+    }
 });
 
 module.exports = upload;

@@ -34,6 +34,11 @@ const PERMISSION_SECTIONS = [
       { key: "notes",                 label: "Notes & Scratchpad" },
       { key: "chat",                  label: "Chat & Communication" },
       { key: "meetings",              label: "Meetings & Whiteboard" },
+      { key: "mail",                  label: "Business Email & Unified Mailbox" },
+      { key: "mail_connections",      label: "Mailbox Connections & Auto-Reply" },
+      { key: "mail_rules",            label: "Email CC/BCC & Automation Rules" },
+      { key: "mail_directory",        label: "Company Mail Directory" },
+      { key: "mail_audit",            label: "Mailbox Activity, Sync Health & Policy" },
       { key: "knowledge_base",        label: "Knowledge Base Center" },
       { key: "documents",             label: "Enterprise Documents" },
       { key: "document_policies",     label: "Document Classification & Policies" },
@@ -61,6 +66,16 @@ const PERMISSION_SECTIONS = [
       { key: "expense_finance",       label: "Expense Finance & Payouts" },
       { key: "expense_settings",      label: "Allowance & Expense Settings" },
       { key: "expense_reports",       label: "Expense Reports" },
+    ]
+  },
+  {
+    title: "Engagement & Scheduling",
+    masters: [
+      { key: "calendar",              label: "Calendar & Schedule" },
+      { key: "reminders",             label: "Reminder Center" },
+      { key: "announcements",         label: "Announcements" },
+      { key: "polls",                 label: "Polls & Surveys" },
+      { key: "workflows",             label: "Workflows & Approvals" },
     ]
   },
   {

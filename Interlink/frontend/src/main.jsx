@@ -5,6 +5,7 @@ import { BrowserRouter } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { PermissionProvider } from "./context/PermissionContext";
 import { TaskTimerProvider } from "./context/TaskTimerContext";
+import { ActiveMeetingProvider } from "./context/ActiveMeetingContext";
 import TaskFloatingTimer from "./components/tasks/TaskFloatingTimer";
 
 import App from "./App";
@@ -17,9 +18,11 @@ ReactDOM.createRoot(
     <BrowserRouter>
         <PermissionProvider>
             <TaskTimerProvider>
-                <App />
-                <TaskFloatingTimer />
-                <Toaster position="top-right" />
+                <ActiveMeetingProvider>
+                    <App />
+                    <TaskFloatingTimer />
+                    <Toaster position="top-right" />
+                </ActiveMeetingProvider>
             </TaskTimerProvider>
         </PermissionProvider>
     </BrowserRouter>

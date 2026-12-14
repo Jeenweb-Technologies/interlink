@@ -26,6 +26,16 @@ export default function TaskCalendarView({
 
     const monthName = currentDate.toLocaleString("default", { month: "long" });
 
+    const toLocalDateKey = (val) => {
+        if (!val) return null;
+        const raw = String(val);
+        const ymd = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (ymd) return `${ymd[1]}-${ymd[2]}-${ymd[3]}`;
+        const d = new Date(val);
+        if (Number.isNaN(d.getTime())) return null;
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+
     // Build calendar grid cells
     const calendarCells = [];
     for (let i = 0; i < firstDayIndex; i++) {
@@ -36,7 +46,8 @@ export default function TaskCalendarView({
         const dayTasks = tasks.filter((t) => {
             const rawDate = t.due_date || t.start_date;
             if (!rawDate) return false;
-            const dueStr = new Date(rawDate).toISOString().slice(0, 10);
+            const dueStr = toLocalDateKey(rawDate);
+            if (!dueStr) return false;
             if (dueStr === dateStr) return true;
 
             // Handle recurring daily tasks (at least 30 days)
@@ -105,17 +116,20 @@ export default function TaskCalendarView({
                 </div>
             </div>
 
-            {/* Days of week */}
-            <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-100/70 text-center text-xs font-bold text-slate-600 py-2">
-                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day, idx) => (
-                    <div key={idx} className={idx === 0 || idx === 6 ? "text-slate-400" : ""}>
-                        {day}
+            {/* Scrollable 7-column calendar container */}
+            <div className="flex-1 overflow-x-auto flex flex-col">
+                <div className="min-w-[680px] flex-1 flex flex-col">
+                    {/* Days of week */}
+                    <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-100/70 text-center text-xs font-bold text-slate-600 py-2">
+                        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day, idx) => (
+                            <div key={idx} className={idx === 0 || idx === 6 ? "text-slate-400" : ""}>
+                                {day}
+                            </div>
+                        ))}
                     </div>
-                ))}
-            </div>
 
-            {/* Grid */}
-            <div className="flex-1 grid grid-cols-7 auto-rows-fr divide-x divide-y divide-slate-100 overflow-y-auto">
+                    {/* Grid */}
+                    <div className="flex-1 grid grid-cols-7 auto-rows-fr divide-x divide-y divide-slate-100 overflow-y-auto">
                 {calendarCells.map((cell, idx) => {
                     if (cell.empty) {
                         return <div key={idx} className="bg-slate-50/40 min-h-[100px]"></div>;
@@ -171,6 +185,8 @@ export default function TaskCalendarView({
                         </div>
                     );
                 })}
+                    </div>
+                </div>
             </div>
         </div>
     );

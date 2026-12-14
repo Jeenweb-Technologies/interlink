@@ -4,7 +4,8 @@ import { TaskStatusBadge, TaskPriorityBadge, BlockedWorkBadge } from "./TaskBadg
 export default function TaskDashboardView({
     dashboardData,
     onOpenDetail,
-    onOpenCreate
+    onOpenCreate,
+    projectsEnabled = true
 }) {
     const metrics = dashboardData?.metrics || {};
     const priorities = dashboardData?.priorities || [];
@@ -63,7 +64,7 @@ export default function TaskDashboardView({
                         <span className="text-[11px] text-blue-600 block mt-1">Actively executing</span>
                     </div>
                     <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center text-xl">
-                        <i className="fa-solid fa-spinner"></i>
+                        <i className="fa-solid fa-circle-half-stroke"></i>
                     </div>
                 </div>
 
@@ -192,7 +193,8 @@ export default function TaskDashboardView({
                 </div>
             )}
 
-            {/* Project Completion & Time Duration Log */}
+            {/* Project Completion & Time Duration Log (only when projects module is enabled) */}
+            {projectsEnabled && (
             <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
                 <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/80">
                     <div className="flex items-center gap-2.5">
@@ -319,6 +321,7 @@ export default function TaskDashboardView({
                     </table>
                 </div>
             </div>
+            )}
 
             {/* Team Workload & Allocation Heatmap */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">

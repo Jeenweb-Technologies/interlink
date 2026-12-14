@@ -1,9 +1,11 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTaskTimer } from "../../context/TaskTimerContext";
+import { usePermission } from "../../context/PermissionContext";
 
 export default function TaskFloatingTimer() {
     const navigate = useNavigate();
+    const { hasModule, hasPermission, loading: permissionLoading } = usePermission();
     const {
         activeTimer,
         formattedTime,
@@ -20,6 +22,7 @@ export default function TaskFloatingTimer() {
 
     const [submitting, setSubmitting] = useState(false);
 
+    if (permissionLoading || !hasModule("tasks") || !hasPermission("tasks", "read")) return null;
     if (!activeTimer) return null;
 
     // If the drawer for this specific task is currently open in front of the user,

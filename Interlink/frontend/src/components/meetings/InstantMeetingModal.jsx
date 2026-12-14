@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { createInstantMeeting } from "../../api/meetingApi";
@@ -30,6 +30,7 @@ export default function InstantMeetingModal({
     const [meta, setMeta] = useState({ users: [], companies: [], departments: [], projects: [] });
     const [loadingMeta, setLoadingMeta] = useState(false);
     const [submitting, setSubmitting] = useState(false);
+    const submittingRef = useRef(false);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -83,12 +84,14 @@ export default function InstantMeetingModal({
 
     const handleLaunch = async (e) => {
         e.preventDefault();
+        if (submittingRef.current) return;
         const cleanTitle = title.trim();
         if (!cleanTitle) {
             toast.error("Please enter a meeting title");
             return;
         }
 
+        submittingRef.current = true;
         setSubmitting(true);
         try {
             const participantIds = invitedAttendees
@@ -122,6 +125,7 @@ export default function InstantMeetingModal({
         } catch (err) {
             toast.error(err.response?.data?.message || err.message || "Failed to launch instant meeting");
         } finally {
+            submittingRef.current = false;
             setSubmitting(false);
         }
     };

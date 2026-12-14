@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import toast from "react-hot-toast";
 import { getTicketKbSuggestions, recordKbDeflection } from "../../api/ticketApi";
 import { getKbArticleById, generateKbShareLink } from "../../api/knowledgeBaseApi";
+import { usePermission } from "../../context/PermissionContext";
 
 /**
  * Knowledge Base Suggestions Panel for Ticket Creation (Deflection) & Ticket Resolution
@@ -18,6 +19,9 @@ export default function TicketKbSuggestionsPanel({
     onAttachResolutionArticle = null,
     linkedArticleIds = []
 }) {
+    const { hasModule, hasPermission } = usePermission();
+    const isKbAvailable = hasModule("knowledge_base") && hasPermission("knowledge_base", "read");
+
     const [manualQuery, setManualQuery] = useState("");
     const [suggestions, setSuggestions] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -26,6 +30,10 @@ export default function TicketKbSuggestionsPanel({
     const [loadingPreview, setLoadingPreview] = useState(false);
 
     const fetchSuggestions = useCallback(async () => {
+        if (!isKbAvailable) {
+            setSuggestions([]);
+            return;
+        }
         const hasContext =
             String(subject || "").trim().length >= 3 ||
             String(description || "").trim().length >= 5 ||
@@ -52,12 +60,13 @@ export default function TicketKbSuggestionsPanel({
         } finally {
             setLoading(false);
         }
-    }, [subject, description, categoryName, manualQuery, mode]);
+    }, [subject, description, categoryName, manualQuery, mode, isKbAvailable]);
 
     useEffect(() => {
+        if (!isKbAvailable) return undefined;
         const timer = setTimeout(fetchSuggestions, 350);
         return () => clearTimeout(timer);
-    }, [fetchSuggestions]);
+    }, [fetchSuggestions, isKbAvailable]);
 
     const handlePreview = async (article) => {
         try {
@@ -112,6 +121,10 @@ export default function TicketKbSuggestionsPanel({
     };
 
     const linkedSet = new Set((linkedArticleIds || []).map(Number));
+
+    if (!isKbAvailable) {
+        return null;
+    }
 
     return (
         <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-2xs flex flex-col overflow-hidden">

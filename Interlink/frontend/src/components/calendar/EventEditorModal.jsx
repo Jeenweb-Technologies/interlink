@@ -1,15 +1,21 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import toast from "react-hot-toast";
 import { createEvent, updateEvent, deleteEvent, respondRSVP, checkAvailability, getEventById } from "../../api/calendarApi";
 import { scheduleMeeting } from "../../api/meetingApi";
 import { getTaskMetadata } from "../../api/taskApi";
 import ParticipantMultiSelect from "./ParticipantMultiSelect";
+import {
+    DEFAULT_CALENDAR_TIMEZONE,
+    formatDateStrInTz,
+    formatTimeInputInTz
+} from "../../utils/calendarTimezone";
 
 export default function EventEditorModal({
     isOpen,
     onClose,
     event = null,
     initialDate = null,
+    timezone = DEFAULT_CALENDAR_TIMEZONE,
     calendars = [],
     users = [],
     companies = [],
@@ -91,13 +97,13 @@ export default function EventEditorModal({
             const end = event.endTime || event.end_time;
             if (start) {
                 const sDate = new Date(start);
-                setStartDate(sDate.toISOString().slice(0, 10));
-                setStartTime(sDate.toTimeString().slice(0, 5));
+                setStartDate(formatDateStrInTz(sDate, timezone));
+                setStartTime(formatTimeInputInTz(sDate, timezone));
             }
             if (end) {
                 const eDate = new Date(end);
-                setEndDate(eDate.toISOString().slice(0, 10));
-                setEndTime(eDate.toTimeString().slice(0, 5));
+                setEndDate(formatDateStrInTz(eDate, timezone));
+                setEndTime(formatTimeInputInTz(eDate, timezone));
             }
             setCategory(event.category || "general");
             setColorOverride(event.color || event.color_override || "#2878C7");
@@ -139,7 +145,7 @@ export default function EventEditorModal({
                     });
             }
         } else {
-            const defaultDate = initialDate || new Date().toISOString().slice(0, 10);
+            const defaultDate = initialDate || formatDateStrInTz(new Date(), timezone);
             const writable = calendars.filter(
                 (c) =>
                     Number(c.owner_id) === Number(user.id) ||
@@ -185,7 +191,22 @@ export default function EventEditorModal({
         return () => {
             active = false;
         };
-    }, [isOpen, event, initialDate, calendars, user.id, user.name, user.email]);
+    }, [isOpen, event, initialDate, timezone, calendars, user.id, user.name, user.email]);
+
+    const timingError = useMemo(() => {
+        if (!startDate || !endDate) return "";
+        if (isAllDay) {
+            return endDate < startDate ? "End date cannot be before start date." : "";
+        }
+        if (!startTime || !endTime) return "";
+        const startDt = new Date(`${startDate}T${startTime}:00`);
+        const endDt = new Date(`${endDate}T${endTime}:00`);
+        if (Number.isNaN(startDt.getTime()) || Number.isNaN(endDt.getTime())) return "";
+        if (endDt <= startDt) {
+            return "End time must be after start time.";
+        }
+        return "";
+    }, [startDate, startTime, endDate, endTime, isAllDay]);
 
     if (!isOpen) return null;
 
@@ -202,14 +223,18 @@ export default function EventEditorModal({
 
     // Live conflict detection
     const handleCheckConflicts = async () => {
+        if (timingError) {
+            toast.error(timingError);
+            return;
+        }
         const userIds = attendees.map(a => a.user_id).filter(Boolean);
         if (userIds.length === 0) {
             toast("Add users with accounts to check live calendar conflicts", { icon: "ℹ️" });
             return;
         }
 
-        const startISO = `${startDate}T${startTime}:00.000Z`;
-        const endISO = `${endDate}T${endTime}:00.000Z`;
+        const startISO = new Date(`${startDate}T${startTime}:00`).toISOString();
+        const endISO = new Date(`${endDate}T${endTime}:00`).toISOString();
 
         setCheckingAvailability(true);
         try {
@@ -236,10 +261,10 @@ export default function EventEditorModal({
     const handleApplySuggestedSlot = (slot) => {
         const s = new Date(slot.startTime);
         const e = new Date(slot.endTime);
-        setStartDate(s.toISOString().slice(0, 10));
-        setStartTime(s.toTimeString().slice(0, 5));
-        setEndDate(e.toISOString().slice(0, 10));
-        setEndTime(e.toTimeString().slice(0, 5));
+        setStartDate(formatDateStrInTz(s, timezone));
+        setStartTime(formatTimeInputInTz(s, timezone));
+        setEndDate(formatDateStrInTz(e, timezone));
+        setEndTime(formatTimeInputInTz(e, timezone));
         setAvailabilityResult(null);
         toast.success(`Applied slot: ${slot.label}`);
     };
@@ -248,6 +273,10 @@ export default function EventEditorModal({
         e.preventDefault();
         if (!title.trim()) {
             toast.error("Please enter an event title");
+            return;
+        }
+        if (timingError) {
+            toast.error(timingError);
             return;
         }
 
@@ -289,6 +318,7 @@ export default function EventEditorModal({
                 is_all_day: isAllDay,
                 start_time: startISO,
                 end_time: endISO,
+                timezone,
                 category,
                 color_override: colorOverride,
                 is_recurring: recurrenceFreq !== "none",
@@ -506,7 +536,7 @@ export default function EventEditorModal({
                                         disabled={isReadOnly}
                                         value={endDate}
                                         onChange={(e) => setEndDate(e.target.value)}
-                                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                                        className={`w-full px-3 py-1.5 rounded-lg border bg-white text-xs font-semibold text-slate-800 ${timingError ? "border-rose-400 focus:border-rose-500" : "border-slate-200"}`}
                                     />
                                     {!isAllDay && (
                                         <input
@@ -514,12 +544,19 @@ export default function EventEditorModal({
                                             disabled={isReadOnly}
                                             value={endTime}
                                             onChange={(e) => setEndTime(e.target.value)}
-                                            className="w-28 px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                                            className={`w-28 px-2 py-1.5 rounded-lg border bg-white text-xs font-semibold text-slate-800 ${timingError ? "border-rose-400 focus:border-rose-500" : "border-slate-200"}`}
                                         />
                                     )}
                                 </div>
                             </div>
                         </div>
+
+                        {timingError && (
+                            <p role="alert" className="text-xs font-semibold text-rose-600 flex items-center gap-1.5">
+                                <i className="fa-solid fa-circle-exclamation"></i>
+                                <span>{timingError}</span>
+                            </p>
+                        )}
 
                         {/* Recurrence & Notification Reminder Selectors */}
                         {!isExternalModule && (
@@ -644,8 +681,8 @@ export default function EventEditorModal({
                                 <button
                                     type="button"
                                     onClick={handleCheckConflicts}
-                                    disabled={checkingAvailability}
-                                    className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold border border-indigo-200 transition-all cursor-pointer flex items-center gap-1.5"
+                                    disabled={checkingAvailability || Boolean(timingError)}
+                                    className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold border border-indigo-200 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                     <i className={`fa-solid ${checkingAvailability ? "fa-spinner fa-spin" : "fa-calendar-check"}`}></i>
                                     <span>Check Conflicts</span>
@@ -744,8 +781,8 @@ export default function EventEditorModal({
                             <button
                                 type="button"
                                 onClick={handleSave}
-                                disabled={saving}
-                                className="px-5 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
+                                disabled={saving || Boolean(timingError)}
+                                className="px-5 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white text-xs font-bold transition-all shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {saving ? "Saving..." : event ? "Save Changes" : "Create Event"}
                             </button>

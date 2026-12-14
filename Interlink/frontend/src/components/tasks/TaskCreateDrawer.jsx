@@ -1,8 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import toast from "react-hot-toast";
-import { createTask } from "../../api/taskApi";
+import { usePermission } from "../../context/PermissionContext";
+import { createTask, getTaskMetadata } from "../../api/taskApi";
 import { getProjectMembers } from "../../api/projectApi";
 import AssigneeMultiSelect from "./AssigneeMultiSelect";
+import { getTaskStatusLabel } from "./TaskBadges";
 
 export default function TaskCreateDrawer({
     isOpen,
@@ -12,6 +14,9 @@ export default function TaskCreateDrawer({
     existingTasks = [],
     defaultProjectId = null
 }) {
+    const { hasModule } = usePermission();
+    const projectsEnabled = hasModule("projects");
+
     const [title, setTitle] = useState("");
     const [description, setDescription] = useState("");
     const [projectId, setProjectId] = useState("");
@@ -29,13 +34,47 @@ export default function TaskCreateDrawer({
     const [submitting, setSubmitting] = useState(false);
     const [isDirty, setIsDirty] = useState(false);
 
-    // Project-specific member state
+    // Project-specific and standalone member state
     const [projectMembers, setProjectMembers] = useState([]);
     const [loadingProjectMembers, setLoadingProjectMembers] = useState(false);
+    const [fetchedStandaloneUsers, setFetchedStandaloneUsers] = useState(null);
+
+    // Load all active company users for standalone tasks (needed if parent metadata was project-scoped)
+    useEffect(() => {
+        if (!isOpen || projectId) return;
+        if (!defaultProjectId && Array.isArray(metadata.users) && metadata.users.length > 0) return;
+
+        let isMounted = true;
+        getTaskMetadata()
+            .then((res) => {
+                if (isMounted && res.data?.success && res.data.data) {
+                    const users = (res.data.data.users || []).map((u) => ({
+                        ...u,
+                        id: Number(u.id || u.user_id)
+                    }));
+                    setFetchedStandaloneUsers(users);
+                }
+            })
+            .catch((err) => {
+                console.error("Error loading standalone users for TaskCreateDrawer:", err);
+            });
+
+        return () => {
+            isMounted = false;
+        };
+    }, [isOpen, projectId, defaultProjectId, metadata.users]);
+
+    const standaloneUsers = useMemo(() => {
+        if (Array.isArray(fetchedStandaloneUsers)) return fetchedStandaloneUsers;
+        return (metadata.users || []).map((u) => ({
+            ...u,
+            id: Number(u.id || u.user_id)
+        }));
+    }, [fetchedStandaloneUsers, metadata.users]);
 
     // Filter assignees to only users enrolled in the selected project
     useEffect(() => {
-        if (!projectId) {
+        if (!projectsEnabled || !projectId) {
             setProjectMembers([]);
             return;
         }
@@ -58,9 +97,14 @@ export default function TaskCreateDrawer({
                 if (isMounted && res.data?.success) {
                     const members = (res.data.data || []).map((m) => ({
                         ...m,
-                        id: m.id || m.user_id
+                        id: Number(m.id || m.user_id)
                     }));
                     setProjectMembers(members);
+                    const validIds = new Set(members.map((m) => m.id));
+                    setSelectedAssignees((prev) => {
+                        const validSelected = prev.filter((id) => validIds.has(Number(id)));
+                        return validSelected.length !== prev.length ? validSelected : prev;
+                    });
                 }
             })
             .catch((err) => {
@@ -75,25 +119,12 @@ export default function TaskCreateDrawer({
         };
     }, [projectId, metadata.project_members, metadata.users]);
 
-    // Prune any selected assignees that do not belong to the selected project
-    useEffect(() => {
-        if (projectId && projectMembers.length > 0) {
-            const validIds = new Set(projectMembers.map((m) => Number(m.id || m.user_id)));
-            setSelectedAssignees((prev) => {
-                const validSelected = prev.filter((id) => validIds.has(Number(id)));
-                return validSelected.length !== prev.length ? validSelected : prev;
-            });
-        } else if (!projectId) {
-            setSelectedAssignees([]);
-        }
-    }, [projectId, projectMembers]);
-
     useEffect(() => {
         if (isOpen) {
-            // Reset form
+            // Reset form on open only
             setTitle("");
             setDescription("");
-            setProjectId(defaultProjectId || metadata.projects?.[0]?.id || "");
+            setProjectId(projectsEnabled ? (defaultProjectId || metadata.projects?.[0]?.id || "") : "");
             setPriority("medium");
             setStatus("todo");
             setSelectedAssignees([]);
@@ -106,7 +137,13 @@ export default function TaskCreateDrawer({
             setBlockedByIds([]);
             setIsDirty(false);
         }
-    }, [isOpen, metadata]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isOpen, defaultProjectId, projectsEnabled]);
+
+    const dateError = useMemo(() => {
+        if (!startDate || !dueDate) return "";
+        return dueDate < startDate ? "Due date cannot be earlier than start date." : "";
+    }, [startDate, dueDate]);
 
     if (!isOpen) return null;
 
@@ -176,13 +213,21 @@ export default function TaskCreateDrawer({
             toast.error("Please enter a task title.");
             return;
         }
+        if (startDate && dueDate && dueDate < startDate) {
+            toast.error("Due date cannot be earlier than start date.");
+            return;
+        }
+        if (estimatedHours && parseFloat(estimatedHours) < 0) {
+            toast.error("Estimated hours cannot be negative.");
+            return;
+        }
 
         try {
             setSubmitting(true);
             const payload = {
                 title: title.trim(),
                 description,
-                project_id: projectId ? Number(projectId) : null,
+                project_id: projectsEnabled && projectId ? Number(projectId) : null,
                 priority,
                 status,
                 start_date: startDate ? `${startDate} 09:00:00` : null,
@@ -268,22 +313,24 @@ export default function TaskCreateDrawer({
 
                     {/* Metadata Grid */}
                     <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {/* Project */}
-                        <div>
-                            <label className="block text-xs font-bold text-[#17212F] uppercase tracking-wider mb-1">
-                                Project
-                            </label>
-                            <select
-                                value={projectId}
-                                onChange={(e) => handleFieldChange(setProjectId, e.target.value)}
-                                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-hidden focus:border-[#2878C7] bg-white cursor-pointer"
-                            >
-                                <option value="">No Project (Standalone)</option>
-                                {metadata.projects?.map((p) => (
-                                    <option key={p.id} value={p.id}>{p.code}: {p.name}</option>
-                                ))}
-                            </select>
-                        </div>
+                        {/* Project (only when projects module is enabled) */}
+                        {projectsEnabled && (
+                            <div>
+                                <label className="block text-xs font-bold text-[#17212F] uppercase tracking-wider mb-1">
+                                    Project
+                                </label>
+                                <select
+                                    value={projectId}
+                                    onChange={(e) => handleFieldChange(setProjectId, e.target.value)}
+                                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-hidden focus:border-[#2878C7] bg-white cursor-pointer"
+                                >
+                                    <option value="">No Project (Standalone)</option>
+                                    {metadata.projects?.map((p) => (
+                                        <option key={p.id} value={p.id}>{p.code}: {p.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
 
                         {/* Priority */}
                         <div>
@@ -322,10 +369,21 @@ export default function TaskCreateDrawer({
                             </label>
                             <input
                                 type="date"
+                                min={startDate || undefined}
                                 value={dueDate}
                                 onChange={(e) => handleFieldChange(setDueDate, e.target.value)}
-                                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-hidden focus:border-[#2878C7] bg-white"
+                                className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-hidden bg-white ${
+                                    dateError
+                                        ? "border-rose-500 bg-rose-50/40 text-rose-700 focus:border-rose-500"
+                                        : "border-slate-200 focus:border-[#2878C7]"
+                                }`}
                             />
+                            {dateError && (
+                                <p className="text-[11px] font-bold text-rose-600 mt-1 flex items-center gap-1">
+                                    <i className="fa-solid fa-circle-exclamation"></i>
+                                    <span>{dateError}</span>
+                                </p>
+                            )}
                         </div>
 
                         {/* Estimated Hours */}
@@ -366,24 +424,23 @@ export default function TaskCreateDrawer({
                         <AssigneeMultiSelect
                             label="Assigned Members"
                             placeholder={
-                                projectId
+                                projectsEnabled && projectId
                                     ? (loadingProjectMembers ? "Loading project members..." : "Select members from this project...")
-                                    : "Please select a project first"
+                                    : "Select team members..."
                             }
-                            users={projectMembers}
+                            users={projectsEnabled && projectId ? projectMembers : standaloneUsers}
                             selectedUserIds={selectedAssignees}
                             onChange={(ids) => {
                                 setIsDirty(true);
                                 setSelectedAssignees(ids);
                             }}
-                            disabled={!projectId}
                             companies={metadata.companies}
                             departments={metadata.departments}
                         />
                         <p className="text-[11px] text-slate-400">
-                            {projectId
+                            {projectsEnabled && projectId
                                 ? "Only members enrolled in the selected project can be assigned to this task."
-                                : "Please select a project above to assign members."}
+                                : "Standalone task: any active company member can be assigned."}
                         </p>
                     </div>
 
@@ -448,8 +505,8 @@ export default function TaskCreateDrawer({
                                                 <span className="font-bold text-[#17365D]">#{t.task_code}</span>
                                                 <span className="truncate max-w-[280px]">{t.title}</span>
                                             </div>
-                                            <span className="text-[10px] uppercase font-semibold text-slate-500">
-                                                {t.status}
+                                            <span className="text-[10px] font-semibold text-slate-500">
+                                                {getTaskStatusLabel(t.status)}
                                             </span>
                                         </label>
                                     );

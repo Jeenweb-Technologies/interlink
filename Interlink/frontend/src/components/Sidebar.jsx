@@ -9,12 +9,15 @@ import { getTasks } from "../api/taskApi";
 import { getAnnouncementStats } from "../api/announcementApi";
 import { getPollStats } from "../api/pollApi";
 import { getWorkflowInbox } from "../api/workflowApi";
+import { getConversations } from "../api/chatApi";
 import {
     getNotifications,
     markNotificationRead,
     markAllNotificationsRead
 } from "../api/notificationApi";
 import Footer from "./Footer";
+import interlinkLogoImg from "../assets/myInterlink (1).png";
+import interlinkFaviconImg from "../assets/myInterlink (2).png";
 
 // ─── Self-Contained Interlink Logo (Light Mode & Dark Mode Support) ────────────
 export function InterlinkLogo({
@@ -22,68 +25,59 @@ export function InterlinkLogo({
     showText = true,
     light = false,
     className = "",
-    textClassName = "",
     subtitle = null
 }) {
     const sizes = {
-        sm: { mark: "w-6 h-6", text: "text-base" },
-        md: { mark: "w-8 h-8", text: "text-xl" },
-        lg: { mark: "w-10 h-10", text: "text-2xl" },
-        xl: { mark: "w-14 h-14", text: "text-3xl" },
+        sm: { logo: "h-7 w-[140px]", mark: "w-8 h-8" },
+        md: { logo: "h-8 sm:h-9 w-[160px] sm:w-[180px]", mark: "w-10 h-10" },
+        lg: { logo: "h-11 w-[220px]", mark: "w-12 h-12" },
+        xl: { logo: "h-14 w-[280px]", mark: "w-16 h-16" },
     };
 
     const s = sizes[size] || sizes.md;
 
     return (
-        <div className={`flex items-center gap-2.5 select-none ${className}`}>
-            <div className={`relative ${s.mark} shrink-0 transition-transform duration-300 hover:scale-105 flex items-center justify-center`}>
-                <svg
-                    viewBox="0 0 36 24"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="w-full h-full drop-shadow-[0_2px_8px_rgba(0,102,255,0.3)]"
-                >
-                    <defs>
-                        <linearGradient id="sbIlG1" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" stopColor="#0056cf" />
-                            <stop offset="50%" stopColor="#0284c7" />
-                            <stop offset="100%" stopColor="#06b6d4" />
-                        </linearGradient>
-                    </defs>
-
-                    <path
-                        d="M18 12 C14 6 6 6 6 12 C6 18 14 18 18 12 C22 6 30 6 30 12 C30 18 22 18 18 12 Z"
-                        stroke="url(#sbIlG1)"
-                        strokeWidth="3.6"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                    />
-                    <circle cx="18" cy="12" r="1.5" fill="#38bdf8" />
-                </svg>
-            </div>
-
-            {showText && (
-                <div className="flex flex-col">
-                    <span className={`font-black tracking-tight leading-none ${s.text} ${textClassName || (light ? "text-white" : "text-slate-900")}`}>
-                        Inter<span className="text-blue-600">link</span>
-                    </span>
-                    {subtitle && (
-                        <span className="text-[9px] font-bold tracking-[0.2em] text-slate-400 uppercase mt-0.5">
-                            {subtitle}
-                        </span>
-                    )}
+        <div className={`inline-flex flex-col select-none ${className}`}>
+            {showText ? (
+                <div className={light ? "bg-white/95 rounded-2xl px-3.5 py-1.5 shadow-sm inline-flex items-center justify-center" : "inline-flex items-center"}>
+                    <div className={`relative ${s.logo} shrink-0 overflow-hidden flex items-center justify-center transition-transform duration-300 hover:scale-[1.02]`}>
+                        <img
+                            src={interlinkLogoImg}
+                            alt="MyInterlink"
+                            className="w-full h-full object-cover object-center scale-[1.12]"
+                        />
+                    </div>
                 </div>
+            ) : (
+                <div className={`relative ${s.mark} shrink-0 overflow-hidden rounded-xl flex items-center justify-center transition-transform duration-300 hover:scale-105`}>
+                    <img
+                        src={interlinkFaviconImg}
+                        alt="MyInterlink"
+                        className="w-full h-full object-cover object-center scale-[1.75]"
+                    />
+                </div>
+            )}
+
+            {subtitle && (
+                <span className="text-[9px] font-bold tracking-[0.2em] text-slate-400 uppercase mt-1">
+                    {subtitle}
+                </span>
             )}
         </div>
     );
 }
 
 // ─── Header with Light-Mode Logo, Universal Record Search Dropdown & Notification ───
-export function TopBar({ onMenuClick = () => { } }) {
+export function TopBar({
+    onMenuClick = () => { },
+    companies: companiesProp,
+    activeCompanyId: activeCompanyIdProp,
+    onCompanyChange: onCompanyChangeProp
+}) {
     const navigate = useNavigate();
     const location = useLocation();
     const user = JSON.parse(localStorage.getItem("user") || "{}");
-    const { hasPermission, hasModule } = usePermission();
+    const { hasPermission, hasModule, loading: permissionLoading } = usePermission();
     const isDeveloper = user.role === "super_admin" || user.role === "super admin" || user.role === "developer";
     const isAdmin = (user.role === "admin" || user.role === "super admin") && !isDeveloper;
 
@@ -116,36 +110,18 @@ export function TopBar({ onMenuClick = () => { } }) {
         }
     });
 
-    // Company Switcher state
-    const [companies, setCompanies] = useState(user.companies || []);
-    const [activeCompanyId, setActiveCompanyId] = useState(
+    // Company Switcher state (shared via DashboardLayout when provided)
+    const [localCompanies, setLocalCompanies] = useState(user.companies || []);
+    const [localActiveCompanyId, setLocalActiveCompanyId] = useState(
         localStorage.getItem("active_company_id") || user.company_id || "1"
     );
-    const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
-
-    const fetchPendingApprovalsCount = useCallback(() => {
-        if (!localStorage.getItem("token") || isDeveloper || !hasModule("workflows")) return;
-        getWorkflowInbox({ tab: "pending_my_action" })
-            .then((res) => {
-                setPendingApprovalsCount(Number(res.data?.kpis?.pending_my_action || 0));
-            })
-            .catch(() => {});
-    }, [isDeveloper, hasModule]);
-
-    useEffect(() => {
-        fetchPendingApprovalsCount();
-    }, [fetchPendingApprovalsCount, location.pathname]);
-
-    useEffect(() => {
-        const handler = () => fetchPendingApprovalsCount();
-        window.addEventListener("approvals_updated", handler);
-        return () => window.removeEventListener("approvals_updated", handler);
-    }, [fetchPendingApprovalsCount]);
+    const companies = companiesProp !== undefined ? companiesProp : localCompanies;
+    const activeCompanyId = activeCompanyIdProp !== undefined ? activeCompanyIdProp : localActiveCompanyId;
     const [unackAnnouncementsCount, setUnackAnnouncementsCount] = useState(0);
     const [pendingPollsCount, setPendingPollsCount] = useState(0);
 
     const fetchNotifications = useCallback(async () => {
-        if (!localStorage.getItem("token")) return;
+        if (!localStorage.getItem("token") || isDeveloper) return;
         setLoadingNotifications(true);
         try {
             const res = await getNotifications(25);
@@ -182,6 +158,9 @@ export function TopBar({ onMenuClick = () => { } }) {
         }
         setIsNotificationOpen(false);
         if (notif.deep_link) {
+            if (isDeveloper && !notif.deep_link.startsWith("/developer") && !notif.deep_link.startsWith("/profile")) {
+                return;
+            }
             navigate(notif.deep_link);
         }
     };
@@ -225,6 +204,7 @@ export function TopBar({ onMenuClick = () => { } }) {
     };
 
     useEffect(() => {
+        if (permissionLoading) return;
         if (!isDeveloper && hasModule("announcements")) {
             getAnnouncementStats()
                 .then((res) => {
@@ -244,18 +224,19 @@ export function TopBar({ onMenuClick = () => { } }) {
                 })
                 .catch(() => {});
         }
-    }, [location.pathname, isDeveloper, hasModule]);
+    }, [location.pathname, isDeveloper, hasModule, permissionLoading]);
 
     useEffect(() => {
-        // Always fetch fresh companies list on mount
+        if (companiesProp !== undefined || !localStorage.getItem("token")) return;
+        // Fallback fetch only when TopBar is mounted outside DashboardLayout
         getCompanies()
             .then((res) => {
                 if (res.data?.success && res.data.companies) {
-                    setCompanies(res.data.companies);
+                    setLocalCompanies(res.data.companies);
                     const currentActive = localStorage.getItem("active_company_id") || user.company_id;
                     if (!currentActive && res.data.companies.length > 0) {
                         const firstId = String(res.data.companies[0].id);
-                        setActiveCompanyId(firstId);
+                        setLocalActiveCompanyId(firstId);
                         localStorage.setItem("active_company_id", firstId);
                     }
                 }
@@ -263,11 +244,14 @@ export function TopBar({ onMenuClick = () => { } }) {
             .catch((err) => {
                 console.error("TopBar getCompanies error:", err);
             });
-    }, []);
+    }, [companiesProp]);
 
     const handleCompanyChange = async (e) => {
+        if (onCompanyChangeProp) {
+            return onCompanyChangeProp(e);
+        }
         const newId = e.target.value;
-        setActiveCompanyId(newId);
+        setLocalActiveCompanyId(newId);
         localStorage.setItem("active_company_id", newId);
         const updatedUser = { ...user, company_id: parseInt(newId, 10) };
         localStorage.setItem("user", JSON.stringify(updatedUser));
@@ -284,16 +268,36 @@ export function TopBar({ onMenuClick = () => { } }) {
     const searchContainerRef = useRef(null);
     const searchInputRef = useRef(null);
 
-    // Static Navigation Pages
-    const pages = [
-        { id: "p-dash", title: "User Dashboard", category: "Navigation", path: "/user/home", icon: "fa-solid fa-gauge-high text-blue-500", visible: true },
+    // Static Navigation Pages (Platform Control ONLY for developers)
+    const pages = isDeveloper
+        ? [
+            { id: "p-dev-console", title: "Developer Console", category: "Platform", path: "/developer", icon: "fa-solid fa-laptop-code text-purple-500", visible: true },
+            { id: "p-dev-create-org", title: "Create Client Organization", category: "Platform", path: "/developer?createOrg=true", icon: "fa-solid fa-building-circle-plus text-emerald-500", visible: true },
+            { id: "p-prof", title: "Account Profile", category: "Settings", path: "/profile", icon: "fa-regular fa-user text-slate-500", visible: true }
+        ]
+        : [
+            { id: "p-dash", title: "User Dashboard", category: "Navigation", path: "/user/home", icon: "fa-solid fa-gauge-high text-blue-500", visible: true },
         { id: "p-proj", title: "Projects & Portfolio", category: "Navigation", path: "/projects", icon: "fa-solid fa-diagram-project text-indigo-500", visible: hasModule("projects") && (isAdmin || hasPermission("projects", "read")) },
         { id: "p-task", title: "Task Management", category: "Navigation", path: "/tasks", icon: "fa-solid fa-list-check text-emerald-500", visible: hasModule("tasks") && (isAdmin || hasPermission("tasks", "read")) },
         { id: "p-tickets", title: "Support Tickets & Queues", category: "Navigation", path: "/tickets", icon: "fa-solid fa-ticket text-blue-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "read")) },
         { id: "p-tickets-rep", title: "Ticket Reports", category: "Analytics", path: "/tickets/reports", icon: "fa-solid fa-chart-line text-indigo-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "read")) },
         { id: "p-tickets-set", title: "Ticket SLA & Routing Settings", category: "Masters", path: "/tickets/settings", icon: "fa-solid fa-sliders text-slate-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "update")) },
         { id: "p-notes", title: "Notes & Scratchpad", category: "Navigation", path: "/notes", icon: "fa-solid fa-note-sticky text-amber-500", visible: hasModule("notes") && (isAdmin || hasPermission("notes", "read")) },
+        { id: "p-docs", title: "Document Center", category: "Navigation", path: "/documents", icon: "fa-solid fa-folder-tree text-blue-600", visible: hasModule("documents") && (isAdmin || hasPermission("documents", "read")) },
+        { id: "p-docs-req", title: "Document Access Requests", category: "Navigation", path: "/documents/access-requests", icon: "fa-solid fa-key text-sky-600", visible: hasModule("documents") && (isAdmin || hasPermission("documents", "read")) },
+        { id: "p-docs-app", title: "Document Approvals", category: "Navigation", path: "/documents/approvals", icon: "fa-solid fa-clipboard-check text-emerald-600", visible: hasModule("documents") && (isAdmin || hasPermission("documents", "read")) },
+        { id: "p-docs-ret", title: "Retention & Legal Hold", category: "Navigation", path: "/documents/governance/retention", icon: "fa-solid fa-scale-balanced text-amber-600", visible: hasModule("documents") && (isAdmin || hasPermission("document_retention", "read")) },
+        { id: "p-docs-audit", title: "Document Audit Center", category: "Analytics", path: "/documents/audit", icon: "fa-solid fa-clock-rotate-left text-indigo-600", visible: hasModule("documents") && (isAdmin || hasPermission("document_audit", "read")) },
+        { id: "p-docs-dlp", title: "DLP & Security Alerts", category: "Analytics", path: "/documents/security/dlp", icon: "fa-solid fa-shield-halved text-rose-600", visible: hasModule("documents") && (isAdmin || hasPermission("document_audit", "read")) },
+        { id: "p-docs-rep", title: "Document Reports", category: "Analytics", path: "/documents/reports", icon: "fa-solid fa-chart-column text-blue-600", visible: hasModule("documents") && (isAdmin || hasPermission("document_audit", "read")) },
         { id: "p-chat", title: "Chat & Communication", category: "Navigation", path: "/chat", icon: "fa-solid fa-comments text-cyan-500", visible: hasModule("chat") && (isAdmin || hasPermission("chat", "read")) },
+        { id: "p-mail", title: "Business Email (Unified Mailbox)", category: "Navigation", path: "/mail", icon: "fa-solid fa-envelope text-blue-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail", "read")) },
+        { id: "p-mail-compose", title: "Compose Email", category: "Navigation", path: "/mail/compose", icon: "fa-solid fa-pen-to-square text-sky-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail", "write")) },
+        { id: "p-mail-conn", title: "Mailbox Connections", category: "Navigation", path: "/mail/connections", icon: "fa-solid fa-plug text-emerald-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail_connections", "read")) },
+        { id: "p-mail-rules", title: "Email CC/BCC & Automation Rules", category: "Navigation", path: "/mail/rules", icon: "fa-solid fa-code-branch text-indigo-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail", "read")) },
+        { id: "p-mail-ar", title: "Auto-Reply Settings", category: "Navigation", path: "/mail/auto-reply", icon: "fa-solid fa-clock text-amber-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail_connections", "read")) },
+        { id: "p-mail-dir", title: "Company Mail Directory", category: "Navigation", path: "/mail/directory", icon: "fa-solid fa-address-book text-teal-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail_directory", "read")) },
+        { id: "p-mail-act", title: "Mailbox Activity & Sync Health", category: "Analytics", path: "/mail/activity", icon: "fa-solid fa-heart-pulse text-rose-500", visible: hasModule("mail") && (isAdmin || hasPermission("mail", "read")) },
         { id: "p-att", title: "Attendance & Shifts", category: "Navigation", path: "/attendance", icon: "fa-solid fa-user-clock text-blue-500", visible: hasModule("attendance") && (isAdmin || hasPermission("attendance", "read")) },
         { id: "p-time", title: "Timesheets", category: "Navigation", path: "/timesheets", icon: "fa-solid fa-business-time text-indigo-500", visible: hasModule("timesheets") && (isAdmin || hasPermission("timesheets", "read")) },
         { id: "p-perf", title: "Performance Dashboard", category: "Performance", path: "/performance", icon: "fa-solid fa-chart-line text-blue-600", visible: hasModule("performance") && (isAdmin || hasPermission("performance", "read")) },
@@ -329,7 +333,11 @@ export function TopBar({ onMenuClick = () => { } }) {
     ].filter(p => p.visible);
 
     // Quick Actions
-    const quickActions = [
+    const quickActions = isDeveloper
+        ? [
+            { id: "qa-dev-org", title: "Create Client Organization", subtitle: "Provision tenant workspace & admin", path: "/developer?createOrg=true", icon: "fa-solid fa-building-circle-plus text-purple-600", visible: true }
+        ]
+        : [
         { id: "qa-task", title: "Create New Task", subtitle: "Open task drawer", path: "/tasks?openCreate=true", icon: "fa-solid fa-plus-circle text-blue-500", visible: hasModule("tasks") && (isAdmin || hasPermission("tasks", "write")) },
         { id: "qa-expense", title: "Submit Expense Claim", subtitle: "Attach receipts & claim reimbursement", path: "/expenses/new", icon: "fa-solid fa-receipt text-emerald-600", visible: hasModule("expenses") && (isAdmin || hasPermission("expenses", "write")) },
         { id: "qa-ticket", title: "Raise Support Ticket", subtitle: "Open ticket creation form", path: "/tickets/new", icon: "fa-solid fa-ticket text-blue-600", visible: hasModule("tickets") && (isAdmin || hasPermission("tickets", "write")) },
@@ -362,9 +370,27 @@ export function TopBar({ onMenuClick = () => { } }) {
 
     const getPageTitle = (path) => {
         if (path === "/user/home") return { title: "User Dashboard", category: "Overview" };
+        if (path.startsWith("/mail/compose")) return { title: "Compose Email", category: "Business Email" };
+        if (path.startsWith("/mail/connections")) return { title: "Mailbox Connections", category: "Business Email" };
+        if (path.startsWith("/mail/rules")) return { title: "Email Automation Rules", category: "Business Email" };
+        if (path.startsWith("/mail/auto-reply")) return { title: "Auto-Reply Settings", category: "Business Email" };
+        if (path.startsWith("/mail/directory")) return { title: "Company Mail Directory", category: "Business Email" };
+        if (path.startsWith("/mail/activity")) return { title: "Mailbox Activity & Sync Health", category: "Business Email" };
+        if (path.startsWith("/mail/messages")) return { title: "Message Detail", category: "Business Email" };
+        if (path.startsWith("/mail")) return { title: "Unified Mailbox", category: "Business Email" };
         if (path.startsWith("/chat")) return { title: "Chat & Communication", category: "Collaboration" };
+        if (path.startsWith("/meetings/history")) return { title: "Meeting Summary", category: "Collaboration" };
+        if (path.startsWith("/meetings")) return { title: "Meetings & Video Chat", category: "Collaboration" };
         if (path.startsWith("/projects")) return { title: "Projects & Portfolio", category: "Governance" };
         if (path.startsWith("/tasks")) return { title: "Task Management", category: "Productivity" };
+        if (path.startsWith("/knowledge/editor")) return { title: "Article Editor", category: "Knowledge Base" };
+        if (path.startsWith("/knowledge/reviews")) return { title: "Knowledge Review Queue", category: "Knowledge Base" };
+        if (path.startsWith("/knowledge/articles")) return { title: "Knowledge Article", category: "Knowledge Base" };
+        if (path.startsWith("/knowledge")) return { title: "Knowledge Base", category: "Knowledge Base" };
+        if (path.startsWith("/attendance")) return { title: "Attendance & Shifts", category: "Operations & HR" };
+        if (path.startsWith("/timesheets")) return { title: "Timesheets", category: "Operations & HR" };
+        if (path.startsWith("/reports/schedules") || path.startsWith("/analytics/schedules")) return { title: "Scheduled Reports", category: "Analytics" };
+        if (path.startsWith("/reports") || path.startsWith("/analytics")) return { title: "Reporting & Analytics", category: "Analytics" };
         if (path.startsWith("/tickets/new")) return { title: "Create Ticket", category: "Support Desk" };
         if (path.startsWith("/tickets/settings")) return { title: "Ticket Assignment & SLA Settings", category: "Support Desk" };
         if (path.startsWith("/tickets/reports")) return { title: "Ticket Reports", category: "Support Desk" };
@@ -399,11 +425,21 @@ export function TopBar({ onMenuClick = () => { } }) {
         if (path.startsWith("/performance/reports")) return { title: "Performance Reports", category: "Performance" };
         if (path.startsWith("/performance")) return { title: "Performance Dashboard", category: "Performance" };
         if (path.startsWith("/notes")) return { title: "Notes & Scratchpad", category: "Productivity" };
+        if (path.startsWith("/documents/access-requests")) return { title: "Sharing & Access Requests", category: "Documents" };
+        if (path.startsWith("/documents/approvals")) return { title: "Document Approvals", category: "Documents" };
+        if (path.startsWith("/documents/governance/retention")) return { title: "Retention & Legal Hold", category: "Documents" };
+        if (path.startsWith("/documents/settings/classifications")) return { title: "Classification Policies", category: "Documents" };
+        if (path.startsWith("/documents/settings/watermark")) return { title: "Watermark Settings", category: "Documents" };
+        if (path.startsWith("/documents/audit")) return { title: "Document Audit Center", category: "Documents" };
+        if (path.startsWith("/documents/security/dlp")) return { title: "DLP & Security Alerts", category: "Documents" };
+        if (path.startsWith("/documents/reports")) return { title: "Document Reports", category: "Documents" };
+        if (path.startsWith("/documents")) return { title: "Enterprise Document Center", category: "Documents" };
         if (path === "/admin/dashboard") return { title: "User Master", category: "Masters" };
         if (path === "/admin/companies") return { title: "Company Master", category: "Masters" };
         if (path === "/admin/departments") return { title: "Department Master", category: "Masters" };
         if (path === "/admin/chat-settings") return { title: "Chat Settings Master", category: "Masters" };
         if (path === "/admin/users/create") return { title: "Create User", category: "Masters" };
+        if (path.startsWith("/admin/users/") && path.endsWith("/edit")) return { title: "Edit User", category: "Masters" };
         if (path === "/admin/user-types") return { title: "User Types Master", category: "Masters" };
         if (path === "/admin/user-types/create") return { title: "Create User Type", category: "Masters" };
         if (path === "/admin/report") return { title: "Activity Report", category: "Analytics" };
@@ -413,6 +449,13 @@ export function TopBar({ onMenuClick = () => { } }) {
     };
 
     const pageInfo = getPageTitle(location.pathname);
+
+    useEffect(() => {
+        if (location.pathname.startsWith("/chat")) return;
+        document.title = pageInfo.title
+            ? `${pageInfo.title} - Interlink`
+            : "Interlink - Enterprise Collaboration Suite";
+    }, [location.pathname, pageInfo.title]);
     // Global shortcut Ctrl+K / Cmd+K listener
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -432,7 +475,7 @@ export function TopBar({ onMenuClick = () => { } }) {
 
     // Live Universal Search across ALL records
     useEffect(() => {
-        if (!searchQuery.trim() || searchQuery.trim().length < 2) {
+        if (isDeveloper || !searchQuery.trim() || searchQuery.trim().length < 2) {
             setSearchResults({
                 projects: [],
                 tasks: [],
@@ -455,10 +498,10 @@ export function TopBar({ onMenuClick = () => { } }) {
                     setSearchResults(res.data.results);
                     setSearchTotal(res.data.total || 0);
                 } else {
-                    // Fallback to parallel project & task search
+                    // Fallback to parallel project & task search (only for enabled modules)
                     const [projRes, taskRes] = await Promise.allSettled([
-                        getProjects({ search: searchQuery.trim() }),
-                        getTasks({ search: searchQuery.trim() })
+                        hasModule("projects") ? getProjects({ search: searchQuery.trim() }) : Promise.resolve(null),
+                        hasModule("tasks") ? getTasks({ search: searchQuery.trim() }) : Promise.resolve(null)
                     ]);
                     const projs = projRes.status === "fulfilled" && projRes.value?.data ? (projRes.value.data.projects || (Array.isArray(projRes.value.data) ? projRes.value.data : [])) : [];
                     const tsks = taskRes.status === "fulfilled" && taskRes.value?.data ? (taskRes.value.data.tasks || (Array.isArray(taskRes.value.data) ? taskRes.value.data : [])) : [];
@@ -481,7 +524,7 @@ export function TopBar({ onMenuClick = () => { } }) {
         }, 200);
 
         return () => clearTimeout(timer);
-    }, [searchQuery]);
+    }, [searchQuery, isDeveloper]);
 
     const handleSelectSearchItem = (path) => {
         if (searchQuery.trim()) {
@@ -503,6 +546,7 @@ export function TopBar({ onMenuClick = () => { } }) {
         }
         localStorage.removeItem("user");
         localStorage.removeItem("token");
+        localStorage.removeItem("interlink_active_task_timer");
         sessionStorage.removeItem("loginTime");
         window.dispatchEvent(new Event("auth-change"));
         navigate("/");
@@ -614,7 +658,14 @@ export function TopBar({ onMenuClick = () => { } }) {
                             {/* When searching and results exist */}
                             {searchQuery.trim() ? (
                                 <>
-                                    {searchTotal === 0 && !loadingSearch ? (
+                                    {isDeveloper ? (
+                                        filteredPages.length === 0 && (
+                                            <div className="py-8 text-center text-slate-400">
+                                                <i className="fa-solid fa-folder-open text-2xl text-slate-300 mb-2"></i>
+                                                <p className="text-xs font-semibold text-slate-600">No developer pages found for "{searchQuery}"</p>
+                                            </div>
+                                        )
+                                    ) : searchTotal === 0 && !loadingSearch ? (
                                         <div className="py-8 text-center text-slate-400">
                                             <i className="fa-solid fa-folder-open text-2xl text-slate-300 mb-2"></i>
                                             <p className="text-xs font-semibold text-slate-600">No records found for "{searchQuery}"</p>
@@ -1109,32 +1160,34 @@ export function TopBar({ onMenuClick = () => { } }) {
                                 )}
                             </div>
 
-                            <div className="pt-2 px-4 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                                {hasModule("calendar") ? (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setIsNotificationOpen(false);
-                                            navigate("/calendar");
-                                        }}
-                                        className="font-semibold text-slate-600 hover:text-blue-600 cursor-pointer"
-                                    >
-                                        Calendar
-                                    </button>
-                                ) : <span />}
-                                {hasModule("reminders") && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setIsNotificationOpen(false);
-                                            navigate("/reminders");
-                                        }}
-                                        className="font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
-                                    >
-                                        Reminder Center &rarr;
-                                    </button>
-                                )}
-                            </div>
+                            {!isDeveloper && (
+                                <div className="pt-2 px-4 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                                    {hasModule("calendar") && (isAdmin || hasPermission("calendar", "read")) ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIsNotificationOpen(false);
+                                                navigate("/calendar");
+                                            }}
+                                            className="font-semibold text-slate-600 hover:text-blue-600 cursor-pointer"
+                                        >
+                                            Calendar
+                                        </button>
+                                    ) : <span />}
+                                    {hasModule("reminders") && (isAdmin || hasPermission("reminders", "read")) && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIsNotificationOpen(false);
+                                                navigate("/reminders");
+                                            }}
+                                            className="font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                                        >
+                                            Reminder Center &rarr;
+                                        </button>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>
@@ -1218,29 +1271,72 @@ export default function Sidebar({
     isOpen = false,
     onClose = () => { },
     isCollapsed = false,
-    onToggleCollapse = () => { }
+    onToggleCollapse = () => { },
+    companies: companiesProp,
+    activeCompanyId: activeCompanyIdProp,
+    onCompanyChange: onCompanyChangeProp
 }) {
     const navigate = useNavigate();
     const location = useLocation();
     const user = JSON.parse(localStorage.getItem("user") || "{}");
-    const { hasPermission, hasModule } = usePermission();
+    const { hasPermission, hasModule, loading: permissionLoading } = usePermission();
     const isDeveloper = user.role === "super_admin" || user.role === "super admin" || user.role === "developer";
     const isAdmin = (user.role === "admin" || user.role === "super admin" || user.role === "super_admin") && !isDeveloper;
 
-    const [companies, setCompanies] = useState(user.companies || []);
-    const [activeCompanyId, setActiveCompanyId] = useState(
+    const [localCompanies, setLocalCompanies] = useState(user.companies || []);
+    const [localActiveCompanyId, setLocalActiveCompanyId] = useState(
         localStorage.getItem("active_company_id") || user.company_id || "1"
     );
+    const companies = companiesProp !== undefined ? companiesProp : localCompanies;
+    const activeCompanyId = activeCompanyIdProp !== undefined ? activeCompanyIdProp : localActiveCompanyId;
     const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+    const [unreadChatCount, setUnreadChatCount] = useState(0);
+
+    const fetchUnreadChatCount = useCallback(() => {
+        if (permissionLoading || !localStorage.getItem("token") || !hasModule("chat") || !(isAdmin || hasPermission("chat", "read"))) return;
+        getConversations()
+            .then((res) => {
+                if (res.data?.success && Array.isArray(res.data.conversations)) {
+                    const count = res.data.conversations.filter((c) => Number(c.unread_count) > 0).length;
+                    setUnreadChatCount(count);
+                }
+            })
+            .catch(() => {});
+    }, [permissionLoading, hasModule, isAdmin, hasPermission]);
+
+    useEffect(() => {
+        fetchUnreadChatCount();
+    }, [fetchUnreadChatCount, location.pathname]);
+
+    useEffect(() => {
+        const handleUnreadUpdated = (e) => {
+            if (typeof e?.detail?.unreadConversationsCount === "number") {
+                setUnreadChatCount(e.detail.unreadConversationsCount);
+            } else {
+                fetchUnreadChatCount();
+            }
+        };
+        const handleMessageReceived = () => {
+            if (!location.pathname.startsWith("/chat")) {
+                fetchUnreadChatCount();
+            }
+        };
+        window.addEventListener("chat_unread_updated", handleUnreadUpdated);
+        window.addEventListener("chat_message_received", handleMessageReceived);
+        return () => {
+            window.removeEventListener("chat_unread_updated", handleUnreadUpdated);
+            window.removeEventListener("chat_message_received", handleMessageReceived);
+        };
+    }, [fetchUnreadChatCount, location.pathname]);
 
     const fetchPendingApprovalsCount = useCallback(() => {
-        if (!localStorage.getItem("token") || isDeveloper || !hasModule("workflows")) return;
+        if (permissionLoading || !localStorage.getItem("token") || isDeveloper || !hasModule("workflows")) return;
         getWorkflowInbox({ tab: "pending_my_action" })
             .then((res) => {
                 setPendingApprovalsCount(Number(res.data?.kpis?.pending_my_action || 0));
             })
             .catch(() => {});
-    }, [isDeveloper, hasModule]);
+    }, [permissionLoading, isDeveloper, hasModule]);
 
     useEffect(() => {
         fetchPendingApprovalsCount();
@@ -1253,14 +1349,15 @@ export default function Sidebar({
     }, [fetchPendingApprovalsCount]);
 
     useEffect(() => {
+        if (companiesProp !== undefined || !localStorage.getItem("token")) return;
         getCompanies()
             .then((res) => {
                 if (res.data?.success && res.data.companies) {
-                    setCompanies(res.data.companies);
+                    setLocalCompanies(res.data.companies);
                     const currentActive = localStorage.getItem("active_company_id") || user.company_id;
                     if (!currentActive && res.data.companies.length > 0) {
                         const firstId = String(res.data.companies[0].id);
-                        setActiveCompanyId(firstId);
+                        setLocalActiveCompanyId(firstId);
                         localStorage.setItem("active_company_id", firstId);
                     }
                 }
@@ -1268,11 +1365,14 @@ export default function Sidebar({
             .catch((err) => {
                 console.error("Sidebar getCompanies error:", err);
             });
-    }, []);
+    }, [companiesProp]);
 
     const handleCompanyChange = async (e) => {
+        if (onCompanyChangeProp) {
+            return onCompanyChangeProp(e);
+        }
         const newId = e.target.value;
-        setActiveCompanyId(newId);
+        setLocalActiveCompanyId(newId);
         localStorage.setItem("active_company_id", newId);
         const updatedUser = { ...user, company_id: parseInt(newId, 10) };
         localStorage.setItem("user", JSON.stringify(updatedUser));
@@ -1309,6 +1409,7 @@ export default function Sidebar({
         }
         localStorage.removeItem("user");
         localStorage.removeItem("token");
+        localStorage.removeItem("interlink_active_task_timer");
         sessionStorage.removeItem("loginTime");
         window.dispatchEvent(new Event("auth-change"));
         navigate("/");
@@ -1324,7 +1425,7 @@ export default function Sidebar({
     const canReadDepartment = isAdmin || hasPermission("department_master", "read");
     const canReadChatSettings = hasModule("chat") && (isAdmin || hasPermission("chat_settings_master", "read"));
     const canReadRoles = isAdmin || hasPermission("user_type", "read");
-    const canViewReport = isAdmin || hasPermission("activity_report", "read");
+    const canViewReport = isAdmin || hasPermission("activity_report", "read") || hasPermission("closed_inquiry_report", "read");
     const canReadAnalytics = hasModule("analytics") && (isAdmin || hasPermission("analytics_reports", "read"));
     const canReadScheduledReports = hasModule("analytics") && (isAdmin || hasPermission("scheduled_reports", "read"));
 
@@ -1336,6 +1437,7 @@ export default function Sidebar({
     const canReadDocuments = hasModule("documents") && (isAdmin || hasPermission("documents", "read"));
     const canReadDocAudit = hasModule("documents") && (isAdmin || hasPermission("document_audit", "read"));
     const canReadChat = hasModule("chat") && (isAdmin || hasPermission("chat", "read"));
+    const canReadMail = hasModule("mail") && (isAdmin || hasPermission("mail", "read"));
     const canReadMeetings = hasModule("meetings") && (isAdmin || hasPermission("meetings", "read"));
     const canReadAttendance = hasModule("attendance") && (isAdmin || hasPermission("attendance", "read"));
     const canReadTimesheets = hasModule("timesheets") && (isAdmin || hasPermission("timesheets", "read"));
@@ -1348,17 +1450,17 @@ export default function Sidebar({
     const canReadExpenseFinance = hasModule("expenses") && (isAdmin || hasPermission("expense_finance", "read"));
     const canReadExpenseSettings = hasModule("expenses") && (isAdmin || hasPermission("expense_settings", "read"));
     const canReadExpenseReports = hasModule("expenses") && (isAdmin || hasPermission("expense_reports", "read") || canReadExpenseFinance);
-    const canReadCalendar = hasModule("calendar");
-    const canReadReminders = hasModule("reminders");
-    const canReadAnnouncements = hasModule("announcements");
-    const canReadPolls = hasModule("polls");
-    const canReadWorkflows = hasModule("workflows");
+    const canReadCalendar = hasModule("calendar") && (isAdmin || hasPermission("calendar", "read"));
+    const canReadReminders = hasModule("reminders") && (isAdmin || hasPermission("reminders", "read"));
+    const canReadAnnouncements = hasModule("announcements") && (isAdmin || hasPermission("announcements", "read"));
+    const canReadPolls = hasModule("polls") && (isAdmin || hasPermission("polls", "read"));
+    const canReadWorkflows = hasModule("workflows") && (isAdmin || hasPermission("workflows", "read"));
 
     const masterItems = [
         {
             name: "User Master",
             path: "/admin/dashboard",
-            matchPaths: ["/admin/dashboard", "/admin/users/create"],
+            matchPaths: ["/admin/dashboard", "/admin/users/"],
             icon: "fa-solid fa-users-gear",
             visible: canReadUsers
         },
@@ -1823,12 +1925,44 @@ export default function Sidebar({
                                                 : "text-slate-300 hover:text-white hover:bg-slate-800/70"
                                                 } ${isCollapsed ? "justify-center" : ""}`}
                                         >
-                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/chat") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
+                                            <span className={`relative flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/chat") ? "text-white" : "text-slate-400 group-hover:text-blue-400"
                                                 }`}>
                                                 <i className="fa-solid fa-comments"></i>
+                                                {isCollapsed && unreadChatCount > 0 && (
+                                                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-blue-400 ring-2 ring-[#071328]" />
+                                                )}
                                             </span>
                                             {!isCollapsed && (
-                                                <span className="truncate">Chat &amp; Communication</span>
+                                                <span className="flex-1 flex items-center justify-between gap-2 min-w-0">
+                                                    <span className="truncate">Chat &amp; Communication</span>
+                                                    {unreadChatCount > 0 && (
+                                                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none shrink-0 ${location.pathname.startsWith("/chat")
+                                                            ? "bg-white text-[#0056cf]"
+                                                            : "bg-blue-500 text-white"
+                                                            }`}>
+                                                            {unreadChatCount}
+                                                        </span>
+                                                    )}
+                                                </span>
+                                            )}
+                                        </button>
+                                    )}
+
+                                    {canReadMail && (
+                                        <button
+                                            onClick={() => handleNav("/mail")}
+                                            title={isCollapsed ? "Business Email" : ""}
+                                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer text-left group relative ${location.pathname.startsWith("/mail")
+                                                ? "bg-gradient-to-r from-blue-600 to-[#0056cf] text-white shadow-lg shadow-blue-600/30 font-semibold"
+                                                : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                                                } ${isCollapsed ? "justify-center" : ""}`}
+                                        >
+                                            <span className={`flex items-center justify-center w-5 text-center shrink-0 text-base ${location.pathname.startsWith("/mail") ? "text-white" : "text-slate-400 group-hover:text-sky-400"
+                                                }`}>
+                                                <i className="fa-solid fa-envelope"></i>
+                                            </span>
+                                            {!isCollapsed && (
+                                                <span className="truncate">Business Email</span>
                                             )}
                                         </button>
                                     )}
@@ -2070,7 +2204,7 @@ export default function Sidebar({
                                                 {mastersOpen && (
                                                     <div className="ml-4 pl-3 border-l border-slate-800 space-y-1 mt-1 animate-in fade-in slide-in-from-top-1 duration-150">
                                                         {masterItems.map((item, idx) => {
-                                                            const isActive = item.matchPaths.some(p => location.pathname === p);
+                                                            const isActive = item.matchPaths.some(p => p.endsWith("/") ? location.pathname.startsWith(p) : location.pathname === p);
                                                             return (
                                                                 <button
                                                                     key={idx}
@@ -2090,7 +2224,7 @@ export default function Sidebar({
                                             </>
                                         ) : (
                                             masterItems.map((item, idx) => {
-                                                const isActive = item.matchPaths.some(p => location.pathname === p);
+                                                const isActive = item.matchPaths.some(p => p.endsWith("/") ? location.pathname.startsWith(p) : location.pathname === p);
                                                 return (
                                                     <button
                                                         key={idx}
@@ -2228,23 +2362,85 @@ export default function Sidebar({
 }
 
 // ─── Self-Contained Layout Wrapper (Header spans entire width, Sidebar sits under it) ──
-export function DashboardLayout() {
+export function DashboardLayout({ children = null }) {
     const location = useLocation();
     const isChatRoute = location.pathname.startsWith("/chat");
     const contentScrollRef = useRef(null);
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [isCollapsed, setIsCollapsed] = useState(false);
 
+    const storedUser = (() => {
+        try {
+            return JSON.parse(localStorage.getItem("user") || "{}");
+        } catch {
+            return {};
+        }
+    })();
+    const [companies, setCompanies] = useState(storedUser.companies || []);
+    const [activeCompanyId, setActiveCompanyId] = useState(
+        localStorage.getItem("active_company_id") || storedUser.company_id || "1"
+    );
+
     useEffect(() => {
-        if (isChatRoute && contentScrollRef.current) {
+        if (!localStorage.getItem("token")) return;
+        const fallbackCompanyId = (() => {
+            try {
+                return JSON.parse(localStorage.getItem("user") || "{}")?.company_id;
+            } catch {
+                return null;
+            }
+        })();
+        getCompanies()
+            .then((res) => {
+                if (res.data?.success && res.data.companies) {
+                    setCompanies(res.data.companies);
+                    const currentActive = localStorage.getItem("active_company_id") || fallbackCompanyId;
+                    if (!currentActive && res.data.companies.length > 0) {
+                        const firstId = String(res.data.companies[0].id);
+                        setActiveCompanyId(firstId);
+                        localStorage.setItem("active_company_id", firstId);
+                    }
+                }
+            })
+            .catch((err) => {
+                console.error("DashboardLayout getCompanies error:", err);
+            });
+    }, []);
+
+    const handleCompanyChange = useCallback(async (e) => {
+        const newId = e.target.value;
+        setActiveCompanyId(newId);
+        localStorage.setItem("active_company_id", newId);
+        try {
+            const latestUser = JSON.parse(localStorage.getItem("user") || "{}");
+            localStorage.setItem("user", JSON.stringify({ ...latestUser, company_id: parseInt(newId, 10) }));
+        } catch {
+            // ignore storage parse issues
+        }
+        try {
+            await switchCompany(newId);
+        } catch (err) {
+            console.warn("Backend switch notice:", err.message);
+        }
+        window.location.reload();
+    }, []);
+
+    useEffect(() => {
+        if (contentScrollRef.current) {
             contentScrollRef.current.scrollTop = 0;
         }
-    }, [isChatRoute, location.pathname]);
+        window.scrollTo(0, 0);
+    }, [location.pathname]);
 
     return (
-        <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-50 font-sans text-slate-800">
+        <div className="flex flex-col h-screen w-full overflow-hidden bg-slate-50 font-sans text-slate-800">
             {/* 1. Header sits across the very top (full width) */}
-            <TopBar onMenuClick={() => setSidebarOpen(prev => !prev)} />
+            <TopBar
+                onMenuClick={() => setSidebarOpen(prev => !prev)}
+                companies={companies}
+                activeCompanyId={activeCompanyId}
+                onCompanyChange={handleCompanyChange}
+            />
 
             {/* 2. Main Row: Sidebar opens UNDER header, Main Content on right */}
             <div className="flex flex-1 min-h-0 overflow-hidden relative">
@@ -2254,15 +2450,18 @@ export function DashboardLayout() {
                     onClose={() => setSidebarOpen(false)}
                     isCollapsed={isCollapsed}
                     onToggleCollapse={() => setIsCollapsed(prev => !prev)}
+                    companies={companies}
+                    activeCompanyId={activeCompanyId}
+                    onCompanyChange={handleCompanyChange}
                 />
 
                 {/* Content View */}
                 <div
                     ref={contentScrollRef}
-                    className={`flex-1 flex flex-col min-w-0 h-full ${isChatRoute ? "overflow-hidden" : "overflow-y-auto"}`}
+                    className={`flex-1 flex flex-col min-w-0 h-full ${isChatRoute ? "overflow-hidden" : "overflow-y-auto overflow-x-hidden"}`}
                 >
-                    <main className={`flex-1 w-full ${isChatRoute ? "min-h-0 flex flex-col overflow-hidden" : ""}`}>
-                        <Outlet />
+                    <main className={`flex-1 w-full min-w-0 ${isChatRoute ? "min-h-0 flex flex-col overflow-hidden" : ""}`}>
+                        {children || <Outlet />}
                     </main>
                     {!isChatRoute && <Footer />}
                 </div>

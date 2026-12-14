@@ -1,7 +1,7 @@
 const db = require("../config/db.js");
 const { ensureDefaultDlpPolicies } = require("../models/docAuditDlpModel.js");
 const { getDeviceTrustPosture } = require("./mdmIntegrationService.js");
-const { invalidateDocumentSessions } = require("./docPermissionService.js");
+const { invalidateDocumentSessions, hasVerifiedMfaForDocument } = require("./docPermissionService.js");
 const { recordDocAuditEvent } = require("./docAuditService.js");
 
 const CLASSIFICATION_RANK = {
@@ -215,6 +215,36 @@ const evaluateDlpForAction = async ({
                     io,
                     reason: "dlp_auto_revoked"
                 });
+            }
+
+            if (rule.enforcement_action === "require_mfa" && document?.id && userId) {
+                const mfaOk = await hasVerifiedMfaForDocument({
+                    organizationId,
+                    userId,
+                    documentId: document.id
+                });
+                if (!mfaOk) {
+                    await recordDocAuditEvent({
+                        organizationId,
+                        companyId,
+                        actorUserId: userId,
+                        actorName: userName,
+                        documentId: document?.id,
+                        docCode: document?.doc_code,
+                        action: "dlp_mfa_required",
+                        outcome: "denied",
+                        ipAddress,
+                        deviceId,
+                        deviceTrustStatus: posture.trustStatus,
+                        metadata: { ruleKey: rule.rule_key, actionType }
+                    });
+                    return {
+                        allowed: false,
+                        code: "MFA_REQUIRED",
+                        reason: `MFA verification required by DLP policy: ${rule.rule_name}`,
+                        deviceTrustStatus: posture.trustStatus
+                    };
+                }
             }
 
             if (rule.enforcement_action === "block_and_alert" || rule.enforcement_action === "auto_revoke_session") {

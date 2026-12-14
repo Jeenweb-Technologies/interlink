@@ -78,11 +78,22 @@ const getFilterOptions = async (ctx) => {
     // Document teams (for documents dashboard)
     let docTeams = [];
     if (ctx.domainAccess.documents?.allowed && (isAdmin || ctx.isTeamOrDeptManager)) {
+        const dtWhere = ["organization_id = ?", "company_id = ?", "status = 'ACTIVE'"];
+        const dtParams = [organizationId, companyId];
+        if (!ctx.domainAccess.documents?.hasAuditAccess) {
+            const allowedDtIds = ctx.managedDocTeamIds || [];
+            if (allowedDtIds.length > 0) {
+                dtWhere.push(`id IN (${inClause(allowedDtIds)})`);
+                dtParams.push(...allowedDtIds);
+            } else {
+                dtWhere.push("1 = 0");
+            }
+        }
         const [dtRows] = await db.execute(
             `SELECT id, name FROM doc_teams
-             WHERE organization_id = ? AND company_id = ? AND status = 'ACTIVE'
+             WHERE ${dtWhere.join(" AND ")}
              ORDER BY name ASC`,
-            [organizationId, companyId]
+            dtParams
         );
         docTeams = dtRows;
     }
@@ -233,6 +244,12 @@ const queryProjectsDashboard = async (ctx, filters) => {
         )
     ]);
 
+    const statusCountMap = {};
+    for (const r of statusBreakdown) {
+        statusCountMap[r.status] = Number(r.count || 0);
+    }
+    const totalProjectsUncapped = Object.values(statusCountMap).reduce((acc, c) => acc + c, 0);
+
     const milestoneMap = { pending: 0, achieved: 0, delayed: 0 };
     for (const r of milestoneStatusRows) {
         milestoneMap[r.status] = Number(r.count || 0);
@@ -241,9 +258,9 @@ const queryProjectsDashboard = async (ctx, filters) => {
 
     return {
         summary_kpis: {
-            total_projects: projRows.length,
-            active_projects: projRows.filter((p) => p.status === "active").length,
-            completed_projects: projRows.filter((p) => p.status === "completed").length,
+            total_projects: totalProjectsUncapped,
+            active_projects: statusCountMap.active || 0,
+            completed_projects: statusCountMap.completed || 0,
             total_milestones: totalMilestones,
             milestones_achieved: milestoneMap.achieved,
             milestones_pending: milestoneMap.pending,
@@ -411,8 +428,14 @@ const queryTicketsDashboard = async (ctx, filters) => {
     const params = [ctx.organizationId, ctx.companyId];
 
     if (scopeUserIds) {
-        where.push(`(t.requester_id IN (${inClause(scopeUserIds)}) OR t.assignee_id IN (${inClause(scopeUserIds)}))`);
-        params.push(...scopeUserIds, ...scopeUserIds);
+        const queueIds = ctx.managedTicketQueueIds || [];
+        if (queueIds.length > 0) {
+            where.push(`(t.requester_id IN (${inClause(scopeUserIds)}) OR t.assignee_id IN (${inClause(scopeUserIds)}) OR t.queue_id IN (${inClause(queueIds)}))`);
+            params.push(...scopeUserIds, ...scopeUserIds, ...queueIds);
+        } else {
+            where.push(`(t.requester_id IN (${inClause(scopeUserIds)}) OR t.assignee_id IN (${inClause(scopeUserIds)}))`);
+            params.push(...scopeUserIds, ...scopeUserIds);
+        }
     }
     if (filters.date_from) {
         where.push("DATE(t.created_at) >= ?");
@@ -498,7 +521,7 @@ const queryTicketsDashboard = async (ctx, filters) => {
 
     const kpi = kpiRows[0] || {};
     const total = Number(kpi.total_tickets || 0);
-    const slaPct = total > 0 ? Number(((Number(kpi.sla_compliant_count || 0) / total) * 100).toFixed(1)) : 100;
+    const slaPct = total > 0 ? Number(((Number(kpi.sla_compliant_count || 0) / total) * 100).toFixed(1)) : null;
 
     return {
         summary_kpis: {
@@ -603,19 +626,87 @@ const queryDocumentsDashboard = async (ctx, filters) => {
     const wfWhere = ["w.organization_id = ?", "w.company_id = ?", "w.status = 'pending'", "d.deleted_at IS NULL"];
     const wfParams = [ctx.organizationId, ctx.companyId];
     if (!hasAudit) {
-        wfWhere.push(`(w.submitted_by = ? OR EXISTS (SELECT 1 FROM doc_approval_steps s WHERE s.workflow_id = w.id AND s.approver_id = ?))`);
-        wfParams.push(ctx.userId, ctx.userId);
+        if (scopeUserIds && scopeUserIds.length > 1) {
+            wfWhere.push(`(d.owner_id IN (${inClause(scopeUserIds)}) OR w.submitted_by IN (${inClause(scopeUserIds)}) OR EXISTS (SELECT 1 FROM doc_approval_steps s WHERE s.workflow_id = w.id AND s.approver_id = ?))`);
+            wfParams.push(...scopeUserIds, ...scopeUserIds, ctx.userId);
+        } else {
+            wfWhere.push(`(w.submitted_by = ? OR EXISTS (SELECT 1 FROM doc_approval_steps s WHERE s.workflow_id = w.id AND s.approver_id = ?))`);
+            wfParams.push(ctx.userId, ctx.userId);
+        }
+    }
+    if (filters.date_from) {
+        wfWhere.push("DATE(w.created_at) >= ?");
+        wfParams.push(filters.date_from);
+    }
+    if (filters.date_to) {
+        wfWhere.push("DATE(w.created_at) <= ?");
+        wfParams.push(filters.date_to);
     }
     if (filters.department_id) {
         wfWhere.push("d.department_id = ?");
         wfParams.push(filters.department_id);
     }
+    if (filters.team_id) {
+        wfWhere.push("d.team_id = ?");
+        wfParams.push(filters.team_id);
+    }
+    if (filters.employee_id) {
+        wfWhere.push("(d.owner_id = ? OR w.submitted_by = ?)");
+        wfParams.push(filters.employee_id, filters.employee_id);
+    }
     if (filters.project_id) {
         wfWhere.push("d.project_id = ?");
         wfParams.push(filters.project_id);
     }
+    if (filters.priority) {
+        wfWhere.push("d.priority = ?");
+        wfParams.push(filters.priority);
+    }
+    if (filters.label_id) {
+        const [lblRows] = await db.execute(`SELECT name FROM task_labels WHERE id = ? LIMIT 1`, [filters.label_id]);
+        const lblName = lblRows[0]?.name;
+        if (lblName) {
+            wfWhere.push("JSON_SEARCH(d.labels_json, 'one', ?) IS NOT NULL");
+            wfParams.push(lblName);
+        } else {
+            wfWhere.push("1 = 0");
+        }
+    }
 
-    const [[storageRows], [byClassification], [accessSummaryRows], [pendingReviewRows], [spaceRows]] = await Promise.all([
+    const spaceWhere = ["s.organization_id = ?", "s.company_id = ?", "s.is_active = 1"];
+    const spaceParams = [ctx.organizationId, ctx.companyId];
+    if (!hasAudit) {
+        spaceWhere.push(`(
+            (s.space_type = 'personal' AND s.owner_user_id = ?)
+            OR (s.space_type = 'department' AND (
+                EXISTS (SELECT 1 FROM users u_s WHERE u_s.id = ? AND u_s.department_id = s.department_id)
+                OR EXISTS (SELECT 1 FROM user_departments ud_s WHERE ud_s.department_id = s.department_id AND ud_s.user_id = ?)
+            ))
+            OR (s.space_type = 'team' AND (
+                EXISTS (SELECT 1 FROM doc_team_members dtm_s WHERE dtm_s.team_id = s.team_id AND dtm_s.user_id = ?)
+                OR EXISTS (SELECT 1 FROM doc_teams dt_s WHERE dt_s.id = s.team_id AND dt_s.lead_user_id = ?)
+            ))
+            OR (s.space_type = 'project' AND (
+                EXISTS (SELECT 1 FROM project_members pm_s WHERE pm_s.project_id = s.project_id AND pm_s.user_id = ?)
+                OR EXISTS (SELECT 1 FROM projects p_s WHERE p_s.id = s.project_id AND p_s.owner_id = ?)
+            ))
+        )`);
+        spaceParams.push(ctx.userId, ctx.userId, ctx.userId, ctx.userId, ctx.userId, ctx.userId, ctx.userId);
+    }
+    if (filters.department_id) {
+        spaceWhere.push("s.department_id = ?");
+        spaceParams.push(filters.department_id);
+    }
+    if (filters.team_id) {
+        spaceWhere.push("s.team_id = ?");
+        spaceParams.push(filters.team_id);
+    }
+    if (filters.project_id) {
+        spaceWhere.push("s.project_id = ?");
+        spaceParams.push(filters.project_id);
+    }
+
+    const [[storageRows], [byClassification], [accessSummaryRows], [pendingCountRows], [pendingReviewRows], [spaceRows]] = await Promise.all([
         db.execute(
             `SELECT COUNT(DISTINCT d.id) AS total_documents,
                     COALESCE(SUM(v.size_bytes), 0) AS total_storage_bytes
@@ -644,6 +735,13 @@ const queryDocumentsDashboard = async (ctx, filters) => {
             audParams
         ),
         db.execute(
+            `SELECT COUNT(*) AS total_pending
+             FROM doc_approval_workflows w
+             JOIN documents d ON d.id = w.document_id
+             WHERE ${wfWhere.join(" AND ")}`,
+            wfParams
+        ),
+        db.execute(
             `SELECT w.id, d.doc_code,
                     CASE WHEN ? = 1 OR d.owner_id = ? THEN d.title ELSE CONCAT('Restricted Document #', d.id) END AS document_title,
                     d.classification_key, w.current_step, w.total_steps, w.status, w.created_at
@@ -661,11 +759,10 @@ const queryDocumentsDashboard = async (ctx, filters) => {
              FROM doc_spaces s
              LEFT JOIN documents d ON d.space_id = s.id
              LEFT JOIN document_versions v ON v.id = d.current_version_id
-             WHERE s.organization_id = ? AND s.company_id = ? AND s.is_active = 1
-             ${!hasAudit ? "AND (s.space_type = 'personal' AND s.owner_user_id = ? OR s.space_type <> 'personal')" : ""}
+             WHERE ${spaceWhere.join(" AND ")}
              GROUP BY s.id, s.name, s.space_type, s.quota_bytes
              ORDER BY used_bytes DESC`,
-            hasAudit ? [ctx.organizationId, ctx.companyId] : [ctx.organizationId, ctx.companyId, ctx.userId]
+            spaceParams
         )
     ]);
 
@@ -678,7 +775,7 @@ const queryDocumentsDashboard = async (ctx, filters) => {
             total_storage_bytes: Number(storageRows[0]?.total_storage_bytes || 0),
             total_quota_bytes: totalQuotaBytes,
             total_access_events: totalAccessEvents,
-            pending_reviews_count: pendingReviewRows.length
+            pending_reviews_count: Number(pendingCountRows[0]?.total_pending || 0)
         },
         breakdowns: {
             byClassification,
@@ -793,7 +890,15 @@ const queryTimeDashboard = async (ctx, filters) => {
         teParams.push(filters.status);
     }
 
-    const [[exceptionRows], [tsStatusRows], [projectAllocRows]] = await Promise.all([
+    const [[attCountRows], [exceptionRows], [tsStatusRows], [projectAllocRows]] = await Promise.all([
+        db.execute(
+            `SELECT COUNT(*) AS total_exceptions,
+                    SUM(CASE WHEN ads.late_minutes > 0 OR ads.status = 'LATE' THEN 1 ELSE 0 END) AS late_arrivals_count
+             FROM attendance_daily_summaries ads
+             JOIN users u ON u.id = ads.user_id
+             WHERE ${attWhere.join(" AND ")}`,
+            attParams
+        ),
         db.execute(
             `SELECT ads.id, DATE_FORMAT(ads.work_date, '%Y-%m-%d') AS work_date,
                     ads.status, ads.late_minutes, ads.early_exit_minutes, ads.overtime_minutes,
@@ -841,8 +946,8 @@ const queryTimeDashboard = async (ctx, filters) => {
 
     return {
         summary_kpis: {
-            attendance_exceptions_count: exceptionRows.length,
-            late_arrivals_count: exceptionRows.filter((e) => e.late_minutes > 0 || e.status === "LATE").length,
+            attendance_exceptions_count: Number(attCountRows[0]?.total_exceptions || 0),
+            late_arrivals_count: Number(attCountRows[0]?.late_arrivals_count || 0),
             submitted_hours: hoursByStatus.SUBMITTED,
             approved_hours: hoursByStatus.APPROVED,
             draft_hours: hoursByStatus.DRAFT,
@@ -896,13 +1001,33 @@ const queryExpensesDashboard = async (ctx, filters) => {
     }
 
     const whereSql = where.join(" AND ");
-    const claimWhereSql = where.filter((c) => !c.startsWith("eci.")).join(" AND ");
+    const claimWhere = where.filter((c) => !c.startsWith("eci."));
     const claimParams = [ctx.organizationId, ctx.companyId];
     if (scopeUserIds) claimParams.push(...scopeUserIds);
     if (filters.department_id) claimParams.push(filters.department_id);
     if (filters.team_id) claimParams.push(filters.team_id, filters.team_id);
     if (filters.employee_id) claimParams.push(filters.employee_id);
     if (filters.status) claimParams.push(filters.status);
+
+    const itemSubWhere = [];
+    const itemSubParams = [];
+    if (filters.date_from) {
+        itemSubWhere.push("eci.expense_date >= ?");
+        itemSubParams.push(filters.date_from);
+    }
+    if (filters.date_to) {
+        itemSubWhere.push("eci.expense_date <= ?");
+        itemSubParams.push(filters.date_to);
+    }
+    if (filters.project_id) {
+        itemSubWhere.push("eci.project_id = ?");
+        itemSubParams.push(filters.project_id);
+    }
+    if (itemSubWhere.length > 0) {
+        claimWhere.push(`EXISTS (SELECT 1 FROM expense_claim_items eci WHERE eci.claim_id = ec.id AND ${itemSubWhere.join(" AND ")})`);
+        claimParams.push(...itemSubParams);
+    }
+    const claimWhereSql = claimWhere.join(" AND ");
 
     const [compRows] = await db.execute(
         "SELECT COALESCE(default_currency, 'INR') AS base_currency FROM companies WHERE id = ? LIMIT 1",
@@ -1056,7 +1181,7 @@ const queryPerformanceDashboard = async (ctx, filters) => {
         goalParams.push(filters.employee_id);
     }
 
-    const [[reviews], [reviewStatusRows], [goals], [goalStatusRows], [policyRows]] = await Promise.all([
+    const [[reviews], [reviewAggRows], [reviewStatusRows], [goals], [goalStatusRows], [policyRows]] = await Promise.all([
         db.execute(
             `SELECT r.id, r.cycle_id, c.name AS cycle_name, r.employee_id, emp.name AS employee_name,
                     r.manager_id, mgr.name AS manager_name, d.department_name,
@@ -1069,6 +1194,15 @@ const queryPerformanceDashboard = async (ctx, filters) => {
              WHERE ${revWhere.join(" AND ")}
              ORDER BY c.end_date DESC, emp.name ASC
              LIMIT 200`,
+            revParams
+        ),
+        db.execute(
+            `SELECT r.employee_id, r.manager_id, d.department_name,
+                    r.status, r.calculated_score, r.released_to_employee
+             FROM perf_reviews r
+             JOIN perf_review_cycles c ON c.id = r.cycle_id
+             LEFT JOIN departments d ON d.id = r.department_id
+             WHERE ${revWhere.join(" AND ")}`,
             revParams
         ),
         db.execute(
@@ -1108,11 +1242,21 @@ const queryPerformanceDashboard = async (ctx, filters) => {
         goalByUser.get(uid).push(Number(g.progress_pct || 0));
     }
 
-    // Strictly redact scores/ratings on unreleased reviews for subjects; never expose private_manager_notes
-    const sanitizedReviews = reviews.map((r) => {
+    const sanitizeReview = (r) => {
         const canViewScore = isHrAdmin || Number(r.manager_id) === ctx.userId || Boolean(r.released_to_employee);
         const uGoals = goalByUser.get(Number(r.employee_id)) || [];
         const avgUserGoal = uGoals.length ? Number((uGoals.reduce((a, b) => a + b, 0) / uGoals.length).toFixed(1)) : 0;
+        return {
+            canViewScore,
+            avgUserGoal,
+            score: canViewScore && r.calculated_score !== null ? Number(r.calculated_score) : null,
+            ratingLabel: canViewScore ? r.final_rating_label : null
+        };
+    };
+
+    // Strictly redact scores/ratings on unreleased reviews for subjects; never expose private_manager_notes
+    const sanitizedReviews = reviews.map((r) => {
+        const s = sanitizeReview(r);
         return {
             id: r.id,
             cycle_name: r.cycle_name,
@@ -1121,32 +1265,33 @@ const queryPerformanceDashboard = async (ctx, filters) => {
             manager_name: r.manager_name || "—",
             status: r.status,
             released_to_employee: Boolean(r.released_to_employee),
-            calculated_score: canViewScore && r.calculated_score !== null ? Number(r.calculated_score) : null,
-            final_rating_label: canViewScore ? r.final_rating_label : null,
-            avg_goal_progress: avgUserGoal
+            calculated_score: s.score,
+            final_rating_label: s.ratingLabel,
+            avg_goal_progress: s.avgUserGoal
         };
     });
 
-    const totalReviews = sanitizedReviews.length;
-    const releasedReviews = sanitizedReviews.filter((r) => r.status === "RELEASED" || r.released_to_employee).length;
+    const totalReviews = reviewAggRows.length;
+    const releasedReviews = reviewAggRows.filter((r) => r.status === "RELEASED" || Boolean(r.released_to_employee)).length;
     const cycleCompletionPct = totalReviews > 0 ? Number(((releasedReviews / totalReviews) * 100).toFixed(1)) : 0;
 
     const avgGoalProgress = goals.length
         ? Number((goals.reduce((a, b) => a + Number(b.progress_pct || 0), 0) / goals.length).toFixed(1))
         : 0;
 
-    // Department aggregate with small-group privacy threshold on scores
+    // Department aggregate (uncapped) with small-group privacy threshold on scores
     const deptAggMap = new Map();
-    for (const r of sanitizedReviews) {
-        const dept = r.department_name;
+    for (const r of reviewAggRows) {
+        const s = sanitizeReview(r);
+        const dept = r.department_name || "Unassigned";
         if (!deptAggMap.has(dept)) {
             deptAggMap.set(dept, { department_name: dept, review_count: 0, released_count: 0, scores: [], goalPcts: [] });
         }
         const entry = deptAggMap.get(dept);
         entry.review_count++;
         if (r.released_to_employee) entry.released_count++;
-        if (r.calculated_score !== null) entry.scores.push(r.calculated_score);
-        entry.goalPcts.push(r.avg_goal_progress);
+        if (s.score !== null) entry.scores.push(s.score);
+        entry.goalPcts.push(s.avgUserGoal);
     }
 
     const byDepartment = Array.from(deptAggMap.values()).map((d) => ({
@@ -1210,6 +1355,7 @@ const queryWorkDashboard = async (ctx, filters) => {
             projects_active: domainSummaries.projects?.active_projects ?? null,
             tasks_completion_rate_pct: domainSummaries.tasks?.task_completion_rate_pct ?? null,
             tasks_overdue: domainSummaries.tasks?.overdue_tasks ?? null,
+            tickets_total: domainSummaries.tickets?.total_tickets ?? null,
             tickets_sla_compliance_pct: domainSummaries.tickets?.sla_compliance_pct ?? null,
             documents_pending_reviews: domainSummaries.documents?.pending_reviews_count ?? null,
             time_approved_hours: domainSummaries.time?.approved_hours ?? null,

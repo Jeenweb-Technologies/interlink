@@ -1,11 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import jwLogo from '../assets/jwLogo.jpeg';
-import { getDeviceId } from '../utils/device';
+import { usePermission } from '../context/PermissionContext';
+
+const readStoredUser = () => {
+    try {
+        return JSON.parse(localStorage.getItem('user') || 'null');
+    } catch {
+        return null;
+    }
+};
 
 export default function Footer() {
     const [currentTime, setCurrentTime] = useState(new Date().toLocaleTimeString());
-    const [deviceId, setDeviceId] = useState('Loading...');
-    const [user, setUser] = useState(null);
+    const [user, setUser] = useState(() => readStoredUser());
+    const { deviceInfo, loading: permissionLoading } = usePermission();
     const [loginTime] = useState(() => {
         let time = sessionStorage.getItem("loginTime");
         if (!time) {
@@ -16,21 +24,45 @@ export default function Footer() {
     });
 
     useEffect(() => {
-        const userStr = localStorage.getItem('user');
-        if (userStr) {
-            try {
-                setUser(JSON.parse(userStr));
-            } catch (e) {}
-        }
+        const syncUser = () => {
+            setUser(readStoredUser());
+        };
 
-        getDeviceId().then(id => setDeviceId(id)).catch(() => setDeviceId('Unknown'));
+        window.addEventListener('storage', syncUser);
+        window.addEventListener('auth-change', syncUser);
+        window.addEventListener('user-profile-synced', syncUser);
 
         const timer = setInterval(() => {
             setCurrentTime(new Date().toLocaleTimeString());
         }, 1000);
 
-        return () => clearInterval(timer);
+        return () => {
+            window.removeEventListener('storage', syncUser);
+            window.removeEventListener('auth-change', syncUser);
+            window.removeEventListener('user-profile-synced', syncUser);
+            clearInterval(timer);
+        };
     }, []);
+
+    const effectiveDeviceId = deviceInfo?.deviceId ?? user?.device_id ?? null;
+    const effectiveDeviceStatus =
+        deviceInfo?.deviceStatus !== undefined ? deviceInfo.deviceStatus : user?.device_status;
+
+    const renderDeviceValue = () => {
+        if (effectiveDeviceStatus === 'approved' && effectiveDeviceId) {
+            return <strong className="text-slate-700 font-mono">{effectiveDeviceId}</strong>;
+        }
+        if (effectiveDeviceStatus === 'pending') {
+            return <strong className="text-amber-600 font-semibold">Pending Approval</strong>;
+        }
+        if (effectiveDeviceStatus === 'revoked') {
+            return <strong className="text-rose-600 font-semibold">Revoked</strong>;
+        }
+        if (effectiveDeviceStatus === undefined && permissionLoading) {
+            return <strong className="text-slate-400 font-mono">Loading...</strong>;
+        }
+        return <strong className="text-slate-500 font-semibold">No Device</strong>;
+    };
 
     return (
         <footer className="bg-white border-t border-slate-200 mt-auto flex flex-col">
@@ -40,7 +72,7 @@ export default function Footer() {
                         <span>User: <strong className="text-slate-700">{user.name}</strong></span>
                         <span>Login: <strong className="text-slate-700">{loginTime}</strong></span>
                         <span>Time: <strong className="text-slate-700">{currentTime}</strong></span>
-                        <span>Device ID: <strong className="text-slate-700 font-mono">{deviceId}</strong></span>
+                        <span>Device ID: {renderDeviceValue()}</span>
                     </div>
                 </div>
             )}
@@ -51,7 +83,6 @@ export default function Footer() {
                         <img src={jwLogo} alt="Jeenweb" className="h-14 w-auto rounded-sm cursor-pointer" onClick={() => window.open("https://www.jeenweb.com", "_blank")} />
                     </div>
                     <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-6">
-                        
                         <span>
                             Email: <a href="mailto:info@jeenweb.com" className="text-slate-500">info@jeenweb.com</a>
                         </span>

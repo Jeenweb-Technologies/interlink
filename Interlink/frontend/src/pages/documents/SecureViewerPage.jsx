@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import * as pdfjsLib from "pdfjs-dist";
+import DOMPurify from "dompurify";
 import { io as socketIoClient } from "socket.io-client";
 import toast from "react-hot-toast";
 import {
@@ -54,6 +55,8 @@ export default function SecureViewerPage() {
     const navigate = useNavigate();
     const canvasRef = useRef(null);
     const sessionRef = useRef({ sessionId: null, viewerToken: null });
+    const pdfPageCacheRef = useRef(new Map());
+    const pdfRenderTaskRef = useRef(null);
 
     const [loading, setLoading] = useState(true);
     const [pageLoading, setPageLoading] = useState(false);
@@ -91,6 +94,7 @@ export default function SecureViewerPage() {
             setDeniedState(null);
             const res = await createViewerSession(id);
             const data = res.data;
+            pdfPageCacheRef.current.clear();
             sessionRef.current = { sessionId: data.sessionId, viewerToken: data.viewerToken };
             setSessionData(data);
             setTotalPages(Math.max(1, Number(data.manifest?.pageCount || 1)));
@@ -138,23 +142,44 @@ export default function SecureViewerPage() {
             try {
                 setPageLoading(true);
                 const isJson = mode === "html" || mode === "sheet" || mode === "text";
-                const res = await fetchViewerPage(sessionId, pageNum, viewerToken, {
-                    sheet: selectedSheet,
-                    responseType: isJson ? "json" : "arraybuffer"
-                });
-                if (!active) return;
+                const cacheKey = `${sessionId}:${pageNum}`;
+                let rawPdfBytes = mode === "pdf" ? pdfPageCacheRef.current.get(cacheKey) : null;
+
+                let res = null;
+                if (!rawPdfBytes) {
+                    res = await fetchViewerPage(sessionId, pageNum, viewerToken, {
+                        sheet: selectedSheet,
+                        responseType: isJson ? "json" : "arraybuffer"
+                    });
+                    if (!active) return;
+                    if (mode === "pdf") {
+                        rawPdfBytes = new Uint8Array(res.data);
+                        pdfPageCacheRef.current.set(cacheKey, rawPdfBytes);
+                    }
+                }
 
                 if (mode === "pdf") {
-                    const pdfTask = pdfjsLib.getDocument({ data: new Uint8Array(res.data) });
+                    const pdfTask = pdfjsLib.getDocument({ data: rawPdfBytes.slice(0) });
                     const pdfDoc = await pdfTask.promise;
+                    if (!active) return;
                     const page = await pdfDoc.getPage(1);
+                    if (!active) return;
                     const viewport = page.getViewport({ scale: zoom * 1.35 });
                     const canvas = canvasRef.current;
                     if (canvas) {
+                        if (pdfRenderTaskRef.current) {
+                            try {
+                                pdfRenderTaskRef.current.cancel();
+                            } catch {
+                                // ignore cancel error
+                            }
+                        }
                         const ctx = canvas.getContext("2d");
                         canvas.width = viewport.width;
                         canvas.height = viewport.height;
-                        await page.render({ canvasContext: ctx, viewport }).promise;
+                        const renderTask = page.render({ canvasContext: ctx, viewport });
+                        pdfRenderTaskRef.current = renderTask;
+                        await renderTask.promise;
                     }
                 } else if (mode === "image") {
                     const ctype = res.headers["content-type"] || "image/png";
@@ -162,7 +187,7 @@ export default function SecureViewerPage() {
                     revokableUrl = URL.createObjectURL(blob);
                     setImageBlobUrl(revokableUrl);
                 } else if (mode === "html") {
-                    setHtmlPage(res.data?.html || "");
+                    setHtmlPage(DOMPurify.sanitize(res.data?.html || ""));
                     if (res.data?.totalPages) setTotalPages(res.data.totalPages);
                 } else if (mode === "sheet") {
                     setSheetData(res.data);
@@ -172,7 +197,7 @@ export default function SecureViewerPage() {
                     if (res.data?.totalPages) setTotalPages(res.data.totalPages);
                 }
             } catch (err) {
-                if (!active) return;
+                if (!active || err?.name === "RenderingCancelledException") return;
                 if (err.response?.status === 401 || err.response?.status === 403) {
                     setSessionData(null);
                     setDeniedState({
@@ -564,7 +589,7 @@ export default function SecureViewerPage() {
                                         ))}
                                     </div>
                                 )}
-                                <table className="w-full text-xs border-collapse">
+                                <table style={{ fontSize: `${Math.round(12 * zoom)}px` }} className="w-full border-collapse">
                                     <tbody>
                                         {(sheetData?.rows || []).map((row, rIdx) => (
                                             <tr key={rIdx} className={rIdx === 0 && pageNum === 1 ? "bg-[#F6F8FB] font-bold" : "border-t border-[#E2E8F0]"}>

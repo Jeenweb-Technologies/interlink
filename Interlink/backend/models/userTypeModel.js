@@ -20,6 +20,11 @@ const MASTERS = [
     { key: 'notes', label: 'Notes & Scratchpad' },
     { key: 'chat', label: 'Chat & Communication' },
     { key: 'meetings', label: 'Meetings & Whiteboard' },
+    { key: 'mail', label: 'Business Email & Unified Mailbox' },
+    { key: 'mail_connections', label: 'Mailbox Connections & Auto-Reply' },
+    { key: 'mail_rules', label: 'Email CC/BCC & Automation Rules' },
+    { key: 'mail_directory', label: 'Company Mail Directory' },
+    { key: 'mail_audit', label: 'Mailbox Activity, Sync Health & Policy' },
     { key: 'knowledge_base', label: 'Knowledge Base Center' },
     { key: 'documents', label: 'Enterprise Documents' },
     { key: 'document_policies', label: 'Document Classification & Policies' },
@@ -41,6 +46,13 @@ const MASTERS = [
     { key: 'expense_finance', label: 'Expense Finance & Payouts' },
     { key: 'expense_settings', label: 'Allowance & Expense Settings' },
     { key: 'expense_reports', label: 'Expense Reports' },
+
+    // Engagement & Scheduling
+    { key: 'calendar', label: 'Calendar & Schedule' },
+    { key: 'reminders', label: 'Reminder Center' },
+    { key: 'announcements', label: 'Announcements' },
+    { key: 'polls', label: 'Polls & Surveys' },
+    { key: 'workflows', label: 'Workflows & Approvals' },
 
     // Reporting & Analytics
     { key: 'analytics_reports', label: 'Reporting & Analytics Dashboards' },
@@ -98,7 +110,10 @@ const createUserTypePermissionsTable = async () => {
     // Seed default workspace modules for existing user types if not set
     try {
         const [existingTypes] = await db.execute("SELECT id FROM user_types");
-        const defaultWorkspaceMasters = ['projects', 'tasks', 'notes', 'chat', 'meetings', 'attendance', 'timesheets'];
+        const defaultWorkspaceMasters = [
+            'projects', 'tasks', 'notes', 'chat', 'meetings', 'attendance', 'timesheets',
+            'calendar', 'reminders', 'announcements', 'polls', 'workflows'
+        ];
         for (const ut of existingTypes) {
             for (const mKey of defaultWorkspaceMasters) {
                 await db.execute(
@@ -135,6 +150,21 @@ const createUserTypePermissionsTable = async () => {
             await db.execute(
                 `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
                  VALUES (?, 'analytics_reports', 1, 0, 0, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'mail', 1, 1, 1, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'mail_connections', 1, 1, 1, 0)`,
+                [ut.id]
+            );
+            await db.execute(
+                `INSERT IGNORE INTO user_type_permissions (user_type_id, master_name, can_read, can_write, can_update, can_delete)
+                 VALUES (?, 'mail_directory', 1, 0, 0, 0)`,
                 [ut.id]
             );
         }

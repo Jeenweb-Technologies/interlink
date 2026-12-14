@@ -37,8 +37,9 @@ const {
     searchChatMessages,
     exportConversationMessages
 } = require("../models/chatModel.js");
-const { getIO, getOnlineUserIds } = require("../socket.js");
+const { getIO, getOnlineUserIds, emitToConversationParticipants } = require("../socket.js");
 const { getUserAclContext, canUserAccessArticle, safeJsonParse } = require("../models/knowledgeBaseModel.js");
+const { syncChatAnnouncementsToModule, getAnnouncementById } = require("../models/announcementModel.js");
 
 const isGlobalAdminUser = (user) => {
     const r = (user?.role || "").toLowerCase();
@@ -251,11 +252,26 @@ const postMessage = async (req, res) => {
                   };
         }
 
+        // Sync broadcast / announcement messages into the Announcements module
+        let syncedAnnouncements = [];
+        try {
+            const [convRows] = await db.execute("SELECT type FROM chat_conversations WHERE id = ? LIMIT 1", [conversationId]);
+            if (newMsg.is_announcement || convRows[0]?.type === "BROADCAST") {
+                syncedAnnouncements = await syncChatAnnouncementsToModule(companyId, newMsg.id);
+            }
+        } catch (_) {}
+
         // Only broadcast immediately via socket if not scheduled for the future
         const isScheduledFuture = publishAt && new Date(publishAt).getTime() > Date.now();
         const io = getIO();
         if (io && !isScheduledFuture) {
-            io.to(`conv_${conversationId}`).emit("new_message", socketMsg);
+            await emitToConversationParticipants(conversationId, "new_message", socketMsg);
+            for (const ann of syncedAnnouncements) {
+                io.emit("announcement_created", {
+                    announcement: ann,
+                    company_id: ann.company_id || companyId
+                });
+            }
         }
 
         return res.status(201).json({ success: true, message: responseMsg });
@@ -343,7 +359,7 @@ const markRead = async (req, res) => {
 
         const io = getIO();
         if (io) {
-            io.to(`conv_${conversationId}`).emit("conversation_read", result);
+            await emitToConversationParticipants(conversationId, "conversation_read", result);
         }
 
         return res.status(200).json({ success: true, result });
@@ -387,41 +403,16 @@ const getAvailableUsers = async (req, res) => {
         const currentUserId = req.user.id;
         const companyId = req.user.company_id || 1;
         const isSuper = req.user?.role === "super_admin" || req.user?.role === "super admin" || req.user?.role === "developer";
-        const isAdmin = isSuper || req.user?.role === "admin";
+        const effectivePerms = await getMyUserChatPermissions(currentUserId, companyId);
+        const isAdmin = Boolean(effectivePerms.is_admin || isSuper || req.user?.role === "admin");
 
-        let userScope = "DEPARTMENT_ONLY";
-        let allowedDepts = [];
-        let canDirectChat = true;
-        let currentUserDept = null;
-
-        const [currentUserRows] = await db.execute("SELECT department_id, role FROM users WHERE id = ?", [currentUserId]);
-        if (currentUserRows.length > 0) {
-            currentUserDept = currentUserRows[0].department_id;
-        }
-
-        if (!isAdmin) {
-            const [scopeRows] = await db.execute(
-                "SELECT chat_scope, allowed_department_ids, can_direct_chat FROM chat_user_department_permissions WHERE user_id = ?",
-                [currentUserId]
-            );
-            if (scopeRows.length > 0) {
-                userScope = scopeRows[0].chat_scope || "DEPARTMENT_ONLY";
-                canDirectChat = Boolean(scopeRows[0].can_direct_chat);
-                try {
-                    allowedDepts = typeof scopeRows[0].allowed_department_ids === "string"
-                        ? JSON.parse(scopeRows[0].allowed_department_ids)
-                        : (scopeRows[0].allowed_department_ids || []);
-                } catch (_) {
-                    allowedDepts = [];
-                }
-            }
-        } else {
-            userScope = "COMPANY_WIDE";
-        }
-
-        if (!canDirectChat && !isAdmin) {
+        if (!effectivePerms.can_direct_chat && !isAdmin) {
             return res.status(200).json({ success: true, users: [] });
         }
+
+        const userScope = isAdmin ? "COMPANY_WIDE" : (effectivePerms.chat_scope || "DEPARTMENT_ONLY");
+        const allowedDepts = Array.isArray(effectivePerms.allowed_department_ids) ? effectivePerms.allowed_department_ids : [];
+        const currentUserDept = effectivePerms.department_id ?? null;
 
         let query = `
             SELECT 
@@ -445,7 +436,8 @@ const getAvailableUsers = async (req, res) => {
                 query += " AND u.department_id = ?";
                 params.push(currentUserDept);
             } else {
-                query += " AND u.department_id IS NULL";
+                // Unassigned users with DEPARTMENT_ONLY scope cannot DM others
+                query += " AND 1 = 0";
             }
         } else if (!isAdmin && userScope === "MULTI_DEPARTMENT") {
             const validDepts = [currentUserDept, ...allowedDepts].filter(Boolean);
@@ -454,7 +446,7 @@ const getAvailableUsers = async (req, res) => {
                 query += ` AND u.department_id IN (${placeholders})`;
                 params.push(...validDepts);
             } else {
-                query += " AND u.department_id IS NULL";
+                query += " AND 1 = 0";
             }
         }
 
@@ -513,11 +505,39 @@ const editMessageController = async (req, res) => {
 
         const result = await editMessage(messageId, senderId, messageText, companyId);
 
+        let updatedAnnouncement = null;
+        if (result.syncedAnnouncementId && result.syncedAnnouncementId > 0) {
+            try {
+                if (result.announcementTitle) {
+                    await db.execute("UPDATE announcements SET content = ? WHERE id = ?", [
+                        result.messageText,
+                        result.syncedAnnouncementId
+                    ]);
+                } else {
+                    const firstLine = result.messageText.split(/\r?\n/).find((l) => l.trim()) || result.messageText;
+                    const cleanTitle = firstLine.replace(/^[#>*\-\s]+/, "").replace(/\*\*/g, "").trim();
+                    const nextTitle = cleanTitle.length > 110 ? `${cleanTitle.slice(0, 107)}...` : cleanTitle;
+                    await db.execute("UPDATE announcements SET title = ?, content = ? WHERE id = ?", [
+                        nextTitle || "Company Announcement",
+                        result.messageText,
+                        result.syncedAnnouncementId
+                    ]);
+                }
+                updatedAnnouncement = await getAnnouncementById(result.syncedAnnouncementId, senderId);
+            } catch (_) {}
+        }
+
         const io = getIO();
         if (io) {
             io.emit("message_edited", result);
             if (result.conversationId) {
                 io.to(`conv_${result.conversationId}`).emit("message_edited", result);
+            }
+            if (updatedAnnouncement) {
+                io.emit("announcement_updated", {
+                    announcement: updatedAnnouncement,
+                    company_id: updatedAnnouncement.company_id || result.companyId || companyId
+                });
             }
         }
 
@@ -539,11 +559,23 @@ const deleteMessageController = async (req, res) => {
 
         const result = await deleteMessage(messageId, userId, isGlobalAdmin, companyId);
 
+        if (result.syncedAnnouncementId && result.syncedAnnouncementId > 0) {
+            try {
+                await db.execute("DELETE FROM announcements WHERE id = ?", [result.syncedAnnouncementId]);
+            } catch (_) {}
+        }
+
         const io = getIO();
         if (io) {
             io.emit("message_deleted", result);
             if (result.conversationId) {
                 io.to(`conv_${result.conversationId}`).emit("message_deleted", result);
+            }
+            if (result.syncedAnnouncementId && result.syncedAnnouncementId > 0) {
+                io.emit("announcement_deleted", {
+                    id: Number(result.syncedAnnouncementId),
+                    company_id: result.companyId || companyId
+                });
             }
         }
 
@@ -708,7 +740,7 @@ const updateChannelSettingsController = async (req, res) => {
 
         const io = getIO();
         if (io) {
-            io.to(`conv_${conversationId}`).emit("channel_settings_updated", channel);
+            await emitToConversationParticipants(conversationId, "channel_settings_updated", channel);
         }
 
         return res.status(200).json({ success: true, channel, message: "Channel settings updated" });

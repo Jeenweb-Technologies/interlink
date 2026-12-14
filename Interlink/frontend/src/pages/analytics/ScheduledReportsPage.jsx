@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { ArrowLeft, Plus, Trash2, Power, History } from "lucide-react";
 import DataTable from "../../components/DataTable";
+import { usePermission } from "../../context/PermissionContext";
 import {
     getAnalyticsMeta,
     getApprovedRecipients,
@@ -14,8 +15,21 @@ import {
     getAnalyticsExportLogs
 } from "../../api/analyticsApi";
 
+const formatUtcTimestamp = (val) => {
+    if (!val) return "—";
+    const str = typeof val === "string" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(val.trim())
+        ? `${val.trim().replace(" ", "T")}Z`
+        : val;
+    const dt = new Date(str);
+    return Number.isNaN(dt.getTime()) ? String(val) : `${dt.toLocaleString("en-GB", { timeZone: "UTC" })} UTC`;
+};
+
+const ALL_DASHBOARD_KEYS = ["work", "projects", "tasks", "tickets", "documents", "time", "expenses", "performance"];
+
 export default function ScheduledReportsPage() {
     const navigate = useNavigate();
+    const { isAdmin, hasPermission } = usePermission();
+    const canReadAnalytics = isAdmin || hasPermission("analytics_reports", "read");
 
     const [loading, setLoading] = useState(true);
     const [meta, setMeta] = useState(null);
@@ -44,19 +58,19 @@ export default function ScheduledReportsPage() {
         setLoading(true);
         try {
             const [mRes, sRes, lRes] = await Promise.all([
-                getAnalyticsMeta(),
+                canReadAnalytics ? getAnalyticsMeta().catch((err) => (err.response?.status === 403 ? null : Promise.reject(err))) : Promise.resolve(null),
                 listScheduledReports(),
-                getAnalyticsExportLogs()
+                canReadAnalytics ? getAnalyticsExportLogs().catch((err) => (err.response?.status === 403 ? null : Promise.reject(err))) : Promise.resolve(null)
             ]);
-            if (mRes.data?.success) setMeta(mRes.data.data);
+            if (mRes?.data?.success) setMeta(mRes.data.data);
             if (sRes.data?.success) setSchedules(sRes.data.data || []);
-            if (lRes.data?.success) setExportLogs(lRes.data.data || []);
+            if (lRes?.data?.success) setExportLogs(lRes.data.data || []);
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to load scheduled reports.");
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [canReadAnalytics]);
 
     useEffect(() => {
         const timer = setTimeout(() => { loadAll(); }, 0);
@@ -145,10 +159,10 @@ export default function ScheduledReportsPage() {
         }
     }, []);
 
-    const canWrite = Boolean(meta?.isAdmin || meta?.schedulePermissions?.write);
-    const canUpdate = Boolean(meta?.isAdmin || meta?.schedulePermissions?.update);
-    const canDelete = Boolean(meta?.isAdmin || meta?.schedulePermissions?.delete);
-    const permittedDashboards = meta?.permittedDashboards || ["work"];
+    const canWrite = Boolean(isAdmin || meta?.schedulePermissions?.write || hasPermission("scheduled_reports", "write"));
+    const canUpdate = Boolean(isAdmin || meta?.schedulePermissions?.update || hasPermission("scheduled_reports", "update"));
+    const canDelete = Boolean(isAdmin || meta?.schedulePermissions?.delete || hasPermission("scheduled_reports", "delete"));
+    const permittedDashboards = meta?.permittedDashboards?.length ? meta.permittedDashboards : ALL_DASHBOARD_KEYS;
 
     const scheduleColumns = useMemo(() => [
         { key: "name", label: "Name", render: (s) => <span className="font-semibold text-[#17212F]">{s.name}</span> },
@@ -156,7 +170,7 @@ export default function ScheduledReportsPage() {
         { key: "export_format", label: "Format" },
         { key: "frequency", label: "Frequency" },
         { key: "recipients", label: "Recipients", sortable: false, render: (s) => (s.recipients || []).map((r) => r.name).join(", ") || "—" },
-        { key: "next_run_at", label: "Next Run (UTC)", render: (s) => (s.next_run_at ? new Date(s.next_run_at).toLocaleString() : "—") },
+        { key: "next_run_at", label: "Next Run (UTC)", render: (s) => formatUtcTimestamp(s.next_run_at) },
         {
             key: "is_active",
             label: "Last Status",
@@ -453,15 +467,17 @@ export default function ScheduledReportsPage() {
                                 >
                                     Schedules ({schedules.length})
                                 </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setActiveView("export_logs")}
-                                    className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
-                                        activeView === "export_logs" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
-                                    }`}
-                                >
-                                    Export Audit Log ({exportLogs.length})
-                                </button>
+                                {canReadAnalytics && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setActiveView("export_logs")}
+                                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                                            activeView === "export_logs" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
+                                        }`}
+                                    >
+                                        Export Audit Log ({exportLogs.length})
+                                    </button>
+                                )}
                                 {selectedRuns && (
                                     <button
                                         type="button"

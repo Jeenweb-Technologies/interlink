@@ -172,7 +172,10 @@ export default function ActivityReport() {
   };
 
   useEffect(() => {
-    fetchLogs();
+    const timer = setTimeout(() => {
+      fetchLogs();
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   const columns = useMemo(() => [

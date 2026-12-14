@@ -147,6 +147,10 @@ exports.uploadNewVersionHandler = async (req, res) => {
             cleanupTempFiles([file]);
             return res.status(413).json({ success: false, message: "Tenant storage quota exceeded." });
         }
+        if (quota.space_quota_bytes > 0 && quota.space_used_bytes + file.size > quota.space_quota_bytes) {
+            cleanupTempFiles([file]);
+            return res.status(413).json({ success: false, message: "Space storage quota exceeded." });
+        }
 
         const vaultObj = await storeTempFileInVault({
             tempFilePath: file.path,
@@ -192,24 +196,9 @@ exports.uploadNewVersionHandler = async (req, res) => {
             vaultObj.sizeBytes,
             doc.space_id
         ]);
-
-        await syncModuleDecisionToWorkflow({
-            organizationId: ctx.organizationId,
-            companyId: ctx.companyId,
-            processType: "DOCUMENT_REVIEW",
-            sourceEntityId: wf.document_id,
-            actorId: ctx.userId,
-            action:
-                decision === "approved"
-                    ? "APPROVE"
-                    : decision === "rejected"
-                    ? "REJECT"
-                    : "REQUEST_CHANGES",
-            comment: decisionNote,
-            finalOutcome: decision !== "approved" || wf.current_step >= wf.total_steps,
-            io,
-            deviceId: ctx.deviceId
-        });
+        if (!evalRes.isPreviewSupported && evalRes.unsupportedMode === "quarantine") {
+            await db.execute(`UPDATE documents SET status = 'quarantined' WHERE id = ?`, [documentId]);
+        }
 
         await createAuditLog(
             ctx.userId,
@@ -358,24 +347,6 @@ exports.restoreDocumentVersionHandler = async (req, res) => {
             documentId
         ]);
 
-        await syncModuleDecisionToWorkflow({
-            organizationId: ctx.organizationId,
-            companyId: ctx.companyId,
-            processType: "DOCUMENT_REVIEW",
-            sourceEntityId: wf.document_id,
-            actorId: ctx.userId,
-            action:
-                decision === "approved"
-                    ? "APPROVE"
-                    : decision === "rejected"
-                    ? "REJECT"
-                    : "REQUEST_CHANGES",
-            comment: decisionNote,
-            finalOutcome: decision !== "approved" || wf.current_step >= wf.total_steps,
-            io,
-            deviceId: ctx.deviceId
-        });
-
         await createAuditLog(
             ctx.userId,
             ctx.userName,
@@ -484,9 +455,26 @@ exports.resolveDocumentCommentHandler = async (req, res) => {
         const ctx = await getCtx(req);
         const commentId = Number(req.params.commentId);
         const resolved = req.body?.resolved !== false;
+
+        const [cRows] = await db.execute(
+            `SELECT id, document_id FROM doc_comments WHERE id = ? AND organization_id = ? AND company_id = ? LIMIT 1`,
+            [commentId, ctx.organizationId, ctx.companyId]
+        );
+        if (cRows.length === 0) {
+            return res.status(404).json({ success: false, message: "Comment not found." });
+        }
+        const doc = await getDocumentById({ ...ctx, documentId: cRows[0].document_id });
+        if (!doc) {
+            return res.status(404).json({ success: false, message: "Document not found." });
+        }
+        const eff = await resolveEffectiveDocumentPermissions({ ...ctx, document: doc });
+        if (!eff.permissions.comment && !eff.permissions.edit && !eff.isOwner && !ctx.isPrivileged) {
+            return res.status(403).json({ success: false, message: "Not authorized to resolve comments on this document." });
+        }
+
         await db.execute(
-            `UPDATE doc_comments SET is_resolved = ?, resolved_by = ?, resolved_at = ? WHERE id = ? AND organization_id = ?`,
-            [resolved ? 1 : 0, resolved ? ctx.userId : null, resolved ? new Date() : null, commentId, ctx.organizationId]
+            `UPDATE doc_comments SET is_resolved = ?, resolved_by = ?, resolved_at = ? WHERE id = ? AND organization_id = ? AND company_id = ?`,
+            [resolved ? 1 : 0, resolved ? ctx.userId : null, resolved ? new Date() : null, commentId, ctx.organizationId, ctx.companyId]
         );
         return res.status(200).json({ success: true });
     } catch (err) {
@@ -513,6 +501,18 @@ exports.submitDocumentForApprovalHandler = async (req, res) => {
             : [];
         if (approverIds.length === 0) {
             return res.status(400).json({ success: false, message: "Select at least one stage approver." });
+        }
+
+        const [existingPending] = await db.execute(
+            `SELECT id FROM doc_approval_workflows
+             WHERE document_id = ? AND organization_id = ? AND company_id = ? AND status = 'pending' LIMIT 1`,
+            [documentId, ctx.organizationId, ctx.companyId]
+        );
+        if (existingPending.length > 0) {
+            return res.status(409).json({
+                success: false,
+                message: "This document already has an active pending approval workflow."
+            });
         }
 
         const [wfRes] = await db.execute(
@@ -621,9 +621,10 @@ exports.decideApprovalStepHandler = async (req, res) => {
     try {
         const ctx = await getCtx(req);
         const workflowId = Number(req.params.workflowId);
-        const decision = ["approved", "rejected", "changes_requested"].includes(req.body?.decision)
-            ? req.body.decision
-            : "approved";
+        if (!["approved", "rejected", "changes_requested"].includes(req.body?.decision)) {
+            return res.status(400).json({ success: false, message: "Invalid approval decision." });
+        }
+        const decision = req.body.decision;
         const decisionNote = req.body?.decisionNote || null;
 
         const [wfRows] = await db.execute(
@@ -699,7 +700,10 @@ exports.decideApprovalStepHandler = async (req, res) => {
                 `UPDATE doc_approval_workflows SET status = ?, completed_at = NOW() WHERE id = ?`,
                 [decision, workflowId]
             );
-            await db.execute(`UPDATE documents SET status = 'rejected' WHERE id = ?`, [wf.document_id]);
+            await db.execute(`UPDATE documents SET status = ? WHERE id = ?`, [
+                decision === "changes_requested" ? "pending_approval" : "rejected",
+                wf.document_id
+            ]);
             await notifyUser({
                 io,
                 organization_id: ctx.organizationId,
@@ -930,24 +934,6 @@ exports.createLegalHoldHandler = async (req, res) => {
                 [holdId, ctx.organizationId, Number(fId), ctx.userId]
             );
         }
-
-        await syncModuleDecisionToWorkflow({
-            organizationId: ctx.organizationId,
-            companyId: ctx.companyId,
-            processType: "DOCUMENT_REVIEW",
-            sourceEntityId: wf.document_id,
-            actorId: ctx.userId,
-            action:
-                decision === "approved"
-                    ? "APPROVE"
-                    : decision === "rejected"
-                    ? "REJECT"
-                    : "REQUEST_CHANGES",
-            comment: decisionNote,
-            finalOutcome: decision !== "approved" || wf.current_step >= wf.total_steps,
-            io,
-            deviceId: ctx.deviceId
-        });
 
         await createAuditLog(
             ctx.userId,

@@ -1,5 +1,6 @@
 const { Server } = require("socket.io");
 const jwt = require("jsonwebtoken");
+const db = require("./config/db.js");
 const {
     sendMessage,
     markConversationRead,
@@ -7,6 +8,7 @@ const {
 } = require("./models/chatModel.js");
 const { getMeetingByRoomCode, getMeetingParticipants, getWhiteboardByMeeting, updateMeeting } = require("./models/meetingModel.js");
 const { isModuleEnabledForOrg } = require("./services/moduleService.js");
+const { resolveSafeEndDate } = require("./services/meetingLifecycleService.js");
 
 const isSocketModuleAllowed = async (socket, moduleKey, roomCode = null) => {
     try {
@@ -37,6 +39,30 @@ const onlineUserSockets = new Map(); // userId -> Set<socketId>
 const getOnlineUserIds = () => Array.from(onlineUserSockets.keys());
 const roomWhiteboards = new Map();
 
+/**
+ * Emit a chat Socket.IO event to both the active conversation room and every
+ * active participant's personal `user_<id>` room so users viewing other chats
+ * or other modules still receive real-time messages and unread updates.
+ */
+const emitToConversationParticipants = async (conversationId, eventName, payload) => {
+    if (!io || !conversationId) return;
+    const rooms = new Set([`conv_${conversationId}`]);
+    try {
+        const [rows] = await db.execute(
+            "SELECT user_id FROM chat_participants WHERE conversation_id = ? AND status = 'ACTIVE'",
+            [conversationId]
+        );
+        for (const row of rows) {
+            if (row.user_id) {
+                rooms.add(`user_${row.user_id}`);
+            }
+        }
+    } catch (err) {
+        console.warn(`[Socket.IO] Failed resolving participants for conv_${conversationId}:`, err.message);
+    }
+    io.to(Array.from(rooms)).emit(eventName, payload);
+};
+
 const clearRoomWhiteboard = (roomCode) => {
     if (roomCode) {
         roomWhiteboards.delete(roomCode);
@@ -54,7 +80,7 @@ const checkAndAutoEndMeeting = (roomCode) => {
                 const meeting = await getMeetingByRoomCode(roomCode);
                 if (meeting && meeting.status === "live") {
                     const participants = await getMeetingParticipants(meeting.id);
-                    await updateMeeting(meeting.id, { status: "ended", scheduled_end: new Date() });
+                    await updateMeeting(meeting.id, { status: "ended", scheduled_end: resolveSafeEndDate(meeting) });
                     clearRoomWhiteboard(roomCode);
                     if (io) {
                         io.to(`meeting_${roomCode}`).emit("meeting_ended", {
@@ -204,8 +230,8 @@ const initSocket = (server, app) => {
                     isAnnouncement: data.isAnnouncement
                 });
 
-                // Broadcast to conversation room
-                io.to(`conv_${data.conversationId}`).emit("new_message", newMsg);
+                // Broadcast to conversation room and all active participants' personal rooms
+                await emitToConversationParticipants(data.conversationId, "new_message", newMsg);
 
                 if (typeof callback === "function") {
                     callback({ success: true, message: newMsg });
@@ -253,7 +279,7 @@ const initSocket = (server, app) => {
                 const userId = socket.user?.id;
                 if (!userId) return;
                 const res = await markConversationRead(conversationId, userId);
-                socket.to(`conv_${conversationId}`).emit("conversation_read", res);
+                await emitToConversationParticipants(conversationId, "conversation_read", res);
                 if (typeof callback === "function") callback({ success: true });
             } catch (err) {
                 if (typeof callback === "function") callback({ success: false });
@@ -499,5 +525,6 @@ module.exports = {
     initSocket,
     getIO,
     getOnlineUserIds,
-    clearRoomWhiteboard
+    clearRoomWhiteboard,
+    emitToConversationParticipants
 };

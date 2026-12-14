@@ -176,6 +176,22 @@ const findUserByUsername = async (username) => {
     return rows[0];
 };
 
+const findUserByMobile = async (mobNo, excludeUserId = null) => {
+    const cleanMob = String(mobNo || "").trim();
+    if (!cleanMob) return null;
+
+    let query = `SELECT id, name, username FROM users WHERE mob_no = ?`;
+    const params = [cleanMob];
+    if (excludeUserId !== null && excludeUserId !== undefined) {
+        query += ` AND id != ?`;
+        params.push(Number(excludeUserId));
+    }
+    query += ` LIMIT 1`;
+
+    const [rows] = await db.execute(query, params);
+    return rows[0] || null;
+};
+
 const getAllUsers = async (includeInactive = false, organizationId = null, companyId = null) => {
     let whereClauses = [];
     let params = [];
@@ -223,6 +239,14 @@ const updateUserProfile = async (userId, name, email, mob_no) => {
     return result;
 };
 
+const updateUserPassword = async (userId, hashedPassword) => {
+    const [result] = await db.execute(
+        `UPDATE users SET password = ? WHERE id = ?`,
+        [hashedPassword, userId]
+    );
+    return result;
+};
+
 const getUserById = async (id) => {
     const query = `SELECT * FROM users WHERE id = ?`;
     const [rows] = await db.execute(query, [id]);
@@ -241,8 +265,10 @@ module.exports = {
     createUser,
     findUserByEmail,
     findUserByUsername,
+    findUserByMobile,
     getAllUsers,
     updateUserProfile,
+    updateUserPassword,
     getUserById,
     toggleUserActive
 };

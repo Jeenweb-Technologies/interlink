@@ -7,7 +7,10 @@ const buildAccountingExportRows = async ({
     reimbursementStatus = null,
     dateFrom = null,
     dateTo = null,
-    claimIds = null
+    claimIds = null,
+    departmentId = null,
+    categoryId = null,
+    projectId = null
 }) => {
     const where = [
         "ec.organization_id = ?",
@@ -32,6 +35,18 @@ const buildAccountingExportRows = async ({
     if (dateTo) {
         where.push("eci.expense_date <= ?");
         params.push(dateTo);
+    }
+    if (departmentId) {
+        where.push("ec.department_id = ?");
+        params.push(departmentId);
+    }
+    if (categoryId) {
+        where.push("eci.category_id = ?");
+        params.push(categoryId);
+    }
+    if (projectId) {
+        where.push("eci.project_id = ?");
+        params.push(projectId);
     }
     if (Array.isArray(claimIds) && claimIds.length > 0) {
         const placeholders = claimIds.map(() => "?").join(", ");

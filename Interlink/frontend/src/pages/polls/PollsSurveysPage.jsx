@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { io } from "socket.io-client";
@@ -20,7 +20,7 @@ export default function PollsSurveysPage() {
     const currentUser = useMemo(() => {
         try {
             return JSON.parse(localStorage.getItem("user") || "{}");
-        } catch (_) {
+        } catch {
             return {};
         }
     }, []);
@@ -36,6 +36,9 @@ export default function PollsSurveysPage() {
         my_created: 0
     });
     const [loading, setLoading] = useState(true);
+    const [fetchError, setFetchError] = useState(null);
+    const fetchSeqRef = useRef(0);
+    const abortControllerRef = useRef(null);
 
     // Filters (Mega Dropdown)
     const [activeScope, setActiveScope] = useState("all"); // all | pending | my_created | closed
@@ -64,32 +67,83 @@ export default function PollsSurveysPage() {
     }, []);
 
     // ─── Fetch Feed & Stats ──────────────────────────────────────────────────
-    const fetchFeed = useCallback(async () => {
-        setLoading(true);
+    const fetchFeed = useCallback(async ({ silent = false } = {}) => {
+        const seq = ++fetchSeqRef.current;
+        if (abortControllerRef.current) {
+            abortControllerRef.current.abort();
+        }
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+
+        if (!silent) {
+            setLoading(true);
+            setFetchError(null);
+        }
+
+        const safetyTimer = setTimeout(() => {
+            controller.abort();
+        }, 16000);
+
         try {
-            const [feedRes, statsRes] = await Promise.all([
-                getPolls({
-                    scope: activeScope,
-                    type: selectedType
-                }),
-                getPollStats()
+            const [feedSettled, statsSettled] = await Promise.allSettled([
+                getPolls(
+                    { scope: activeScope, type: selectedType },
+                    { signal: controller.signal }
+                ),
+                getPollStats({ signal: controller.signal })
             ]);
 
-            if (feedRes.data?.success) {
-                setPolls(feedRes.data.polls || []);
+            if (seq !== fetchSeqRef.current) return;
+
+            if (feedSettled.status === "fulfilled") {
+                const feedRes = feedSettled.value;
+                if (feedRes?.data?.success) {
+                    setPolls(Array.isArray(feedRes.data.polls) ? feedRes.data.polls : []);
+                    setFetchError(null);
+                } else {
+                    setPolls([]);
+                    setFetchError(feedRes?.data?.message || "Failed to load polls and surveys.");
+                }
+            } else {
+                const err = feedSettled.reason;
+                if (err?.name !== "CanceledError" && err?.code !== "ERR_CANCELED") {
+                    console.error("fetchFeed error:", err);
+                    setFetchError(err?.response?.data?.message || err?.message || "Failed to load polls and surveys.");
+                } else if (controller.signal.aborted && !silent) {
+                    setFetchError("Request timed out while loading polls and surveys.");
+                }
             }
-            if (statsRes.data?.success && statsRes.data.stats) {
-                setStats(statsRes.data.stats);
+
+            if (statsSettled.status === "fulfilled") {
+                const statsRes = statsSettled.value;
+                if (statsRes?.data?.success && statsRes.data.stats) {
+                    setStats(statsRes.data.stats);
+                }
             }
         } catch (err) {
-            console.error("fetchFeed error:", err);
+            if (seq === fetchSeqRef.current) {
+                console.error("fetchFeed error:", err);
+                setFetchError(err?.message || "Failed to load polls and surveys.");
+            }
         } finally {
-            setLoading(false);
+            clearTimeout(safetyTimer);
+            if (seq === fetchSeqRef.current) {
+                setLoading(false);
+            }
         }
     }, [activeScope, selectedType]);
 
     useEffect(() => {
-        fetchFeed();
+        const timer = setTimeout(() => {
+            fetchFeed();
+        }, 0);
+        return () => {
+            clearTimeout(timer);
+            fetchSeqRef.current += 1;
+            if (abortControllerRef.current) {
+                abortControllerRef.current.abort();
+            }
+        };
     }, [fetchFeed]);
 
     // ─── Real-Time Socket.IO ─────────────────────────────────────────────────
@@ -97,10 +151,11 @@ export default function PollsSurveysPage() {
         const token = localStorage.getItem("token");
         if (!token) return;
 
+        const isLocal = typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
         const socketUrl =
             import.meta.env.VITE_SOCKET_URL ||
             (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "") : null) ||
-            "http://localhost:5000";
+            (isLocal ? "http://localhost:5000" : "https://interlink.jeenhost.in");
         const socketPath = import.meta.env.VITE_SOCKET_PATH || "/api/socket.io";
 
         const socket = io(socketUrl, {
@@ -110,9 +165,9 @@ export default function PollsSurveysPage() {
             transports: ["polling", "websocket"]
         });
 
-        socket.on("poll_created", () => fetchFeed());
-        socket.on("poll_updated", () => fetchFeed());
-        socket.on("poll_response_submitted", () => fetchFeed());
+        socket.on("poll_created", () => fetchFeed({ silent: true }));
+        socket.on("poll_updated", () => fetchFeed({ silent: true }));
+        socket.on("poll_response_submitted", () => fetchFeed({ silent: true }));
 
         return () => {
             socket.disconnect();
@@ -167,7 +222,7 @@ export default function PollsSurveysPage() {
                 toast.success(poll.is_pinned ? "Poll unpinned" : "Poll pinned to top");
                 fetchFeed();
             }
-        } catch (err) {
+        } catch {
             toast.error("Failed to pin poll");
         }
     };
@@ -180,7 +235,7 @@ export default function PollsSurveysPage() {
                 toast.success("Poll deleted successfully");
                 fetchFeed();
             }
-        } catch (err) {
+        } catch {
             toast.error("Failed to delete poll");
         }
     };
@@ -648,6 +703,22 @@ export default function PollsSurveysPage() {
                     </button>
                 </div>
 
+                {fetchError && (
+                    <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3 text-xs">
+                        <div className="flex items-center gap-2 text-rose-800 font-medium">
+                            <i className="fa-solid fa-circle-exclamation text-rose-600"></i>
+                            <span>{fetchError}</span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => fetchFeed()}
+                            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer shrink-0"
+                        >
+                            Retry
+                        </button>
+                    </div>
+                )}
+
                 {/* DataTable with built-in Search, Filter Mega Dropdown & Action Column */}
                 <DataTable
                     tableId="polls_surveys_table"
@@ -656,6 +727,7 @@ export default function PollsSurveysPage() {
                     columns={columns}
                     loading={loading}
                     searchPlaceholder="Search title or topic..."
+                    emptyMessage="No polls or surveys found for the current filters."
                     toggleActions={filterMegaDropdown}
                     actionButton={createButton}
                 />

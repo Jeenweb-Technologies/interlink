@@ -85,6 +85,8 @@ const resolveAnalyticsContext = async (user) => {
     // Resolve managed departments (dept head OR user_departments ADMIN)
     let managedDepartmentIds = [];
     let managedUserIds = [];
+    let managedTicketQueueIds = [];
+    let managedDocTeamIds = [];
     if (!isAdmin) {
         const [deptRows] = await db.execute(
             `SELECT DISTINCT d.id
@@ -118,6 +120,28 @@ const resolveAnalyticsContext = async (user) => {
             ]
         );
         managedUserIds = empRows.map((r) => Number(r.id));
+
+        if (hasMasterRead("tickets")) {
+            const [qmRows] = await db.execute(
+                `SELECT DISTINCT tqm.queue_id
+                 FROM ticket_queue_members tqm
+                 JOIN ticket_queues tq ON tq.id = tqm.queue_id
+                 WHERE tqm.user_id = ? AND tq.tenant_id = ? AND tq.company_id = ?`,
+                [userId, organizationId, companyId]
+            );
+            managedTicketQueueIds = qmRows.map((q) => Number(q.queue_id));
+        }
+
+        if (hasMasterRead("documents")) {
+            const [dtRows] = await db.execute(
+                `SELECT DISTINCT dtm.team_id
+                 FROM doc_team_members dtm
+                 JOIN doc_teams dt ON dt.id = dtm.team_id
+                 WHERE dtm.user_id = ? AND dt.organization_id = ? AND dt.company_id = ? AND dt.status = 'ACTIVE'`,
+                [userId, organizationId, companyId]
+            );
+            managedDocTeamIds = dtRows.map((t) => Number(t.team_id));
+        }
     }
 
     const isTeamOrDeptManager = isAdmin || managedDepartmentIds.length > 0 || managedUserIds.some((id) => id !== userId);
@@ -151,17 +175,8 @@ const resolveAnalyticsContext = async (user) => {
             scope = "ORG";
         } else if (isTeamOrDeptManager) {
             scope = "TEAM_DEPT";
-        } else if (domain === "tickets" && hasMasterRead("tickets")) {
-            // Check if user is an active queue member (support agent)
-            const [qm] = await db.execute(
-                `SELECT tqm.id FROM ticket_queue_members tqm
-                 JOIN ticket_queues tq ON tq.id = tqm.queue_id
-                 WHERE tqm.user_id = ? AND tq.tenant_id = ? AND tq.company_id = ? LIMIT 1`,
-                [userId, organizationId, companyId]
-            );
-            if (qm.length > 0) {
-                scope = "TEAM_DEPT";
-            }
+        } else if (domain === "tickets" && hasMasterRead("tickets") && managedTicketQueueIds.length > 0) {
+            scope = "TEAM_DEPT";
         }
 
         domainAccess[domain] = {
@@ -192,6 +207,8 @@ const resolveAnalyticsContext = async (user) => {
         perms,
         managedDepartmentIds,
         managedUserIds: Array.from(new Set([userId, ...managedUserIds])),
+        managedTicketQueueIds,
+        managedDocTeamIds,
         domainAccess,
         permittedDomains,
         canAccessWorkDashboard,

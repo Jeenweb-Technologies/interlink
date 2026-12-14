@@ -24,6 +24,13 @@ const PERMISSION_DEFS = [
     { key: "approve", label: "Approve" }
 ];
 
+const formatLocalMysqlDateTime = (dateInput) => {
+    const d = new Date(dateInput);
+    if (Number.isNaN(d.getTime())) return null;
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
+
 const emptyPerms = () =>
     PERMISSION_DEFS.reduce((acc, p) => {
         acc[p.key] = p.key === "view";
@@ -116,7 +123,7 @@ export default function DocumentPermissionsMatrix({ documentId, canManage }) {
                 principalType,
                 principalId: Number(principalId),
                 permissions: perms,
-                expiresAt: expiresAt ? new Date(expiresAt).toISOString().slice(0, 19).replace("T", " ") : null
+                expiresAt: expiresAt ? formatLocalMysqlDateTime(expiresAt) : null
             });
             toast.success("Granular permission saved.");
             setPrincipalId("");

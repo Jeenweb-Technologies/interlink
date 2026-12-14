@@ -8,7 +8,7 @@ const DEFAULT_BLOCKED_EXTENSIONS = new Set([
 
 const PREVIEWABLE_EXTENSIONS = new Set([
     ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp",
-    ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+    ".docx", ".xls", ".xlsx",
     ".txt", ".csv", ".md"
 ]);
 
@@ -18,16 +18,19 @@ const PREVIEWABLE_MIMES = new Set([
     "image/jpeg",
     "image/gif",
     "image/webp",
-    "application/msword",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/vnd.ms-excel",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/vnd.ms-powerpoint",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "text/plain",
     "text/csv",
     "text/markdown"
 ]);
+
+const normalizeExt = (raw = "") => {
+    const clean = String(raw || "").trim().toLowerCase();
+    if (!clean) return "";
+    return clean.startsWith(".") ? clean : `.${clean}`;
+};
 
 /**
  * Validate file extension, max file size, and previewable format handling
@@ -37,7 +40,7 @@ const evaluateUploadPolicy = ({ originalName, mimeType, sizeBytes, policy }) => 
     const ext = path.extname(String(originalName || "")).toLowerCase();
     const blocked = new Set([
         ...DEFAULT_BLOCKED_EXTENSIONS,
-        ...((policy?.blocked_extensions || []).map((e) => e.toLowerCase()))
+        ...((policy?.blocked_extensions || []).map(normalizeExt).filter(Boolean))
     ]);
 
     if (blocked.has(ext)) {
@@ -48,8 +51,8 @@ const evaluateUploadPolicy = ({ originalName, mimeType, sizeBytes, policy }) => 
         };
     }
 
-    const allowedList = Array.isArray(policy?.allowed_extensions) ? policy.allowed_extensions : [];
-    if (allowedList.length > 0 && !allowedList.map((e) => e.toLowerCase()).includes(ext)) {
+    const allowedList = Array.isArray(policy?.allowed_extensions) ? policy.allowed_extensions.map(normalizeExt).filter(Boolean) : [];
+    if (allowedList.length > 0 && !allowedList.includes(ext)) {
         return {
             allowed: false,
             code: "EXTENSION_NOT_ALLOWED",

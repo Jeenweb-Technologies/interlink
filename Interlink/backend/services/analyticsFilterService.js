@@ -33,8 +33,8 @@ const getPermittedFilterKeys = (ctx, dashboardKey) => {
         ? (ctx.isAdmin ? "ORG" : ctx.isTeamOrDeptManager ? "TEAM_DEPT" : "SELF")
         : (ctx.domainAccess[dashboardKey]?.scope || "SELF");
 
-    if (scope === "SELF") {
-        // Self-scoped users cannot filter across departments, teams, or other employees
+    if (scope === "SELF" || (dashboardKey === "tickets" && scope === "TEAM_DEPT" && !ctx.isTeamOrDeptManager)) {
+        // Self-scoped users (and non-manager queue agents) cannot filter across departments, teams, or other employees
         return supported.filter((k) => !["department_id", "team_id", "employee_id"].includes(k));
     }
     return supported;
@@ -79,15 +79,25 @@ const sanitizeAndClampFilters = (ctx, dashboardKey, raw = {}) => {
         filters.department_id = null;
         filters.team_id = null;
     } else if (scope === "TEAM_DEPT") {
-        if (filters.employee_id && !ctx.managedUserIds.includes(filters.employee_id)) {
+        if (filters.employee_id && !(ctx.managedUserIds || [ctx.userId]).includes(filters.employee_id)) {
             const err = new Error("Forbidden: selected employee is outside your permitted team or department scope.");
             err.statusCode = 403;
             throw err;
         }
-        if (filters.department_id && ctx.managedDepartmentIds.length > 0 && !ctx.managedDepartmentIds.includes(filters.department_id)) {
+        if (filters.department_id && !(ctx.managedDepartmentIds || []).includes(filters.department_id)) {
             const err = new Error("Forbidden: selected department is outside your permitted scope.");
             err.statusCode = 403;
             throw err;
+        }
+        if (filters.team_id) {
+            const allowedTeams = dashboardKey === "documents"
+                ? (ctx.managedDocTeamIds || [])
+                : (ctx.managedUserIds || [ctx.userId]);
+            if (!allowedTeams.includes(filters.team_id)) {
+                const err = new Error("Forbidden: selected team is outside your permitted scope.");
+                err.statusCode = 403;
+                throw err;
+            }
         }
     }
 

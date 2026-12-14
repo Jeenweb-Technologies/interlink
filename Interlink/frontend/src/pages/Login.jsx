@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { loginUser } from "../api/authApi";
 import { getDeviceId } from "../utils/device";
 import jwlogo from "../assets/jwLogo.jpeg";
+import { InterlinkLogo } from "../components/Sidebar";
 
 export default function Login() {
     const navigate = useNavigate();
@@ -112,23 +113,7 @@ export default function Login() {
                 {/* Left Column: Minimal Brand & Greeting */}
                 <div className="w-full lg:w-1/2 max-w-lg flex flex-col items-start space-y-6">
                     {/* Brand Logo & Name */}
-                    <div className="flex items-center gap-2.5 select-none">
-                        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0056cf] to-[#0284c7] flex items-center justify-center shadow-md shadow-blue-600/25">
-                            <svg viewBox="0 0 36 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-5 h-5">
-                                <path
-                                    d="M18 12 C14 6 6 6 6 12 C6 18 14 18 18 12 C22 6 30 6 30 12 C30 18 22 18 18 12 Z"
-                                    stroke="#ffffff"
-                                    strokeWidth="3.6"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                />
-                                <circle cx="18" cy="12" r="1.5" fill="#bae6fd" />
-                            </svg>
-                        </div>
-                        <span className="text-xl font-black tracking-tight text-slate-900">
-                            inter<span className="text-[#0066e6]">link</span>
-                        </span>
-                    </div>
+                    <InterlinkLogo size="md" />
 
                     {/* Conversational Greeting Pills */}
                     <div className="flex flex-col items-start gap-2.5">

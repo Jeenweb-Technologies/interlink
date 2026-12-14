@@ -1,25 +1,13 @@
 import { useEffect, useState } from "react";
 import mammoth from "mammoth";
 import * as XLSX from "xlsx";
+import DOMPurify from "dompurify";
 import { FileWarning, Lock, Loader2, Download } from "lucide-react";
 import { fetchDocumentStreamBlob } from "../../api/documentApi";
+import DynamicWatermarkOverlay from "./DynamicWatermarkOverlay";
 import { formatBytes } from "./docTokens";
 
-const sanitizeHtmlBasic = (html = "") => {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(String(html), "text/html");
-    doc.querySelectorAll("script, iframe, object, embed, link, style").forEach((el) => el.remove());
-    doc.querySelectorAll("*").forEach((el) => {
-        for (const attr of Array.from(el.attributes)) {
-            if (attr.name.toLowerCase().startsWith("on") || String(attr.value).trim().toLowerCase().startsWith("javascript:")) {
-                el.removeAttribute(attr.name);
-            }
-        }
-    });
-    return doc.body.innerHTML;
-};
-
-export default function DocumentPreviewPane({ documentItem, onDownload }) {
+export default function DocumentPreviewPane({ documentItem, onDownload, shareToken = "", permissions = null, policy = null }) {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const [blobUrl, setBlobUrl] = useState("");
@@ -33,7 +21,11 @@ export default function DocumentPreviewPane({ documentItem, onDownload }) {
     const mime = String(documentItem?.mime_type || "").toLowerCase();
     const isRestricted =
         documentItem?.classification_key === "restricted" ||
-        documentItem?.classification_key === "highly_confidential";
+        documentItem?.classification_key === "highly_confidential" ||
+        !!policy?.force_rendered_preview_only ||
+        (permissions !== null && !permissions?.download_original);
+
+    const showOverlayWatermark = !!policy?.require_watermark || isRestricted;
 
     useEffect(() => {
         let active = true;
@@ -54,7 +46,7 @@ export default function DocumentPreviewPane({ documentItem, onDownload }) {
 
             try {
                 setLoading(true);
-                const res = await fetchDocumentStreamBlob(documentItem.id, "preview");
+                const res = await fetchDocumentStreamBlob(documentItem.id, "preview", { shareToken });
                 if (!active) return;
 
                 const blob = res.data;
@@ -70,7 +62,7 @@ export default function DocumentPreviewPane({ documentItem, onDownload }) {
                     const buf = await blob.arrayBuffer();
                     const result = await mammoth.convertToHtml({ arrayBuffer: buf });
                     if (!active) return;
-                    setHtmlContent(sanitizeHtmlBasic(result.value || "<p>Empty document.</p>"));
+                    setHtmlContent(DOMPurify.sanitize(result.value || "<p>Empty document.</p>"));
                     setPreviewKind("docx");
                 } else if ([".xlsx", ".xls", ".csv"].includes(ext)) {
                     const buf = await blob.arrayBuffer();
@@ -103,7 +95,7 @@ export default function DocumentPreviewPane({ documentItem, onDownload }) {
             active = false;
             if (createdUrl) URL.revokeObjectURL(createdUrl);
         };
-    }, [documentItem?.id, documentItem?.current_version_id, ext, mime, documentItem?.is_preview_supported]);
+    }, [documentItem?.id, documentItem?.current_version_id, ext, mime, documentItem?.is_preview_supported, shareToken]);
 
     if (loading) {
         return (
@@ -163,8 +155,21 @@ export default function DocumentPreviewPane({ documentItem, onDownload }) {
 
             <div
                 onContextMenu={(e) => isRestricted && e.preventDefault()}
-                className={`rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden ${isRestricted ? "select-none" : ""}`}
+                className={`relative rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden ${isRestricted ? "select-none" : ""}`}
             >
+                {showOverlayWatermark && previewKind !== "pdf" && previewKind !== "image" && (
+                    <DynamicWatermarkOverlay
+                        watermark={{
+                            active: true,
+                            text: `${documentItem?.doc_code || "DOC"} - ${documentItem?.classification_label || documentItem?.classification_key || "INTERNAL"}`,
+                            opacity: 0.16,
+                            rotation_deg: -30,
+                            font_size_px: 13,
+                            color_hex: "#17365D",
+                            density: "medium"
+                        }}
+                    />
+                )}
                 {previewKind === "pdf" && blobUrl && (
                     <iframe
                         title={documentItem.title}

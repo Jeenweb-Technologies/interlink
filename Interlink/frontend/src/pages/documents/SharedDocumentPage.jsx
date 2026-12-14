@@ -17,6 +17,7 @@ export default function SharedDocumentPage() {
 
     const [loading, setLoading] = useState(true);
     const [doc, setDoc] = useState(null);
+    const [sharePolicy, setSharePolicy] = useState(null);
     const [shareCaps, setShareCaps] = useState({ allowDownload: false });
     const [errorState, setErrorState] = useState(null); // { code, message, documentId }
     const [otp, setOtp] = useState("");
@@ -28,6 +29,7 @@ export default function SharedDocumentPage() {
             setErrorState(null);
             const res = await accessSharedLink(token, {});
             setDoc(res.data?.document || null);
+            setSharePolicy(res.data?.policy || null);
             setShareCaps(res.data?.shareCapabilities || { allowDownload: false });
         } catch (err) {
             const d = err.response?.data || {};
@@ -73,7 +75,7 @@ export default function SharedDocumentPage() {
     const handleDownload = async () => {
         if (!doc) return;
         try {
-            const res = await fetchDocumentStreamBlob(doc.id, "download");
+            const res = await fetchDocumentStreamBlob(doc.id, "download", { shareToken: token });
             const url = URL.createObjectURL(res.data);
             const a = document.createElement("a");
             a.href = url;
@@ -157,7 +159,13 @@ export default function SharedDocumentPage() {
                 </div>
             </div>
             <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4">
-                <DocumentPreviewPane documentItem={doc} onDownload={shareCaps.allowDownload ? handleDownload : null} />
+                <DocumentPreviewPane
+                    documentItem={doc}
+                    shareToken={token}
+                    policy={sharePolicy}
+                    permissions={{ download_original: shareCaps.allowDownload }}
+                    onDownload={shareCaps.allowDownload ? handleDownload : null}
+                />
             </div>
         </div>
     );

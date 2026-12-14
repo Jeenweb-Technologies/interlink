@@ -528,6 +528,7 @@ const getEffectiveStoragePolicy = async ({ organizationId, companyId, userId, de
 
     const policy = rows[0] || {};
     return {
+        scope_type: policy.scope_type || "tenant",
         max_storage_bytes: Number(policy.max_storage_bytes || 10 * 1024 * 1024 * 1024),
         max_file_size_bytes: Number(policy.max_file_size_bytes || 50 * 1024 * 1024),
         allowed_extensions: safeJsonParse(policy.allowed_extensions_json, []),
@@ -544,7 +545,7 @@ const listStoragePolicies = async ({ organizationId, companyId }) => {
          FROM doc_storage_policies p
          LEFT JOIN users u ON p.scope_type = 'user' AND u.id = p.scope_id
          LEFT JOIN departments d ON p.scope_type = 'department' AND d.id = p.scope_id
-         WHERE p.organization_id = ? AND p.company_id = ?
+         WHERE p.organization_id = ? AND (p.company_id = ? OR (p.scope_type = 'tenant' AND p.company_id = 0))
          ORDER BY FIELD(p.scope_type, 'tenant', 'company', 'department', 'user'), p.id ASC`,
         [organizationId, companyId]
     );
@@ -670,7 +671,7 @@ const createFolder = async ({ organizationId, companyId, spaceId, parentFolderId
 
 const getFolderBreadcrumbs = async (folderId) => {
     if (!folderId) return [];
-    const [rows] = await db.execute(`SELECT materialized_path FROM doc_folders WHERE id = ? LIMIT 1`, [folderId]);
+    const [rows] = await db.execute(`SELECT materialized_path FROM doc_folders WHERE id = ? AND deleted_at IS NULL LIMIT 1`, [folderId]);
     if (rows.length === 0) return [];
     const ids = rows[0].materialized_path
         .split("/")
@@ -679,7 +680,7 @@ const getFolderBreadcrumbs = async (folderId) => {
     if (ids.length === 0) return [];
     const placeholders = ids.map(() => "?").join(",");
     const [crumbs] = await db.execute(
-        `SELECT id, name, parent_folder_id FROM doc_folders WHERE id IN (${placeholders})`,
+        `SELECT id, name, parent_folder_id FROM doc_folders WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
         ids
     );
     const map = new Map(crumbs.map((c) => [c.id, c]));
@@ -732,8 +733,16 @@ const moveFolder = async ({ organizationId, companyId, folderId, targetParentFol
 
 const generateDocCode = async (organizationId) => {
     const year = new Date().getFullYear();
-    const rand = Math.floor(100000 + Math.random() * 900000);
-    return `DOC-${year}-${organizationId}-${rand}`;
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const rand = Math.floor(100000 + Math.random() * 900000);
+        const code = `DOC-${year}-${organizationId}-${rand}`;
+        const [existing] = await db.execute(
+            `SELECT id FROM documents WHERE organization_id = ? AND doc_code = ? LIMIT 1`,
+            [organizationId, code]
+        );
+        if (existing.length === 0) return code;
+    }
+    return `DOC-${year}-${organizationId}-${Date.now().toString().slice(-6)}`;
 };
 
 const createDocumentWithInitialVersion = async ({
@@ -759,6 +768,7 @@ const createDocumentWithInitialVersion = async ({
     sha256Hash,
     isEncrypted = false,
     isPreviewSupported = false,
+    status = "active",
     revisionNotes = "Initial upload"
 }) => {
     const docCode = await generateDocCode(organizationId);
@@ -767,7 +777,7 @@ const createDocumentWithInitialVersion = async ({
             (organization_id, company_id, space_id, folder_id, doc_code, title, description,
              classification_key, priority, labels_json, custom_metadata_json, owner_id,
              department_id, team_id, project_id, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
             organizationId,
             companyId,
@@ -783,7 +793,8 @@ const createDocumentWithInitialVersion = async ({
             ownerId,
             departmentId,
             teamId,
-            projectId
+            projectId,
+            status
         ]
     );
 
@@ -864,11 +875,51 @@ const getDocumentById = async ({ organizationId, companyId, documentId }) => {
     return formatDocumentRow(rows[0]);
 };
 
+const buildUserDocAccessClause = (userId) => ({
+    sql: `(
+        d.owner_id = ?
+        OR (s.space_type = 'personal' AND s.owner_user_id = ?)
+        OR (s.space_type = 'department' AND (
+            EXISTS (SELECT 1 FROM user_departments ud WHERE ud.department_id = s.department_id AND ud.user_id = ?)
+            OR EXISTS (SELECT 1 FROM users u2 WHERE u2.id = ? AND u2.department_id = s.department_id)
+        ))
+        OR (s.space_type = 'team' AND (
+            EXISTS (SELECT 1 FROM doc_team_members tm WHERE tm.team_id = s.team_id AND tm.user_id = ?)
+            OR EXISTS (SELECT 1 FROM doc_teams dt WHERE dt.id = s.team_id AND dt.lead_user_id = ?)
+        ))
+        OR (s.space_type = 'project' AND (
+            EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = s.project_id AND pm.user_id = ?)
+            OR EXISTS (SELECT 1 FROM projects p2 WHERE p2.id = s.project_id AND p2.owner_id = ?)
+        ))
+        OR EXISTS (
+            SELECT 1 FROM document_permissions dp
+            LEFT JOIN users u_dp ON u_dp.id = ?
+            WHERE dp.organization_id = d.organization_id AND dp.company_id = d.company_id
+              AND dp.resource_type = 'document' AND dp.resource_id = d.id
+              AND dp.revoked_at IS NULL AND (dp.expires_at IS NULL OR dp.expires_at > NOW())
+              AND dp.can_view = 1
+              AND (
+                  (dp.principal_type = 'user' AND dp.principal_id = ?)
+                  OR (dp.principal_type = 'user_type' AND dp.principal_id = u_dp.user_type_id)
+                  OR (dp.principal_type = 'department' AND (
+                      dp.principal_id = u_dp.department_id
+                      OR EXISTS (SELECT 1 FROM user_departments ud2 WHERE ud2.user_id = ? AND ud2.department_id = dp.principal_id)
+                  ))
+                  OR (dp.principal_type = 'team' AND EXISTS (SELECT 1 FROM doc_team_members tm2 WHERE tm2.user_id = ? AND tm2.team_id = dp.principal_id))
+                  OR (dp.principal_type = 'project' AND EXISTS (SELECT 1 FROM project_members pm2 WHERE pm2.user_id = ? AND pm2.project_id = dp.principal_id))
+              )
+        )
+    )`,
+    params: [userId, userId, userId, userId, userId, userId, userId, userId, userId, userId, userId, userId, userId]
+});
+
 const listSpaceItems = async ({
     organizationId,
     companyId,
     spaceId,
     folderId = null,
+    userId = null,
+    isPrivileged = false,
     viewMode = "active", // active | archived | trash
     search = "",
     classificationKey = "",
@@ -899,6 +950,10 @@ const listSpaceItems = async ({
     if (spaceId) {
         where.push("d.space_id = ?");
         params.push(spaceId);
+    } else if (!isPrivileged && userId) {
+        const accessClause = buildUserDocAccessClause(userId);
+        where.push(accessClause.sql);
+        params.push(...accessClause.params);
     }
 
     if (viewMode === "trash") {
@@ -997,24 +1052,9 @@ const searchAllAccessibleDocuments = async ({
     const params = [organizationId, companyId];
 
     if (!isPrivileged) {
-        where.push(`(
-            d.owner_id = ?
-            OR (s.space_type = 'personal' AND s.owner_user_id = ?)
-            OR (s.space_type = 'department' AND EXISTS (
-                SELECT 1 FROM user_departments ud WHERE ud.department_id = s.department_id AND ud.user_id = ?
-            ))
-            OR (s.space_type = 'department' AND EXISTS (
-                SELECT 1 FROM users u2 WHERE u2.id = ? AND u2.department_id = s.department_id
-            ))
-            OR (s.space_type = 'team' AND EXISTS (
-                SELECT 1 FROM doc_team_members tm WHERE tm.team_id = s.team_id AND tm.user_id = ?
-            ))
-            OR (s.space_type = 'project' AND (
-                EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = s.project_id AND pm.user_id = ?)
-                OR EXISTS (SELECT 1 FROM projects p2 WHERE p2.id = s.project_id AND p2.owner_id = ?)
-            ))
-        )`);
-        params.push(userId, userId, userId, userId, userId, userId, userId);
+        const accessClause = buildUserDocAccessClause(userId);
+        where.push(accessClause.sql);
+        params.push(...accessClause.params);
     }
 
     if (viewMode === "trash") {
@@ -1139,10 +1179,28 @@ const updateDocumentMetadata = async ({
 };
 
 const moveDocumentToFolder = async ({ organizationId, companyId, documentId, targetSpaceId, targetFolderId }) => {
+    const [docRows] = await db.execute(
+        `SELECT space_id FROM documents WHERE id = ? AND organization_id = ? AND company_id = ? LIMIT 1`,
+        [documentId, organizationId, companyId]
+    );
+    const oldSpaceId = docRows[0]?.space_id;
+
     await db.execute(
         `UPDATE documents SET space_id = ?, folder_id = ? WHERE id = ? AND organization_id = ? AND company_id = ?`,
         [targetSpaceId, targetFolderId || null, documentId, organizationId, companyId]
     );
+
+    if (oldSpaceId && Number(oldSpaceId) !== Number(targetSpaceId)) {
+        const [szRows] = await db.execute(
+            `SELECT COALESCE(SUM(size_bytes), 0) AS total_bytes FROM document_versions WHERE document_id = ?`,
+            [documentId]
+        );
+        const bytes = Number(szRows[0]?.total_bytes || 0);
+        if (bytes > 0) {
+            await db.execute(`UPDATE doc_spaces SET used_bytes = GREATEST(0, used_bytes - ?) WHERE id = ?`, [bytes, oldSpaceId]);
+            await db.execute(`UPDATE doc_spaces SET used_bytes = used_bytes + ? WHERE id = ?`, [bytes, targetSpaceId]);
+        }
+    }
 };
 
 const archiveDocument = async ({ organizationId, companyId, documentId, userId, archived = true }) => {
@@ -1231,6 +1289,7 @@ module.exports = {
     getDocumentById,
     listSpaceItems,
     searchAllAccessibleDocuments,
+    buildUserDocAccessClause,
     updateDocumentMetadata,
     moveDocumentToFolder,
     archiveDocument,

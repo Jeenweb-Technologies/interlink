@@ -2,8 +2,11 @@ import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
 import { getProjectMembers, emailProjectMembers } from "../../api/projectApi";
 import KbSearchSuggestPanel from "../knowledge/KbSearchSuggestPanel";
+import { usePermission } from "../../context/PermissionContext";
 
 export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
+    const { hasModule, hasPermission } = usePermission();
+    const canKnowledgeBase = hasModule("knowledge_base") && hasPermission("knowledge_base", "read");
     const [subject, setSubject] = useState("");
     const [message, setMessage] = useState("");
     const [members, setMembers] = useState([]);
@@ -15,6 +18,7 @@ export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
         if (isOpen && project?.id) {
             setSubject(`Update on ${project.name} (${project.code || 'PRJ'})`);
             setMessage("");
+            setShowKbPicker(false);
             loadMembers();
         }
     }, [isOpen, project]);
@@ -86,16 +90,18 @@ export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
                         </div>
                     </div>
                     <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={() => setShowKbPicker(prev => !prev)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
-                                showKbPicker ? "bg-[#17365D] text-white border-[#17365D]" : "bg-white text-[#17365D] border-slate-300 hover:border-[#2878C7]"
-                            }`}
-                        >
-                            <i className="fa-solid fa-book-open text-[11px]"></i>
-                            <span>{showKbPicker ? "Hide KB Panel" : "Suggest KB Articles"}</span>
-                        </button>
+                        {canKnowledgeBase && (
+                            <button
+                                type="button"
+                                onClick={() => setShowKbPicker(prev => !prev)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                                    showKbPicker ? "bg-[#17365D] text-white border-[#17365D]" : "bg-white text-[#17365D] border-slate-300 hover:border-[#2878C7]"
+                                }`}
+                            >
+                                <i className="fa-solid fa-book-open text-[11px]"></i>
+                                <span>{showKbPicker ? "Hide KB Panel" : "Suggest KB Articles"}</span>
+                            </button>
+                        )}
                         <button
                             onClick={onClose}
                             className="text-slate-400 hover:text-slate-600 transition-colors cursor-pointer p-1"
@@ -200,7 +206,7 @@ export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
                     </div>
                 </form>
 
-                {showKbPicker && (
+                {canKnowledgeBase && showKbPicker && (
                     <div className="w-80 border-l border-slate-200 flex flex-col overflow-hidden shrink-0">
                         <KbSearchSuggestPanel
                             mode="email"

@@ -40,8 +40,8 @@ const ACTION_OPTIONS = [
     { value: "approval_decision", label: "Approval Decision" },
     { value: "legal_hold_placed", label: "Legal Hold Placed" },
     { value: "legal_hold_released", label: "Legal Hold Released" },
-    { value: "print_blocked", label: "Print Attempt Blocked" },
-    { value: "copy_blocked", label: "Copy Attempt Blocked" },
+    { value: "print_attempt", label: "Print Attempt Blocked" },
+    { value: "copy_attempt", label: "Copy Attempt Blocked" },
     { value: "sessions_revoked_by_security", label: "Sessions Revoked (Security)" }
 ];
 
@@ -52,11 +52,15 @@ const OUTCOME_BADGE = {
 };
 
 const TRUST_BADGE = {
+    mdm_compliant: "bg-emerald-50 text-emerald-700 border-emerald-200",
     managed: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    approved_browser: "bg-blue-50 text-[#2878C7] border-blue-200",
     registered: "bg-blue-50 text-[#2878C7] border-blue-200",
     unmanaged: "bg-amber-50 text-amber-800 border-amber-200",
+    mdm_noncompliant: "bg-rose-50 text-rose-700 border-rose-200",
     non_compliant: "bg-rose-50 text-rose-700 border-rose-200",
     compromised: "bg-rose-100 text-rose-800 border-rose-300",
+    unidentified: "bg-slate-100 text-slate-600 border-slate-200",
     unknown: "bg-slate-100 text-slate-600 border-slate-200"
 };
 

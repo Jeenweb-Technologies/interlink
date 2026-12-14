@@ -482,12 +482,13 @@ export default function DlpSecurityAlertsPage() {
                                             </td>
                                             <td className="py-3 px-3">
                                                 <select
-                                                    value={p.enforcement_action || "alert_only"}
+                                                    value={p.enforcement_action || "allow_with_alert"}
                                                     disabled={!canUpdate || busyId === `pol-${p.id}`}
                                                     onChange={(e) => handlePolicySave(p.id, { enforcement_action: e.target.value })}
                                                     className="px-2 py-1 border border-[#E2E8F0] rounded-lg bg-white text-xs"
                                                 >
-                                                    <option value="alert_only">Alert Only</option>
+                                                    <option value="allow_with_alert">Allow with Alert</option>
+                                                    <option value="require_mfa">Require MFA</option>
                                                     <option value="block_and_alert">Block &amp; Alert</option>
                                                     <option value="auto_revoke_session">Auto Revoke Sessions</option>
                                                 </select>
