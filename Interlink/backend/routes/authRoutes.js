@@ -9,7 +9,9 @@ const {
     changePasswordController,
     requestDeviceRegistration,
     getMyPermissions,
-    getActiveUsersController
+    getActiveUsersController,
+    getSidebarPreferencesController,
+    updateSidebarPreferencesController
 } = require("../controllers/authControllers.js");
 const { verifyToken } = require("../middleware/authMiddleware.js");
 
@@ -25,5 +27,7 @@ router.put("/update-profile", verifyToken, updateProfileController);
 router.put("/change-password", verifyToken, changePasswordController);
 router.get("/my-permissions", verifyToken, getMyPermissions);
 router.get("/active-users", verifyToken, getActiveUsersController);
+router.get("/sidebar-preferences", verifyToken, getSidebarPreferencesController);
+router.put("/sidebar-preferences", verifyToken, updateSidebarPreferencesController);
 
 module.exports = router;

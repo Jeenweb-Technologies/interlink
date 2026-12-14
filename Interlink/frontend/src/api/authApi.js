@@ -157,4 +157,12 @@ export const getMyPermissions = async () => {
     return apiClient.get("/auth/my-permissions");
 };
 
+export const getSidebarPreferences = async () => {
+    return apiClient.get("/auth/sidebar-preferences");
+};
+
+export const updateSidebarPreferences = async (preferences) => {
+    return apiClient.put("/auth/sidebar-preferences", preferences);
+};
+
 export default apiClient;

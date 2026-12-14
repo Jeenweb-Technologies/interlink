@@ -6,7 +6,13 @@ import {
     postChatMessage,
     markConversationRead,
     updateConversationPreferences,
-    getMyChatPermissions
+    getMyChatPermissions,
+    toggleReaction,
+    togglePinChatMessage,
+    toggleBookmarkChatMessage,
+    editChatMessage,
+    deleteChatMessage,
+    reportChatMessage
 } from "../api/chatApi";
 import { usePermission } from "./PermissionContext";
 import { createInterlinkSocket } from "../utils/socketConfig";
@@ -16,6 +22,19 @@ import {
 } from "../utils/chatHelpers";
 
 const MAX_FLOATING_CHATS = 2;
+const CHAT_PREFS_STORAGE_KEY = "interlink_floating_chat_prefs";
+
+const readChatPrefs = () => {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(CHAT_PREFS_STORAGE_KEY) || "{}");
+        return {
+            soundEnabled: parsed.soundEnabled !== false,
+            autoPopupEnabled: parsed.autoPopupEnabled !== false
+        };
+    } catch {
+        return { soundEnabled: true, autoPopupEnabled: true };
+    }
+};
 
 const FloatingChatContext = createContext(null);
 
@@ -30,6 +49,22 @@ const readStoredUser = () => {
     } catch {
         return {};
     }
+};
+
+const updateMessageInMap = (prev, messageId, conversationId, updater) => {
+    const convKey = conversationId ? String(conversationId) : null;
+    const keys = convKey && prev[convKey] ? [convKey] : Object.keys(prev);
+    let changed = false;
+    const next = { ...prev };
+    keys.forEach((k) => {
+        if (prev[k]?.some((m) => String(m.id) === String(messageId))) {
+            changed = true;
+            next[k] = prev[k].map((m) =>
+                String(m.id) === String(messageId) ? updater(m) : m
+            );
+        }
+    });
+    return changed ? next : prev;
 };
 
 export function FloatingChatProvider({ children }) {
@@ -58,12 +93,15 @@ export function FloatingChatProvider({ children }) {
     const [typingByConvId, setTypingByConvId] = useState({});
     const [myChatPermissions, setMyChatPermissions] = useState(null);
     const [focusedConvId, setFocusedConvId] = useState(null);
+    const [isLauncherOpenState, setIsLauncherOpenState] = useState(false);
+    const [chatPrefs, setChatPrefs] = useState(readChatPrefs);
 
     const socketRef = useRef(null);
     const openChatsRef = useRef(openChats);
     const conversationsRef = useRef(conversationsById);
     const isOnChatRouteRef = useRef(isOnChatRoute);
     const focusedConvIdRef = useRef(focusedConvId);
+    const chatPrefsRef = useRef(chatPrefs);
     const userIdRef = useRef(user?.id);
     const fetchedMessageConvsRef = useRef(new Set());
 
@@ -79,13 +117,32 @@ export function FloatingChatProvider({ children }) {
         isOnChatRouteRef.current = isOnChatRoute;
         if (isOnChatRoute) {
             focusedConvIdRef.current = null;
-            queueMicrotask(() => setFocusedConvId(null));
+            queueMicrotask(() => {
+                setFocusedConvId(null);
+                setIsLauncherOpenState(false);
+            });
         }
     }, [isOnChatRoute]);
 
     useEffect(() => {
         focusedConvIdRef.current = focusedConvId;
     }, [focusedConvId]);
+
+    useEffect(() => {
+        chatPrefsRef.current = chatPrefs;
+    }, [chatPrefs]);
+
+    const updateChatPrefs = useCallback((patch) => {
+        setChatPrefs((prev) => {
+            const next = { ...prev, ...patch };
+            try {
+                localStorage.setItem(CHAT_PREFS_STORAGE_KEY, JSON.stringify(next));
+            } catch {
+                // Ignore storage quota errors
+            }
+            return next;
+        });
+    }, []);
 
     useEffect(() => {
         userIdRef.current = user?.id;
@@ -332,14 +389,18 @@ export function FloatingChatProvider({ children }) {
     );
 
     const sendMessageFromFloatingBox = useCallback(
-        async (convId, { messageText = "", file = null }) => {
+        async (convId, { messageText = "", file = null, parentMessageId = null }) => {
             const trimmed = (messageText || "").trim();
             if (!trimmed && !file) return null;
             const key = String(convId);
 
             const res = await postChatMessage(
                 convId,
-                { messageText: trimmed, messageType: "TEXT" },
+                {
+                    messageText: trimmed,
+                    messageType: "TEXT",
+                    parentMessageId: parentMessageId || null
+                },
                 file
             );
             if (res.data?.success && res.data.message) {
@@ -360,6 +421,7 @@ export function FloatingChatProvider({ children }) {
                             last_message_text: sentMsg.message_text,
                             last_message_type: sentMsg.message_type,
                             last_message_time: sentMsg.created_at,
+                            last_message_sender_id: sentMsg.sender_id,
                             last_message_sender_name: sentMsg.sender_name,
                             unread_count: 0
                         }
@@ -386,6 +448,105 @@ export function FloatingChatProvider({ children }) {
             };
         });
         return nextMuted;
+    }, []);
+
+    const togglePinConversationInFloatingBox = useCallback(async (convId) => {
+        const key = String(convId);
+        const existing = conversationsRef.current[key];
+        const nextPinned = !existing?.is_pinned;
+        await updateConversationPreferences(convId, { isPinned: nextPinned });
+        setConversationsById((prev) => {
+            if (!prev[key]) return prev;
+            return {
+                ...prev,
+                [key]: { ...prev[key], is_pinned: nextPinned }
+            };
+        });
+        return nextPinned;
+    }, []);
+
+    const reactToMessageInFloatingBox = useCallback(async (convId, messageId, emoji) => {
+        const res = await toggleReaction(messageId, emoji, convId);
+        if (res.data?.success) {
+            setMessagesByConvId((prev) =>
+                updateMessageInMap(prev, messageId, convId, (m) => ({
+                    ...m,
+                    reactions: res.data.reactions
+                }))
+            );
+        }
+        return res.data;
+    }, []);
+
+    const togglePinMessageInFloatingBox = useCallback(async (convId, messageId, fallbackPinned) => {
+        const res = await togglePinChatMessage(messageId);
+        if (res.data?.success) {
+            const nextPinned = res.data.result?.isPinned ?? fallbackPinned;
+            setMessagesByConvId((prev) =>
+                updateMessageInMap(prev, messageId, convId, (m) => ({
+                    ...m,
+                    is_pinned: nextPinned
+                }))
+            );
+            return nextPinned;
+        }
+        return fallbackPinned;
+    }, []);
+
+    const toggleBookmarkMessageInFloatingBox = useCallback(async (convId, messageId) => {
+        const res = await toggleBookmarkChatMessage(messageId);
+        if (res.data?.success) {
+            const bookmarked = Boolean(res.data.bookmarked);
+            setMessagesByConvId((prev) =>
+                updateMessageInMap(prev, messageId, convId, (m) => ({
+                    ...m,
+                    bookmarked_by_me: bookmarked
+                }))
+            );
+            return bookmarked;
+        }
+        return null;
+    }, []);
+
+    const editMessageInFloatingBox = useCallback(async (convId, messageId, messageText) => {
+        const trimmed = (messageText || "").trim();
+        if (!trimmed) return false;
+        const res = await editChatMessage(messageId, trimmed);
+        if (res.data?.success) {
+            setMessagesByConvId((prev) =>
+                updateMessageInMap(prev, messageId, convId, (m) => ({
+                    ...m,
+                    message_text: trimmed,
+                    is_edited: true
+                }))
+            );
+            return true;
+        }
+        return false;
+    }, []);
+
+    const deleteMessageInFloatingBox = useCallback(async (convId, messageId) => {
+        const res = await deleteChatMessage(messageId);
+        if (res.data?.success) {
+            setMessagesByConvId((prev) =>
+                updateMessageInMap(prev, messageId, convId, (m) => ({
+                    ...m,
+                    is_deleted: true,
+                    message_text: "This message was deleted",
+                    file_url: null,
+                    file_name: null
+                }))
+            );
+            return true;
+        }
+        return false;
+    }, []);
+
+    const reportMessageInFloatingBox = useCallback(async (messageId, reason) => {
+        const trimmed = (reason || "").trim();
+        if (!trimmed) return false;
+        const res = await reportChatMessage(messageId, trimmed);
+        return Boolean(res.data?.success);
     }, []);
 
     const emitTypingState = useCallback((convId, isTyping) => {
@@ -514,6 +675,7 @@ export function FloatingChatProvider({ children }) {
                             last_message_text: resolvedMsg.message_text,
                             last_message_type: resolvedMsg.message_type,
                             last_message_time: resolvedMsg.created_at,
+                            last_message_sender_id: resolvedMsg.sender_id,
                             last_message_sender_name: resolvedMsg.sender_name,
                             unread_count: isFromMe || isFocused ? 0 : Number(cur.unread_count || 0) + 1
                         }
@@ -529,8 +691,12 @@ export function FloatingChatProvider({ children }) {
             // Skip sound & popup for muted conversations
             if (convMeta?.is_muted) return;
 
-            playChatNotificationChime();
-            await openFloatingChat(resolvedMsg.conversation_id, { fromNotification: true });
+            if (chatPrefsRef.current.soundEnabled) {
+                playChatNotificationChime();
+            }
+            if (chatPrefsRef.current.autoPopupEnabled) {
+                await openFloatingChat(resolvedMsg.conversation_id, { fromNotification: true });
+            }
         });
 
         socket.on("conversation_read", ({ conversationId, userId: readerId, lastReadMessageId }) => {
@@ -603,44 +769,41 @@ export function FloatingChatProvider({ children }) {
             });
         });
 
+        socket.on("reaction_updated", ({ messageId, conversationId, reactions }) => {
+            setMessagesByConvId((prev) =>
+                updateMessageInMap(prev, messageId, conversationId, (m) => ({ ...m, reactions }))
+            );
+        });
+
+        socket.on("message_pin_toggled", ({ messageId, conversationId, isPinned }) => {
+            setMessagesByConvId((prev) =>
+                updateMessageInMap(prev, messageId, conversationId, (m) => ({
+                    ...m,
+                    is_pinned: isPinned
+                }))
+            );
+        });
+
         socket.on("message_edited", ({ messageId, conversationId, messageText, isEdited }) => {
-            setMessagesByConvId((prev) => {
-                const convKey = conversationId ? String(conversationId) : null;
-                const keys = convKey && prev[convKey] ? [convKey] : Object.keys(prev);
-                let changed = false;
-                const next = { ...prev };
-                keys.forEach((k) => {
-                    if (prev[k].some((m) => String(m.id) === String(messageId))) {
-                        changed = true;
-                        next[k] = prev[k].map((m) =>
-                            String(m.id) === String(messageId)
-                                ? { ...m, message_text: messageText, is_edited: isEdited }
-                                : m
-                        );
-                    }
-                });
-                return changed ? next : prev;
-            });
+            setMessagesByConvId((prev) =>
+                updateMessageInMap(prev, messageId, conversationId, (m) => ({
+                    ...m,
+                    message_text: messageText,
+                    is_edited: isEdited
+                }))
+            );
         });
 
         socket.on("message_deleted", ({ messageId, conversationId }) => {
-            setMessagesByConvId((prev) => {
-                const convKey = conversationId ? String(conversationId) : null;
-                const keys = convKey && prev[convKey] ? [convKey] : Object.keys(prev);
-                let changed = false;
-                const next = { ...prev };
-                keys.forEach((k) => {
-                    if (prev[k].some((m) => String(m.id) === String(messageId))) {
-                        changed = true;
-                        next[k] = prev[k].map((m) =>
-                            String(m.id) === String(messageId)
-                                ? { ...m, is_deleted: true, message_text: "This message was deleted", file_url: null, file_name: null }
-                                : m
-                        );
-                    }
-                });
-                return changed ? next : prev;
-            });
+            setMessagesByConvId((prev) =>
+                updateMessageInMap(prev, messageId, conversationId, (m) => ({
+                    ...m,
+                    is_deleted: true,
+                    message_text: "This message was deleted",
+                    file_url: null,
+                    file_name: null
+                }))
+            );
         });
 
         return () => {
@@ -648,6 +811,25 @@ export function FloatingChatProvider({ children }) {
             socketRef.current = null;
         };
     }, [canUseFloatingChat, openFloatingChat, syncConversationsCache]);
+
+    const isLauncherOpen = canUseFloatingChat && !isOnChatRoute && isLauncherOpenState;
+
+    const setIsLauncherOpen = useCallback(
+        (next) => {
+            if (!canUseFloatingChat || isOnChatRouteRef.current) {
+                setIsLauncherOpenState(false);
+                return;
+            }
+            setIsLauncherOpenState((prev) =>
+                typeof next === "function" ? Boolean(next(prev)) : Boolean(next)
+            );
+        },
+        [canUseFloatingChat]
+    );
+
+    const toggleLauncher = useCallback(() => {
+        setIsLauncherOpen((prev) => !prev);
+    }, [setIsLauncherOpen]);
 
     const value = useMemo(
         () => ({
@@ -662,6 +844,12 @@ export function FloatingChatProvider({ children }) {
             focusedConvId,
             canUseFloatingChat,
             isOnChatRoute,
+            isLauncherOpen,
+            setIsLauncherOpen,
+            toggleLauncher,
+            chatPrefs,
+            updateChatPrefs,
+            syncConversationsCache,
             openFloatingChat,
             closeFloatingChat,
             toggleMinimizeFloatingChat,
@@ -669,6 +857,13 @@ export function FloatingChatProvider({ children }) {
             markFloatingChatRead,
             sendMessageFromFloatingBox,
             toggleMuteFromFloatingBox,
+            togglePinConversationInFloatingBox,
+            reactToMessageInFloatingBox,
+            togglePinMessageInFloatingBox,
+            toggleBookmarkMessageInFloatingBox,
+            editMessageInFloatingBox,
+            deleteMessageInFloatingBox,
+            reportMessageInFloatingBox,
             emitTypingState
         }),
         [
@@ -683,6 +878,12 @@ export function FloatingChatProvider({ children }) {
             focusedConvId,
             canUseFloatingChat,
             isOnChatRoute,
+            isLauncherOpen,
+            setIsLauncherOpen,
+            toggleLauncher,
+            chatPrefs,
+            updateChatPrefs,
+            syncConversationsCache,
             openFloatingChat,
             closeFloatingChat,
             toggleMinimizeFloatingChat,
@@ -690,6 +891,13 @@ export function FloatingChatProvider({ children }) {
             markFloatingChatRead,
             sendMessageFromFloatingBox,
             toggleMuteFromFloatingBox,
+            togglePinConversationInFloatingBox,
+            reactToMessageInFloatingBox,
+            togglePinMessageInFloatingBox,
+            toggleBookmarkMessageInFloatingBox,
+            editMessageInFloatingBox,
+            deleteMessageInFloatingBox,
+            reportMessageInFloatingBox,
             emitTypingState
         ]
     );

@@ -28,7 +28,7 @@ export default function FloatingChatDock() {
     }, []);
 
     if (!floatingChat) return null;
-    const { openChats, canUseFloatingChat, isOnChatRoute } = floatingChat;
+    const { openChats, canUseFloatingChat, isOnChatRoute, isLauncherOpen } = floatingChat;
 
     if (!canUseFloatingChat || isOnChatRoute || openChats.length === 0) {
         return null;
@@ -43,17 +43,21 @@ export default function FloatingChatDock() {
     const hasFloatingMeeting = Boolean(activeRoomCode && isMeetingFloating && !onMeetingRoomRoute);
     const hasTaskTimer = Boolean(activeTimer);
     const railOffset = hasRightRail ? 54 : 0;
+    const baseRight = (hasFloatingMeeting ? 364 : hasTaskTimer ? 252 : 24) + railOffset;
+    // Launcher sits at right: 60px with 320px width (380px total), so dock shifts left of it
+    const desktopRight = isLauncherOpen ? Math.max(baseRight, 392) : baseRight;
 
     const rightStyle = isMobile
         ? { right: "12px", left: "12px" }
         : {
-              right: `${(hasFloatingMeeting ? 364 : hasTaskTimer ? 252 : 24) + railOffset}px`
+              right: `${desktopRight}px`
           };
 
     return (
         <div
+            data-floating-chat-dock="true"
             style={rightStyle}
-            className="fixed bottom-0 z-[60] flex items-end justify-end gap-3 pointer-events-none"
+            className="fixed bottom-0 z-[60] flex items-end justify-end gap-3 pointer-events-none transition-[right] duration-200"
         >
             {visibleChats.map((slot) => (
                 <FloatingChatBox key={slot.conversationId} chatSlot={slot} />

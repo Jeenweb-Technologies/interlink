@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { fetchProtectedAttachmentBlobUrl, toggleBookmarkChatMessage } from "../../api/chatApi";
+import { fetchProtectedAttachmentBlobUrl } from "../../api/chatApi";
 import { useFloatingChat } from "../../context/FloatingChatContext";
 import {
     getChatDateKey,
@@ -86,6 +86,25 @@ function FloatingMediaThumb({ messageId, fileUrl, fileName, isImage, isAudio, on
     return null;
 }
 
+const QUICK_REACTION_EMOJIS = ["👍", "❤️", "👏", "🎉"];
+const EXTENDED_EMOJIS = [
+    "👍", "❤️", "😂", "😮", "😢", "🙏", "🔥",
+    "🎉", "👏", "🙌", "✅", "🚀", "💡", "😊"
+];
+
+const parseReactions = (raw) => {
+    if (!raw) return {};
+    if (typeof raw === "string") {
+        try {
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === "object" ? parsed : {};
+        } catch {
+            return {};
+        }
+    }
+    return typeof raw === "object" ? raw : {};
+};
+
 const getAvatarColorClass = (seed) => {
     const palette = [
         "bg-[#3B5998] text-white",
@@ -118,13 +137,23 @@ export default function FloatingChatBox({ chatSlot }) {
         toggleMinimizeFloatingChat,
         sendMessageFromFloatingBox,
         toggleMuteFromFloatingBox,
+        togglePinConversationInFloatingBox,
+        reactToMessageInFloatingBox,
+        togglePinMessageInFloatingBox,
+        toggleBookmarkMessageInFloatingBox,
+        editMessageInFloatingBox,
+        deleteMessageInFloatingBox,
+        reportMessageInFloatingBox,
         emitTypingState
     } = useFloatingChat();
 
     const { conversationId, isMinimized, unreadInDock } = chatSlot;
     const convKey = String(conversationId);
     const conv = conversationsById[convKey] || { id: conversationId, type: "DIRECT" };
-    const messages = messagesByConvId[convKey] || [];
+    const messages = useMemo(
+        () => messagesByConvId[convKey] || [],
+        [messagesByConvId, convKey]
+    );
     const isLoading = Boolean(loadingMessagesByConvId[convKey]);
     const typingInfo = typingByConvId[convKey] || null;
 
@@ -150,12 +179,21 @@ export default function FloatingChatBox({ chatSlot }) {
     const [menuOpen, setMenuOpen] = useState(false);
     const [previewFile, setPreviewFile] = useState(null);
     const [forwardingMsg, setForwardingMsg] = useState(null);
+    const [replyingToMsg, setReplyingToMsg] = useState(null);
+    const [editingMsg, setEditingMsg] = useState(null);
+    const [showComposerEmojiPicker, setShowComposerEmojiPicker] = useState(false);
+    const [reactionMenuMsgId, setReactionMenuMsgId] = useState(null);
+    const [showPinnedStrip, setShowPinnedStrip] = useState(false);
+    const [showSearchBar, setShowSearchBar] = useState(false);
+    const [messageSearchQuery, setMessageSearchQuery] = useState("");
 
     const messagesEndRef = useRef(null);
     const scrollContainerRef = useRef(null);
+    const msgRefs = useRef({});
     const fileInputRef = useRef(null);
     const inputRef = useRef(null);
     const menuRef = useRef(null);
+    const emojiPickerRef = useRef(null);
     const typingTimeoutRef = useRef(null);
     const prevMsgCountRef = useRef(0);
 
@@ -208,17 +246,56 @@ export default function FloatingChatBox({ chatSlot }) {
         prevMsgCountRef.current = count;
     }, [messages.length, isMinimized]);
 
-    // Close overflow menu on outside click
+    // Close overflow menu, emoji picker, and reaction popover on outside click
     useEffect(() => {
-        if (!menuOpen) return;
+        if (!menuOpen && !showComposerEmojiPicker && !reactionMenuMsgId) return;
         const handleClick = (e) => {
-            if (menuRef.current && !menuRef.current.contains(e.target)) {
+            if (menuOpen && menuRef.current && !menuRef.current.contains(e.target)) {
                 setMenuOpen(false);
+            }
+            if (
+                showComposerEmojiPicker &&
+                emojiPickerRef.current &&
+                !emojiPickerRef.current.contains(e.target)
+            ) {
+                setShowComposerEmojiPicker(false);
+            }
+            if (reactionMenuMsgId && !e.target?.closest?.("[data-reaction-popover]")) {
+                setReactionMenuMsgId(null);
             }
         };
         document.addEventListener("mousedown", handleClick);
         return () => document.removeEventListener("mousedown", handleClick);
-    }, [menuOpen]);
+    }, [menuOpen, showComposerEmojiPicker, reactionMenuMsgId]);
+
+    const pinnedMessages = useMemo(
+        () => messages.filter((m) => m.is_pinned && !m.is_deleted),
+        [messages]
+    );
+
+    const visibleMessages = useMemo(() => {
+        const q = messageSearchQuery.trim().toLowerCase();
+        if (!q) return messages;
+        return messages.filter(
+            (m) =>
+                (m.message_text || "").toLowerCase().includes(q) ||
+                (m.file_name || "").toLowerCase().includes(q) ||
+                (m.sender_name || "").toLowerCase().includes(q)
+        );
+    }, [messages, messageSearchQuery]);
+
+    const scrollToMessage = useCallback((targetId) => {
+        const el = msgRefs.current[targetId];
+        const container = scrollContainerRef.current;
+        if (el && container) {
+            const topOffset = el.offsetTop - container.offsetTop - 20;
+            container.scrollTo({ top: Math.max(0, topOffset), behavior: "smooth" });
+            el.classList.add("ring-2", "ring-[#2878C7]", "rounded-2xl");
+            setTimeout(() => {
+                el.classList.remove("ring-2", "ring-[#2878C7]", "rounded-2xl");
+            }, 1500);
+        }
+    }, []);
 
     useEffect(() => {
         return () => {
@@ -250,12 +327,41 @@ export default function FloatingChatBox({ chatSlot }) {
     const handleSend = async (e) => {
         if (e) e.preventDefault();
         if (sending || !canReply) return;
+
+        if (editingMsg) {
+            const trimmed = draftText.trim();
+            if (!trimmed || trimmed === (editingMsg.message_text || "").trim()) {
+                setEditingMsg(null);
+                setDraftText("");
+                return;
+            }
+            const targetEdit = editingMsg;
+            setSending(true);
+            try {
+                const ok = await editMessageInFloatingBox(conversationId, targetEdit.id, trimmed);
+                if (ok) {
+                    setEditingMsg(null);
+                    setDraftText("");
+                    toast.success("Message edited");
+                }
+            } catch (err) {
+                toast.error(err?.response?.data?.message || "Failed to edit message");
+            } finally {
+                setSending(false);
+                inputRef.current?.focus();
+            }
+            return;
+        }
+
         if (!draftText.trim() && !selectedFile) return;
 
         const textToSend = draftText;
         const fileToSend = selectedFile;
+        const parentId = replyingToMsg?.id || null;
         setDraftText("");
         setSelectedFile(null);
+        setReplyingToMsg(null);
+        setShowComposerEmojiPicker(false);
         if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
         emitTypingState(conversationId, false);
 
@@ -263,7 +369,8 @@ export default function FloatingChatBox({ chatSlot }) {
         try {
             await sendMessageFromFloatingBox(conversationId, {
                 messageText: textToSend,
-                file: fileToSend
+                file: fileToSend,
+                parentMessageId: parentId
             });
             setTimeout(() => {
                 messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -279,9 +386,83 @@ export default function FloatingChatBox({ chatSlot }) {
     };
 
     const handleKeyDown = (e) => {
+        if (e.key === "Escape") {
+            if (showComposerEmojiPicker) {
+                setShowComposerEmojiPicker(false);
+            } else if (editingMsg) {
+                setEditingMsg(null);
+                setDraftText("");
+            } else if (replyingToMsg) {
+                setReplyingToMsg(null);
+            }
+            return;
+        }
         if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             handleSend();
+        }
+    };
+
+    const handleReaction = async (msgId, emoji) => {
+        setReactionMenuMsgId(null);
+        try {
+            await reactToMessageInFloatingBox(conversationId, msgId, emoji);
+        } catch {
+            toast.error("Failed to update reaction");
+        }
+    };
+
+    const handleTogglePinMessage = async (msg) => {
+        try {
+            const nextPinned = await togglePinMessageInFloatingBox(
+                conversationId,
+                msg.id,
+                !msg.is_pinned
+            );
+            toast.success(nextPinned ? "Message pinned" : "Message unpinned");
+        } catch {
+            toast.error("Failed to pin message");
+        }
+    };
+
+    const handleToggleBookmark = async (msg) => {
+        try {
+            const bookmarked = await toggleBookmarkMessageInFloatingBox(conversationId, msg.id);
+            if (bookmarked !== null) {
+                toast.success(bookmarked ? "Message saved to bookmarks" : "Bookmark removed");
+                window.dispatchEvent(new CustomEvent("chat_bookmarks_updated"));
+            }
+        } catch (err) {
+            toast.error(err?.response?.data?.message || "Unable to bookmark message");
+        }
+    };
+
+    const handleStartEdit = (msg) => {
+        setReplyingToMsg(null);
+        setSelectedFile(null);
+        setEditingMsg(msg);
+        setDraftText(msg.message_text || "");
+        setTimeout(() => inputRef.current?.focus(), 0);
+    };
+
+    const handleDeleteMessage = async (msg) => {
+        if (!window.confirm("Are you sure you want to delete this message?")) return;
+        try {
+            const ok = await deleteMessageInFloatingBox(conversationId, msg.id);
+            if (ok) toast.success("Message deleted");
+        } catch (err) {
+            toast.error(err?.response?.data?.message || "Failed to delete message");
+        }
+    };
+
+    const handleReportMessage = async (msg) => {
+        const reason = window.prompt("Reason for reporting this message:");
+        if (!reason || !reason.trim()) return;
+        try {
+            const ok = await reportMessageInFloatingBox(msg.id, reason);
+            if (ok) toast.success("Report submitted to administrators");
+        } catch {
+            toast.error("Failed to submit report");
         }
     };
 
@@ -292,6 +473,16 @@ export default function FloatingChatBox({ chatSlot }) {
             toast.success(muted ? "Conversation muted" : "Conversation unmuted");
         } catch {
             toast.error("Failed to update mute preference");
+        }
+    };
+
+    const handleTogglePinChat = async () => {
+        setMenuOpen(false);
+        try {
+            const pinned = await togglePinConversationInFloatingBox(conversationId);
+            toast.success(pinned ? "Conversation pinned" : "Conversation unpinned");
+        } catch {
+            toast.error("Failed to update pin preference");
         }
     };
 
@@ -408,8 +599,23 @@ export default function FloatingChatBox({ chatSlot }) {
                     </div>
                 </div>
 
-                {/* Header Action Icons (Minimize, Expand, Menu, Close) */}
+                {/* Header Action Icons (Pinned, Minimize, Expand, Menu, Close) */}
                 <div className="flex items-center gap-0.5 shrink-0 relative" ref={menuRef}>
+                    {pinnedMessages.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => setShowPinnedStrip((v) => !v)}
+                            className={`px-1.5 h-7 rounded-full flex items-center justify-center gap-1 text-[10px] font-bold transition-colors cursor-pointer ${
+                                showPinnedStrip
+                                    ? "bg-amber-50 text-amber-600"
+                                    : "text-slate-500 hover:bg-slate-100 hover:text-amber-600"
+                            }`}
+                            title={`${pinnedMessages.length} pinned message(s)`}
+                        >
+                            <i className="fa-solid fa-thumbtack text-[10px]"></i>
+                            <span>{pinnedMessages.length}</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={() => toggleMinimizeFloatingChat(conversationId)}
@@ -444,7 +650,33 @@ export default function FloatingChatBox({ chatSlot }) {
                     </button>
 
                     {menuOpen && (
-                        <div className="absolute right-0 top-8 w-44 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-30 text-xs">
+                        <div className="absolute right-0 top-8 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-30 text-xs">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setMenuOpen(false);
+                                    setShowSearchBar((v) => {
+                                        if (v) setMessageSearchQuery("");
+                                        return !v;
+                                    });
+                                }}
+                                className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                            >
+                                <i className="fa-solid fa-magnifying-glass text-slate-400 w-3.5" />
+                                <span>{showSearchBar ? "Hide search" : "Search messages"}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleTogglePinChat}
+                                className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                            >
+                                <i
+                                    className={`fa-solid fa-thumbtack w-3.5 ${
+                                        conv.is_pinned ? "text-amber-500" : "text-slate-400"
+                                    }`}
+                                />
+                                <span>{conv.is_pinned ? "Unpin chat" : "Pin chat"}</span>
+                            </button>
                             <button
                                 type="button"
                                 onClick={handleToggleMute}
@@ -470,6 +702,64 @@ export default function FloatingChatBox({ chatSlot }) {
                 </div>
             </div>
 
+            {/* Pinned Messages Strip */}
+            {showPinnedStrip && pinnedMessages.length > 0 && (
+                <div className="bg-amber-50/90 border-b border-amber-200 px-3 py-1.5 space-y-1 max-h-24 overflow-y-auto shrink-0">
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                        <span>Pinned ({pinnedMessages.length})</span>
+                        <button
+                            type="button"
+                            onClick={() => setShowPinnedStrip(false)}
+                            className="text-amber-600 hover:text-amber-900 cursor-pointer"
+                        >
+                            Hide
+                        </button>
+                    </div>
+                    {pinnedMessages.map((pm) => (
+                        <button
+                            key={pm.id}
+                            type="button"
+                            onClick={() => scrollToMessage(pm.id)}
+                            className="w-full text-left px-2 py-1 rounded-md bg-white/80 hover:bg-white border border-amber-200/70 flex items-center justify-between gap-2 text-[11px] cursor-pointer"
+                        >
+                            <span className="truncate text-slate-700">
+                                <strong className="text-amber-900 mr-1">{pm.sender_name}:</strong>
+                                {pm.message_text || pm.file_name}
+                            </span>
+                            <span className="text-[10px] text-[#2878C7] font-bold shrink-0">
+                                Jump
+                            </span>
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            {/* In-Box Search Bar */}
+            {showSearchBar && (
+                <div className="bg-slate-50 border-b border-slate-200 px-3 py-1.5 flex items-center gap-2 shrink-0">
+                    <i className="fa-solid fa-magnifying-glass text-slate-400 text-[11px]"></i>
+                    <input
+                        type="text"
+                        value={messageSearchQuery}
+                        onChange={(e) => setMessageSearchQuery(e.target.value)}
+                        placeholder="Search in conversation..."
+                        autoFocus
+                        className="flex-1 text-xs bg-transparent outline-none text-slate-700 placeholder:text-slate-400"
+                    />
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setShowSearchBar(false);
+                            setMessageSearchQuery("");
+                        }}
+                        className="text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
+                        title="Close search"
+                    >
+                        <i className="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+            )}
+
             {/* Messages Thread */}
             <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-white">
                 <DiagonalWatermarkOverlay
@@ -488,18 +778,23 @@ export default function FloatingChatBox({ chatSlot }) {
                             <i className="fa-solid fa-spinner fa-spin text-lg text-[#2878C7]"></i>
                             <span className="text-[11px] font-medium">Loading messages...</span>
                         </div>
-                    ) : messages.length === 0 ? (
+                    ) : visibleMessages.length === 0 ? (
                         <div className="h-full flex flex-col items-center justify-center text-slate-400 gap-2">
                             <i className="fa-regular fa-comments text-4xl text-slate-300"></i>
                             <p className="text-xs font-medium text-slate-400">
-                                Start the conversation
+                                {messageSearchQuery.trim()
+                                    ? "No matching messages"
+                                    : "Start the conversation"}
                             </p>
                         </div>
                     ) : (
-                        messages.map((msg, idx) => {
+                        visibleMessages.map((msg, idx) => {
                             const isMine = String(msg.sender_id) === String(user.id);
-                            const prevMsg = idx > 0 ? messages[idx - 1] : null;
-                            const nextMsg = idx < messages.length - 1 ? messages[idx + 1] : null;
+                            const reactions = parseReactions(msg.reactions);
+                            const hasReactions = Object.keys(reactions).length > 0;
+                            const prevMsg = idx > 0 ? visibleMessages[idx - 1] : null;
+                            const nextMsg =
+                                idx < visibleMessages.length - 1 ? visibleMessages[idx + 1] : null;
 
                             const currentDateKey = getChatDateKey(msg.created_at);
                             const prevDateKey = prevMsg ? getChatDateKey(prevMsg.created_at) : "";
@@ -545,6 +840,16 @@ export default function FloatingChatBox({ chatSlot }) {
                                 fileMime.startsWith("audio/") ||
                                 /\.(mp3|wav|ogg|webm|m4a)$/i.test(msg.file_name || "");
 
+                            const canEditThis =
+                                isMine &&
+                                Boolean(msg.message_text) &&
+                                myChatPermissions?.allow_message_editing !== false &&
+                                !myChatPermissions?.legal_hold_enabled;
+                            const canDeleteThis =
+                                (isMine || isAdmin) &&
+                                (myChatPermissions?.allow_message_deletion !== false || isAdmin) &&
+                                (!myChatPermissions?.legal_hold_enabled || isAdmin);
+
                             return (
                                 <React.Fragment key={msg.id}>
                                     {showDateDivider && dateLabel && (
@@ -557,7 +862,10 @@ export default function FloatingChatBox({ chatSlot }) {
                                     )}
 
                                     <div
-                                        className={`group/fmsg flex items-end gap-2 ${
+                                        ref={(el) => {
+                                            if (el) msgRefs.current[msg.id] = el;
+                                        }}
+                                        className={`flex items-end gap-2 group/msg transition-all ${
                                             isMine ? "justify-end" : "justify-start"
                                         } ${sameSenderAsPrev ? "mt-0.5" : "mt-2"}`}
                                     >
@@ -579,7 +887,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                         )}
 
                                         <div
-                                            className={`max-w-[74%] flex flex-col ${
+                                            className={`max-w-[78%] flex flex-col ${
                                                 isMine ? "items-end" : "items-start"
                                             }`}
                                         >
@@ -611,6 +919,35 @@ export default function FloatingChatBox({ chatSlot }) {
                                                         </div>
                                                     );
                                                 })()}
+
+                                                {/* Quoted Reply Preview */}
+                                                {msg.parent_message_id && (
+                                                    <div
+                                                        onClick={() =>
+                                                            scrollToMessage(msg.parent_message_id)
+                                                        }
+                                                        className={`px-2 py-1 rounded-lg border-l-2 text-[11px] cursor-pointer transition-colors ${
+                                                            isMine
+                                                                ? "bg-white/15 border-white/75 text-white hover:bg-white/20"
+                                                                : "bg-white/80 border-[#2878C7] text-slate-700 hover:bg-white"
+                                                        }`}
+                                                    >
+                                                        <div className="font-bold text-[10px] flex items-center gap-1 opacity-90">
+                                                            <i className="fa-solid fa-reply text-[9px]"></i>
+                                                            <span className="truncate">
+                                                                {msg.parent_sender_name || "Colleague"}
+                                                            </span>
+                                                        </div>
+                                                        <p className="truncate opacity-85">
+                                                            {msg.parent_is_deleted
+                                                                ? "Original message was deleted"
+                                                                : msg.parent_message_text ||
+                                                                  (msg.parent_file_name
+                                                                      ? `📎 ${msg.parent_file_name}`
+                                                                      : "Message")}
+                                                        </p>
+                                                    </div>
+                                                )}
                                                 {msg.file_name && !msg.is_deleted && (
                                                     <div>
                                                         {isImage || isAudio ? (
@@ -678,43 +1015,210 @@ export default function FloatingChatBox({ chatSlot }) {
                                                         }`}
                                                     >
                                                         {msg.message_text}
+                                                        {msg.is_edited && !msg.is_deleted && (
+                                                            <span className="ml-1 text-[9px] opacity-75">
+                                                                (edited)
+                                                            </span>
+                                                        )}
                                                     </p>
                                                 )}
                                             </div>
 
-                                            {!msg.is_deleted && (
-                                                <div className={`flex items-center gap-2 mt-0.5 px-1 text-[10px] text-slate-400 opacity-0 group-hover/fmsg:opacity-100 transition-opacity ${isMine ? "justify-end" : "justify-start"}`}>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setForwardingMsg(msg)}
-                                                        className="hover:text-[#2878C7] cursor-pointer"
-                                                        title="Forward message"
-                                                    >
-                                                        <i className="fa-solid fa-share"></i>
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={async () => {
-                                                            try {
-                                                                const res = await toggleBookmarkChatMessage(msg.id);
-                                                                if (res.data?.success) {
-                                                                    toast.success(res.data.bookmarked ? "Saved to bookmarks" : "Bookmark removed");
-                                                                    window.dispatchEvent(new CustomEvent("chat_bookmarks_updated"));
+                                            {/* Reactions Pills */}
+                                            {hasReactions && (
+                                                <div className="flex items-center gap-1 flex-wrap pt-1">
+                                                    {Object.entries(reactions).map(([emoji, userIds]) => {
+                                                        const ids = Array.isArray(userIds) ? userIds : [];
+                                                        const reactedByMe = ids.some(
+                                                            (id) => String(id) === String(user.id)
+                                                        );
+                                                        return (
+                                                            <button
+                                                                key={emoji}
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    handleReaction(msg.id, emoji)
                                                                 }
-                                                            } catch (err) {
-                                                                toast.error(err.response?.data?.message || "Unable to bookmark");
-                                                            }
-                                                        }}
-                                                        className="hover:text-amber-500 cursor-pointer"
-                                                        title="Bookmark message"
-                                                    >
-                                                        <i className="fa-regular fa-bookmark"></i>
-                                                    </button>
+                                                                className={`px-1.5 py-0.5 rounded-full text-[11px] border flex items-center gap-1 transition-all cursor-pointer ${
+                                                                    reactedByMe
+                                                                        ? "bg-blue-50 border-blue-200 text-[#2878C7]"
+                                                                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                                                                }`}
+                                                            >
+                                                                <span>{emoji}</span>
+                                                                <span className="text-[10px] font-bold">
+                                                                    {ids.length}
+                                                                </span>
+                                                            </button>
+                                                        );
+                                                    })}
                                                 </div>
                                             )}
 
-                                            {!sameSenderAsNext && (
-                                                <div className="flex items-center gap-1 mt-1 px-1 text-[10px] text-slate-400">
+                                            {/* Hover Quick Actions (Emoji, Reply, Forward, Pin, Bookmark, Edit, Delete, Report) */}
+                                            {!msg.is_deleted && !isRemovedParticipant && (
+                                                <div
+                                                    data-reaction-popover="true"
+                                                    className={`relative flex items-center flex-wrap gap-1 mt-0.5 px-1 text-slate-400 text-[11px] transition-opacity ${
+                                                        reactionMenuMsgId === msg.id
+                                                            ? "opacity-100"
+                                                            : "opacity-0 group-hover/msg:opacity-100"
+                                                    }`}
+                                                >
+                                                    {QUICK_REACTION_EMOJIS.map((em) => (
+                                                        <button
+                                                            key={em}
+                                                            type="button"
+                                                            onClick={() => handleReaction(msg.id, em)}
+                                                            className="hover:scale-125 transition-transform cursor-pointer leading-none"
+                                                            title={`React with ${em}`}
+                                                        >
+                                                            {em}
+                                                        </button>
+                                                    ))}
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setReactionMenuMsgId((cur) =>
+                                                                cur === msg.id ? null : msg.id
+                                                            )
+                                                        }
+                                                        className="hover:text-amber-500 transition-colors cursor-pointer px-0.5"
+                                                        title="More reactions"
+                                                    >
+                                                        <i className="fa-regular fa-face-smile text-[10px]"></i>
+                                                    </button>
+
+                                                    <span className="text-slate-200">|</span>
+
+                                                    {canReply && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setEditingMsg(null);
+                                                                setReplyingToMsg(msg);
+                                                                setTimeout(
+                                                                    () => inputRef.current?.focus(),
+                                                                    0
+                                                                );
+                                                            }}
+                                                            className="hover:text-[#2878C7] transition-colors cursor-pointer"
+                                                            title="Reply"
+                                                        >
+                                                            <i className="fa-solid fa-reply text-[10px]"></i>
+                                                        </button>
+                                                    )}
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setForwardingMsg(msg)}
+                                                        className="hover:text-[#2878C7] transition-colors cursor-pointer"
+                                                        title="Forward message"
+                                                    >
+                                                        <i className="fa-solid fa-share text-[10px]"></i>
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleTogglePinMessage(msg)}
+                                                        className="hover:text-amber-500 transition-colors cursor-pointer"
+                                                        title={
+                                                            msg.is_pinned
+                                                                ? "Unpin message"
+                                                                : "Pin message"
+                                                        }
+                                                    >
+                                                        <i
+                                                            className={`fa-solid fa-thumbtack text-[10px] ${
+                                                                msg.is_pinned ? "text-amber-500" : ""
+                                                            }`}
+                                                        ></i>
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleToggleBookmark(msg)}
+                                                        className="hover:text-[#2878C7] transition-colors cursor-pointer"
+                                                        title={
+                                                            msg.bookmarked_by_me
+                                                                ? "Remove bookmark"
+                                                                : "Save message"
+                                                        }
+                                                    >
+                                                        <i
+                                                            className={`${
+                                                                msg.bookmarked_by_me
+                                                                    ? "fa-solid text-[#2878C7]"
+                                                                    : "fa-regular"
+                                                            } fa-bookmark text-[10px]`}
+                                                        ></i>
+                                                    </button>
+
+                                                    {canEditThis && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleStartEdit(msg)}
+                                                            className="hover:text-blue-500 transition-colors cursor-pointer"
+                                                            title="Edit message"
+                                                        >
+                                                            <i className="fa-solid fa-pencil text-[10px]"></i>
+                                                        </button>
+                                                    )}
+
+                                                    {canDeleteThis && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteMessage(msg)}
+                                                            className="hover:text-rose-500 transition-colors cursor-pointer"
+                                                            title="Delete message"
+                                                        >
+                                                            <i className="fa-solid fa-trash-can text-[10px]"></i>
+                                                        </button>
+                                                    )}
+
+                                                    {!isMine && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleReportMessage(msg)}
+                                                            className="hover:text-amber-600 transition-colors cursor-pointer"
+                                                            title="Report message"
+                                                        >
+                                                            <i className="fa-solid fa-flag text-[10px]"></i>
+                                                        </button>
+                                                    )}
+
+                                                    {reactionMenuMsgId === msg.id && (
+                                                        <div
+                                                            className={`absolute bottom-full mb-1 z-30 bg-white border border-slate-200 rounded-xl shadow-xl p-1.5 flex flex-wrap gap-1.5 w-[180px] text-sm ${
+                                                                isMine ? "right-0" : "left-0"
+                                                            }`}
+                                                        >
+                                                            {EXTENDED_EMOJIS.map((em) => (
+                                                                <button
+                                                                    key={em}
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        handleReaction(msg.id, em)
+                                                                    }
+                                                                    className="hover:scale-125 transition-transform cursor-pointer"
+                                                                >
+                                                                    {em}
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {(!sameSenderAsNext || msg.is_pinned) && (
+                                                <div className="flex items-center gap-1 mt-0.5 px-1 text-[10px] text-slate-400">
+                                                    {msg.is_pinned && (
+                                                        <i
+                                                            title="Pinned"
+                                                            className="fa-solid fa-thumbtack text-[9px] text-amber-500"
+                                                        />
+                                                    )}
                                                     <span>
                                                         {new Date(msg.created_at).toLocaleTimeString([], {
                                                             hour: "2-digit",
@@ -755,7 +1259,7 @@ export default function FloatingChatBox({ chatSlot }) {
             </div>
 
             {/* Footer Composer */}
-            <div className="px-3 py-2.5 bg-white border-t border-slate-100 shrink-0">
+            <div className="px-3 py-2.5 bg-white border-t border-slate-100 shrink-0 relative">
                 {!canReply ? (
                     <div className="text-center text-[11px] text-slate-400 py-1.5 bg-slate-50 rounded-full border border-slate-200/70">
                         {isRemovedParticipant
@@ -764,7 +1268,61 @@ export default function FloatingChatBox({ chatSlot }) {
                     </div>
                 ) : (
                     <form onSubmit={handleSend} className="space-y-1.5">
-                        {selectedFile && (
+                        {replyingToMsg && (
+                            <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-blue-50/80 border border-blue-200 text-[11px]">
+                                <div className="min-w-0 flex items-center gap-1.5">
+                                    <i className="fa-solid fa-reply text-[#2878C7] text-[10px] shrink-0"></i>
+                                    <div className="min-w-0">
+                                        <span className="font-bold text-[#17365D] block truncate leading-tight">
+                                            Replying to {replyingToMsg.sender_name || "Colleague"}
+                                        </span>
+                                        <span className="text-slate-500 truncate block leading-tight">
+                                            {replyingToMsg.message_text ||
+                                                (replyingToMsg.file_name
+                                                    ? `📎 ${replyingToMsg.file_name}`
+                                                    : "Message")}
+                                        </span>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setReplyingToMsg(null)}
+                                    className="text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                                    title="Cancel reply"
+                                >
+                                    <i className="fa-solid fa-xmark"></i>
+                                </button>
+                            </div>
+                        )}
+
+                        {editingMsg && (
+                            <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px]">
+                                <div className="min-w-0 flex items-center gap-1.5">
+                                    <i className="fa-solid fa-pencil text-amber-600 text-[10px] shrink-0"></i>
+                                    <div className="min-w-0">
+                                        <span className="font-bold text-amber-900 block leading-tight">
+                                            Editing message
+                                        </span>
+                                        <span className="text-amber-700 truncate block leading-tight">
+                                            {editingMsg.message_text}
+                                        </span>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setEditingMsg(null);
+                                        setDraftText("");
+                                    }}
+                                    className="text-amber-600 hover:text-amber-900 cursor-pointer shrink-0"
+                                    title="Cancel edit"
+                                >
+                                    <i className="fa-solid fa-xmark"></i>
+                                </button>
+                            </div>
+                        )}
+
+                        {selectedFile && !editingMsg && (
                             <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-100 text-[11px] text-[#2878C7]">
                                 <span className="truncate font-medium">
                                     <i className="fa-solid fa-paperclip mr-1"></i>
@@ -780,8 +1338,8 @@ export default function FloatingChatBox({ chatSlot }) {
                             </div>
                         )}
 
-                        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-slate-200 bg-white focus-within:border-[#2878C7] focus-within:ring-2 focus-within:ring-blue-500/10 transition-all">
-                            {canSendFiles && (
+                        <div className="flex items-center gap-1 px-2 py-1.5 rounded-full border border-slate-200 bg-white focus-within:border-[#2878C7] focus-within:ring-2 focus-within:ring-blue-500/10 transition-all">
+                            {canSendFiles && !editingMsg && (
                                 <>
                                     <input
                                         ref={fileInputRef}
@@ -796,13 +1354,47 @@ export default function FloatingChatBox({ chatSlot }) {
                                     <button
                                         type="button"
                                         onClick={() => fileInputRef.current?.click()}
-                                        className="w-6 h-6 rounded-full hover:bg-slate-100 text-slate-700 flex items-center justify-center text-sm shrink-0 cursor-pointer transition-colors"
+                                        className="w-6 h-6 rounded-full hover:bg-slate-100 text-slate-700 flex items-center justify-center text-xs shrink-0 cursor-pointer transition-colors"
                                         title="Attach file"
                                     >
                                         <i className="fa-solid fa-plus"></i>
                                     </button>
                                 </>
                             )}
+
+                            <div className="relative shrink-0" ref={emojiPickerRef}>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowComposerEmojiPicker((v) => !v)}
+                                    className={`w-6 h-6 rounded-full flex items-center justify-center text-xs transition-colors cursor-pointer ${
+                                        showComposerEmojiPicker
+                                            ? "bg-amber-50 text-amber-500"
+                                            : "text-slate-500 hover:text-amber-500 hover:bg-amber-50"
+                                    }`}
+                                    title="Insert emoji"
+                                >
+                                    <i className="fa-regular fa-face-smile"></i>
+                                </button>
+
+                                {showComposerEmojiPicker && (
+                                    <div className="absolute bottom-full mb-2 left-0 z-30 bg-white border border-slate-200 rounded-xl shadow-xl p-2 flex flex-wrap gap-1.5 w-[210px] text-base">
+                                        {EXTENDED_EMOJIS.map((em) => (
+                                            <button
+                                                key={em}
+                                                type="button"
+                                                onClick={() => {
+                                                    setDraftText((prev) => prev + em);
+                                                    setShowComposerEmojiPicker(false);
+                                                    inputRef.current?.focus();
+                                                }}
+                                                className="hover:scale-125 transition-transform cursor-pointer"
+                                            >
+                                                {em}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
 
                             <input
                                 ref={inputRef}
@@ -811,7 +1403,9 @@ export default function FloatingChatBox({ chatSlot }) {
                                 onFocus={handleInteract}
                                 onChange={handleInputChange}
                                 onKeyDown={handleKeyDown}
-                                placeholder="Send a message..."
+                                placeholder={
+                                    editingMsg ? "Edit message..." : "Send a message..."
+                                }
                                 disabled={sending}
                                 className="flex-1 min-w-0 bg-transparent text-xs text-slate-800 placeholder:text-slate-400 outline-none"
                             />
@@ -821,11 +1415,15 @@ export default function FloatingChatBox({ chatSlot }) {
                                     type="submit"
                                     disabled={sending}
                                     className="w-6 h-6 rounded-full bg-[#2878C7] hover:bg-[#1e64a8] text-white flex items-center justify-center text-[10px] shrink-0 cursor-pointer transition-colors disabled:opacity-60"
-                                    title="Send"
+                                    title={editingMsg ? "Save edit" : "Send"}
                                 >
                                     <i
                                         className={`fa-solid ${
-                                            sending ? "fa-spinner fa-spin" : "fa-paper-plane"
+                                            sending
+                                                ? "fa-spinner fa-spin"
+                                                : editingMsg
+                                                    ? "fa-check"
+                                                    : "fa-paper-plane"
                                         }`}
                                     ></i>
                                 </button>
