@@ -14,9 +14,15 @@ export default function FloatingChatDock() {
     const [isMobile, setIsMobile] = useState(() =>
         typeof window !== "undefined" ? window.innerWidth < 768 : false
     );
+    const [hasRightRail, setHasRightRail] = useState(() =>
+        typeof window !== "undefined" ? window.innerWidth >= 1024 : false
+    );
 
     useEffect(() => {
-        const handleResize = () => setIsMobile(window.innerWidth < 768);
+        const handleResize = () => {
+            setIsMobile(window.innerWidth < 768);
+            setHasRightRail(window.innerWidth >= 1024);
+        };
         window.addEventListener("resize", handleResize);
         return () => window.removeEventListener("resize", handleResize);
     }, []);
@@ -36,11 +42,12 @@ export default function FloatingChatDock() {
     const onMeetingRoomRoute = location.pathname.startsWith("/meetings/room/");
     const hasFloatingMeeting = Boolean(activeRoomCode && isMeetingFloating && !onMeetingRoomRoute);
     const hasTaskTimer = Boolean(activeTimer);
+    const railOffset = hasRightRail ? 54 : 0;
 
     const rightStyle = isMobile
         ? { right: "12px", left: "12px" }
         : {
-              right: hasFloatingMeeting ? "364px" : hasTaskTimer ? "252px" : "24px"
+              right: `${(hasFloatingMeeting ? 364 : hasTaskTimer ? 252 : 24) + railOffset}px`
           };
 
     return (

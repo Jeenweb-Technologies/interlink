@@ -1,0 +1,413 @@
+import { useState, useRef, useEffect } from "react";
+import { useLocation } from "react-router-dom";
+
+/**
+ * Slim, non-scrolling Right Utility Rail.
+ * Houses the Organization / Company Switcher (moved from TopBar),
+ * Notifications Bell + Drawer, quick utility shortcuts, and bottom Chat trigger.
+ */
+export default function RightRail({
+    isMobileOpen = false,
+    onMobileClose = () => {},
+    isDeveloper = false,
+    isAdmin = false,
+    companies = [],
+    activeCompanyId = "1",
+    onCompanyChange = () => {},
+    notifications = [],
+    unreadNotifCount = 0,
+    loadingNotifications = false,
+    onFetchNotifications = () => {},
+    onNotificationClick = () => {},
+    onMarkAllRead = () => {},
+    rightRailUtilities = [],
+    canReadChat = false,
+    unreadChatCount = 0,
+    hasModule = () => false,
+    hasPermission = () => false,
+    onNavigate = () => {},
+}) {
+    const location = useLocation();
+    const [orgOpen, setOrgOpen] = useState(false);
+    const [notifOpen, setNotifOpen] = useState(false);
+    const [nowMs, setNowMs] = useState(() => Date.now());
+    const orgRef = useRef(null);
+    const notifRef = useRef(null);
+
+    useEffect(() => {
+        const handleOutside = (e) => {
+            if (orgRef.current && !orgRef.current.contains(e.target)) {
+                setOrgOpen(false);
+            }
+            if (notifRef.current && !notifRef.current.contains(e.target)) {
+                setNotifOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", handleOutside);
+        return () => document.removeEventListener("mousedown", handleOutside);
+    }, []);
+
+    const activeCompany =
+        companies.find((c) => String(c.id) === String(activeCompanyId)) || companies[0];
+    const activeCompanyName = activeCompany?.name || "Default Organization";
+    const companyInitials = activeCompanyName
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w[0].toUpperCase())
+        .join("") || "ORG";
+
+    const formatRelativeTime = (ts) => {
+        if (!ts) return "";
+        const diffSec = Math.max(0, Math.floor((nowMs - new Date(ts).getTime()) / 1000));
+        if (diffSec < 60) return "Just now";
+        if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+        if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+        return new Date(ts).toLocaleDateString([], { month: "short", day: "numeric" });
+    };
+
+    const getNotifIcon = (type) => {
+        switch (type) {
+            case "meeting_invite":
+                return { icon: "fa-solid fa-video", cls: "bg-emerald-100 text-emerald-600" };
+            case "calendar_invite":
+                return { icon: "fa-solid fa-calendar-plus", cls: "bg-blue-100 text-blue-600" };
+            case "calendar_update":
+                return { icon: "fa-solid fa-calendar-day", cls: "bg-indigo-100 text-indigo-600" };
+            case "calendar_rsvp":
+                return { icon: "fa-solid fa-calendar-check", cls: "bg-emerald-100 text-emerald-600" };
+            case "calendar_share":
+                return { icon: "fa-solid fa-share-nodes", cls: "bg-teal-100 text-teal-600" };
+            case "calendar_reminder":
+                return { icon: "fa-solid fa-calendar-days", cls: "bg-rose-100 text-rose-600" };
+            case "reminder":
+                return { icon: "fa-solid fa-bell", cls: "bg-amber-100 text-amber-600" };
+            default:
+                return { icon: "fa-solid fa-circle-info", cls: "bg-slate-100 text-slate-600" };
+        }
+    };
+
+    const handleNav = (path) => {
+        onNavigate(path);
+        onMobileClose();
+    };
+
+    return (
+        <>
+            {/* Mobile backdrop */}
+            {isMobileOpen && (
+                <div
+                    onClick={onMobileClose}
+                    className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px] z-40 lg:hidden"
+                    aria-hidden="true"
+                />
+            )}
+
+            <aside
+                className={`fixed lg:static inset-y-0 right-0 z-50 lg:z-20 w-[54px] h-full bg-[#0b1931] border-l border-slate-800/80 text-slate-300 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
+                    isMobileOpen ? "translate-x-0" : "translate-x-full lg:translate-x-0"
+                }`}
+            >
+                {/* Top Stack: Organization Switcher + Notifications Bell */}
+                <div className="flex flex-col items-center gap-2.5 w-full px-1.5 shrink-0">
+                    {/* Organization Switcher (Moved from TopBar) */}
+                    <div className="relative flex justify-center w-full" ref={orgRef}>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setNotifOpen(false);
+                                setOrgOpen((v) => !v);
+                            }}
+                            title={isDeveloper ? "Platform Control (Developer Scope)" : `Organization: ${activeCompanyName}`}
+                            className={`relative w-9 h-9 rounded-xl flex items-center justify-center border transition-all cursor-pointer ${
+                                isDeveloper
+                                    ? "bg-purple-950/70 border-purple-500/40 text-purple-300 hover:bg-purple-900/70"
+                                    : orgOpen
+                                        ? "bg-blue-600 text-white border-blue-400 shadow-md shadow-blue-600/30"
+                                        : "bg-slate-800/80 border-slate-700/70 text-sky-300 hover:text-white hover:border-blue-500/60"
+                            }`}
+                        >
+                            {isDeveloper ? (
+                                <i className="fa-solid fa-shield-halved text-xs"></i>
+                            ) : (
+                                <span className="text-[10px] font-extrabold tracking-tight leading-none">
+                                    {companyInitials}
+                                </span>
+                            )}
+                            {!isDeveloper && companies.length > 1 && (
+                                <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-blue-500 text-white text-[7px] flex items-center justify-center ring-2 ring-[#0b1931]">
+                                    <i className="fa-solid fa-repeat"></i>
+                                </span>
+                            )}
+                        </button>
+
+                        {orgOpen && (
+                            <div className="fixed lg:absolute right-[60px] top-2.5 lg:top-0 w-72 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-[70] animate-in fade-in slide-in-from-right-1 duration-150">
+                                {isDeveloper ? (
+                                    <div className="px-4 py-2">
+                                        <div className="flex items-center gap-2 text-purple-700">
+                                            <i className="fa-solid fa-shield-halved text-sm"></i>
+                                            <span className="text-xs font-bold uppercase tracking-wider">Platform Control</span>
+                                        </div>
+                                        <p className="text-[11px] text-slate-500 mt-1">
+                                            Operating in Developer Super-Admin scope across tenant organizations.
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="px-4 pb-2 border-b border-slate-100 flex items-center justify-between">
+                                            <div className="min-w-0">
+                                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                                    Organization
+                                                </p>
+                                                <p className="text-xs font-bold text-slate-800 truncate mt-0.5">
+                                                    {activeCompanyName}
+                                                </p>
+                                            </div>
+                                            {isAdmin && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setOrgOpen(false);
+                                                        handleNav("/admin/companies");
+                                                    }}
+                                                    className="text-[11px] font-bold text-blue-600 hover:underline shrink-0 cursor-pointer ml-2"
+                                                >
+                                                    Manage
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        {companies.length > 1 ? (
+                                            <div className="p-1.5 max-h-60 overflow-y-auto space-y-0.5 thin-scrollbar">
+                                                <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                                    Switch Organization
+                                                </p>
+                                                {companies.map((c) => {
+                                                    const selected = String(c.id) === String(activeCompanyId);
+                                                    return (
+                                                        <button
+                                                            key={c.id}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setOrgOpen(false);
+                                                                if (!selected) {
+                                                                    onCompanyChange({ target: { value: String(c.id) } });
+                                                                }
+                                                            }}
+                                                            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-left transition-colors cursor-pointer ${
+                                                                selected
+                                                                    ? "bg-blue-50 text-blue-700"
+                                                                    : "text-slate-700 hover:bg-slate-50"
+                                                            }`}
+                                                        >
+                                                            <span className="truncate">{c.name}</span>
+                                                            {selected && (
+                                                                <i className="fa-solid fa-check text-blue-600 text-[11px] shrink-0"></i>
+                                                            )}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        ) : (
+                                            <div className="px-4 pt-2 text-[11px] text-slate-400 flex items-center gap-1.5">
+                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                                <span>Active workspace organization</span>
+                                            </div>
+                                        )}
+                                    </>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Notifications Bell */}
+                    {!isDeveloper && (
+                        <div className="relative flex justify-center w-full" ref={notifRef}>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setOrgOpen(false);
+                                    const next = !notifOpen;
+                                    setNotifOpen(next);
+                                    if (next) {
+                                        setNowMs(Date.now());
+                                        onFetchNotifications();
+                                    }
+                                }}
+                                title="Notifications"
+                                className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                                    notifOpen
+                                        ? "bg-blue-600 text-white"
+                                        : "text-slate-300 hover:text-white hover:bg-slate-800/80"
+                                }`}
+                            >
+                                <i className="fa-regular fa-bell text-sm"></i>
+                                {unreadNotifCount > 0 && (
+                                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-[#ef4444] text-white text-[9px] font-extrabold rounded-full flex items-center justify-center leading-none ring-2 ring-[#0b1931]">
+                                        {unreadNotifCount > 99 ? "99+" : unreadNotifCount}
+                                    </span>
+                                )}
+                            </button>
+
+                            {notifOpen && (
+                                <div className="fixed lg:absolute right-[60px] top-12 lg:top-0 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-[70] animate-in fade-in slide-in-from-right-1 duration-150">
+                                    <div className="px-4 pb-2.5 border-b border-slate-100 flex items-center justify-between">
+                                        <div className="flex items-center gap-2">
+                                            <span className="font-bold text-slate-800 text-sm">Notifications</span>
+                                            {unreadNotifCount > 0 && (
+                                                <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-bold">
+                                                    {unreadNotifCount} Unread
+                                                </span>
+                                            )}
+                                        </div>
+                                        {unreadNotifCount > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={onMarkAllRead}
+                                                className="text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                                            >
+                                                Mark all read
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 thin-scrollbar">
+                                        {loadingNotifications && notifications.length === 0 ? (
+                                            <div className="py-8 text-center text-xs text-slate-400">
+                                                <i className="fa-solid fa-circle-notch fa-spin text-blue-500 mr-1.5"></i>
+                                                Loading notifications...
+                                            </div>
+                                        ) : notifications.length === 0 ? (
+                                            <div className="py-8 px-4 text-center text-xs text-slate-400 space-y-1">
+                                                <i className="fa-regular fa-bell-slash text-2xl text-slate-300 block mb-1"></i>
+                                                <p className="font-semibold text-slate-500">You're all caught up</p>
+                                                <p>Calendar invites, reminders, and shares appear here.</p>
+                                            </div>
+                                        ) : (
+                                            notifications.map((n) => {
+                                                const iconMeta = getNotifIcon(n.type);
+                                                return (
+                                                    <div
+                                                        key={n.id}
+                                                        onClick={() => {
+                                                            setNotifOpen(false);
+                                                            onMobileClose();
+                                                            onNotificationClick(n);
+                                                        }}
+                                                        className={`p-3 hover:bg-slate-50 transition-colors flex items-start gap-3 cursor-pointer ${
+                                                            !n.is_read ? "bg-blue-50/40" : ""
+                                                        }`}
+                                                    >
+                                                        <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-xs mt-0.5 ${iconMeta.cls}`}>
+                                                            <i className={iconMeta.icon}></i>
+                                                        </div>
+                                                        <div className="flex-1 min-w-0">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <p className={`text-xs truncate ${!n.is_read ? "font-bold text-slate-900" : "font-semibold text-slate-700"}`}>
+                                                                    {n.title}
+                                                                </p>
+                                                                {!n.is_read && (
+                                                                    <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
+                                                                )}
+                                                            </div>
+                                                            {n.message && (
+                                                                <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
+                                                                    {n.message}
+                                                                </p>
+                                                            )}
+                                                            <span className="text-[10px] text-slate-400 mt-1 block">
+                                                                {formatRelativeTime(n.created_at)}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })
+                                        )}
+                                    </div>
+
+                                    <div className="pt-2 px-4 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                                        {hasModule("calendar") && (isAdmin || hasPermission("calendar", "read")) ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setNotifOpen(false);
+                                                    handleNav("/calendar");
+                                                }}
+                                                className="font-semibold text-slate-600 hover:text-blue-600 cursor-pointer"
+                                            >
+                                                Calendar
+                                            </button>
+                                        ) : <span />}
+                                        {hasModule("reminders") && (isAdmin || hasPermission("reminders", "read")) && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setNotifOpen(false);
+                                                    handleNav("/reminders");
+                                                }}
+                                                className="font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                                            >
+                                                Reminder Center &rarr;
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Divider + Utility Icons (Notes, Announcements, Calendar, Reminders) */}
+                    {rightRailUtilities.length > 0 && (
+                        <div className="w-6 h-px bg-slate-800 my-0.5" />
+                    )}
+
+                    {rightRailUtilities.map((util) => {
+                        const active = util.match(location.pathname);
+                        return (
+                            <button
+                                key={util.id}
+                                type="button"
+                                onClick={() => handleNav(util.path)}
+                                title={util.title}
+                                className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                                    active
+                                        ? `${util.activeColor} border`
+                                        : "text-slate-400 hover:text-white hover:bg-slate-800/80"
+                                }`}
+                            >
+                                <i className={`${util.icon} text-sm`}></i>
+                                {util.badge > 0 && (
+                                    <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#0b1931]" />
+                                )}
+                            </button>
+                        );
+                    })}
+                </div>
+
+                {/* Bottom Chat Quick Button */}
+                <div className="pt-2 border-t border-slate-800/70 w-full flex flex-col items-center shrink-0">
+                    {canReadChat && !isDeveloper && (
+                        <button
+                            type="button"
+                            onClick={() => handleNav("/chat")}
+                            title="Chat & Communication"
+                            className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                                location.pathname.startsWith("/chat")
+                                    ? "bg-blue-600 text-white shadow-lg shadow-blue-600/30"
+                                    : "bg-sky-500/20 text-sky-400 hover:bg-sky-500 hover:text-white"
+                            }`}
+                        >
+                            <i className="fa-solid fa-comment-dots text-sm"></i>
+                            {unreadChatCount > 0 && (
+                                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center leading-none ring-2 ring-[#0b1931]">
+                                    {unreadChatCount > 99 ? "99+" : unreadChatCount}
+                                </span>
+                            )}
+                        </button>
+                    )}
+                </div>
+            </aside>
+        </>
+    );
+}

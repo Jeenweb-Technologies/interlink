@@ -51,7 +51,7 @@ export default function TaskFloatingTimer() {
     };
 
     return (
-        <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-2 select-none animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div className="fixed bottom-6 right-6 lg:right-[78px] z-50 flex flex-col items-end gap-2 select-none animate-in fade-in slide-in-from-bottom-4 duration-200">
             {/* Idle Warning Notification Banner */}
             {idleAlert && (
                 <div className="bg-amber-500 text-white text-xs px-4 py-2 rounded-xl shadow-xl flex items-center gap-2.5 border border-amber-400/50 backdrop-blur-md animate-bounce">
