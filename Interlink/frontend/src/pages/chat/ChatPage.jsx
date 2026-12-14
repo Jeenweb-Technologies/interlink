@@ -40,6 +40,7 @@ import { usePermission } from "../../context/PermissionContext";
 import FilePreviewModal from "../../components/FilePreviewModal";
 import KbSearchSuggestPanel from "../../components/knowledge/KbSearchSuggestPanel";
 import DiagonalWatermarkOverlay from "../../components/chat/DiagonalWatermarkOverlay";
+import { getChatDateKey, formatChatDateSeparator } from "../../utils/chatHelpers";
 
 /**
  * Renders inline images or voice notes via permission-checked blob streaming
@@ -1726,32 +1727,6 @@ export default function ChatPage() {
         }
         return false;
     }, [activeConv, isAdmin, myChatPermissions, user.department_id]);
-
-    const getChatDateKey = (dateValue) => {
-        if (!dateValue) return "";
-        const d = new Date(dateValue);
-        if (Number.isNaN(d.getTime())) return "";
-        return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-    };
-
-    const formatChatDateSeparator = (dateValue) => {
-        if (!dateValue) return "";
-        const d = new Date(dateValue);
-        if (Number.isNaN(d.getTime())) return "";
-        const now = new Date();
-        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        const msgDayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-        const diffDays = Math.round((todayStart.getTime() - msgDayStart.getTime()) / (24 * 60 * 60 * 1000));
-        if (diffDays === 0) return "Today";
-        if (diffDays === 1) return "Yesterday";
-        const includeYear = d.getFullYear() !== now.getFullYear();
-        return d.toLocaleDateString([], {
-            weekday: "short",
-            month: "short",
-            day: "numeric",
-            ...(includeYear ? { year: "numeric" } : {})
-        });
-    };
 
     const canSendFiles = isAdmin || (myChatPermissions?.can_send_files !== false);
     const canCreateDirect = isAdmin || (myChatPermissions?.can_direct_chat !== false);

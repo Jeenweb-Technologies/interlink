@@ -3,6 +3,7 @@ import Footer from "./components/Footer";
 import ReminderNotificationManager from "./components/reminders/ReminderNotificationManager";
 import MeetingInviteManager from "./components/meetings/MeetingInviteManager";
 import ActiveMeetingHost from "./components/meetings/ActiveMeetingHost";
+import FloatingChatDock from "./components/chat/FloatingChatDock";
 import { useLocation } from "react-router-dom";
 
 function App() {
@@ -15,6 +16,7 @@ function App() {
             <ReminderNotificationManager />
             <MeetingInviteManager />
             <ActiveMeetingHost />
+            <FloatingChatDock />
             <div className="flex-1 flex flex-col">
                 <AppRoutes />
             </div>
