@@ -109,11 +109,11 @@ export default function FinanceReviewPage() {
     };
 
     return (
-        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
+        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 bg-[#F6F8FB] min-h-full">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
                 <div>
-                    <h1 className="text-2xl sm:text-3xl font-black text-slate-900">Finance Review &amp; Accounting Export</h1>
-                    <p className="text-sm text-slate-500 mt-1">
+                    <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">Finance Review &amp; Accounting Export</h1>
+                    <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
                         Audit receipts, resolve duplicate warnings, approve claims for payout, and export GL accounting journals.
                     </p>
                 </div>

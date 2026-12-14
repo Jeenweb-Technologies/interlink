@@ -251,17 +251,21 @@ export default function ReminderCenterPage() {
     }, [reminders, searchQuery]);
 
     return (
-        <div className="flex-1 flex flex-col bg-[#F6F8FB] min-h-[calc(100vh-4rem)] p-6 space-y-6 select-none" data-testid="CAL-03-reminder-center">
-            {/* Header */}
+        <div className="flex-1 flex flex-col bg-[#F6F8FB] min-h-full p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6 select-none" data-testid="CAL-03-reminder-center">
+            {/* Page Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-black text-[#17212F] tracking-tight flex items-center gap-2.5">
-                        <i className="fa-solid fa-bell text-rose-500"></i>
-                        <span>Reminder Center</span>
-                    </h1>
-                    <p className="text-xs text-[#5B6573] mt-0.5">
-                        Centralized alerting, snooze workflows, and approval escalation across Interlink.
-                    </p>
+                <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-100 text-rose-500 flex items-center justify-center text-base shadow-2xs shrink-0">
+                        <i className="fa-solid fa-bell"></i>
+                    </div>
+                    <div>
+                        <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
+                            Reminder Center
+                        </h1>
+                        <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
+                            Centralized alerting, snooze workflows, and approval escalation across Interlink.
+                        </p>
+                    </div>
                 </div>
 
                 <div className="flex items-center gap-2.5">

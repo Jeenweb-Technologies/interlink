@@ -271,19 +271,19 @@ export default function CreateUser() {
     };
 
     return (
-        <div className="w-full max-w-5xl mx-auto py-8 px-4 sm:px-6 lg:px-8">
-                <div className="mb-6 flex items-center justify-between">
+        <div className="w-full max-w-5xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 bg-[#F6F8FB] min-h-full">
+                <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                        <div className="flex items-center gap-3">
-                            <h1 className="text-2xl font-bold text-slate-900">
+                        <div className="flex flex-wrap items-center gap-3">
+                            <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
                                 {isEditMode ? "Edit User" : "Create New User"}
                             </h1>
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold shadow-xs">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[#2878C7] text-xs font-semibold">
                                 <i className="fa-solid fa-building text-[10px]"></i>
                                 {activeCompanyName}
                             </span>
                         </div>
-                        <p className="text-slate-500 mt-1">
+                        <p className="text-xs sm:text-sm text-[#5B6573] mt-1">
                             {isEditMode
                                 ? `Modify profile details, department allocation, and workspace access${editingUserName ? ` for ${editingUserName}` : ""}.`
                                 : "Configure user credentials and assign company workspace access across your organization."}
@@ -291,16 +291,16 @@ export default function CreateUser() {
                     </div>
                     <button
                         onClick={() => navigate("/admin/dashboard")}
-                        className="text-slate-500 hover:text-slate-700 font-medium text-sm flex items-center gap-1 transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-semibold text-xs shadow-2xs transition-colors cursor-pointer self-start sm:self-auto"
                     >
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
                             <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
                         </svg>
                         Back to User list
                     </button>
                 </div>
 
-                <div className="bg-white p-8 rounded-xl shadow-sm border border-slate-200">
+                <div className="bg-white p-6 sm:p-8 rounded-2xl shadow-xs border border-slate-200/80">
                     {loadingUser ? (
                         <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-3">
                             <i className="fa-solid fa-circle-notch fa-spin text-2xl text-[#0056cf]"></i>

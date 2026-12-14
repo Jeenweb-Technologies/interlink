@@ -154,7 +154,7 @@ export default function DocumentAuditCenterPage() {
 
     if (permissionDenied) {
         return (
-            <div className="min-h-screen bg-[#F6F8FB] p-6">
+            <div className="min-h-full bg-[#F6F8FB] p-6">
                 <DocPermissionDeniedState
                     message="Audit Center access requires the Document Audit, DLP & Reports permission."
                     onBack={() => navigate("/documents")}
@@ -164,7 +164,7 @@ export default function DocumentAuditCenterPage() {
     }
 
     return (
-        <div className="min-h-screen bg-[#F6F8FB] p-4 sm:p-6 space-y-5">
+        <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 space-y-5">
             {/* Header */}
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-xs">
                 <div className="flex items-start gap-3">

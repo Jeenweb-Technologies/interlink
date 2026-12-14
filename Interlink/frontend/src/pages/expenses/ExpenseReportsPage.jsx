@@ -61,11 +61,11 @@ export default function ExpenseReportsPage() {
     ], [curr]);
 
     return (
-        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
+        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 bg-[#F6F8FB] min-h-full">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
-                    <h1 className="text-2xl sm:text-3xl font-black text-slate-900">Expense Analytics &amp; Reports</h1>
-                    <p className="text-sm text-slate-500 mt-1">
+                    <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">Expense Analytics &amp; Reports</h1>
+                    <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
                         Analyze spend across categories, departments, projects, employees, policy breaches, and payout status.
                     </p>
                 </div>
@@ -73,7 +73,7 @@ export default function ExpenseReportsPage() {
                 <button
                     type="button"
                     onClick={handleDownloadXlsx}
-                    className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer flex items-center gap-2 self-start"
+                    className="px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white text-xs font-semibold cursor-pointer flex items-center gap-2 self-start shadow-xs"
                 >
                     <i className="fa-solid fa-file-excel text-emerald-400"></i>
                     <span>Export Filtered Excel</span>

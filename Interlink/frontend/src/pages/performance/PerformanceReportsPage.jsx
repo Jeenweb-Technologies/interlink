@@ -68,7 +68,7 @@ export default function PerformanceReportsPage() {
     ], []);
 
     return (
-        <div className="min-h-screen bg-[#F6F8FB] p-4 md:p-6">
+        <div className="min-h-full bg-[#F6F8FB] p-4 md:p-6">
             <div className="max-w-7xl mx-auto">
                 <PerformanceSubNav screenId="PERF-04" />
 

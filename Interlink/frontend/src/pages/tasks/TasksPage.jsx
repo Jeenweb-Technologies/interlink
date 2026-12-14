@@ -293,12 +293,12 @@ export default function TasksPage() {
 
     return (
         <div className="flex flex-col min-h-full bg-[#F6F8FB] font-sans">
-            {/* Top Bar: View Tabs + Actions & Consolidated Filters Popover */}
-            <div className="px-4 sm:px-6 py-3 bg-white border-b border-slate-200 shrink-0 select-none relative z-20">
+            {/* View Tabs + Actions & Consolidated Filters Popover */}
+            <div className="px-4 sm:px-6 py-3.5 bg-[#F6F8FB] border-b border-slate-200/80 shrink-0 select-none relative z-20">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     {/* View Paradigm Switcher */}
                     <div className="w-full md:w-auto md:flex-1 min-w-0 overflow-x-auto thin-scrollbar">
-                        <div className="grid grid-cols-5 min-w-[460px] rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs font-bold gap-1">
+                        <div className="grid grid-cols-5 min-w-[460px] rounded-xl border border-slate-200/90 bg-white p-1 text-xs font-bold gap-1 shadow-2xs">
                             <button
                                 type="button"
                                 onClick={() => setActiveView("dashboard")}

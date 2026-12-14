@@ -58,7 +58,7 @@ export default function MeetingSummaryPage() {
 
     if (loading) {
         return (
-            <div className="flex-1 min-h-screen bg-slate-50 flex flex-col items-center justify-center text-slate-500 gap-3">
+            <div className="flex-1 min-h-full bg-slate-50 flex flex-col items-center justify-center text-slate-500 gap-3">
                 <i className="fa-solid fa-circle-notch fa-spin text-3xl text-blue-600"></i>
                 <span className="text-sm font-medium">Loading meeting artifacts &amp; summary...</span>
             </div>
@@ -67,7 +67,7 @@ export default function MeetingSummaryPage() {
 
     if (isAccessRestricted) {
         return (
-            <div className="flex-1 min-h-screen bg-slate-50 p-8 flex flex-col items-center justify-center text-center">
+            <div className="flex-1 min-h-full bg-slate-50 p-8 flex flex-col items-center justify-center text-center">
                 <div className="max-w-md w-full bg-white border border-amber-200 rounded-2xl p-8 shadow-sm space-y-4">
                     <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center text-2xl mx-auto">
                         <i className="fa-solid fa-lock"></i>
@@ -95,7 +95,7 @@ export default function MeetingSummaryPage() {
 
     if (!summary || !summary.meeting) {
         return (
-            <div className="flex-1 min-h-screen bg-slate-50 p-8 flex flex-col items-center justify-center text-center">
+            <div className="flex-1 min-h-full bg-slate-50 p-8 flex flex-col items-center justify-center text-center">
                 <div className="w-16 h-16 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-2xl mb-3">
                     <i className="fa-solid fa-file-circle-xmark"></i>
                 </div>
@@ -126,7 +126,7 @@ export default function MeetingSummaryPage() {
     }
 
     return (
-        <div className="flex-1 bg-slate-50 min-h-screen p-4 sm:p-6 lg:p-8">
+        <div className="flex-1 bg-slate-50 min-h-full p-4 sm:p-6 lg:p-8">
             <div className="max-w-6xl mx-auto space-y-6">
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">

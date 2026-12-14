@@ -9,6 +9,14 @@ import { getReminders } from "../../api/reminderApi";
 import { getWorkflowInbox } from "../../api/workflowApi";
 import ViewAnnouncementModal from "../announcements/ViewAnnouncementModal";
 import { getCategoryTheme } from "../../utils/announcementColors";
+import DashboardSearchBar from "../../components/layout/DashboardSearchBar";
+
+const getTimeGreeting = () => {
+    const hour = new Date().getHours();
+    if (hour < 12) return "Good morning";
+    if (hour < 17) return "Good afternoon";
+    return "Good evening";
+};
 
 const parseDateSafe = (val) => {
     if (!val) return null;
@@ -500,29 +508,32 @@ export default function UserHome() {
         }
     ].filter((card) => card.visible);
 
+    const greeting = getTimeGreeting();
+    const todayLabel = new Date().toLocaleDateString([], {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+    });
+
     return (
-        <div className="w-full max-w-7xl mx-auto py-8 sm:py-10 px-4 sm:px-6 lg:px-8">
-            {/* Welcome Banner */}
-            <div className="relative overflow-hidden bg-gradient-to-r from-[#0052cc] to-[#0a2540] rounded-3xl p-8 sm:p-12 shadow-xl text-white mb-10 transition-all hover:shadow-2xl">
-                <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-white/5 rounded-full blur-3xl pointer-events-none" />
-                <div className="absolute bottom-0 left-0 -ml-16 -mb-16 w-48 h-48 bg-blue-500/10 rounded-full blur-2xl pointer-events-none" />
-                
-                <div className="relative z-10 max-w-2xl">
-                    <span className="inline-flex items-center px-3.5 py-1 rounded-full text-xs font-semibold bg-white/10 text-sky-200 border border-white/10 mb-4 backdrop-blur-sm">
-                        Platform Status: Active
-                    </span>
-                    <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight mb-2">
-                        Welcome back, {user.name || "User"}!
-                    </h1>
-                    <p className="text-sky-100 text-sm sm:text-base leading-relaxed">
-                        Access the Interlink enterprise management suite. Use the sidebar navigation on the left or the quick action cards below to manage accounts, configure roles, and inspect security logs.
+        <div className="w-full max-w-7xl mx-auto py-8 sm:py-10 px-4 sm:px-6 lg:px-8 space-y-8">
+            {/* Centered Greeting & Search Bar */}
+            <section className="pt-2 pb-2 text-center space-y-5">
+                <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-white/90 tracking-wide drop-shadow-xs">
+                        {todayLabel}
                     </p>
+                    <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.28)]">
+                        {greeting}, {user.name || "User"}
+                    </h1>
                 </div>
-            </div>
+
+                <DashboardSearchBar user={user} isAdmin={isAdmin} isDeveloper={isDeveloper} />
+            </section>
 
             {/* Unacknowledged Announcements Alert */}
             {canAnnouncements && unacknowledgedCount > 0 && (
-                <div className="mb-8 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs animate-in fade-in">
+                <div className="p-4 rounded-2xl bg-amber-50/90 border border-amber-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs animate-in fade-in">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 text-base shadow-sm">
                             <i className="fa-solid fa-signature"></i>
@@ -549,7 +560,7 @@ export default function UserHome() {
 
             {/* Pending Polls & Surveys Alert */}
             {canPolls && pendingPollsCount > 0 && (
-                <div className="mb-8 p-4 rounded-2xl bg-teal-50 border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs animate-in fade-in">
+                <div className="p-4 rounded-2xl bg-teal-50/90 border border-teal-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs animate-in fade-in">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 text-base shadow-sm">
                             <i className="fa-solid fa-square-poll-vertical"></i>
@@ -576,8 +587,8 @@ export default function UserHome() {
 
             {/* My Work & Assigned to Me Section (Spec 24) */}
             {showMyWork && (
-                <section className="mb-10" aria-labelledby="my-work-heading">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <section aria-labelledby="my-work-heading">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 bg-white/80 backdrop-blur-md border border-white/60 rounded-2xl px-4 py-3 shadow-xs">
                         <div className="flex items-center gap-2.5">
                             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#17365D] to-[#2878C7] text-white flex items-center justify-center text-sm shadow-sm shadow-blue-500/20">
                                 <i className="fa-solid fa-briefcase"></i>
@@ -586,7 +597,7 @@ export default function UserHome() {
                                 <h2 id="my-work-heading" className="text-base sm:text-lg font-bold text-slate-800">
                                     My Work &amp; Assigned to Me
                                 </h2>
-                                <p className="text-xs text-slate-500">
+                                <p className="text-xs text-slate-600">
                                     Your active assigned tasks, upcoming due items, and pending approvals
                                 </p>
                             </div>
@@ -638,7 +649,7 @@ export default function UserHome() {
 
                     <div className={`grid ${myWorkGridCls} gap-5`}>
                         {myWorkColumns.map((col) => (
-                            <div key={col.key} className="rounded-2xl border border-slate-200 bg-white shadow-xs flex flex-col justify-between overflow-hidden">
+                            <div key={col.key} className="rounded-2xl border border-white/70 bg-white/90 backdrop-blur-md shadow-sm flex flex-col justify-between overflow-hidden">
                                 <div>
                                     <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
                                         <div className="flex items-center gap-2">
@@ -695,8 +706,8 @@ export default function UserHome() {
 
             {/* Official Announcements & News Widget */}
             {canAnnouncements && (
-            <div className="mb-10">
-                <div className="flex items-center justify-between mb-4">
+            <section>
+                <div className="flex items-center justify-between mb-4 bg-white/80 backdrop-blur-md border border-white/60 rounded-2xl px-4 py-3 shadow-xs">
                     <div className="flex items-center gap-2.5">
                         <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white flex items-center justify-center text-sm shadow-sm shadow-amber-500/20">
                             <i className="fa-solid fa-bullhorn"></i>
@@ -705,7 +716,7 @@ export default function UserHome() {
                             <h2 className="text-base sm:text-lg font-bold text-slate-800">
                                 Company Announcements &amp; News
                             </h2>
-                            <p className="text-xs text-slate-500">
+                            <p className="text-xs text-slate-600">
                                 Official updates, bulletins, and corporate notices targeted for you
                             </p>
                         </div>
@@ -713,7 +724,7 @@ export default function UserHome() {
                     <button
                         type="button"
                         onClick={() => navigate("/announcements")}
-                        className="text-xs font-semibold text-[#0056cf] hover:underline flex items-center gap-1.5 cursor-pointer bg-blue-50/60 hover:bg-blue-50 px-3 py-1.5 rounded-xl border border-blue-100 transition-colors"
+                        className="text-xs font-semibold text-[#0056cf] hover:underline flex items-center gap-1.5 cursor-pointer bg-blue-50/80 hover:bg-blue-50 px-3 py-1.5 rounded-xl border border-blue-100 transition-colors"
                     >
                         <span>View All Feed</span>
                         <i className="fa-solid fa-arrow-right text-[10px]"></i>
@@ -721,7 +732,7 @@ export default function UserHome() {
                 </div>
 
                 {recentAnnouncements.length === 0 ? (
-                    <div className="p-6 rounded-2xl border border-slate-200 bg-white text-center text-xs text-slate-400">
+                    <div className="p-6 rounded-2xl border border-white/70 bg-white/90 backdrop-blur-md text-center text-xs text-slate-500 shadow-sm">
                         No active announcements published for your team or department right now.
                     </div>
                 ) : (
@@ -732,7 +743,7 @@ export default function UserHome() {
                                 <div
                                     key={a.id}
                                     onClick={() => setSelectedAnnouncement(a)}
-                                    className={`group relative flex flex-col justify-between p-5 rounded-2xl border border-slate-200 bg-white ${cat.card.hoverBorder} transition-all duration-300 cursor-pointer hover:-translate-y-1 overflow-hidden shadow-xs`}
+                                    className={`group relative flex flex-col justify-between p-5 rounded-2xl border border-white/70 bg-white/90 backdrop-blur-md ${cat.card.hoverBorder} transition-all duration-300 cursor-pointer hover:-translate-y-1 overflow-hidden shadow-sm`}
                                 >
                                     {/* Top Category Color Accent Strip */}
                                     <div className={`absolute top-0 left-0 right-0 h-1.5 ${cat.card.accentBar}`} />
@@ -818,41 +829,53 @@ export default function UserHome() {
                         })}
                     </div>
                 )}
-            </div>
+            </section>
             )}
 
-            {/* Quick Action Cards Horizontal Scroll Row */}
-            <div className="flex items-stretch gap-6 overflow-x-auto pt-1.5 pb-3 thin-scrollbar">
-                {quickActionCards.map((card) => (
-                    <div
-                        key={card.key}
-                        onClick={() => navigate(card.path)}
-                        className={`shrink-0 w-[290px] sm:w-[320px] group relative flex flex-col justify-between p-6 rounded-2xl border border-slate-200 bg-white ${card.hoverBorder} hover:shadow-lg ${card.hoverShadow} transition-all duration-300 cursor-pointer hover:-translate-y-1 overflow-hidden`}
-                    >
-                        <div className={`absolute top-0 left-0 w-full h-1 bg-transparent group-hover:bg-gradient-to-r ${card.topGradient} transition-all duration-300`} />
-                        <div>
-                            <div className={`w-12 h-12 rounded-xl border flex items-center justify-center mb-4 group-hover:scale-110 transition-transform ${card.iconBox}`}>
-                                <i className={card.iconCls}></i>
-                            </div>
-                            <h3 className={`text-lg font-bold text-slate-800 mb-2 transition-colors ${card.hoverTitle}`}>
-                                {card.title}
-                            </h3>
-                            <p className="text-slate-500 text-xs leading-relaxed">
-                                {card.description}
-                            </p>
-                        </div>
-                        <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
-                            <span>{card.footerSubtitle}</span>
-                            <span className={`${card.ctaColor} font-bold group-hover:translate-x-1.5 transition-transform flex items-center gap-1`}>
-                                {card.footerCta}
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-3.5 h-3.5">
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
-                                </svg>
-                            </span>
-                        </div>
+            {/* Quick Access Grid */}
+            <section>
+                <div className="flex items-center justify-between mb-4 bg-white/80 backdrop-blur-md border border-white/60 rounded-2xl px-4 py-3 shadow-xs">
+                    <div>
+                        <h2 className="text-base sm:text-lg font-bold text-slate-800">
+                            Quick Access
+                        </h2>
+                        <p className="text-xs text-slate-600">
+                            Jump directly to key workspace tools and administration screens
+                        </p>
                     </div>
-                ))}
-            </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                    {quickActionCards.map((card) => (
+                        <div
+                            key={card.key}
+                            onClick={() => navigate(card.path)}
+                            className={`group relative flex flex-col justify-between p-5 rounded-2xl border border-white/70 bg-white/90 backdrop-blur-md ${card.hoverBorder} hover:shadow-md ${card.hoverShadow} transition-all duration-200 cursor-pointer hover:-translate-y-0.5 overflow-hidden shadow-sm`}
+                        >
+                            <div className={`absolute top-0 left-0 w-full h-1 bg-transparent group-hover:bg-gradient-to-r ${card.topGradient} transition-all duration-200`} />
+                            <div>
+                                <div className={`w-10 h-10 rounded-xl border flex items-center justify-center mb-3.5 group-hover:scale-105 transition-transform ${card.iconBox}`}>
+                                    <i className={card.iconCls}></i>
+                                </div>
+                                <h3 className={`text-sm font-bold text-slate-800 mb-1.5 transition-colors ${card.hoverTitle}`}>
+                                    {card.title}
+                                </h3>
+                                <p className="text-slate-500 text-xs leading-relaxed line-clamp-3">
+                                    {card.description}
+                                </p>
+                            </div>
+                            <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
+                                <span>{card.footerSubtitle}</span>
+                                <span className={`${card.ctaColor} font-bold group-hover:translate-x-1 transition-transform flex items-center gap-1`}>
+                                    {card.footerCta}
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-3.5 h-3.5">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
+                                    </svg>
+                                </span>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </section>
 
             {/* View Full Announcement Modal */}
             {selectedAnnouncement && (

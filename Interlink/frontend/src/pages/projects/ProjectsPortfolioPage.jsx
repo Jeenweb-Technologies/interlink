@@ -499,7 +499,24 @@ export default function ProjectsPortfolioPage() {
     const totalActual = Number(summary.total_actual_cost) || 0;
 
     return (
-        <div className="min-h-screen bg-[#F6F8FB] p-4 sm:p-6 lg:p-8 space-y-6">
+        <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 lg:p-8 space-y-6">
+            {/* Page Toolbar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-[#2878C7] flex items-center justify-center text-base shadow-2xs shrink-0">
+                        <i className="fa-solid fa-diagram-project"></i>
+                    </div>
+                    <div>
+                        <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
+                            Projects &amp; Portfolio
+                        </h1>
+                        <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
+                            Monitor active initiatives, budgets, health status, and milestone timelines.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
             {/* Portfolio Executive KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 {/* Active Projects */}

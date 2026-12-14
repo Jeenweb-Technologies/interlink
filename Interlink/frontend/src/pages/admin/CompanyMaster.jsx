@@ -292,22 +292,26 @@ export default function CompanyMaster() {
     const activeCompanyObj = companies.find(c => String(c.id) === String(activeCompanyId)) || companies[0];
 
     return (
-        <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-            {/* Header & Stats */}
+        <div className="p-4 sm:p-6 lg:p-8 space-y-6 bg-[#F6F8FB] min-h-full">
+            {/* Page Toolbar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-                        <i className="fa-solid fa-building text-blue-600"></i>
-                        <span>Company Master</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                        Manage multiple companies, subsidiaries, and branches under your organization
-                    </p>
+                <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-[#2878C7] flex items-center justify-center text-base shadow-2xs shrink-0">
+                        <i className="fa-solid fa-building"></i>
+                    </div>
+                    <div>
+                        <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
+                            Company Master
+                        </h1>
+                        <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
+                            Manage multiple companies, subsidiaries, and branches under your organization.
+                        </p>
+                    </div>
                 </div>
 
                 <button
                     onClick={openCreateModal}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-500/20 hover:shadow-lg hover:shadow-blue-500/30 transition-all cursor-pointer self-start sm:self-auto"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer self-start sm:self-auto"
                 >
                     <i className="fa-solid fa-plus"></i>
                     <span>Add New Company</span>
