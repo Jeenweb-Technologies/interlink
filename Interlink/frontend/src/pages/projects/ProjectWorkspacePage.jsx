@@ -20,6 +20,7 @@ import ProjectWorkloadView from "../../components/projects/ProjectWorkloadView";
 import ProjectDocumentsView from "../../components/projects/ProjectDocumentsView";
 import ProjectReportView from "../../components/projects/ProjectReportView";
 import { useActiveMeeting } from "../../context/ActiveMeetingContext";
+import { getMeetingScheduleInfo } from "../../utils/meetingStatus";
 
 const VALID_WORKSPACE_TABS = ["overview", "tasks", "subprojects", "gantt", "milestones_risks", "workload", "documents", "meetings", "report"];
 
@@ -507,6 +508,7 @@ export default function ProjectWorkspacePage() {
                                             {projectMeetings.map((m) => {
                                                 const isLive = m.status === "live";
                                                 const isEnded = m.status === "ended";
+                                                const scheduleInfo = getMeetingScheduleInfo(m);
                                                 return (
                                                     <div
                                                         key={m.id}
@@ -538,8 +540,8 @@ export default function ProjectWorkspacePage() {
                                                             </div>
                                                             <div className="text-[11px] text-slate-500">
                                                                 Hosted by <span className="font-semibold text-slate-700">{m.host_name || "Host"}</span>
-                                                                {m.scheduled_start
-                                                                    ? ` • ${new Date(m.scheduled_start).toLocaleDateString([], { month: "short", day: "numeric" })} at ${new Date(m.scheduled_start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                                                                {scheduleInfo
+                                                                    ? ` • ${scheduleInfo.dateLabel} • ${scheduleInfo.timeRangeLabel}${scheduleInfo.durationLabel ? ` (${scheduleInfo.durationLabel})` : ""}`
                                                                     : ""}
                                                             </div>
                                                         </div>

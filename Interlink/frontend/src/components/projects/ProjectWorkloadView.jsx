@@ -106,7 +106,7 @@ export default function ProjectWorkloadView({ projectId }) {
                                                     ? "Assigned via project tasks"
                                                     : w.role === "project_manager"
                                                     ? "Project Lead"
-                                                    : w.role?.replace("_", " ")} &bull; {w.allocation_percentage}% assigned
+                                                    : w.role?.replace("_", " ")} &bull; {utilization}% assigned
                                             </p>
                                         </div>
                                     </div>

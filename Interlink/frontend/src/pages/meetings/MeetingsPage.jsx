@@ -5,7 +5,7 @@ import { getMeetings } from "../../api/meetingApi";
 import { getProjects } from "../../api/projectApi";
 import MeetingSchedulerModal from "../../components/meetings/MeetingSchedulerModal";
 import InstantMeetingModal from "../../components/meetings/InstantMeetingModal";
-import { getMeetingStatusLabel } from "../../utils/meetingStatus";
+import { getMeetingStatusLabel, getMeetingScheduleInfo } from "../../utils/meetingStatus";
 import { useActiveMeeting } from "../../context/ActiveMeetingContext";
 
 export default function MeetingsPage() {
@@ -360,6 +360,7 @@ export default function MeetingsPage() {
                             const isScheduled = m.status === "scheduled";
                             const isEnded = m.status === "ended";
                             const isHost = (user.id && Number(m.host_id) === Number(user.id)) || (user.email && m.host_email === user.email);
+                            const scheduleInfo = getMeetingScheduleInfo(m);
                             const relationLabel = isHost
                                 ? "Host"
                                 : m.my_participant_status === "admitted"
@@ -465,21 +466,37 @@ export default function MeetingsPage() {
                                             </div>
                                         )}
 
-                                        {/* Scheduled Date or Host */}
+                                        {/* Date, Time & Duration */}
+                                        {scheduleInfo && (
+                                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 bg-slate-50/80 border border-slate-100 rounded-xl px-3 py-2">
+                                                <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                                                    <i className="fa-regular fa-calendar text-blue-600 text-[10px]"></i>
+                                                    <span>{scheduleInfo.dateLabel}</span>
+                                                </span>
+                                                <span className="inline-flex items-center gap-1.5">
+                                                    <i className="fa-regular fa-clock text-slate-400 text-[10px]"></i>
+                                                    <span>{scheduleInfo.timeRangeLabel}</span>
+                                                </span>
+                                                {scheduleInfo.durationLabel && (
+                                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white border border-slate-200/80 text-[10px] font-semibold text-slate-600">
+                                                        <i className="fa-solid fa-hourglass-half text-[9px] text-slate-400"></i>
+                                                        <span>{scheduleInfo.durationLabel}</span>
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {/* Host & Meeting Type */}
                                         <div className="pt-2 border-t border-slate-100 text-xs text-slate-500 flex items-center justify-between">
                                             <div className="flex items-center gap-1.5">
                                                 <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">
                                                     {m.host_name ? m.host_name[0].toUpperCase() : "H"}
                                                 </div>
-                                                <span className="truncate max-w-[100px] font-medium text-slate-700">{m.host_name}</span>
+                                                <span className="truncate max-w-[120px] font-medium text-slate-700">{m.host_name}</span>
                                             </div>
-                                            {m.scheduled_start ? (
-                                                <span>
-                                                    {new Date(m.scheduled_start).toLocaleDateString([], { month: "short", day: "numeric" })} at {new Date(m.scheduled_start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                                                </span>
-                                            ) : (
-                                                <span>Instant Meeting</span>
-                                            )}
+                                            <span className="text-[11px] text-slate-400 font-medium">
+                                                {m.meeting_type === "instant" ? "Instant Meeting" : "Scheduled"}
+                                            </span>
                                         </div>
                                     </div>
 
@@ -550,6 +567,7 @@ export default function MeetingsPage() {
                                         const isScheduled = m.status === "scheduled";
                                         const isEnded = m.status === "ended";
                                         const isHost = (user.id && Number(m.host_id) === Number(user.id)) || (user.email && m.host_email === user.email);
+                                        const scheduleInfo = getMeetingScheduleInfo(m);
                                         const relationLabel = isHost
                                             ? "Host"
                                             : m.my_participant_status === "admitted"
@@ -653,12 +671,16 @@ export default function MeetingsPage() {
 
                                                 {/* Time Column */}
                                                 <td className="py-3 px-4 whitespace-nowrap text-slate-600">
-                                                    {m.scheduled_start ? (
-                                                        <span>
-                                                            {new Date(m.scheduled_start).toLocaleDateString([], { month: "short", day: "numeric" })} at {new Date(m.scheduled_start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                                                        </span>
+                                                    {scheduleInfo ? (
+                                                        <div>
+                                                            <div className="font-medium text-slate-700">{scheduleInfo.dateLabel}</div>
+                                                            <div className="text-[11px] text-slate-500">
+                                                                {scheduleInfo.timeRangeLabel}
+                                                                {scheduleInfo.durationLabel ? ` \u2022 ${scheduleInfo.durationLabel}` : ""}
+                                                            </div>
+                                                        </div>
                                                     ) : (
-                                                        <span className="text-slate-400 italic">Instant</span>
+                                                        <span className="text-slate-400 italic">&mdash;</span>
                                                     )}
                                                 </td>
 

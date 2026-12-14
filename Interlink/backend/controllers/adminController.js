@@ -52,6 +52,7 @@ const fetchUsers = async (req, res) => {
                 u.designation, u.manager_id, mgr.name AS manager_name, u.employee_code,
                 d.status AS device_status, ut.type_name, u.user_type_id,
                 d.device_id, u.device_verification_required, u.active,
+                DATE_FORMAT(u.date_of_join, '%Y-%m-%d') AS date_of_join,
                 u.department_id, dept.department_name
             FROM users u
             LEFT JOIN user_devices d ON d.id = (

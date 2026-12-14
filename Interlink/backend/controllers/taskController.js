@@ -489,6 +489,21 @@ exports.getTaskById = async (req, res) => {
     }
 };
 
+const isDueBeforeStart = (startVal, dueVal) => {
+    if (!startVal || !dueVal) return false;
+    const sStr = String(startVal).trim();
+    const dStr = String(dueVal).trim();
+    const sYmd = sStr.match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
+    const dYmd = dStr.match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
+    if (sYmd && dYmd && dYmd < sYmd) return true;
+    const sDate = new Date(sStr.replace(" ", "T"));
+    const dDate = new Date(dStr.replace(" ", "T"));
+    if (!Number.isNaN(sDate.getTime()) && !Number.isNaN(dDate.getTime())) {
+        return dDate.getTime() < sDate.getTime();
+    }
+    return false;
+};
+
 // POST /api/tasks - Create task with full metadata & dependencies
 exports.createTask = async (req, res) => {
     try {
@@ -514,6 +529,9 @@ exports.createTask = async (req, res) => {
 
         if (!title || title.trim() === '') {
             return res.status(400).json({ success: false, message: "Task title is required." });
+        }
+        if (isDueBeforeStart(start_date, due_date)) {
+            return res.status(400).json({ success: false, message: "Due date cannot be earlier than start date." });
         }
 
         const ownerId = req.user ? req.user.id : 1;
@@ -700,6 +718,16 @@ exports.updateTask = async (req, res) => {
                     message: `Cannot complete task: Blocked by unfinished predecessor #${blockers[0].task_code} ("${blockers[0].title}").`
                 });
             }
+        }
+
+        // Validate start/due date order when either is explicitly updated (skip if only shifting via auto_cascade/other updates unless both present)
+        const nextStartDate = start_date !== undefined ? start_date : prev.start_date;
+        const nextDueDate = due_date !== undefined ? due_date : prev.due_date;
+        if ((start_date !== undefined || due_date !== undefined) && isDueBeforeStart(nextStartDate, nextDueDate)) {
+            return res.status(400).json({
+                success: false,
+                message: "Due date cannot be earlier than start date."
+            });
         }
 
         // Check if due_date shifted and auto_cascade is enabled

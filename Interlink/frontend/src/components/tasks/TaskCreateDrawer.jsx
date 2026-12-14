@@ -140,6 +140,11 @@ export default function TaskCreateDrawer({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, defaultProjectId, projectsEnabled]);
 
+    const dateError = useMemo(() => {
+        if (!startDate || !dueDate) return "";
+        return dueDate < startDate ? "Due date cannot be earlier than start date." : "";
+    }, [startDate, dueDate]);
+
     if (!isOpen) return null;
 
     const handleFieldChange = (setter, value) => {
@@ -364,10 +369,21 @@ export default function TaskCreateDrawer({
                             </label>
                             <input
                                 type="date"
+                                min={startDate || undefined}
                                 value={dueDate}
                                 onChange={(e) => handleFieldChange(setDueDate, e.target.value)}
-                                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-hidden focus:border-[#2878C7] bg-white"
+                                className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-hidden bg-white ${
+                                    dateError
+                                        ? "border-rose-500 bg-rose-50/40 text-rose-700 focus:border-rose-500"
+                                        : "border-slate-200 focus:border-[#2878C7]"
+                                }`}
                             />
+                            {dateError && (
+                                <p className="text-[11px] font-bold text-rose-600 mt-1 flex items-center gap-1">
+                                    <i className="fa-solid fa-circle-exclamation"></i>
+                                    <span>{dateError}</span>
+                                </p>
+                            )}
                         </div>
 
                         {/* Estimated Hours */}
