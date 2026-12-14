@@ -8,6 +8,8 @@ import {
     saveChatUserTypePermission,
     getAllUserChatPermissions,
     saveUserChatPermission,
+    getAllDepartmentChatPermissions,
+    saveDepartmentChatPermission,
     getChatReports,
     moderateChatReport
 } from "../../api/chatApi";
@@ -69,7 +71,23 @@ export default function ChatSettingsMaster() {
     const [userTypePerms, setUserTypePerms] = useState([]);
     const [savingPermId, setSavingPermId] = useState(null);
 
-    // Tab 3: User Department Communication Scope
+    // Tab 3: Department Chat Rules & Cross-Dept Matrix
+    const [deptPerms, setDeptPerms] = useState([]);
+    const [editDeptModalRow, setEditDeptModalRow] = useState(null);
+    const [isDeptModalOpen, setIsDeptModalOpen] = useState(false);
+    const [savingDeptRule, setSavingDeptRule] = useState(false);
+    const [deptFormData, setDeptFormData] = useState({
+        allow_internal_chat: true,
+        cross_dept_scope: "NONE",
+        allowed_department_ids: [],
+        can_direct_chat: null,
+        can_create_group: null,
+        can_create_broadcast: null,
+        can_send_files: null,
+        can_download_files: null
+    });
+
+    // Tab 4: User Department Communication Scope & Individual Overrides
     const [userScopes, setUserScopes] = useState([]);
     const [departments, setDepartments] = useState([]);
     const [editModalUser, setEditModalUser] = useState(null);
@@ -81,15 +99,15 @@ export default function ChatSettingsMaster() {
     const [reportStatusFilter, setReportStatusFilter] = useState("ALL");
     const [moderatingReportId, setModeratingReportId] = useState(null);
 
-    // Edit Modal Scope Form State
+    // Edit Modal Scope Form State (null = Inherit from User Type / Dept Rule)
     const [scopeFormData, setScopeFormData] = useState({
-        chat_scope: "DEPARTMENT_ONLY",
+        chat_scope: "INHERIT_DEPT",
         allowed_department_ids: [],
-        can_direct_chat: true,
-        can_create_group: true,
-        can_create_broadcast: false,
-        can_send_files: true,
-        can_download_files: true
+        can_direct_chat: null,
+        can_create_group: null,
+        can_create_broadcast: null,
+        can_send_files: null,
+        can_download_files: null
     });
 
     const loadReports = useCallback(async (status = reportStatusFilter) => {
@@ -107,9 +125,10 @@ export default function ChatSettingsMaster() {
     const loadData = useCallback(async () => {
         try {
             setLoading(true);
-            const [settingsRes, permsRes, userScopesRes, deptRes, reportsRes] = await Promise.all([
+            const [settingsRes, permsRes, deptPermsRes, userScopesRes, deptRes, reportsRes] = await Promise.all([
                 getChatSettings().catch(err => { console.error("Error loading chat settings:", err); return null; }),
                 getChatUserTypePermissions().catch(err => { console.error("Error loading chat perms:", err); return null; }),
+                getAllDepartmentChatPermissions().catch(err => { console.error("Error loading dept chat rules:", err); return null; }),
                 getAllUserChatPermissions().catch(err => { console.error("Error loading user scopes:", err); return null; }),
                 getDepartments(false, activeCompanyId).catch(err => { console.error("Error loading depts:", err); return null; }),
                 getChatReports("ALL").catch(err => { console.error("Error loading reports:", err); return null; })
@@ -138,6 +157,10 @@ export default function ChatSettingsMaster() {
 
             if (permsRes?.data?.success && Array.isArray(permsRes.data.permissions)) {
                 setUserTypePerms(permsRes.data.permissions);
+            }
+
+            if (deptPermsRes?.data?.success && Array.isArray(deptPermsRes.data.departments)) {
+                setDeptPerms(deptPermsRes.data.departments);
             }
 
             if (userScopesRes?.data?.success && Array.isArray(userScopesRes.data.users)) {
@@ -210,16 +233,86 @@ export default function ChatSettingsMaster() {
         }
     };
 
+    const handleOpenEditDeptRule = (d) => {
+        const normOv = (v) => (v === null || v === undefined ? null : Boolean(v));
+        setEditDeptModalRow(d);
+        setDeptFormData({
+            allow_internal_chat: d.allow_internal_chat !== false,
+            cross_dept_scope: d.cross_dept_scope || "NONE",
+            allowed_department_ids: Array.isArray(d.allowed_department_ids) ? [...d.allowed_department_ids] : [],
+            can_direct_chat: normOv(d.can_direct_chat),
+            can_create_group: normOv(d.can_create_group),
+            can_create_broadcast: normOv(d.can_create_broadcast),
+            can_send_files: normOv(d.can_send_files),
+            can_download_files: normOv(d.can_download_files)
+        });
+        setIsDeptModalOpen(true);
+    };
+
+    const handleToggleDeptTarget = (targetDeptId) => {
+        setDeptFormData(prev => {
+            const cur = prev.allowed_department_ids || [];
+            const exists = cur.includes(targetDeptId);
+            return {
+                ...prev,
+                allowed_department_ids: exists ? cur.filter(id => id !== targetDeptId) : [...cur, targetDeptId]
+            };
+        });
+    };
+
+    const handleSaveDeptRuleSubmit = async (e) => {
+        e.preventDefault();
+        if (!editDeptModalRow) return;
+        setSavingDeptRule(true);
+        try {
+            const payload = {
+                allow_internal_chat: deptFormData.allow_internal_chat,
+                cross_dept_scope: deptFormData.cross_dept_scope,
+                allowed_department_ids: deptFormData.cross_dept_scope === "SELECTED"
+                    ? deptFormData.allowed_department_ids
+                    : [],
+                can_direct_chat: deptFormData.can_direct_chat,
+                can_create_group: deptFormData.can_create_group,
+                can_create_broadcast: deptFormData.can_create_broadcast,
+                can_send_files: deptFormData.can_send_files,
+                can_download_files: deptFormData.can_download_files
+            };
+            const res = await saveDepartmentChatPermission(editDeptModalRow.department_id, payload);
+            if (res.data?.success) {
+                toast.success(`Chat rules updated for ${editDeptModalRow.department_name}`);
+                setIsDeptModalOpen(false);
+                const [refreshedDept, refreshedUsers] = await Promise.all([
+                    getAllDepartmentChatPermissions(),
+                    getAllUserChatPermissions()
+                ]);
+                if (refreshedDept.data?.success && Array.isArray(refreshedDept.data.departments)) {
+                    setDeptPerms(refreshedDept.data.departments);
+                }
+                if (refreshedUsers.data?.success && Array.isArray(refreshedUsers.data.users)) {
+                    setUserScopes(refreshedUsers.data.users);
+                }
+            } else {
+                toast.error(res.data?.message || "Failed to save department rules");
+            }
+        } catch (err) {
+            console.error("Save department rule error:", err);
+            toast.error(err.response?.data?.message || "Failed to save department rules");
+        } finally {
+            setSavingDeptRule(false);
+        }
+    };
+
     const handleOpenEditUserScope = (u) => {
         setEditModalUser(u);
+        const normOverride = (ov) => (ov === null || ov === undefined ? null : Boolean(ov));
         setScopeFormData({
-            chat_scope: u.chat_scope || "DEPARTMENT_ONLY",
+            chat_scope: u.chat_scope || "INHERIT_DEPT",
             allowed_department_ids: Array.isArray(u.allowed_department_ids) ? [...u.allowed_department_ids] : [],
-            can_direct_chat: u.can_direct_chat !== false,
-            can_create_group: u.can_create_group !== false,
-            can_create_broadcast: Boolean(u.can_create_broadcast),
-            can_send_files: u.can_send_files !== false,
-            can_download_files: u.can_download_files !== false
+            can_direct_chat: normOverride(u.override_can_direct_chat),
+            can_create_group: normOverride(u.override_can_create_group),
+            can_create_broadcast: normOverride(u.override_can_create_broadcast),
+            can_send_files: normOverride(u.override_can_send_files),
+            can_download_files: normOverride(u.override_can_download_files)
         });
         setIsEditModalOpen(true);
     };
@@ -439,7 +532,9 @@ export default function ChatSettingsMaster() {
                     </div>
                     <div>
                         <span className="font-bold text-slate-800 text-sm block leading-snug">{row.name}</span>
-                        <span className="text-[11px] text-slate-400">@{row.username || "user"}</span>
+                        <span className="text-[11px] text-slate-400">
+                            @{row.username || "user"}{row.type_name ? ` • ${row.type_name}` : ""}
+                        </span>
                     </div>
                 </div>
             )
@@ -458,13 +553,30 @@ export default function ChatSettingsMaster() {
             key: "chat_scope",
             label: "Communication Scope",
             render: (row) => {
-                const scope = row.chat_scope || "DEPARTMENT_ONLY";
+                const scope = row.chat_scope || "INHERIT_DEPT";
                 const isRoleAdmin = ["admin", "super admin", "super_admin", "developer"].includes(String(row.role || "").toLowerCase());
                 if (scope === "COMPANY_WIDE") {
                     return (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                             <i className="fa-solid fa-globe text-[10px]"></i>
                             {isRoleAdmin ? "Company-Wide (Admin)" : "Company-Wide"}
+                        </span>
+                    );
+                }
+                if (scope === "INHERIT_DEPT") {
+                    const deptCross = row.dept_cross_dept_scope || "NONE";
+                    const crossCnt = Array.isArray(row.dept_allowed_department_ids) ? row.dept_allowed_department_ids.length : 0;
+                    const label = deptCross === "ALL"
+                        ? "Inherits Dept (All Depts)"
+                        : deptCross === "SELECTED"
+                        ? `Inherits Dept (+${crossCnt})`
+                        : row.dept_allow_internal_chat === false
+                        ? "Inherits Dept (Blocked)"
+                        : "Inherits Dept Rule";
+                    return (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            <i className="fa-solid fa-sitemap text-[10px]"></i>
+                            {label}
                         </span>
                     );
                 }
@@ -489,9 +601,37 @@ export default function ChatSettingsMaster() {
             key: "allowed_departments",
             label: "Accessible Cross-Departments",
             render: (row) => {
-                const scope = row.chat_scope || "DEPARTMENT_ONLY";
+                const scope = row.chat_scope || "INHERIT_DEPT";
                 if (scope === "COMPANY_WIDE") {
                     return <span className="text-xs text-emerald-600 font-medium">All Departments (Entire Company)</span>;
+                }
+                if (scope === "INHERIT_DEPT") {
+                    if (!row.department_id) {
+                        return <span className="text-xs text-amber-600 font-medium">Blocked (No department assigned)</span>;
+                    }
+                    const deptCross = row.dept_cross_dept_scope || "NONE";
+                    const crossIds = Array.isArray(row.dept_allowed_department_ids) ? row.dept_allowed_department_ids : [];
+                    if (deptCross === "ALL") {
+                        return <span className="text-xs text-emerald-600 font-medium">All Departments (via {row.department_name})</span>;
+                    }
+                    if (deptCross === "SELECTED" && crossIds.length > 0) {
+                        return (
+                            <div className="flex flex-wrap gap-1">
+                                {crossIds.map(id => (
+                                    <span key={id} className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-medium border border-indigo-200">
+                                        {departmentMap[id] || `Dept #${id}`}
+                                    </span>
+                                ))}
+                            </div>
+                        );
+                    }
+                    return (
+                        <span className={`text-xs ${row.dept_allow_internal_chat === false ? "text-rose-600 font-medium" : "text-slate-400"}`}>
+                            {row.dept_allow_internal_chat === false
+                                ? `Internal chat disabled in ${row.department_name || "dept"}`
+                                : `Within ${row.department_name || "own department"} only`}
+                        </span>
+                    );
                 }
                 if (scope === "DEPARTMENT_ONLY") {
                     if (!row.department_id) {
@@ -515,6 +655,46 @@ export default function ChatSettingsMaster() {
             }
         },
         {
+            key: "effective_caps",
+            label: "Effective Permissions",
+            render: (row) => {
+                const caps = [
+                    { key: "can_direct_chat", ovKey: "override_can_direct_chat", label: "DM" },
+                    { key: "can_create_group", ovKey: "override_can_create_group", label: "Group" },
+                    { key: "can_create_broadcast", ovKey: "override_can_create_broadcast", label: "Broadcast" },
+                    { key: "can_send_files", ovKey: "override_can_send_files", label: "Send" },
+                    { key: "can_download_files", ovKey: "override_can_download_files", label: "Download" }
+                ];
+                const hasCustom = caps.some(c => row[c.ovKey] !== null && row[c.ovKey] !== undefined);
+                return (
+                    <div className="flex flex-wrap items-center gap-1 max-w-[230px]">
+                        {caps.map(c => {
+                            const allowed = Boolean(row[c.key]);
+                            const isOv = row[c.ovKey] !== null && row[c.ovKey] !== undefined;
+                            return (
+                                <span
+                                    key={c.key}
+                                    title={`${c.label}: ${allowed ? "Allowed" : "Blocked"} (${isOv ? "User Override" : "Inherited from Role"})`}
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                        allowed
+                                            ? isOv
+                                                ? "bg-blue-50 text-[#0056cf] border-blue-200"
+                                                : "bg-emerald-50/70 text-emerald-700 border-emerald-200"
+                                            : "bg-rose-50 text-rose-600 border-rose-200 line-through"
+                                    }`}
+                                >
+                                    {c.label}
+                                </span>
+                            );
+                        })}
+                        {hasCustom && (
+                            <span className="text-[9px] font-bold uppercase tracking-wide text-[#0056cf]">Custom</span>
+                        )}
+                    </div>
+                );
+            }
+        },
+        {
             key: "actions",
             label: "Actions",
             render: (row) => (
@@ -523,7 +703,133 @@ export default function ChatSettingsMaster() {
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#0056cf] bg-[#f0f7ff] border border-[#bcdbff] hover:bg-blue-100/70 transition-colors cursor-pointer"
                 >
                     <i className="fa-solid fa-sliders"></i>
-                    <span>Configure Scope</span>
+                    <span>Configure</span>
+                </button>
+            )
+        }
+    ], [departmentMap]);
+
+    // Columns for Department-Level Chat Rules Matrix
+    const deptRuleColumns = useMemo(() => [
+        {
+            key: "department_name",
+            label: "Department",
+            render: (row) => (
+                <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-[#f0f7ff] border border-[#bcdbff] text-[#0056cf] flex items-center justify-center font-bold text-xs shrink-0">
+                        <i className="fa-solid fa-building"></i>
+                    </div>
+                    <div>
+                        <span className="font-bold text-slate-800 text-sm block leading-snug">{row.department_name}</span>
+                        <span className="text-[11px] text-slate-400">
+                            {row.member_count || 0} {row.member_count === 1 ? "member" : "members"}
+                            {row.head_of_department ? ` • Head: ${row.head_of_department}` : ""}
+                        </span>
+                    </div>
+                </div>
+            )
+        },
+        {
+            key: "allow_internal_chat",
+            label: "Within Own Dept",
+            render: (row) => (
+                row.allow_internal_chat !== false ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <i className="fa-solid fa-check text-[10px]"></i>
+                        Allowed
+                    </span>
+                ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                        <i className="fa-solid fa-ban text-[10px]"></i>
+                        Blocked
+                    </span>
+                )
+            )
+        },
+        {
+            key: "cross_dept_scope",
+            label: "Cross-Department Chat",
+            render: (row) => {
+                const scope = row.cross_dept_scope || "NONE";
+                const targets = Array.isArray(row.allowed_department_ids) ? row.allowed_department_ids : [];
+                if (scope === "ALL") {
+                    return (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <i className="fa-solid fa-globe text-[10px]"></i>
+                            All Departments
+                        </span>
+                    );
+                }
+                if (scope === "SELECTED") {
+                    return (
+                        <div className="space-y-1">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f0f7ff] text-[#0056cf] border border-[#bcdbff]">
+                                <i className="fa-solid fa-network-wired text-[10px]"></i>
+                                Selected ({targets.length})
+                            </span>
+                            {targets.length > 0 && (
+                                <div className="flex flex-wrap gap-1 max-w-xs">
+                                    {targets.map(id => (
+                                        <span key={id} className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-medium border border-slate-200">
+                                            {departmentMap[id] || `Dept #${id}`}
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    );
+                }
+                return (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                        <i className="fa-solid fa-lock text-[10px] text-slate-400"></i>
+                        Own Dept Only (None)
+                    </span>
+                );
+            }
+        },
+        {
+            key: "dept_caps",
+            label: "Dept Feature Overrides",
+            render: (row) => {
+                const items = [
+                    { key: "can_direct_chat", label: "DM" },
+                    { key: "can_create_group", label: "Group" },
+                    { key: "can_create_broadcast", label: "Broadcast" },
+                    { key: "can_send_files", label: "Send" },
+                    { key: "can_download_files", label: "Download" }
+                ];
+                const overridden = items.filter(i => row[i.key] !== null && row[i.key] !== undefined);
+                if (overridden.length === 0) {
+                    return <span className="text-xs text-slate-400 italic">Inherits User Type Roles</span>;
+                }
+                return (
+                    <div className="flex flex-wrap gap-1 max-w-[220px]">
+                        {overridden.map(i => (
+                            <span
+                                key={i.key}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                    row[i.key]
+                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                        : "bg-rose-50 text-rose-600 border-rose-200 line-through"
+                                }`}
+                            >
+                                {i.label}: {row[i.key] ? "Allow" : "Block"}
+                            </span>
+                        ))}
+                    </div>
+                );
+            }
+        },
+        {
+            key: "actions",
+            label: "Actions",
+            render: (row) => (
+                <button
+                    onClick={() => handleOpenEditDeptRule(row)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#0056cf] bg-[#f0f7ff] border border-[#bcdbff] hover:bg-blue-100/70 transition-colors cursor-pointer"
+                >
+                    <i className="fa-solid fa-sliders"></i>
+                    <span>Configure Dept</span>
                 </button>
             )
         }
@@ -680,6 +986,19 @@ export default function ChatSettingsMaster() {
 
                     <button
                         type="button"
+                        onClick={() => setActiveTab("dept_rules")}
+                        className={`whitespace-nowrap pb-4 px-1 border-b-2 font-medium text-sm transition-colors cursor-pointer flex items-center gap-2 ${
+                            activeTab === "dept_rules"
+                                ? "border-[#0056cf] text-[#0056cf]"
+                                : "border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300"
+                        }`}
+                    >
+                        <i className="fa-solid fa-building-lock text-xs"></i>
+                        <span>Department Rules</span>
+                    </button>
+
+                    <button
+                        type="button"
                         onClick={() => setActiveTab("user_scopes")}
                         className={`whitespace-nowrap pb-4 px-1 border-b-2 font-medium text-sm transition-colors cursor-pointer flex items-center gap-2 ${
                             activeTab === "user_scopes"
@@ -688,7 +1007,7 @@ export default function ChatSettingsMaster() {
                         }`}
                     >
                         <i className="fa-solid fa-building-user text-xs"></i>
-                        <span>User Department Permissions</span>
+                        <span>User Permissions</span>
                     </button>
 
                     <button
@@ -1001,12 +1320,26 @@ export default function ChatSettingsMaster() {
                 </div>
             )}
 
-            {/* Tab 3: User Chat & Department Communication Scope */}
+            {/* Tab 3: Department Chat Rules & Cross-Department Communication Matrix */}
+            {activeTab === "dept_rules" && (
+                <div className="flex-1 flex flex-col mb-8">
+                    <DataTable
+                        tableId="chat_department_rules"
+                        title={`Department Chat Rules & Cross-Dept Matrix — ${activeCompanyName}`}
+                        data={deptPerms}
+                        columns={deptRuleColumns}
+                        loading={loading}
+                        searchPlaceholder="Search department by name or head..."
+                    />
+                </div>
+            )}
+
+            {/* Tab 4: User Chat & Department Communication Scope */}
             {activeTab === "user_scopes" && (
                 <div className="flex-1 flex flex-col mb-8">
                     <DataTable
                         tableId="chat_user_department_scopes"
-                        title={`User Department Permissions — ${activeCompanyName}`}
+                        title={`User Permissions & Overrides — ${activeCompanyName}`}
                         data={userScopes}
                         columns={userScopeColumns}
                         loading={loading}
@@ -1068,10 +1401,35 @@ export default function ChatSettingsMaster() {
                         </div>
 
                         {/* Modal Body */}
-                        <form onSubmit={handleSaveUserScopeSubmit} className="p-6 space-y-5">
+                        <form onSubmit={handleSaveUserScopeSubmit} className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
                             <div>
                                 <label className="block text-xs font-bold text-slate-800 mb-2">Department Communication Scope</label>
                                 <div className="space-y-2">
+                                    <label
+                                        className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
+                                            scopeFormData.chat_scope === "INHERIT_DEPT"
+                                                ? "border-[#0056cf] bg-[#f0f7ff]"
+                                                : "border-slate-200 hover:bg-slate-50"
+                                        }`}
+                                    >
+                                        <input
+                                            type="radio"
+                                            name="chat_scope"
+                                            value="INHERIT_DEPT"
+                                            checked={scopeFormData.chat_scope === "INHERIT_DEPT"}
+                                            onChange={() => setScopeFormData({ ...scopeFormData, chat_scope: "INHERIT_DEPT" })}
+                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
+                                        />
+                                        <div>
+                                            <span className="text-xs font-bold text-slate-800 block">Inherit Department Rule (Recommended)</span>
+                                            <span className="text-[11px] text-slate-500">
+                                                {editModalUser.department_id
+                                                    ? `Automatically follows the rules configured for ${editModalUser.department_name} in the Department Rules tab.`
+                                                    : "No department assigned — assign a department in User Master or override below."}
+                                            </span>
+                                        </div>
+                                    </label>
+
                                     <label
                                         className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                             scopeFormData.chat_scope === "DEPARTMENT_ONLY"
@@ -1088,10 +1446,10 @@ export default function ChatSettingsMaster() {
                                             className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
                                         />
                                         <div>
-                                            <span className="text-xs font-bold text-slate-800 block">Department Only (Default)</span>
+                                            <span className="text-xs font-bold text-slate-800 block">Department Only (Restrict)</span>
                                             <span className="text-[11px] text-slate-500">
                                                 {editModalUser.department_id
-                                                    ? `Can only chat with members in their own assigned department (${editModalUser.department_name}).`
+                                                    ? `Restrict strictly to members in their own assigned department (${editModalUser.department_name}).`
                                                     : "User has no assigned department — direct messaging with others is blocked under Department Only."}
                                             </span>
                                         </div>
@@ -1192,54 +1550,86 @@ export default function ChatSettingsMaster() {
                                 </div>
                             )}
 
-                            {/* Additional Chat Capabilities */}
-                            <div className="space-y-2 border-t border-slate-100 pt-3">
-                                <label className="block text-xs font-bold text-slate-800">Feature Access for this User</label>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white">
-                                        <span className="text-xs font-medium text-slate-700">1-on-1 Direct Chat</span>
-                                        <ToggleSwitch
-                                            checked={scopeFormData.can_direct_chat}
-                                            onChange={(val) => setScopeFormData({ ...scopeFormData, can_direct_chat: val })}
-                                            ariaLabel="1-on-1 Direct Chat"
-                                        />
+                            {/* Additional Chat Capabilities (Inherit Role vs Override) */}
+                            <div className="space-y-2.5 border-t border-slate-100 pt-3">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-800">Individual Capability Overrides</label>
+                                        <span className="text-[11px] text-slate-500">
+                                            Inherit uses {editModalUser.type_name ? `${editModalUser.type_name} role` : "role"} defaults, or force Allow/Block for this user.
+                                        </span>
                                     </div>
-
-                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white">
-                                        <span className="text-xs font-medium text-slate-700">Create Groups</span>
-                                        <ToggleSwitch
-                                            checked={scopeFormData.can_create_group}
-                                            onChange={(val) => setScopeFormData({ ...scopeFormData, can_create_group: val })}
-                                            ariaLabel="Create Groups"
-                                        />
-                                    </div>
-
-                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white">
-                                        <span className="text-xs font-medium text-slate-700">Create Broadcasts</span>
-                                        <ToggleSwitch
-                                            checked={scopeFormData.can_create_broadcast}
-                                            onChange={(val) => setScopeFormData({ ...scopeFormData, can_create_broadcast: val })}
-                                            ariaLabel="Create Broadcasts"
-                                        />
-                                    </div>
-
-                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white">
-                                        <span className="text-xs font-medium text-slate-700">Send Attachments</span>
-                                        <ToggleSwitch
-                                            checked={scopeFormData.can_send_files}
-                                            onChange={(val) => setScopeFormData({ ...scopeFormData, can_send_files: val })}
-                                            ariaLabel="Send Attachments"
-                                        />
-                                    </div>
-
-                                    <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white">
-                                        <span className="text-xs font-medium text-slate-700">Download Files</span>
-                                        <ToggleSwitch
-                                            checked={scopeFormData.can_download_files !== false}
-                                            onChange={(val) => setScopeFormData({ ...scopeFormData, can_download_files: val })}
-                                            ariaLabel="Download Files"
-                                        />
-                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setScopeFormData(prev => ({
+                                            ...prev,
+                                            can_direct_chat: null,
+                                            can_create_group: null,
+                                            can_create_broadcast: null,
+                                            can_send_files: null,
+                                            can_download_files: null
+                                        }))}
+                                        className="text-[11px] font-semibold text-[#0056cf] hover:underline shrink-0 cursor-pointer"
+                                    >
+                                        Reset to Inherit
+                                    </button>
+                                </div>
+                                <div className="space-y-2">
+                                    {[
+                                        { field: "can_direct_chat", roleField: "role_can_direct_chat", label: "1-on-1 Direct Chat" },
+                                        { field: "can_create_group", roleField: "role_can_create_group", label: "Create Groups" },
+                                        { field: "can_create_broadcast", roleField: "role_can_create_broadcast", label: "Create Broadcasts" },
+                                        { field: "can_send_files", roleField: "role_can_send_files", label: "Send Attachments" },
+                                        { field: "can_download_files", roleField: "role_can_download_files", label: "Download Files" }
+                                    ].map(item => {
+                                        const curVal = scopeFormData[item.field];
+                                        const roleAllows = Boolean(editModalUser[item.roleField]);
+                                        return (
+                                            <div key={item.field} className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-white">
+                                                <div>
+                                                    <span className="text-xs font-semibold text-slate-800 block">{item.label}</span>
+                                                    <span className="text-[10px] text-slate-400">
+                                                        Role default: <strong className={roleAllows ? "text-emerald-600" : "text-rose-600"}>{roleAllows ? "Allow" : "Block"}</strong>
+                                                    </span>
+                                                </div>
+                                                <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold shrink-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setScopeFormData({ ...scopeFormData, [item.field]: null })}
+                                                        className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                                                            curVal === null || curVal === undefined
+                                                                ? "bg-white text-slate-800 shadow-2xs"
+                                                                : "text-slate-500 hover:text-slate-700"
+                                                        }`}
+                                                    >
+                                                        Inherit
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setScopeFormData({ ...scopeFormData, [item.field]: true })}
+                                                        className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                                                            curVal === true
+                                                                ? "bg-emerald-600 text-white shadow-2xs"
+                                                                : "text-slate-500 hover:text-emerald-700"
+                                                        }`}
+                                                    >
+                                                        Allow
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setScopeFormData({ ...scopeFormData, [item.field]: false })}
+                                                        className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                                                            curVal === false
+                                                                ? "bg-rose-600 text-white shadow-2xs"
+                                                                : "text-slate-500 hover:text-rose-700"
+                                                        }`}
+                                                    >
+                                                        Block
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             </div>
 
@@ -1262,6 +1652,255 @@ export default function ChatSettingsMaster() {
                                     }}
                                 >
                                     {savingScope ? "Saving…" : "Save Permissions"}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Edit Department Chat Rules Modal */}
+            {isDeptModalOpen && editDeptModalRow && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
+                    <div className="bg-white rounded-xl shadow-xl w-full max-w-lg border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-8">
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                            <div>
+                                <h3 className="font-bold text-slate-900 text-sm">Configure Department Chat Rules</h3>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    {editDeptModalRow.department_name} &bull; {editDeptModalRow.member_count || 0} members
+                                </p>
+                            </div>
+                            <button
+                                onClick={() => setIsDeptModalOpen(false)}
+                                className="text-slate-400 hover:text-slate-600 transition-colors p-1 cursor-pointer"
+                            >
+                                <i className="fa-solid fa-xmark text-base"></i>
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSaveDeptRuleSubmit} className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+                            {/* Within Own Department Toggle */}
+                            <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 flex items-center justify-between gap-4">
+                                <div>
+                                    <span className="text-xs font-bold text-slate-800 block">Allow Chat Within {editDeptModalRow.department_name}</span>
+                                    <span className="text-[11px] text-slate-500">
+                                        Control whether members of this department can direct-chat teammates in the same department.
+                                    </span>
+                                </div>
+                                <ToggleSwitch
+                                    checked={deptFormData.allow_internal_chat !== false}
+                                    onChange={(val) => setDeptFormData({ ...deptFormData, allow_internal_chat: val })}
+                                    ariaLabel="Allow chat within own department"
+                                />
+                            </div>
+
+                            {/* Cross-Department Reach */}
+                            <div>
+                                <label className="block text-xs font-bold text-slate-800 mb-2">Cross-Department Messaging Access</label>
+                                <div className="space-y-2">
+                                    <label
+                                        className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
+                                            deptFormData.cross_dept_scope === "NONE"
+                                                ? "border-[#0056cf] bg-[#f0f7ff]"
+                                                : "border-slate-200 hover:bg-slate-50"
+                                        }`}
+                                    >
+                                        <input
+                                            type="radio"
+                                            name="dept_cross_scope"
+                                            value="NONE"
+                                            checked={deptFormData.cross_dept_scope === "NONE"}
+                                            onChange={() => setDeptFormData({ ...deptFormData, cross_dept_scope: "NONE" })}
+                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
+                                        />
+                                        <div>
+                                            <span className="text-xs font-bold text-slate-800 block">No Cross-Department Chat (Own Dept Only)</span>
+                                            <span className="text-[11px] text-slate-500">Members cannot direct-message colleagues in other departments.</span>
+                                        </div>
+                                    </label>
+
+                                    <label
+                                        className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
+                                            deptFormData.cross_dept_scope === "SELECTED"
+                                                ? "border-[#0056cf] bg-[#f0f7ff]"
+                                                : "border-slate-200 hover:bg-slate-50"
+                                        }`}
+                                    >
+                                        <input
+                                            type="radio"
+                                            name="dept_cross_scope"
+                                            value="SELECTED"
+                                            checked={deptFormData.cross_dept_scope === "SELECTED"}
+                                            onChange={() => setDeptFormData({ ...deptFormData, cross_dept_scope: "SELECTED" })}
+                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
+                                        />
+                                        <div>
+                                            <span className="text-xs font-bold text-slate-800 block">Specific Authorized Departments</span>
+                                            <span className="text-[11px] text-slate-500">Select which other departments this team is allowed to chat with.</span>
+                                        </div>
+                                    </label>
+
+                                    <label
+                                        className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
+                                            deptFormData.cross_dept_scope === "ALL"
+                                                ? "border-[#0056cf] bg-[#f0f7ff]"
+                                                : "border-slate-200 hover:bg-slate-50"
+                                        }`}
+                                    >
+                                        <input
+                                            type="radio"
+                                            name="dept_cross_scope"
+                                            value="ALL"
+                                            checked={deptFormData.cross_dept_scope === "ALL"}
+                                            onChange={() => setDeptFormData({ ...deptFormData, cross_dept_scope: "ALL" })}
+                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
+                                        />
+                                        <div>
+                                            <span className="text-xs font-bold text-slate-800 block">All Departments</span>
+                                            <span className="text-[11px] text-slate-500">Members of {editDeptModalRow.department_name} can chat across every department.</span>
+                                        </div>
+                                    </label>
+                                </div>
+                            </div>
+
+                            {deptFormData.cross_dept_scope === "SELECTED" && (
+                                <div className="p-3.5 rounded-lg border border-blue-200 bg-blue-50/20 space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <label className="text-xs font-bold text-slate-800">
+                                            Allowed Target Departments ({deptFormData.allowed_department_ids.length} selected)
+                                        </label>
+                                        <div className="flex items-center gap-2 text-[11px]">
+                                            <button
+                                                type="button"
+                                                onClick={() => setDeptFormData(prev => ({
+                                                    ...prev,
+                                                    allowed_department_ids: deptPerms
+                                                        .filter(d => d.department_id !== editDeptModalRow.department_id)
+                                                        .map(d => d.department_id)
+                                                }))}
+                                                className="font-semibold text-[#0056cf] hover:underline cursor-pointer"
+                                            >
+                                                Select All
+                                            </button>
+                                            <span className="text-slate-300">|</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setDeptFormData(prev => ({ ...prev, allowed_department_ids: [] }))}
+                                                className="font-semibold text-slate-500 hover:underline cursor-pointer"
+                                            >
+                                                Clear
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div className="max-h-44 overflow-y-auto space-y-1 pr-1 divide-y divide-slate-100">
+                                        {deptPerms.filter(d => d.department_id !== editDeptModalRow.department_id).map(d => {
+                                            const checked = deptFormData.allowed_department_ids.includes(d.department_id);
+                                            return (
+                                                <label key={d.department_id} className="flex items-center justify-between py-1.5 px-2 rounded hover:bg-white cursor-pointer text-xs">
+                                                    <div className="flex items-center gap-2">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={checked}
+                                                            onChange={() => handleToggleDeptTarget(d.department_id)}
+                                                            className="w-3.5 h-3.5 rounded text-[#0056cf] border-slate-300 focus:ring-[#0056cf]"
+                                                        />
+                                                        <span className="font-medium text-slate-800">{d.department_name}</span>
+                                                    </div>
+                                                    <span className="text-[10px] text-slate-400">{d.member_count || 0} members</span>
+                                                </label>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Department Feature Overrides */}
+                            <div className="space-y-2 border-t border-slate-100 pt-3">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-800">Department Feature Overrides</label>
+                                        <span className="text-[11px] text-slate-500">Inherit uses each user&apos;s User Type role, or override for this department.</span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setDeptFormData(prev => ({
+                                            ...prev,
+                                            can_direct_chat: null,
+                                            can_create_group: null,
+                                            can_create_broadcast: null,
+                                            can_send_files: null,
+                                            can_download_files: null
+                                        }))}
+                                        className="text-[11px] font-semibold text-[#0056cf] hover:underline shrink-0 cursor-pointer"
+                                    >
+                                        Reset to Inherit
+                                    </button>
+                                </div>
+                                <div className="space-y-2">
+                                    {[
+                                        { field: "can_direct_chat", label: "1-on-1 Direct Chat" },
+                                        { field: "can_create_group", label: "Create Groups" },
+                                        { field: "can_create_broadcast", label: "Create Broadcasts" },
+                                        { field: "can_send_files", label: "Send Attachments" },
+                                        { field: "can_download_files", label: "Download Files" }
+                                    ].map(item => {
+                                        const val = deptFormData[item.field];
+                                        return (
+                                            <div key={item.field} className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-white">
+                                                <span className="text-xs font-semibold text-slate-800">{item.label}</span>
+                                                <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold shrink-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setDeptFormData({ ...deptFormData, [item.field]: null })}
+                                                        className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                                                            val === null || val === undefined ? "bg-white text-slate-800 shadow-2xs" : "text-slate-500 hover:text-slate-700"
+                                                        }`}
+                                                    >
+                                                        Inherit
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setDeptFormData({ ...deptFormData, [item.field]: true })}
+                                                        className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                                                            val === true ? "bg-emerald-600 text-white shadow-2xs" : "text-slate-500 hover:text-emerald-700"
+                                                        }`}
+                                                    >
+                                                        Allow
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setDeptFormData({ ...deptFormData, [item.field]: false })}
+                                                        className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                                                            val === false ? "bg-rose-600 text-white shadow-2xs" : "text-slate-500 hover:text-rose-700"
+                                                        }`}
+                                                    >
+                                                        Block
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsDeptModalOpen(false)}
+                                    className="py-2 px-5 rounded-[9px] border-[1.5px] border-slate-300 text-slate-600 bg-white font-semibold text-xs cursor-pointer transition-colors duration-150 hover:bg-slate-50"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={savingDeptRule}
+                                    className={`py-2 px-6 rounded-[9px] border-none text-white font-bold text-xs transition-all duration-200 ${savingDeptRule ? "bg-slate-400 cursor-not-allowed" : "cursor-pointer"}`}
+                                    style={{
+                                        background: savingDeptRule ? undefined : "linear-gradient(135deg,#0056cf,#0040a1)",
+                                        boxShadow: savingDeptRule ? "none" : "0 2px 8px rgba(0, 86, 207,0.35)"
+                                    }}
+                                >
+                                    {savingDeptRule ? "Saving…" : "Save Dept Rules"}
                                 </button>
                             </div>
                         </form>

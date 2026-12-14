@@ -10,6 +10,7 @@ import {
     getConversationDisplayName
 } from "../../utils/chatHelpers";
 import DiagonalWatermarkOverlay from "./DiagonalWatermarkOverlay";
+import ForwardMessageModal from "./ForwardMessageModal";
 import FilePreviewModal from "../FilePreviewModal";
 
 function FloatingMediaThumb({ messageId, fileUrl, fileName, isImage, isAudio, onOpenPreview }) {
@@ -177,6 +178,7 @@ export default function FloatingChatBox({ chatSlot }) {
     const [sending, setSending] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const [previewFile, setPreviewFile] = useState(null);
+    const [forwardingMsg, setForwardingMsg] = useState(null);
     const [replyingToMsg, setReplyingToMsg] = useState(null);
     const [editingMsg, setEditingMsg] = useState(null);
     const [showComposerEmojiPicker, setShowComposerEmojiPicker] = useState(false);
@@ -428,6 +430,7 @@ export default function FloatingChatBox({ chatSlot }) {
             const bookmarked = await toggleBookmarkMessageInFloatingBox(conversationId, msg.id);
             if (bookmarked !== null) {
                 toast.success(bookmarked ? "Message saved to bookmarks" : "Bookmark removed");
+                window.dispatchEvent(new CustomEvent("chat_bookmarks_updated"));
             }
         } catch (err) {
             toast.error(err?.response?.data?.message || "Unable to bookmark message");
@@ -901,6 +904,22 @@ export default function FloatingChatBox({ chatSlot }) {
                                                         : "bg-[#EFEFEF] text-slate-900 rounded-2xl rounded-tl-sm"
                                                 }`}
                                             >
+                                                {(() => {
+                                                    let meta = msg.metadata;
+                                                    if (typeof meta === "string") {
+                                                        try { meta = JSON.parse(meta); } catch (_) { meta = null; }
+                                                    }
+                                                    if (!meta?.forwarded) return null;
+                                                    return (
+                                                        <div className={`flex items-center gap-1 text-[10px] font-semibold italic ${isMine ? "text-sky-100" : "text-slate-500"}`}>
+                                                            <i className="fa-solid fa-share text-[9px]"></i>
+                                                            <span>
+                                                                Forwarded{meta.forwarded_from_sender_name ? ` from ${meta.forwarded_from_sender_name}` : ""}
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })()}
+
                                                 {/* Quoted Reply Preview */}
                                                 {msg.parent_message_id && (
                                                     <div
@@ -929,7 +948,6 @@ export default function FloatingChatBox({ chatSlot }) {
                                                         </p>
                                                     </div>
                                                 )}
-
                                                 {msg.file_name && !msg.is_deleted && (
                                                     <div>
                                                         {isImage || isAudio ? (
@@ -1037,7 +1055,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                                 </div>
                                             )}
 
-                                            {/* Hover Quick Actions (Emoji, Reply, Pin, Bookmark, Edit, Delete, Report) */}
+                                            {/* Hover Quick Actions (Emoji, Reply, Forward, Pin, Bookmark, Edit, Delete, Report) */}
                                             {!msg.is_deleted && !isRemovedParticipant && (
                                                 <div
                                                     data-reaction-popover="true"
@@ -1091,6 +1109,15 @@ export default function FloatingChatBox({ chatSlot }) {
                                                             <i className="fa-solid fa-reply text-[10px]"></i>
                                                         </button>
                                                     )}
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setForwardingMsg(msg)}
+                                                        className="hover:text-[#2878C7] transition-colors cursor-pointer"
+                                                        title="Forward message"
+                                                    >
+                                                        <i className="fa-solid fa-share text-[10px]"></i>
+                                                    </button>
 
                                                     <button
                                                         type="button"
@@ -1405,6 +1432,14 @@ export default function FloatingChatBox({ chatSlot }) {
                     </form>
                 )}
             </div>
+
+            {forwardingMsg && (
+                <ForwardMessageModal
+                    message={forwardingMsg}
+                    conversations={Object.values(conversationsById || {})}
+                    onClose={() => setForwardingMsg(null)}
+                />
+            )}
 
             {previewFile && (
                 <FilePreviewModal

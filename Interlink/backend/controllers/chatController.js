@@ -16,6 +16,8 @@ const {
     saveChatUserTypePermission,
     getAllUserChatPermissions,
     saveUserChatPermission,
+    getAllDepartmentChatPermissions,
+    saveDepartmentChatPermission,
     editMessage,
     deleteMessage,
     togglePinMessage,
@@ -34,6 +36,7 @@ const {
     getAttachmentAccessInfo,
     toggleBookmarkMessage,
     getUserBookmarkedMessages,
+    forwardChatMessage,
     searchChatMessages,
     exportConversationMessages
 } = require("../models/chatModel.js");
@@ -267,9 +270,10 @@ const postMessage = async (req, res) => {
         if (io && !isScheduledFuture) {
             await emitToConversationParticipants(conversationId, "new_message", socketMsg);
             for (const ann of syncedAnnouncements) {
-                io.emit("announcement_created", {
+                const targetCompanyId = Number(ann.company_id || companyId || 1);
+                io.to(`company_${targetCompanyId}`).emit("announcement_created", {
                     announcement: ann,
-                    company_id: ann.company_id || companyId
+                    company_id: targetCompanyId
                 });
             }
         }
@@ -375,28 +379,26 @@ const reactMessage = async (req, res) => {
     try {
         const { messageId } = req.params;
         const userId = req.user.id;
+        const companyId = req.user.company_id || 1;
         const { emoji, conversationId } = req.body;
 
         if (!emoji) return res.status(400).json({ success: false, message: "Emoji required" });
 
-        const result = await toggleMessageReaction(messageId, userId, emoji);
+        const result = await toggleMessageReaction(messageId, userId, emoji, companyId);
 
         const io = getIO();
         if (io) {
-            io.emit("reaction_updated", result);
-            if (conversationId) {
-                io.to(`conv_${conversationId}`).emit("reaction_updated", result);
-            }
+            await emitToConversationParticipants(result.conversationId || conversationId, "reaction_updated", result);
         }
 
         return res.status(200).json({ success: true, ...result });
     } catch (err) {
-        return res.status(500).json({ success: false, message: "Failed to update reaction" });
+        return res.status(err.statusCode || 500).json({ success: false, message: err.message || "Failed to update reaction" });
     }
 };
 
 /**
- * Fetch available users from User Master to chat with
+ * Fetch available users from User Master to chat with (enforces Role, Department Rules & User Overrides)
  */
 const getAvailableUsers = async (req, res) => {
     try {
@@ -409,10 +411,6 @@ const getAvailableUsers = async (req, res) => {
         if (!effectivePerms.can_direct_chat && !isAdmin) {
             return res.status(200).json({ success: true, users: [] });
         }
-
-        const userScope = isAdmin ? "COMPANY_WIDE" : (effectivePerms.chat_scope || "DEPARTMENT_ONLY");
-        const allowedDepts = Array.isArray(effectivePerms.allowed_department_ids) ? effectivePerms.allowed_department_ids : [];
-        const currentUserDept = effectivePerms.department_id ?? null;
 
         let query = `
             SELECT 
@@ -431,29 +429,62 @@ const getAvailableUsers = async (req, res) => {
             params.push(companyId, companyId);
         }
 
-        if (!isAdmin && userScope === "DEPARTMENT_ONLY") {
-            if (currentUserDept) {
-                query += " AND u.department_id = ?";
-                params.push(currentUserDept);
-            } else {
-                // Unassigned users with DEPARTMENT_ONLY scope cannot DM others
-                query += " AND 1 = 0";
-            }
-        } else if (!isAdmin && userScope === "MULTI_DEPARTMENT") {
-            const validDepts = [currentUserDept, ...allowedDepts].filter(Boolean);
-            if (validDepts.length > 0) {
-                const placeholders = validDepts.map(() => "?").join(",");
-                query += ` AND u.department_id IN (${placeholders})`;
-                params.push(...validDepts);
-            } else {
-                query += " AND 1 = 0";
-            }
-        }
-
         query += " ORDER BY u.name ASC";
 
         const [users] = await db.execute(query, params);
-        return res.status(200).json({ success: true, users });
+        if (isAdmin) {
+            return res.status(200).json({ success: true, users });
+        }
+
+        // Batch-resolve multi-department memberships from user_departments
+        const userDeptsMap = new Map();
+        for (const u of users) {
+            const set = new Set();
+            if (u.department_id) set.add(Number(u.department_id));
+            userDeptsMap.set(Number(u.id), set);
+        }
+        try {
+            if (users.length > 0) {
+                const ph = users.map(() => "?").join(",");
+                const [udRows] = await db.execute(
+                    `SELECT user_id, department_id FROM user_departments WHERE user_id IN (${ph})`,
+                    users.map(u => u.id)
+                );
+                for (const row of udRows) {
+                    const set = userDeptsMap.get(Number(row.user_id));
+                    if (set && row.department_id) set.add(Number(row.department_id));
+                }
+            }
+        } catch (_) {}
+
+        const senderDepts = Array.isArray(effectivePerms.department_ids) ? effectivePerms.department_ids.map(Number) : [];
+        const internalAllowed = Array.isArray(effectivePerms.internal_allowed_department_ids)
+            ? effectivePerms.internal_allowed_department_ids.map(Number)
+            : senderDepts;
+        const allowedCross = Array.isArray(effectivePerms.allowed_department_ids)
+            ? effectivePerms.allowed_department_ids.map(Number)
+            : [];
+        const userScope = effectivePerms.chat_scope || "DEPARTMENT_ONLY";
+        const isExplicitCompanyWide = effectivePerms.raw_chat_scope === "COMPANY_WIDE";
+
+        const filteredUsers = users.filter((u) => {
+            if (isExplicitCompanyWide) return true;
+            const targetDepts = Array.from(userDeptsMap.get(Number(u.id)) || []);
+            if (senderDepts.length === 0 || targetDepts.length === 0) return false;
+
+            const sharedDepts = senderDepts.filter(d => targetDepts.includes(d));
+            if (sharedDepts.length > 0) {
+                return sharedDepts.some(d => internalAllowed.includes(d));
+            }
+
+            if (userScope === "COMPANY_WIDE") return true;
+            if (userScope === "MULTI_DEPARTMENT") {
+                return targetDepts.some(d => allowedCross.includes(d));
+            }
+            return false;
+        });
+
+        return res.status(200).json({ success: true, users: filteredUsers });
     } catch (err) {
         console.error("Get Available Users Error:", err);
         return res.status(500).json({ success: false, message: "Failed to fetch users" });
@@ -486,6 +517,32 @@ const saveUserPermissionController = async (req, res) => {
     } catch (err) {
         console.error("Save User Permission Error:", err);
         return res.status(500).json({ success: false, message: "Failed to save user permission" });
+    }
+};
+
+/**
+ * Get & save department-level chat governance rules (internal chat + cross-department permissions)
+ */
+const getAllDepartmentPermissionsController = async (req, res) => {
+    try {
+        const companyId = req.user.company_id || 1;
+        const departments = await getAllDepartmentChatPermissions(companyId);
+        return res.status(200).json({ success: true, departments });
+    } catch (err) {
+        console.error("Get Department Chat Permissions Error:", err);
+        return res.status(500).json({ success: false, message: "Failed to fetch department chat rules" });
+    }
+};
+
+const saveDepartmentPermissionController = async (req, res) => {
+    try {
+        const companyId = req.user.company_id || 1;
+        const { departmentId } = req.params;
+        const result = await saveDepartmentChatPermission(companyId, parseInt(departmentId, 10), req.body);
+        return res.status(200).json({ success: true, result, message: "Department chat rules updated successfully" });
+    } catch (err) {
+        console.error("Save Department Chat Permission Error:", err);
+        return res.status(500).json({ success: false, message: "Failed to save department chat rules" });
     }
 };
 
@@ -529,14 +586,14 @@ const editMessageController = async (req, res) => {
 
         const io = getIO();
         if (io) {
-            io.emit("message_edited", result);
             if (result.conversationId) {
-                io.to(`conv_${result.conversationId}`).emit("message_edited", result);
+                await emitToConversationParticipants(result.conversationId, "message_edited", result);
             }
             if (updatedAnnouncement) {
-                io.emit("announcement_updated", {
+                const targetCompanyId = Number(updatedAnnouncement.company_id || result.companyId || companyId || 1);
+                io.to(`company_${targetCompanyId}`).emit("announcement_updated", {
                     announcement: updatedAnnouncement,
-                    company_id: updatedAnnouncement.company_id || result.companyId || companyId
+                    company_id: targetCompanyId
                 });
             }
         }
@@ -567,14 +624,14 @@ const deleteMessageController = async (req, res) => {
 
         const io = getIO();
         if (io) {
-            io.emit("message_deleted", result);
             if (result.conversationId) {
-                io.to(`conv_${result.conversationId}`).emit("message_deleted", result);
+                await emitToConversationParticipants(result.conversationId, "message_deleted", result);
             }
             if (result.syncedAnnouncementId && result.syncedAnnouncementId > 0) {
-                io.emit("announcement_deleted", {
+                const targetCompanyId = Number(result.companyId || companyId || 1);
+                io.to(`company_${targetCompanyId}`).emit("announcement_deleted", {
                     id: Number(result.syncedAnnouncementId),
-                    company_id: result.companyId || companyId
+                    company_id: targetCompanyId
                 });
             }
         }
@@ -591,19 +648,19 @@ const deleteMessageController = async (req, res) => {
 const togglePinMessageController = async (req, res) => {
     try {
         const { messageId } = req.params;
-        const result = await togglePinMessage(messageId);
+        const userId = req.user.id;
+        const companyId = req.user.company_id || 1;
+        const isGlobalAdmin = isGlobalAdminUser(req.user);
+        const result = await togglePinMessage(messageId, userId, isGlobalAdmin, companyId);
 
         const io = getIO();
-        if (io) {
-            io.emit("message_pin_toggled", result);
-            if (result.conversationId) {
-                io.to(`conv_${result.conversationId}`).emit("message_pin_toggled", result);
-            }
+        if (io && result.conversationId) {
+            await emitToConversationParticipants(result.conversationId, "message_pin_toggled", result);
         }
 
         return res.status(200).json({ success: true, result });
     } catch (err) {
-        return res.status(400).json({ success: false, message: err.message });
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message });
     }
 };
 
@@ -614,26 +671,31 @@ const acknowledgeAnnouncementController = async (req, res) => {
     try {
         const { messageId } = req.params;
         const userId = req.user.id;
-        const result = await acknowledgeAnnouncement(messageId, userId);
+        const companyId = req.user.company_id || 1;
+        const isGlobalAdmin = isGlobalAdminUser(req.user);
+        const result = await acknowledgeAnnouncement(messageId, userId, isGlobalAdmin, companyId);
 
         const io = getIO();
-        if (io) {
-            io.emit("announcement_acknowledged", result);
+        if (io && result.conversationId) {
+            await emitToConversationParticipants(result.conversationId, "announcement_acknowledged", result);
         }
 
         return res.status(200).json({ success: true, result });
     } catch (err) {
-        return res.status(400).json({ success: false, message: err.message });
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message });
     }
 };
 
 const getAnnouncementAcksController = async (req, res) => {
     try {
         const { messageId } = req.params;
-        const acknowledgements = await getAnnouncementAcks(messageId);
+        const userId = req.user.id;
+        const companyId = req.user.company_id || 1;
+        const isGlobalAdmin = isGlobalAdminUser(req.user);
+        const acknowledgements = await getAnnouncementAcks(messageId, userId, isGlobalAdmin, companyId);
         return res.status(200).json({ success: true, acknowledgements });
     } catch (err) {
-        return res.status(500).json({ success: false, message: "Failed to fetch acknowledgements" });
+        return res.status(err.statusCode || 500).json({ success: false, message: err.message || "Failed to fetch acknowledgements" });
     }
 };
 
@@ -645,10 +707,12 @@ const reportChatMessageController = async (req, res) => {
         const { messageId } = req.params;
         const { reason } = req.body;
         const reporterId = req.user.id;
-        const result = await reportChatMessage(messageId, reporterId, reason);
+        const companyId = req.user.company_id || 1;
+        const isGlobalAdmin = isGlobalAdminUser(req.user);
+        const result = await reportChatMessage(messageId, reporterId, reason, isGlobalAdmin, companyId);
         return res.status(200).json({ success: true, result, message: "Report submitted to administrators" });
     } catch (err) {
-        return res.status(400).json({ success: false, message: err.message });
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message });
     }
 };
 
@@ -668,13 +732,33 @@ const moderateChatReportController = async (req, res) => {
         const { reportId } = req.params;
         const { action, resolutionNote } = req.body;
         const moderatorId = req.user.id;
+        const companyId = req.user.company_id || 1;
+        const isGlobalAdmin = isGlobalAdminUser(req.user);
 
-        const result = await moderateChatReport(reportId, moderatorId, action, resolutionNote);
+        const result = await moderateChatReport(reportId, moderatorId, action, resolutionNote, companyId, isGlobalAdmin);
 
         if (result.status === 'DELETED') {
+            if (result.syncedAnnouncementId && result.syncedAnnouncementId > 0) {
+                try {
+                    await db.execute("DELETE FROM announcements WHERE id = ?", [result.syncedAnnouncementId]);
+                } catch (_) {}
+            }
             const io = getIO();
             if (io) {
-                io.emit("message_deleted", { messageId: result.messageId, conversationId: result.conversationId, isDeleted: true });
+                if (result.conversationId) {
+                    await emitToConversationParticipants(result.conversationId, "message_deleted", {
+                        messageId: result.messageId,
+                        conversationId: result.conversationId,
+                        isDeleted: true
+                    });
+                }
+                if (result.syncedAnnouncementId && result.syncedAnnouncementId > 0) {
+                    const targetCompanyId = Number(result.companyId || companyId || 1);
+                    io.to(`company_${targetCompanyId}`).emit("announcement_deleted", {
+                        id: Number(result.syncedAnnouncementId),
+                        company_id: targetCompanyId
+                    });
+                }
             }
         }
 
@@ -690,10 +774,13 @@ const moderateChatReportController = async (req, res) => {
 const getChannelParticipantsController = async (req, res) => {
     try {
         const { conversationId } = req.params;
-        const participants = await getChannelParticipants(conversationId);
+        const userId = req.user.id;
+        const companyId = req.user.company_id || 1;
+        const isGlobalAdmin = isGlobalAdminUser(req.user);
+        const participants = await getChannelParticipants(conversationId, userId, isGlobalAdmin, companyId);
         return res.status(200).json({ success: true, participants });
     } catch (err) {
-        return res.status(500).json({ success: false, message: "Failed to fetch participants" });
+        return res.status(err.statusCode || 500).json({ success: false, message: err.message || "Failed to fetch participants" });
     }
 };
 
@@ -815,7 +902,7 @@ const getOnlineUsersController = async (req, res) => {
         if (!settings.presence_enabled) {
             return res.status(200).json({ success: true, presenceEnabled: false, userIds: [] });
         }
-        return res.status(200).json({ success: true, presenceEnabled: true, userIds: getOnlineUserIds() });
+        return res.status(200).json({ success: true, presenceEnabled: true, userIds: getOnlineUserIds(companyId) });
     } catch (err) {
         return res.status(500).json({ success: false, message: "Failed to fetch online presence" });
     }
@@ -917,6 +1004,35 @@ const getBookmarksController = async (req, res) => {
 };
 
 /**
+ * Forward a message (text/attachment/KB card) to selected conversations
+ */
+const forwardMessageController = async (req, res) => {
+    try {
+        const messageId = parseInt(req.params.messageId, 10);
+        const userId = req.user.id;
+        const companyId = req.user.company_id || 1;
+        const { targetConversationIds = [] } = req.body;
+
+        const result = await forwardChatMessage(messageId, userId, targetConversationIds, companyId);
+
+        const io = getIO();
+        if (io && Array.isArray(result.forwardedMessages)) {
+            for (const msg of result.forwardedMessages) {
+                await emitToConversationParticipants(msg.conversation_id, "new_message", msg);
+            }
+        }
+
+        return res.status(200).json({
+            success: true,
+            forwardedMessages: result.forwardedMessages,
+            failedTargets: result.failedTargets
+        });
+    } catch (err) {
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message });
+    }
+};
+
+/**
  * Search chat messages across authorized conversations
  */
 const searchChatMessagesController = async (req, res) => {
@@ -995,6 +1111,8 @@ module.exports = {
     saveUserTypePermission,
     getAllUserPermissionsController,
     saveUserPermissionController,
+    getAllDepartmentPermissionsController,
+    saveDepartmentPermissionController,
     editMessageController,
     deleteMessageController,
     togglePinMessageController,
@@ -1014,6 +1132,7 @@ module.exports = {
     getMyChatPermissionsController,
     toggleBookmarkController,
     getBookmarksController,
+    forwardMessageController,
     searchChatMessagesController,
     exportChatMessagesController
 };
