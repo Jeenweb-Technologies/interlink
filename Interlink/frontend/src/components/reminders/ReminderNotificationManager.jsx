@@ -195,7 +195,7 @@ export default function ReminderNotificationManager() {
     if (alerts.length === 0) return null;
 
     return (
-        <div className="fixed top-4 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-full px-4 sm:px-0 pointer-events-none select-none">
+        <div className="fixed top-4 lg:top-[72px] right-4 lg:right-[70px] z-50 flex flex-col gap-2.5 max-w-sm w-full px-4 sm:px-0 pointer-events-none select-none">
             {alerts.map((alert) => {
                 const isCalendar = alert.sourceType === "calendar";
                 const isEscalated = Boolean(alert.isEscalated);

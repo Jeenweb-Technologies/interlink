@@ -61,8 +61,9 @@ export default function FloatingMeetingWindow({
     }, []);
 
     const bottomGap = activeTimer ? 92 : 24;
+    const rightPadding = viewport.vw >= 1024 ? 78 : 24;
     const defaultPos = clampCoords(
-        viewport.vw - (isCompactPill ? PILL_APPROX_WIDTH : CARD_WIDTH) - 24,
+        viewport.vw - (isCompactPill ? PILL_APPROX_WIDTH : CARD_WIDTH) - rightPadding,
         viewport.vh - (isCompactPill ? PILL_APPROX_HEIGHT : CARD_APPROX_HEIGHT) - bottomGap,
         viewport.vw,
         viewport.vh,
