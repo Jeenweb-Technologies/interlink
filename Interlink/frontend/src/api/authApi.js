@@ -6,7 +6,7 @@ const getBaseURL = () => {
     if (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
         return "http://localhost:5000/api";
     }
-    return "https://interlink.jeenhost.in/api";
+    return "https://myinterlink.in/api";
 };
 
 export const apiClient = axios.create({

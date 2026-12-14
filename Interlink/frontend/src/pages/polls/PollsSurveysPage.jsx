@@ -155,7 +155,7 @@ export default function PollsSurveysPage() {
         const socketUrl =
             import.meta.env.VITE_SOCKET_URL ||
             (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "") : null) ||
-            (isLocal ? "http://localhost:5000" : "https://interlink.jeenhost.in");
+            (isLocal ? "http://localhost:5000" : "https://myinterlink.in");
         const socketPath = import.meta.env.VITE_SOCKET_PATH || "/api/socket.io";
 
         const socket = io(socketUrl, {

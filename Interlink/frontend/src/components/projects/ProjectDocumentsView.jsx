@@ -42,7 +42,7 @@ export default function ProjectDocumentsView({ projectId }) {
         const uploadBase =
             import.meta.env.VITE_UPLOAD_URL ||
             (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "/uploads") : null) ||
-            (isLocal ? "http://localhost:5000/uploads" : "https://interlink.jeenhost.in/uploads");
+            (isLocal ? "http://localhost:5000/uploads" : "https://myinterlink.in/uploads");
         const fileUrl = doc.file_url || (doc.file_path?.startsWith("http")
             ? doc.file_path
             : `${uploadBase}/${doc.file_path}`);

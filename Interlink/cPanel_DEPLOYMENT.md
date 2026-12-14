@@ -1,5 +1,5 @@
 # Production Deployment Guide (cPanel / Apache / LiteSpeed)
-**Target Domain:** `https://interlink.jeenhost.in/`
+**Target Domain:** `https://myinterlink.in/`
 
 ---
 
@@ -39,9 +39,9 @@ The generated [`.htaccess`](file:///.htaccess) acts as a unified traffic control
    DB_NAME=your_cpanel_db_name
    DB_PORT=3306
    JWT_SECRET=your_strong_random_jwt_secret_here
-   FRONTEND_URL=https://interlink.jeenhost.in
+   FRONTEND_URL=https://myinterlink.in
    UPLOAD_DIR=uploads
-   UPLOAD_BASE_URL=https://interlink.jeenhost.in/uploads
+   UPLOAD_BASE_URL=https://myinterlink.in/uploads
    UPLOAD_SERVE_METHOD=express
    ```
 5. Click **"Run NPM Install"** in the cPanel Node.js dashboard.
@@ -59,7 +59,7 @@ The generated [`.htaccess`](file:///.htaccess) acts as a unified traffic control
    - `index.html`
    - `assets/` (bundled JS & CSS)
    - `.htaccess` (automatically copied from `public/.htaccess`)
-3. Upload all files inside `frontend/dist/` directly into the document root of `interlink.jeenhost.in` (typically `public_html/` or `public_html/interlink/`).
+3. Upload all files inside `frontend/dist/` directly into the document root of `myinterlink.in` (typically `public_html/` or `public_html/interlink/`).
 4. Ensure the `.htaccess` file is uploaded (in cPanel File Manager, click **Settings** (top right) -> check **"Show Hidden Files (dotfiles)"** so `.htaccess` is visible).
 
 ---

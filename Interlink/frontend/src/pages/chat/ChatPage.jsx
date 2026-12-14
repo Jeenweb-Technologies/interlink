@@ -1146,7 +1146,7 @@ export default function ChatPage() {
         if (url.startsWith("http://") || url.startsWith("https://")) return url;
         const apiBase = import.meta.env.VITE_SOCKET_URL
             || (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "") : null)
-            || "https://interlink.jeenhost.in";
+            || "https://myinterlink.in";
         return `${apiBase}${url.startsWith("/") ? "" : "/"}${url}`;
     };
 

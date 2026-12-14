@@ -176,13 +176,13 @@ async function setupDatabase() {
         console.log("  " + tableNames.join(", "));
         console.log("----------------------------------------------------------");
         console.log("  PLATFORM DEVELOPER CREDENTIALS (Developer Panel):");
-        console.log(`  • URL      : https://interlink.jeenhost.in/developer`);
+        console.log(`  • URL      : https://myinterlink.in/developer`);
         console.log(`  • Username : ${devUsername}`);
         console.log(`  • Password : ${devPassword}`);
         console.log(`  • Role     : super_admin`);
         console.log("----------------------------------------------------------");
         console.log("  ORGANIZATION ADMIN CREDENTIALS (Tenant Admin):");
-        console.log(`  • URL      : https://interlink.jeenhost.in/login`);
+        console.log(`  • URL      : https://myinterlink.in/login`);
         console.log(`  • Username : ${adminUsername}`);
         console.log(`  • Password : ${adminPassword}`);
         console.log(`  • Role     : admin`);

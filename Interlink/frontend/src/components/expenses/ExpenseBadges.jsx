@@ -6,7 +6,7 @@ import { usePermission } from "../../context/PermissionContext";
 export const getReceiptUrl = (filePath) => {
     if (!filePath) return "";
     if (filePath.startsWith("http://") || filePath.startsWith("https://")) return filePath;
-    let originBase = "https://interlink.jeenhost.in";
+    let originBase = "https://myinterlink.in";
     if (import.meta.env.VITE_API_URL) {
         originBase = import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "");
     } else if (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {

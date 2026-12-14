@@ -11,7 +11,7 @@ export function resolveSocketUrl() {
     ) {
         return "http://localhost:5000";
     }
-    return typeof window !== "undefined" ? window.location.origin : "https://interlink.jeenhost.in";
+    return typeof window !== "undefined" ? window.location.origin : "https://myinterlink.in";
 }
 
 export function createInterlinkSocket(extraOptions = {}) {

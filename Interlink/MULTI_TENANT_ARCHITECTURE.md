@@ -149,7 +149,7 @@ flowchart LR
 > [!IMPORTANT]
 > **End-users (employees, managers, attendees) never install Docker, databases, or tunnels on their personal laptops or phones.**
 
-* **User Workflow**: Users open their standard web browser (Chrome, Safari, Edge) or mobile browser and navigate to `https://acme.interlink.jeenhost.in` or `https://chat.acmecorp.com`.
+* **User Workflow**: Users open their standard web browser (Chrome, Safari, Edge) or mobile browser and navigate to `https://acme.myinterlink.in` or `https://chat.acmecorp.com`.
 * **Zero Client Footprint**: The application functions identically to standard SaaS, with all routing handled transparently on the backend.
 
 ---
@@ -177,7 +177,7 @@ sequenceDiagram
     Provisioner->>TenantDB: Seed Default Roles & Admin Account
     Provisioner->>MasterDB: Store Encrypted Connection Config & Tenant Metadata
     Provisioner-->>Master: Status: READY
-    Master-->>Admin: Provisioning Complete (acme.interlink.jeenhost.in live)
+    Master-->>Admin: Provisioning Complete (acme.myinterlink.in live)
 ```
 
 #### Automated DDL Generation (Node.js Automation):
@@ -254,7 +254,7 @@ When an enterprise client opts for On-Premises data hosting:
 3. **One-Line IT Bootstrap**: The client's IT administrator runs a single shell command on their server:
 
 ```bash
-curl -sSL https://interlink.jeenhost.in/install/bootstrap.sh | \
+curl -sSL https://myinterlink.in/install/bootstrap.sh | \
   TENANT_TOKEN="eyJhbGciOi..." bash
 ```
 
@@ -357,7 +357,7 @@ async function tenantResolver(req, res, next) {
     try {
         req.masterDb = getMasterDb();
 
-        // Detect tenant from subdomain (acme.interlink.jeenhost.in) or JWT user payload
+        // Detect tenant from subdomain (acme.myinterlink.in) or JWT user payload
         const host = req.headers.host || "";
         const subdomain = host.split(".")[0];
         const tenantSlug = req.user?.organization_slug || (subdomain !== "interlink" ? subdomain : null);
