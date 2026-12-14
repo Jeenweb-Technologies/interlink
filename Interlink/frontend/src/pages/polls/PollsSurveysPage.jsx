@@ -632,8 +632,25 @@ export default function PollsSurveysPage() {
     );
 
     return (
-        <div className="w-full min-h-screen bg-slate-50 flex flex-col">
+        <div className="w-full min-h-full bg-[#F6F8FB] flex flex-col">
             <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full flex-1 flex flex-col gap-5">
+                {/* Page Toolbar */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 text-teal-600 flex items-center justify-center text-base shadow-2xs shrink-0">
+                            <i className="fa-solid fa-square-poll-vertical"></i>
+                        </div>
+                        <div>
+                            <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
+                                Polls &amp; Surveys
+                            </h1>
+                            <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
+                                Gather team feedback, pulse votes, and anonymous survey insights.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
                 {/* Quick Stats Cards */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     <button

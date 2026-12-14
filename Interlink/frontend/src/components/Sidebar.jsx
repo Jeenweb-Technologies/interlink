@@ -19,6 +19,7 @@ import RightRail from "./layout/RightRail";
 import AppsLauncherModal from "./layout/AppsLauncherModal";
 import SearchModal from "./layout/SearchModal";
 import { buildNavigationModel } from "./layout/navigationConfig";
+import dashboardBg from "../assets/dashboard-bg.jpg";
 
 export { InterlinkLogo, TopBar };
 
@@ -116,6 +117,7 @@ export function DashboardLayout({ children = null }) {
     const navigate = useNavigate();
     const location = useLocation();
     const isChatRoute = location.pathname.startsWith("/chat");
+    const isDashboardHome = location.pathname === "/user/home";
     const contentScrollRef = useRef(null);
 
     const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
@@ -374,7 +376,10 @@ export function DashboardLayout({ children = null }) {
             contentScrollRef.current.scrollTop = 0;
         }
         window.scrollTo(0, 0);
-    }, [location.pathname]);
+        if (isDashboardHome) {
+            document.title = "User Dashboard - Interlink";
+        }
+    }, [location.pathname, isDashboardHome]);
 
     // ─── Navigation Model ───────────────────────────────────────────────────────
     const nav = useMemo(
@@ -413,7 +418,7 @@ export function DashboardLayout({ children = null }) {
     }, [nav.secondaryModules, nav.masterItems, nav.reportItems, location.pathname]);
 
     return (
-        <div className="flex h-screen w-full overflow-hidden bg-slate-50 font-sans text-slate-800">
+        <div className="flex h-screen w-full overflow-hidden bg-[#F6F8FB] font-sans text-slate-800">
             {/* 1. Left Rail (Full height, non-scrolling, icon + label below) */}
             <LeftRail
                 isMobileOpen={mobileLeftOpen}
@@ -430,52 +435,93 @@ export function DashboardLayout({ children = null }) {
                 onLogout={handleLogout}
             />
 
-            {/* 2. Center Workspace Column (TopBar + Scrollable Content + Footer) */}
-            <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-                <TopBar
-                    onMenuClick={() => setMobileLeftOpen((v) => !v)}
-                    onRightMenuClick={() => setMobileRightOpen((v) => !v)}
-                    onOpenSearch={() => setIsSearchOpen(true)}
-                    onLogout={handleLogout}
-                    unreadNotifCount={unreadNotifCount}
-                    user={user}
-                />
+            {/* 2. Center Workspace + Right Rail Wrapper */}
+            <div className="relative flex-1 flex min-w-0 h-full overflow-hidden">
+                {isDashboardHome && (
+                    <>
+                        <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat"
+                            style={{ backgroundImage: `url(${dashboardBg})` }}
+                        />
+                        <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/20 via-transparent to-white/20"
+                        />
+                    </>
+                )}
 
-                <div
-                    ref={contentScrollRef}
-                    className={`flex-1 flex flex-col min-w-0 min-h-0 ${
-                        isChatRoute ? "overflow-hidden" : "overflow-y-auto overflow-x-hidden"
-                    }`}
-                >
-                    <main className={`flex-1 w-full min-w-0 ${isChatRoute ? "min-h-0 flex flex-col overflow-hidden" : ""}`}>
-                        {children || <Outlet />}
-                    </main>
-                    {!isChatRoute && <Footer />}
+                {/* Center Workspace Column (Breadcrumb Bar on subpages + Scrollable Content + Footer) */}
+                <div className={`relative z-10 flex-1 flex flex-col min-w-0 h-full overflow-hidden ${isDashboardHome ? "bg-transparent" : "bg-[#F6F8FB]"}`}>
+                    {!isDashboardHome ? (
+                        <TopBar
+                            onMenuClick={() => setMobileLeftOpen((v) => !v)}
+                            onRightMenuClick={() => setMobileRightOpen((v) => !v)}
+                            unreadNotifCount={unreadNotifCount}
+                            isDeveloper={isDeveloper}
+                        />
+                    ) : (
+                        <div className="lg:hidden flex items-center justify-between px-3 pt-2.5 z-20 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setMobileLeftOpen((v) => !v)}
+                                className="p-2 rounded-xl bg-white/70 backdrop-blur-md text-slate-700 hover:bg-white shadow-xs transition-colors cursor-pointer"
+                                title="Open navigation"
+                                aria-label="Open navigation"
+                            >
+                                <i className="fa-solid fa-bars text-sm"></i>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setMobileRightOpen((v) => !v)}
+                                className="relative p-2 rounded-xl bg-white/70 backdrop-blur-md text-slate-700 hover:bg-white shadow-xs transition-colors cursor-pointer"
+                                title="Organization & Utilities"
+                                aria-label="Organization & Utilities"
+                            >
+                                <i className="fa-regular fa-bell text-sm"></i>
+                                {unreadNotifCount > 0 && (
+                                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500"></span>
+                                )}
+                            </button>
+                        </div>
+                    )}
+
+                    <div
+                        ref={contentScrollRef}
+                        className={`flex-1 flex flex-col min-w-0 min-h-0 thin-scrollbar ${
+                            isChatRoute ? "overflow-hidden" : "overflow-y-auto overflow-x-hidden"
+                        }`}
+                    >
+                        <main className={`flex-1 w-full min-w-0 ${isChatRoute ? "min-h-0 flex flex-col overflow-hidden" : ""}`}>
+                            {children || <Outlet />}
+                        </main>
+                        {!isChatRoute && <Footer transparent={isDashboardHome} />}
+                    </div>
                 </div>
-            </div>
 
-            {/* 3. Right Rail (Full height, non-scrolling, Org Switcher + Notifications + Utilities) */}
-            <RightRail
-                isMobileOpen={mobileRightOpen}
-                onMobileClose={() => setMobileRightOpen(false)}
-                isDeveloper={isDeveloper}
-                isAdmin={isAdmin}
-                companies={companies}
-                activeCompanyId={activeCompanyId}
-                onCompanyChange={handleCompanyChange}
-                notifications={notifications}
-                unreadNotifCount={unreadNotifCount}
-                loadingNotifications={loadingNotifications}
-                onFetchNotifications={handleFetchNotifications}
-                onNotificationClick={handleNotificationClick}
-                onMarkAllRead={handleMarkAllRead}
-                rightRailUtilities={nav.rightRailUtilities}
-                canReadChat={nav.canReadChat}
-                unreadChatCount={unreadChatCount}
-                hasModule={hasModule}
-                hasPermission={hasPermission}
-                onNavigate={handleNavigate}
-            />
+                {/* 3. Right Rail (Full height, non-scrolling, Org Switcher + Notifications + Utilities) */}
+                <RightRail
+                    isMobileOpen={mobileRightOpen}
+                    onMobileClose={() => setMobileRightOpen(false)}
+                    isDeveloper={isDeveloper}
+                    isAdmin={isAdmin}
+                    companies={companies}
+                    activeCompanyId={activeCompanyId}
+                    onCompanyChange={handleCompanyChange}
+                    notifications={notifications}
+                    unreadNotifCount={unreadNotifCount}
+                    loadingNotifications={loadingNotifications}
+                    onFetchNotifications={handleFetchNotifications}
+                    onNotificationClick={handleNotificationClick}
+                    onMarkAllRead={handleMarkAllRead}
+                    rightRailUtilities={nav.rightRailUtilities}
+                    canReadChat={nav.canReadChat}
+                    unreadChatCount={unreadChatCount}
+                    hasModule={hasModule}
+                    hasPermission={hasPermission}
+                    onNavigate={handleNavigate}
+                />
+            </div>
 
             {/* 4. 3x3 Apps, Masters & Reports Launcher */}
             {isAppsOpen && (

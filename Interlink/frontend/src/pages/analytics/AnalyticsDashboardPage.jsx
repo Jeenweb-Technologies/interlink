@@ -157,7 +157,7 @@ export default function AnalyticsDashboardPage({ dashboardKey = "work" }) {
 
     if (metaLoading) {
         return (
-            <div className="min-h-screen bg-[#F6F8FB] p-6 flex items-center justify-center text-sm text-[#5B6573]">
+            <div className="min-h-full bg-[#F6F8FB] p-6 flex items-center justify-center text-sm text-[#5B6573]">
                 Loading {screenMeta.title}...
             </div>
         );
@@ -165,7 +165,7 @@ export default function AnalyticsDashboardPage({ dashboardKey = "work" }) {
 
     if (permissionDenied) {
         return (
-            <div className="min-h-screen bg-[#F6F8FB] p-6">
+            <div className="min-h-full bg-[#F6F8FB] p-6">
                 <div className="max-w-xl mx-auto bg-white border border-rose-200 rounded-2xl p-6 text-center space-y-2">
                     <ShieldAlert className="w-8 h-8 text-rose-600 mx-auto" />
                     <h2 className="text-base font-bold text-[#17212F]">Access Denied</h2>
@@ -181,9 +181,9 @@ export default function AnalyticsDashboardPage({ dashboardKey = "work" }) {
     const kpis = data?.summary_kpis || {};
 
     return (
-        <div className="min-h-screen bg-[#F6F8FB] p-4 sm:p-6 space-y-5">
-            {/* Header */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5">
+        <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-5">
+            {/* Page Toolbar */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div>
                     <div className="flex items-center gap-2 flex-wrap">
                         <h1 className="text-xl font-bold text-[#17212F]">{screenMeta.title}</h1>

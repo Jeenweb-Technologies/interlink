@@ -162,7 +162,7 @@ export default function MailAutomationRulesPage() {
     };
 
     return (
-        <div className="min-h-screen bg-[#F6F8FB]">
+        <div className="min-h-full bg-[#F6F8FB]">
             <MailModuleNav screenId="MAIL-05" />
             <div className="max-w-7xl mx-auto p-4 md:p-6 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">

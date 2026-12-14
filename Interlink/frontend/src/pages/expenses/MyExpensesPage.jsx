@@ -121,23 +121,28 @@ export default function MyExpensesPage() {
     };
 
     return (
-        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
-            {/* Header */}
+        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 bg-[#F6F8FB] min-h-full">
+            {/* Page Toolbar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-center gap-3">
-                        <span className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#0056cf] to-sky-500 text-white flex items-center justify-center text-base shadow-md shadow-blue-600/20">
-                            <i className="fa-solid fa-receipt"></i>
-                        </span>
-                        <span>Expenses &amp; Reimbursements</span>
-                    </h1>
+                <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-[#2878C7] flex items-center justify-center text-base shadow-2xs shrink-0">
+                        <i className="fa-solid fa-receipt"></i>
+                    </div>
+                    <div>
+                        <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
+                            Expenses &amp; Reimbursements
+                        </h1>
+                        <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
+                            Submit claims, track approvals, and monitor allowance balances.
+                        </p>
+                    </div>
                 </div>
 
                 {canWrite && (
                     <button
                         type="button"
                         onClick={() => navigate("/expenses/new")}
-                        className="px-5 py-2.5 rounded-xl bg-[#0056cf] hover:bg-[#0044a8] text-white text-xs sm:text-sm font-bold shadow-md shadow-blue-600/20 transition-all cursor-pointer flex items-center gap-2 self-start sm:self-auto"
+                        className="px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white text-xs sm:text-sm font-semibold shadow-xs transition-all cursor-pointer flex items-center gap-2 self-start sm:self-auto"
                     >
                         <i className="fa-solid fa-plus"></i>
                         <span>New Expense Claim</span>

@@ -145,11 +145,19 @@ export default function TicketsInboxPage() {
     ];
 
     return (
-        <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 space-y-5">
-            {/* Page Header */}
+        <div className="min-h-full bg-[#F6F8FB] p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-5">
+            {/* Page Toolbar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                    <h1 className="text-2xl font-bold text-[#17212F] tracking-tight">Support Tickets &amp; Queues</h1>
+                <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-[#2878C7] flex items-center justify-center text-base shadow-2xs shrink-0">
+                        <i className="fa-solid fa-ticket"></i>
+                    </div>
+                    <div>
+                        <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">Support Tickets &amp; Queues</h1>
+                        <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
+                            Manage incoming requests, SLA targets, and team queues.
+                        </p>
+                    </div>
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">

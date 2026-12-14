@@ -104,7 +104,7 @@ export default function RightRail({
             )}
 
             <aside
-                className={`fixed lg:static inset-y-0 right-0 z-50 lg:z-20 w-[54px] h-full bg-[#0b1931] border-l border-slate-800/80 text-slate-300 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
+                className={`fixed lg:static inset-y-0 right-0 z-50 lg:z-20 w-[54px] h-full bg-[#0b1931]/50 backdrop-blur-md border-l border-white/15 text-slate-100 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
                     isMobileOpen ? "translate-x-0" : "translate-x-full lg:translate-x-0"
                 }`}
             >
@@ -135,7 +135,7 @@ export default function RightRail({
                                 </span>
                             )}
                             {!isDeveloper && companies.length > 1 && (
-                                <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-blue-500 text-white text-[7px] flex items-center justify-center ring-2 ring-[#0b1931]">
+                                <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-blue-500 text-white text-[7px] flex items-center justify-center ring-2 ring-slate-900/50">
                                     <i className="fa-solid fa-repeat"></i>
                                 </span>
                             )}
@@ -244,7 +244,7 @@ export default function RightRail({
                             >
                                 <i className="fa-regular fa-bell text-sm"></i>
                                 {unreadNotifCount > 0 && (
-                                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-[#ef4444] text-white text-[9px] font-extrabold rounded-full flex items-center justify-center leading-none ring-2 ring-[#0b1931]">
+                                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-[#ef4444] text-white text-[9px] font-extrabold rounded-full flex items-center justify-center leading-none ring-2 ring-slate-900/50">
                                         {unreadNotifCount > 99 ? "99+" : unreadNotifCount}
                                     </span>
                                 )}
@@ -359,7 +359,7 @@ export default function RightRail({
 
                     {/* Divider + Utility Icons (Notes, Announcements, Calendar, Reminders) */}
                     {rightRailUtilities.length > 0 && (
-                        <div className="w-6 h-px bg-slate-800 my-0.5" />
+                        <div className="w-6 h-px bg-white/15 my-0.5" />
                     )}
 
                     {rightRailUtilities.map((util) => {
@@ -373,12 +373,12 @@ export default function RightRail({
                                 className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                                     active
                                         ? `${util.activeColor} border`
-                                        : "text-slate-400 hover:text-white hover:bg-slate-800/80"
+                                        : "text-slate-200 hover:text-white hover:bg-white/15"
                                 }`}
                             >
                                 <i className={`${util.icon} text-sm`}></i>
                                 {util.badge > 0 && (
-                                    <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#0b1931]" />
+                                    <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-slate-900/50" />
                                 )}
                             </button>
                         );
@@ -386,7 +386,7 @@ export default function RightRail({
                 </div>
 
                 {/* Bottom Chat Quick Button */}
-                <div className="pt-2 border-t border-slate-800/70 w-full flex flex-col items-center shrink-0">
+                <div className="pt-2 border-t border-white/15 w-full flex flex-col items-center shrink-0">
                     {canReadChat && !isDeveloper && (
                         <button
                             type="button"
@@ -395,12 +395,12 @@ export default function RightRail({
                             className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
                                 location.pathname.startsWith("/chat")
                                     ? "bg-blue-600 text-white shadow-lg shadow-blue-600/30"
-                                    : "bg-sky-500/20 text-sky-400 hover:bg-sky-500 hover:text-white"
+                                    : "bg-sky-500/25 text-sky-300 hover:bg-sky-500 hover:text-white"
                             }`}
                         >
                             <i className="fa-solid fa-comment-dots text-sm"></i>
                             {unreadChatCount > 0 && (
-                                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center leading-none ring-2 ring-[#0b1931]">
+                                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center leading-none ring-2 ring-slate-900/50">
                                     {unreadChatCount > 99 ? "99+" : unreadChatCount}
                                 </span>
                             )}

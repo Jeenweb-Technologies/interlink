@@ -347,27 +347,28 @@ export default function TimesheetsPage() {
         timesheetData?.timesheet?.status === "APPROVED";
 
     return (
-        <div className="flex flex-col flex-1 bg-[#F6F8FB] min-h-screen">
-            {/* Top Header Bar */}
-            <div className="bg-white border-b border-slate-200 px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shrink-0 shadow-2xs">
-                <div>
-                    <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-base border border-indigo-100 shadow-2xs">
-                            <i className="fa-solid fa-business-time"></i>
-                        </div>
-                        <div>
-                            <h1 className="text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
-                                Timesheets & Billable Hours
-                                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
-                                    Weekly
-                                </span>
-                            </h1>
-                        </div>
+        <div className="flex flex-col flex-1 bg-[#F6F8FB] min-h-full">
+            {/* Page Toolbar */}
+            <div className="px-4 sm:px-6 lg:px-8 pt-6 pb-2 max-w-7xl w-full mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shrink-0">
+                <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-base border border-indigo-100 shadow-2xs shrink-0">
+                        <i className="fa-solid fa-business-time"></i>
+                    </div>
+                    <div>
+                        <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight flex items-center gap-2">
+                            <span>Timesheets &amp; Billable Hours</span>
+                            <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
+                                Weekly
+                            </span>
+                        </h1>
+                        <p className="text-xs text-[#5B6573] mt-0.5">
+                            Log weekly project hours, track utilization, and manage approvals.
+                        </p>
                     </div>
                 </div>
 
                 {/* Primary Tabs */}
-                <div className="flex items-center gap-1.5 bg-slate-100/90 p-1 rounded-xl self-start sm:self-auto text-xs font-bold">
+                <div className="flex items-center gap-1.5 bg-white border border-slate-200/80 p-1 rounded-xl self-start sm:self-auto text-xs font-bold shadow-2xs">
                     <button
                         onClick={() => setActiveTab("weekly")}
                         className={`px-3.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-2 ${
