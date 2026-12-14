@@ -1,6 +1,11 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useNavigate, useLocation, Outlet } from "react-router-dom";
-import { logoutUser } from "../api/authApi";
+import toast from "react-hot-toast";
+import {
+    logoutUser,
+    getSidebarPreferences,
+    updateSidebarPreferences,
+} from "../api/authApi";
 import { getCompanies, switchCompany } from "../api/companyApi";
 import { usePermission } from "../context/PermissionContext";
 import { getAnnouncementStats } from "../api/announcementApi";
@@ -28,6 +33,47 @@ const readStoredUser = () => {
         return JSON.parse(localStorage.getItem("user") || "{}");
     } catch {
         return {};
+    }
+};
+
+const readStoredSidebarPrefs = (userObj) => {
+    if (userObj?.sidebar_preferences && Array.isArray(userObj.sidebar_preferences.leftRailModules)) {
+        return userObj.sidebar_preferences;
+    }
+    if (userObj?.id) {
+        try {
+            const raw = localStorage.getItem(`interlink_sidebar_prefs_${userObj.id}`);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && Array.isArray(parsed.leftRailModules)) {
+                    return parsed;
+                }
+            }
+        } catch {
+            // ignore storage parse issues
+        }
+    }
+    return null;
+};
+
+const persistLocalSidebarPrefs = (userId, prefs) => {
+    try {
+        if (userId) {
+            if (prefs) {
+                localStorage.setItem(`interlink_sidebar_prefs_${userId}`, JSON.stringify(prefs));
+            } else {
+                localStorage.removeItem(`interlink_sidebar_prefs_${userId}`);
+            }
+        }
+        const latest = readStoredUser();
+        if (latest && latest.id) {
+            localStorage.setItem(
+                "user",
+                JSON.stringify({ ...latest, sidebar_preferences: prefs })
+            );
+        }
+    } catch {
+        // ignore storage write errors
     }
 };
 
@@ -65,8 +111,9 @@ export default function Sidebar({
                 isDeveloper,
                 hasModule,
                 hasPermission,
+                sidebarPreferences: readStoredSidebarPrefs(user),
             }),
-        [isAdmin, isDeveloper, hasModule, hasPermission]
+        [isAdmin, isDeveloper, hasModule, hasPermission, user]
     );
 
     const isAppsActive = [...nav.secondaryModules, ...nav.masterItems, ...nav.reportItems].some((item) =>
@@ -126,9 +173,16 @@ export function DashboardLayout({ children = null }) {
     const [isAppsOpen, setIsAppsOpen] = useState(false);
 
     const [user, setUser] = useState(readStoredUser);
+    const [sidebarPreferences, setSidebarPreferences] = useState(() =>
+        readStoredSidebarPrefs(readStoredUser())
+    );
 
     useEffect(() => {
-        const syncUser = () => setUser(readStoredUser());
+        const syncUser = () => {
+            const latest = readStoredUser();
+            setUser(latest);
+            setSidebarPreferences(readStoredSidebarPrefs(latest));
+        };
         window.addEventListener("auth-change", syncUser);
         window.addEventListener("user-profile-synced", syncUser);
         return () => {
@@ -136,6 +190,42 @@ export function DashboardLayout({ children = null }) {
             window.removeEventListener("user-profile-synced", syncUser);
         };
     }, []);
+
+    const userId = user?.id;
+
+    useEffect(() => {
+        if (!localStorage.getItem("token") || !userId) return;
+        let active = true;
+        getSidebarPreferences()
+            .then((res) => {
+                if (!active || !res.data?.success) return;
+                const prefs = res.data.preferences || null;
+                setSidebarPreferences(prefs);
+                persistLocalSidebarPrefs(userId, prefs);
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, [userId]);
+
+    const handleSaveSidebarPreferences = useCallback(
+        async (nextLeftRailIds) => {
+            const nextPrefs = { leftRailModules: nextLeftRailIds };
+            setSidebarPreferences(nextPrefs);
+            persistLocalSidebarPrefs(userId, nextPrefs);
+            try {
+                const res = await updateSidebarPreferences(nextPrefs);
+                const saved = res.data?.preferences || nextPrefs;
+                setSidebarPreferences(saved);
+                persistLocalSidebarPrefs(userId, saved);
+                toast.success("Left sidebar layout saved");
+            } catch (err) {
+                toast.error(err.response?.data?.message || "Failed to save sidebar layout to server");
+            }
+        },
+        [userId]
+    );
 
     const { hasPermission, hasModule, loading: permissionLoading } = usePermission();
     const isDeveloper = user.role === "super_admin" || user.role === "super admin" || user.role === "developer";
@@ -393,6 +483,7 @@ export function DashboardLayout({ children = null }) {
                 pendingApprovalsCount,
                 unackAnnouncementsCount,
                 pendingPollsCount,
+                sidebarPreferences,
             }),
         [
             isAdmin,
@@ -403,6 +494,7 @@ export function DashboardLayout({ children = null }) {
             pendingApprovalsCount,
             unackAnnouncementsCount,
             pendingPollsCount,
+            sidebarPreferences,
         ]
     );
 
@@ -523,7 +615,7 @@ export function DashboardLayout({ children = null }) {
                 />
             </div>
 
-            {/* 4. 3x3 Apps, Masters & Reports Launcher */}
+            {/* 4. 3x3 Apps, Masters & Reports Launcher + Left Sidebar Customizer */}
             {isAppsOpen && (
                 <AppsLauncherModal
                     isOpen={isAppsOpen}
@@ -532,6 +624,10 @@ export function DashboardLayout({ children = null }) {
                     secondaryModules={nav.secondaryModules}
                     masterItems={nav.masterItems}
                     reportItems={nav.reportItems}
+                    customizableModules={nav.customizableModules}
+                    activeLeftRailIds={nav.activeLeftRailIds}
+                    defaultLeftRailIds={nav.defaultLeftRailIds}
+                    onSaveSidebarPreferences={handleSaveSidebarPreferences}
                 />
             )}
 

@@ -126,10 +126,10 @@ export default function LeftRail({
                     </button>
                 </div>
 
-                {/* Middle Navigation Stack: Icon + Label Below (No Scroll) */}
+                {/* Middle Navigation Stack: Icon + Label Below */}
                 <nav
                     aria-label="Primary navigation"
-                    className="flex-1 w-full flex flex-col items-center justify-start gap-1 py-2 px-1 overflow-hidden"
+                    className="flex-1 w-full flex flex-col items-center justify-start gap-1 py-2 px-1 overflow-y-auto overflow-x-hidden thin-scrollbar"
                 >
                     {primaryModules.map((item) => {
                         const active = item.match(location.pathname, location.search);
@@ -139,7 +139,7 @@ export default function LeftRail({
                                 type="button"
                                 onClick={() => handleNav(item.path)}
                                 title={item.fullTitle}
-                                className="w-full flex flex-col items-center justify-center py-1 px-0.5 rounded-xl group cursor-pointer transition-colors focus:outline-none"
+                                className="w-full shrink-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl group cursor-pointer transition-colors focus:outline-none"
                             >
                                 <span
                                     className={`relative w-9 h-9 rounded-full flex items-center justify-center text-sm transition-all duration-150 ${
@@ -177,7 +177,7 @@ export default function LeftRail({
                                 onOpenApps();
                             }}
                             title="All Apps, Masters & Reports"
-                            className="w-full flex flex-col items-center justify-center py-1 px-0.5 rounded-xl group cursor-pointer transition-colors focus:outline-none"
+                            className="w-full shrink-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl group cursor-pointer transition-colors focus:outline-none"
                         >
                             <span
                                 className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-150 ${
