@@ -557,9 +557,7 @@ export default function ProjectsPortfolioPage() {
                         </div>
                         <p className="text-[11px] text-slate-400 mt-1">Based on milestone &amp; risk gates</p>
                     </div>
-                    <div className="w-11 h-11 rounded-xl bg-emerald-50 text-[#10B981] flex items-center justify-center text-lg border border-emerald-100">
-                        <i className="fa-solid fa-heart-pulse"></i>
-                    </div>
+                    
                 </div>
 
                 {/* Budget Utilization */}
