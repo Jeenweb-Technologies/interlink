@@ -499,17 +499,17 @@ export default function ExpenseClaimFormPage() {
     const maxExpenseDate = todayStr();
 
     return (
-        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 min-w-0 overflow-x-hidden">
+        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 min-w-0 overflow-x-hidden bg-[#F6F8FB] min-h-full">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
-                    <h1 className="text-2xl font-black text-slate-900">
+                    <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
                         {isEdit ? "Edit Expense Claim" : "New Multi-Line Expense Claim"}
                     </h1>
                 </div>
                 <button
                     type="button"
                     onClick={() => navigate("/expenses")}
-                    className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer self-start"
+                    className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer self-start shadow-2xs"
                 >
                     Back to My Expenses
                 </button>

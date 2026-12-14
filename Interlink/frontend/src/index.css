@@ -48,10 +48,40 @@
     color: rgba(255, 255, 255, 0.35);
 }
 
-/* Thin, subtle horizontal & vertical scrollbar */
+/* Global transparent, thin vertical & horizontal scrollbar across every page */
+*,
+html,
+body {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+*::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+}
+
+*::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+    background-color: rgba(148, 163, 184, 0.35);
+    border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(100, 116, 139, 0.55);
+}
+
+*::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+/* Thin, subtle horizontal & vertical scrollbar utility */
 .thin-scrollbar {
     scrollbar-width: thin;
-    scrollbar-color: #cbd5e1 transparent;
+    scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
 }
 
 .thin-scrollbar::-webkit-scrollbar {
@@ -64,10 +94,23 @@
 }
 
 .thin-scrollbar::-webkit-scrollbar-thumb {
-    background-color: #cbd5e1;
+    background-color: rgba(148, 163, 184, 0.35);
     border-radius: 9999px;
 }
 
 .thin-scrollbar::-webkit-scrollbar-thumb:hover {
-    background-color: #94a3b8;
+    background-color: rgba(100, 116, 139, 0.55);
+}
+
+/* Unified Page Canvas & Card Helpers */
+.interlink-page {
+    background-color: var(--color-canvas-bg);
+    min-height: 100%;
+}
+
+.interlink-card {
+    background-color: #ffffff;
+    border: 1px solid rgba(226, 232, 240, 0.85);
+    border-radius: 1rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }

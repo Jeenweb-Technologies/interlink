@@ -321,21 +321,21 @@ function EditForm({ row, onClose, onSave, saving }) {
   };
 
   return (
-    <div className="flex flex-col flex-1 font-sans" style={{ background: "linear-gradient(135deg,#f8fafc 0%,#eef2ff 100%)" }}>
+    <div className="flex flex-col flex-1 font-sans bg-[#F6F8FB] min-h-full">
 
-      <main className="flex-1 flex flex-col w-full mx-auto py-8 px-4 sm:px-6 lg:px-8">
+      <main className="flex-1 flex flex-col w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
 
         {/* Header */}
-        <div className="flex items-center justify-between mb-7">
+        <div className="flex items-center justify-between mb-6">
           <div>
-            <h1 className="text-2xl font-bold text-slate-800 m-0">Edit User Type</h1>
-            <p className="text-slate-500 mt-1 text-sm">Update the user group name and its module permissions.</p>
+            <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight m-0">Edit User Type</h1>
+            <p className="text-[#5B6573] mt-1 text-xs sm:text-sm">Update the user group name and its module permissions.</p>
           </div>
           <button
             onClick={onClose}
-            className="flex items-center gap-1.5 text-slate-500 bg-transparent border-none cursor-pointer text-sm font-medium hover:text-slate-700 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-600 cursor-pointer text-xs font-semibold hover:bg-slate-50 hover:text-slate-900 transition-colors shadow-2xs"
           >
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
               <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
             </svg>
             Back to User Types
@@ -659,7 +659,22 @@ export default function UserGroupMaster() {
   }, [saving, hasPermission]);
 
   return (
-    <div className="w-full mx-auto py-8 px-4 sm:px-6 lg:px-8">
+    <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 bg-[#F6F8FB] min-h-full">
+        {!editingRow && (
+          <div className="flex items-center gap-3 mb-6">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center text-base shadow-2xs shrink-0">
+              <i className="fa-solid fa-user-shield"></i>
+            </div>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
+                User Types Master
+              </h1>
+              <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
+                Configure roles and granular module permissions across your workspace.
+              </p>
+            </div>
+          </div>
+        )}
         {error && (
           <div style={{ background: "#fff1f2", border: "1px solid #fecdd3", color: "#be123c", padding: "12px 16px", borderRadius: 10, marginBottom: 20, fontSize: 14, fontWeight: 500 }}>
             {error}

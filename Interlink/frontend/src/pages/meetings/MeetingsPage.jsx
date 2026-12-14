@@ -152,17 +152,17 @@ export default function MeetingsPage() {
     }, [currentPage, totalPages]);
 
     return (
-        <div className="flex-1 bg-slate-50 min-h-screen p-4 sm:p-6 lg:p-8">
+        <div className="flex-1 bg-[#F6F8FB] min-h-full p-4 sm:p-6 lg:p-8">
             <div className="max-w-7xl mx-auto space-y-6">
-                {/* ─── Top Header ────────────────────────────────────────────── */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
-                    <div className="flex items-center gap-4">
-                        <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-cyan-500 text-white flex items-center justify-center shadow-lg shadow-blue-500/20 text-2xl">
+                {/* ─── Page Toolbar ────────────────────────────────────────────── */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 text-teal-600 flex items-center justify-center shadow-2xs text-base shrink-0">
                             <i className="fa-solid fa-video"></i>
                         </div>
                         <div>
                             <div className="flex items-center gap-2.5">
-                                <h1 className="text-2xl font-black tracking-tight text-slate-900">
+                                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#17212F]">
                                     Meetings &amp; Whiteboard Studio
                                 </h1>
                                 {liveCount > 0 && (
@@ -172,13 +172,16 @@ export default function MeetingsPage() {
                                     </span>
                                 )}
                             </div>
+                            <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
+                                Host instant video rooms, schedule sessions, and collaborate on live whiteboards.
+                            </p>
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
                         <button
                             onClick={handleStartInstant}
-                            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-sm shadow-md shadow-emerald-600/20 hover:from-emerald-700 hover:to-teal-700 transition-all flex items-center gap-2 cursor-pointer"
+                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm shadow-xs transition-all flex items-center gap-2 cursor-pointer"
                         >
                             <i className="fa-solid fa-bolt"></i>
                             <span>Start Instant Meeting</span>
@@ -186,7 +189,7 @@ export default function MeetingsPage() {
 
                         <button
                             onClick={() => setIsSchedulerOpen(true)}
-                            className="px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm shadow-md shadow-blue-600/30 hover:bg-blue-700 transition-all flex items-center gap-2 cursor-pointer"
+                            className="px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white font-semibold text-xs sm:text-sm shadow-xs transition-all flex items-center gap-2 cursor-pointer"
                         >
                             <i className="fa-solid fa-calendar-plus"></i>
                             <span>Schedule Meeting</span>

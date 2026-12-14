@@ -155,17 +155,17 @@ export default function ExpenseDetailPage() {
     };
 
     return (
-        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
+        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 bg-[#F6F8FB] min-h-full">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
                 <div>
                     <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="font-mono text-sm font-black px-2.5 py-1 rounded-lg bg-slate-900 text-white">
+                        <span className="font-mono text-sm font-bold px-2.5 py-1 rounded-lg bg-[#17365D] text-white">
                             {claim.claim_code}
                         </span>
                         <ClaimStatusBadge status={claim.status} />
                         <ReimbursementStatusBadge status={claim.reimbursement_status} />
                     </div>
-                    <h1 className="text-xl sm:text-2xl font-black text-slate-900 mt-2">{claim.title}</h1>
+                    <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight mt-2">{claim.title}</h1>
                     <p className="text-xs text-slate-500 mt-0.5">
                         Claimant: <span className="font-bold text-slate-700">{claim.claimant_name}</span>
                         {claim.department_name ? ` • ${claim.department_name}` : ""}

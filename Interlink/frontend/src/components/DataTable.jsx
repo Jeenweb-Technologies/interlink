@@ -292,13 +292,13 @@ export default function DataTable({
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <div className="w-full flex-1 flex flex-col">
-      <div className="rounded-2xl border border-slate-300 bg-white shadow-lg flex-1 flex flex-col">
+      <div className="rounded-2xl border border-slate-200/80 bg-white shadow-xs flex-1 flex flex-col overflow-hidden">
 
         {/* ── Header ───────────────────────────────────────────────────── */}
-        <div className="border-b border-slate-200 bg-white px-4 py-4 rounded-t-2xl">
+        <div className="border-b border-slate-200/80 bg-white px-5 py-4">
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <div>
-              <h1 className="text-2xl font-bold text-[#17365D]">{title}</h1>
+              <h2 className="text-base sm:text-lg font-bold text-[#17212F] tracking-tight">{title}</h2>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {/* Search */}
@@ -307,7 +307,7 @@ export default function DataTable({
                 value={search}
                 onChange={(e) => handleSearch(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="h-10 rounded-lg border border-slate-300 bg-slate-50 px-3 text-sm outline-none focus:border-[#2878C7]"
+                className="h-9 rounded-xl border border-slate-200 bg-[#F6F8FB] px-3 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-[#2878C7] focus:ring-2 focus:ring-blue-500/10 transition-all"
               />
 
               {/* Toggle actions (e.g. Show Deactivated toggle) */}
@@ -484,7 +484,7 @@ export default function DataTable({
         </div>
 
         {/* ── Pagination Footer ─────────────────────────────────────────── */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3 rounded-b-2xl">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 bg-slate-50/50 px-5 py-3">
           <div className="flex items-center gap-2 text-sm text-slate-500">
             <span>Rows per page:</span>
             <select

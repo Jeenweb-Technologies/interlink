@@ -423,11 +423,26 @@ export default function AdminDashboard() {
         : auditLogs.filter(log => log.user_id.toString() === auditUserFilter);
 
     return (
-        <div className="w-full mx-auto py-8 px-4 sm:px-6 lg:px-8">
-
+        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 space-y-6 bg-[#F6F8FB] min-h-full">
+                {/* Page Toolbar */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-[#2878C7] flex items-center justify-center text-base shadow-2xs shrink-0">
+                            <i className="fa-solid fa-users-gear"></i>
+                        </div>
+                        <div>
+                            <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
+                                User Master
+                            </h1>
+                            <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
+                                Manage user accounts, active status, and device authorizations for {activeCompanyName}.
+                            </p>
+                        </div>
+                    </div>
+                </div>
 
                 {/* Tabs */}
-                <div className="border-b border-slate-200 mb-6">
+                <div className="border-b border-slate-200">
                     <nav className="-mb-px flex space-x-8">
                         {(() => {
                             const tabs = [];

@@ -678,3 +678,199 @@ export function getPageTitle(path) {
     if (path === "/developer" || path === "/admin/developer") return { title: "Developer Console", category: "Platform" };
     return { title: "Interlink Suite", category: "Portal" };
 }
+
+/**
+ * Generates hierarchical breadcrumb items for the current route.
+ * Each item has { label, path? } where omitting `path` marks the current active crumb.
+ */
+export function getBreadcrumbs(path = "/", search = "", isDeveloper = false) {
+    const homeLabel = isDeveloper ? "Console" : "Home";
+    const homePath = isDeveloper ? "/developer" : "/user/home";
+
+    if (path === "/user/home") {
+        return [{ label: "Home", path: "/user/home" }, { label: "Dashboard" }];
+    }
+
+    if (path === "/developer" || path === "/admin/developer") {
+        if (search && search.includes("createOrg=true")) {
+            return [
+                { label: "Console", path: "/developer" },
+                { label: "Create Client Organization" },
+            ];
+        }
+        return [{ label: "Console", path: "/developer" }, { label: "Developer Panel" }];
+    }
+
+    if (path === "/profile") {
+        return [{ label: homeLabel, path: homePath }, { label: "Account Profile" }];
+    }
+
+    // Business Email
+    if (path.startsWith("/mail")) {
+        const root = { label: "Business Email", path: "/mail" };
+        if (path === "/mail") return [{ label: homeLabel, path: homePath }, { label: "Unified Mailbox" }];
+        if (path.startsWith("/mail/compose")) return [{ label: homeLabel, path: homePath }, root, { label: "Compose Email" }];
+        if (path.startsWith("/mail/connections")) return [{ label: homeLabel, path: homePath }, root, { label: "Mailbox Connections" }];
+        if (path.startsWith("/mail/rules")) return [{ label: homeLabel, path: homePath }, root, { label: "Automation Rules" }];
+        if (path.startsWith("/mail/auto-reply")) return [{ label: homeLabel, path: homePath }, root, { label: "Auto-Reply Settings" }];
+        if (path.startsWith("/mail/directory")) return [{ label: homeLabel, path: homePath }, root, { label: "Company Directory" }];
+        if (path.startsWith("/mail/activity")) return [{ label: homeLabel, path: homePath }, root, { label: "Sync Health" }];
+        if (path.startsWith("/mail/messages")) return [{ label: homeLabel, path: homePath }, root, { label: "Message Detail" }];
+        return [{ label: homeLabel, path: homePath }, { label: "Business Email" }];
+    }
+
+    // Chat & Meetings
+    if (path.startsWith("/chat")) {
+        return [{ label: homeLabel, path: homePath }, { label: "Chat & Communication" }];
+    }
+    if (path.startsWith("/meetings")) {
+        if (path.startsWith("/meetings/history")) {
+            return [{ label: homeLabel, path: homePath }, { label: "Meetings", path: "/meetings" }, { label: "Meeting Summary" }];
+        }
+        return [{ label: homeLabel, path: homePath }, { label: "Meetings & Whiteboard" }];
+    }
+
+    // Projects & Tasks
+    if (path.startsWith("/projects")) {
+        if (path === "/projects") return [{ label: homeLabel, path: homePath }, { label: "Projects & Portfolio" }];
+        return [{ label: homeLabel, path: homePath }, { label: "Projects", path: "/projects" }, { label: "Project Workspace" }];
+    }
+    if (path.startsWith("/tasks")) {
+        return [{ label: homeLabel, path: homePath }, { label: "Task Management" }];
+    }
+
+    // Tickets
+    if (path.startsWith("/tickets")) {
+        const root = { label: "Support Tickets", path: "/tickets" };
+        if (path === "/tickets") return [{ label: homeLabel, path: homePath }, { label: "Support Tickets" }];
+        if (path.startsWith("/tickets/new")) return [{ label: homeLabel, path: homePath }, root, { label: "Create Ticket" }];
+        if (path.startsWith("/tickets/settings")) return [{ label: homeLabel, path: homePath }, root, { label: "SLA & Routing Settings" }];
+        if (path.startsWith("/tickets/reports")) return [{ label: homeLabel, path: homePath }, root, { label: "Ticket Reports" }];
+        return [{ label: homeLabel, path: homePath }, root, { label: "Ticket Detail" }];
+    }
+
+    // Knowledge Base
+    if (path.startsWith("/knowledge")) {
+        const root = { label: "Knowledge Base", path: "/knowledge" };
+        if (path === "/knowledge") return [{ label: homeLabel, path: homePath }, { label: "Knowledge Base" }];
+        if (path.startsWith("/knowledge/browse") || path.startsWith("/knowledge/categories")) {
+            return [{ label: homeLabel, path: homePath }, root, { label: "Browse Articles" }];
+        }
+        if (path.startsWith("/knowledge/reviews")) return [{ label: homeLabel, path: homePath }, root, { label: "Review Queue" }];
+        if (path.startsWith("/knowledge/editor")) return [{ label: homeLabel, path: homePath }, root, { label: "Article Editor" }];
+        if (path.startsWith("/knowledge/articles")) return [{ label: homeLabel, path: homePath }, root, { label: "Article" }];
+        return [{ label: homeLabel, path: homePath }, { label: "Knowledge Base" }];
+    }
+
+    // Documents
+    if (path.startsWith("/documents")) {
+        const root = { label: "Document Center", path: "/documents" };
+        if (path === "/documents") return [{ label: homeLabel, path: homePath }, { label: "Document Center" }];
+        if (path.startsWith("/documents/access-requests")) return [{ label: homeLabel, path: homePath }, root, { label: "Access Requests" }];
+        if (path.startsWith("/documents/approvals")) return [{ label: homeLabel, path: homePath }, root, { label: "Document Approvals" }];
+        if (path.startsWith("/documents/governance/retention")) return [{ label: homeLabel, path: homePath }, root, { label: "Retention & Legal Hold" }];
+        if (path.startsWith("/documents/settings/classifications")) return [{ label: homeLabel, path: homePath }, root, { label: "Classification Policies" }];
+        if (path.startsWith("/documents/settings/watermark")) return [{ label: homeLabel, path: homePath }, root, { label: "Watermark Settings" }];
+        if (path.startsWith("/documents/audit")) return [{ label: homeLabel, path: homePath }, root, { label: "Audit Center" }];
+        if (path.startsWith("/documents/security/dlp")) return [{ label: homeLabel, path: homePath }, root, { label: "DLP & Security Alerts" }];
+        if (path.startsWith("/documents/reports")) return [{ label: homeLabel, path: homePath }, root, { label: "Document Reports" }];
+        if (path.endsWith("/view")) return [{ label: homeLabel, path: homePath }, root, { label: "Secure Viewer" }];
+        return [{ label: homeLabel, path: homePath }, root, { label: "Document Detail" }];
+    }
+
+    // Expenses
+    if (path.startsWith("/expenses")) {
+        const root = { label: "Expenses", path: "/expenses" };
+        if (path === "/expenses") return [{ label: homeLabel, path: homePath }, { label: "My Expenses" }];
+        if (path.startsWith("/expenses/new")) return [{ label: homeLabel, path: homePath }, root, { label: "New Expense Claim" }];
+        if (path.endsWith("/edit")) return [{ label: homeLabel, path: homePath }, root, { label: "Edit Expense Claim" }];
+        if (path.startsWith("/expenses/approvals")) return [{ label: homeLabel, path: homePath }, root, { label: "Approval Queue" }];
+        if (path.startsWith("/expenses/finance")) return [{ label: homeLabel, path: homePath }, root, { label: "Finance Review" }];
+        if (path.startsWith("/expenses/reimbursements")) return [{ label: homeLabel, path: homePath }, root, { label: "Reimbursement Status" }];
+        if (path.startsWith("/expenses/settings")) return [{ label: homeLabel, path: homePath }, root, { label: "Allowance Settings" }];
+        if (path.startsWith("/expenses/reports")) return [{ label: homeLabel, path: homePath }, root, { label: "Expense Reports" }];
+        return [{ label: homeLabel, path: homePath }, root, { label: "Claim Detail" }];
+    }
+
+    // Performance
+    if (path.startsWith("/performance")) {
+        const root = { label: "Performance", path: "/performance" };
+        if (path === "/performance") return [{ label: homeLabel, path: homePath }, { label: "Performance Dashboard" }];
+        if (path.startsWith("/performance/goals")) return [{ label: homeLabel, path: homePath }, root, { label: "Goals & OKRs" }];
+        if (path.startsWith("/performance/kpis")) return [{ label: homeLabel, path: homePath }, root, { label: "KPI Library" }];
+        if (path.startsWith("/performance/cycles")) return [{ label: homeLabel, path: homePath }, root, { label: "Review Cycle Setup" }];
+        if (path.startsWith("/performance/self-assessment")) return [{ label: homeLabel, path: homePath }, root, { label: "Self-Assessment" }];
+        if (path.startsWith("/performance/manager-review")) return [{ label: homeLabel, path: homePath }, root, { label: "Manager Review" }];
+        if (path.startsWith("/performance/feedback")) return [{ label: homeLabel, path: homePath }, root, { label: "Peer Feedback" }];
+        if (path.startsWith("/performance/skills")) return [{ label: homeLabel, path: homePath }, root, { label: "Skills Profile" }];
+        if (path.startsWith("/performance/development-plan")) return [{ label: homeLabel, path: homePath }, root, { label: "Development Plan" }];
+        if (path.startsWith("/performance/reports")) return [{ label: homeLabel, path: homePath }, root, { label: "Performance Reports" }];
+        return [{ label: homeLabel, path: homePath }, { label: "Performance" }];
+    }
+
+    // Workflows / Approvals
+    if (path.startsWith("/workflows")) {
+        const root = { label: "Approvals", path: "/workflows/inbox" };
+        if (path.startsWith("/workflows/inbox")) return [{ label: homeLabel, path: homePath }, { label: "Approvals Inbox" }];
+        if (path.startsWith("/workflows/templates")) return [{ label: homeLabel, path: homePath }, root, { label: "Approval Templates" }];
+        if (path.startsWith("/workflows/designer")) return [{ label: homeLabel, path: homePath }, root, { label: "Rule Builder" }];
+        if (path.startsWith("/workflows/delegations")) return [{ label: homeLabel, path: homePath }, root, { label: "Out-of-Office Backup" }];
+        if (path.startsWith("/workflows/reports")) return [{ label: homeLabel, path: homePath }, root, { label: "History & Reports" }];
+        if (path.startsWith("/workflows/requests")) return [{ label: homeLabel, path: homePath }, root, { label: "Request Details" }];
+        return [{ label: homeLabel, path: homePath }, { label: "Approvals" }];
+    }
+
+    // Analytics & Reports
+    if (path.startsWith("/reports") || path.startsWith("/analytics")) {
+        const root = { label: "Reports", path: "/reports/work" };
+        if (path === "/reports/work" || path === "/analytics") return [{ label: homeLabel, path: homePath }, { label: "Work Report" }];
+        if (path.startsWith("/reports/projects")) return [{ label: homeLabel, path: homePath }, root, { label: "Project Report" }];
+        if (path.startsWith("/reports/tasks")) return [{ label: homeLabel, path: homePath }, root, { label: "Task Report" }];
+        if (path.startsWith("/reports/tickets")) return [{ label: homeLabel, path: homePath }, root, { label: "Ticket Report" }];
+        if (path.startsWith("/reports/documents")) return [{ label: homeLabel, path: homePath }, root, { label: "Document Report" }];
+        if (path.startsWith("/reports/time")) return [{ label: homeLabel, path: homePath }, root, { label: "Time Report" }];
+        if (path.startsWith("/reports/expenses")) return [{ label: homeLabel, path: homePath }, root, { label: "Expense Report" }];
+        if (path.startsWith("/reports/performance")) return [{ label: homeLabel, path: homePath }, root, { label: "Performance Report" }];
+        if (path.startsWith("/reports/schedules") || path.startsWith("/analytics/schedules")) {
+            return [{ label: homeLabel, path: homePath }, root, { label: "Scheduled Reports" }];
+        }
+        return [{ label: homeLabel, path: homePath }, { label: "Reporting & Analytics" }];
+    }
+
+    // Polls
+    if (path.startsWith("/polls")) {
+        const root = { label: "Polls & Surveys", path: "/polls" };
+        if (path === "/polls") return [{ label: homeLabel, path: homePath }, { label: "Polls & Surveys" }];
+        if (path.startsWith("/polls/create")) return [{ label: homeLabel, path: homePath }, root, { label: "Create Poll" }];
+        if (path.startsWith("/polls/edit")) return [{ label: homeLabel, path: homePath }, root, { label: "Edit Poll" }];
+        return [{ label: homeLabel, path: homePath }, { label: "Polls & Surveys" }];
+    }
+
+    // Engagement & HR
+    if (path.startsWith("/attendance")) return [{ label: homeLabel, path: homePath }, { label: "Attendance & Shifts" }];
+    if (path.startsWith("/timesheets")) return [{ label: homeLabel, path: homePath }, { label: "Timesheets" }];
+    if (path.startsWith("/notes")) return [{ label: homeLabel, path: homePath }, { label: "Notes & Scratchpad" }];
+    if (path.startsWith("/announcements")) return [{ label: homeLabel, path: homePath }, { label: "Announcements" }];
+    if (path.startsWith("/calendar")) return [{ label: homeLabel, path: homePath }, { label: "Calendar & Schedule" }];
+    if (path.startsWith("/reminders")) return [{ label: homeLabel, path: homePath }, { label: "Reminder Center" }];
+
+    // Masters / Admin
+    if (path === "/admin/dashboard") return [{ label: homeLabel, path: homePath }, { label: "User Master" }];
+    if (path === "/admin/users/create") {
+        return [{ label: homeLabel, path: homePath }, { label: "User Master", path: "/admin/dashboard" }, { label: "Create User" }];
+    }
+    if (path.startsWith("/admin/users/") && path.endsWith("/edit")) {
+        return [{ label: homeLabel, path: homePath }, { label: "User Master", path: "/admin/dashboard" }, { label: "Edit User" }];
+    }
+    if (path === "/admin/companies") return [{ label: homeLabel, path: homePath }, { label: "Company Master" }];
+    if (path === "/admin/departments") return [{ label: homeLabel, path: homePath }, { label: "Department Master" }];
+    if (path === "/admin/chat-settings") return [{ label: homeLabel, path: homePath }, { label: "Chat Settings Master" }];
+    if (path === "/admin/user-types") return [{ label: homeLabel, path: homePath }, { label: "User Types Master" }];
+    if (path === "/admin/user-types/create") {
+        return [{ label: homeLabel, path: homePath }, { label: "User Types Master", path: "/admin/user-types" }, { label: "Create User Type" }];
+    }
+    if (path === "/admin/report") return [{ label: homeLabel, path: homePath }, { label: "Activity Report" }];
+
+    const info = getPageTitle(path);
+    return [{ label: homeLabel, path: homePath }, { label: info.title }];
+}

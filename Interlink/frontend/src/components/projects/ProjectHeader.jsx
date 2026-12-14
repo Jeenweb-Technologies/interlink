@@ -25,21 +25,17 @@ export default function ProjectHeader({
     const endDate = project.end_date ? new Date(project.end_date).toLocaleDateString() : "—";
 
     return (
-        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 shadow-sm space-y-5">
-            {/* Top Navigation & Breadcrumbs */}
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-5">
+            {/* Top Back Action & Controls */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
                     <button
                         onClick={() => navigate("/projects")}
-                        className="hover:text-[#17365D] transition-colors cursor-pointer flex items-center gap-1.5"
+                        className="hover:text-[#17365D] transition-colors cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200/80"
                     >
                         <i className="fa-solid fa-arrow-left text-[11px]"></i>
-                        <span>Portfolio</span>
+                        <span>All Projects</span>
                     </button>
-                    <span>/</span>
-                    <span className="font-mono text-slate-600">{project.code}</span>
-                    <span>/</span>
-                    <span className="text-[#17365D] font-bold truncate max-w-[200px]">{project.name}</span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
