@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { fetchProtectedAttachmentBlobUrl } from "../../api/chatApi";
+import { fetchProtectedAttachmentBlobUrl, toggleBookmarkChatMessage } from "../../api/chatApi";
 import { useFloatingChat } from "../../context/FloatingChatContext";
 import {
     getChatDateKey,
@@ -10,6 +10,7 @@ import {
     getConversationDisplayName
 } from "../../utils/chatHelpers";
 import DiagonalWatermarkOverlay from "./DiagonalWatermarkOverlay";
+import ForwardMessageModal from "./ForwardMessageModal";
 import FilePreviewModal from "../FilePreviewModal";
 
 function FloatingMediaThumb({ messageId, fileUrl, fileName, isImage, isAudio, onOpenPreview }) {
@@ -148,6 +149,7 @@ export default function FloatingChatBox({ chatSlot }) {
     const [sending, setSending] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const [previewFile, setPreviewFile] = useState(null);
+    const [forwardingMsg, setForwardingMsg] = useState(null);
 
     const messagesEndRef = useRef(null);
     const scrollContainerRef = useRef(null);
@@ -555,7 +557,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                     )}
 
                                     <div
-                                        className={`flex items-end gap-2 ${
+                                        className={`group/fmsg flex items-end gap-2 ${
                                             isMine ? "justify-end" : "justify-start"
                                         } ${sameSenderAsPrev ? "mt-0.5" : "mt-2"}`}
                                     >
@@ -594,6 +596,21 @@ export default function FloatingChatBox({ chatSlot }) {
                                                         : "bg-[#EFEFEF] text-slate-900 rounded-2xl rounded-tl-sm"
                                                 }`}
                                             >
+                                                {(() => {
+                                                    let meta = msg.metadata;
+                                                    if (typeof meta === "string") {
+                                                        try { meta = JSON.parse(meta); } catch (_) { meta = null; }
+                                                    }
+                                                    if (!meta?.forwarded) return null;
+                                                    return (
+                                                        <div className={`flex items-center gap-1 text-[10px] font-semibold italic ${isMine ? "text-sky-100" : "text-slate-500"}`}>
+                                                            <i className="fa-solid fa-share text-[9px]"></i>
+                                                            <span>
+                                                                Forwarded{meta.forwarded_from_sender_name ? ` from ${meta.forwarded_from_sender_name}` : ""}
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })()}
                                                 {msg.file_name && !msg.is_deleted && (
                                                     <div>
                                                         {isImage || isAudio ? (
@@ -664,6 +681,37 @@ export default function FloatingChatBox({ chatSlot }) {
                                                     </p>
                                                 )}
                                             </div>
+
+                                            {!msg.is_deleted && (
+                                                <div className={`flex items-center gap-2 mt-0.5 px-1 text-[10px] text-slate-400 opacity-0 group-hover/fmsg:opacity-100 transition-opacity ${isMine ? "justify-end" : "justify-start"}`}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setForwardingMsg(msg)}
+                                                        className="hover:text-[#2878C7] cursor-pointer"
+                                                        title="Forward message"
+                                                    >
+                                                        <i className="fa-solid fa-share"></i>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={async () => {
+                                                            try {
+                                                                const res = await toggleBookmarkChatMessage(msg.id);
+                                                                if (res.data?.success) {
+                                                                    toast.success(res.data.bookmarked ? "Saved to bookmarks" : "Bookmark removed");
+                                                                    window.dispatchEvent(new CustomEvent("chat_bookmarks_updated"));
+                                                                }
+                                                            } catch (err) {
+                                                                toast.error(err.response?.data?.message || "Unable to bookmark");
+                                                            }
+                                                        }}
+                                                        className="hover:text-amber-500 cursor-pointer"
+                                                        title="Bookmark message"
+                                                    >
+                                                        <i className="fa-regular fa-bookmark"></i>
+                                                    </button>
+                                                </div>
+                                            )}
 
                                             {!sameSenderAsNext && (
                                                 <div className="flex items-center gap-1 mt-1 px-1 text-[10px] text-slate-400">
@@ -786,6 +834,14 @@ export default function FloatingChatBox({ chatSlot }) {
                     </form>
                 )}
             </div>
+
+            {forwardingMsg && (
+                <ForwardMessageModal
+                    message={forwardingMsg}
+                    conversations={Object.values(conversationsById || {})}
+                    onClose={() => setForwardingMsg(null)}
+                />
+            )}
 
             {previewFile && (
                 <FilePreviewModal

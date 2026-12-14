@@ -4,7 +4,8 @@ const db = require("./config/db.js");
 const {
     sendMessage,
     markConversationRead,
-    toggleMessageReaction
+    toggleMessageReaction,
+    getChatSettings
 } = require("./models/chatModel.js");
 const { getMeetingByRoomCode, getMeetingParticipants, getWhiteboardByMeeting, updateMeeting } = require("./models/meetingModel.js");
 const { isModuleEnabledForOrg } = require("./services/moduleService.js");
@@ -35,8 +36,17 @@ const isSocketModuleAllowed = async (socket, moduleKey, roomCode = null) => {
 
 let io = null;
 const onlineUserSockets = new Map(); // userId -> Set<socketId>
+const onlineUserCompanyMap = new Map(); // userId -> companyId
 
-const getOnlineUserIds = () => Array.from(onlineUserSockets.keys());
+const getOnlineUserIds = (companyId = null) => {
+    if (companyId === null || companyId === undefined) {
+        return Array.from(onlineUserSockets.keys());
+    }
+    const targetCompanyId = Number(companyId);
+    return Array.from(onlineUserSockets.keys()).filter(
+        (uid) => Number(onlineUserCompanyMap.get(uid) || 1) === targetCompanyId
+    );
+};
 const roomWhiteboards = new Map();
 
 /**
@@ -139,26 +149,46 @@ const initSocket = (server, app) => {
     }
 
     // Authentication middleware
-    io.use((socket, next) => {
-        const token = socket.handshake.auth?.token || socket.handshake.headers?.authorization?.replace("Bearer ", "");
+    io.use(async (socket, next) => {
+        const rawAuth = socket.handshake.auth?.token || socket.handshake.headers?.authorization?.replace("Bearer ", "");
+        const token = rawAuth && rawAuth !== "null" && rawAuth !== "undefined" ? String(rawAuth).trim() : "";
         if (!token) {
-            // Allow connection for guest or handle gracefully
+            // Unauthenticated connections remain strictly restricted to public meeting rooms only
+            socket.user = null;
             return next();
         }
         try {
             const decoded = jwt.verify(token, process.env.JWT_SECRET);
-            socket.user = decoded;
+            const [rows] = await db.execute(
+                "SELECT id, name, username, role, organization_id, company_id, active FROM users WHERE id = ?",
+                [decoded.id]
+            );
+            if (rows.length === 0 || !rows[0].active) {
+                return next(new Error("Unauthorized: Account is deactivated or missing"));
+            }
+            const dbUser = rows[0];
+            socket.user = {
+                ...decoded,
+                id: dbUser.id,
+                name: dbUser.name,
+                username: dbUser.username,
+                role: dbUser.role || decoded.role,
+                organization_id: dbUser.organization_id || 1,
+                company_id: dbUser.company_id || 1
+            };
             next();
         } catch (err) {
             console.warn("[Socket.IO] Token verification failed:", err.message);
-            next();
+            return next(new Error("Unauthorized: Invalid or expired token"));
         }
     });
 
-    io.on("connection", (socket) => {
+    io.on("connection", async (socket) => {
         const userId = socket.user?.id;
         if (userId) {
+            const companyId = Number(socket.user.company_id || 1);
             socket.join(`user_${userId}`);
+            socket.join(`company_${companyId}`);
             const key = Number(userId);
             if (!onlineUserSockets.has(key)) {
                 onlineUserSockets.set(key, new Set());
@@ -166,32 +196,79 @@ const initSocket = (server, app) => {
             const set = onlineUserSockets.get(key);
             const wasOffline = set.size === 0;
             set.add(socket.id);
-            if (wasOffline) {
-                db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
-                io.emit("presence_update", { userId: key, online: true, lastActiveAt: new Date().toISOString() });
+            onlineUserCompanyMap.set(key, companyId);
+
+            try {
+                const chatSettings = await getChatSettings(companyId);
+                if (wasOffline) {
+                    db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
+                    if (chatSettings.presence_enabled) {
+                        io.to(`company_${companyId}`).emit("presence_update", {
+                            userId: key,
+                            online: true,
+                            lastActiveAt: new Date().toISOString()
+                        });
+                    }
+                }
+                socket.emit("online_users_list", {
+                    userIds: chatSettings.presence_enabled ? getOnlineUserIds(companyId) : []
+                });
+            } catch (_) {
+                socket.emit("online_users_list", { userIds: [] });
             }
-            socket.emit("online_users_list", { userIds: getOnlineUserIds() });
         }
 
-        socket.on("get_online_users", (callback) => {
-            const list = getOnlineUserIds();
-            if (typeof callback === "function") {
-                callback({ userIds: list });
-            } else {
-                socket.emit("online_users_list", { userIds: list });
+        socket.on("get_online_users", async (callback) => {
+            if (!socket.user?.id) {
+                if (typeof callback === "function") callback({ userIds: [], error: "Unauthorized" });
+                return;
+            }
+            const companyId = Number(socket.user.company_id || 1);
+            try {
+                const chatSettings = await getChatSettings(companyId);
+                const list = chatSettings.presence_enabled ? getOnlineUserIds(companyId) : [];
+                if (typeof callback === "function") {
+                    callback({ userIds: list });
+                } else {
+                    socket.emit("online_users_list", { userIds: list });
+                }
+            } catch (_) {
+                if (typeof callback === "function") callback({ userIds: [] });
             }
         });
 
-        // Join conversation room
-        socket.on("join_conversation", async (conversationId) => {
-            if (conversationId && await isSocketModuleAllowed(socket, "chat")) {
+        // Join conversation room (authenticated active participants only)
+        socket.on("join_conversation", async (conversationId, callback) => {
+            try {
+                if (!socket.user?.id || !conversationId) {
+                    if (typeof callback === "function") callback({ success: false, error: "Unauthorized" });
+                    return;
+                }
+                if (!(await isSocketModuleAllowed(socket, "chat"))) {
+                    if (typeof callback === "function") callback({ success: false, error: "Module not enabled" });
+                    return;
+                }
+                const [partRows] = await db.execute(
+                    `SELECT cp.status
+                     FROM chat_participants cp
+                     JOIN chat_conversations c ON c.id = cp.conversation_id
+                     WHERE cp.conversation_id = ? AND cp.user_id = ? AND cp.status = 'ACTIVE'`,
+                    [conversationId, socket.user.id]
+                );
+                if (partRows.length === 0) {
+                    if (typeof callback === "function") callback({ success: false, error: "Forbidden: Not a participant" });
+                    return;
+                }
                 socket.join(`conv_${conversationId}`);
+                if (typeof callback === "function") callback({ success: true });
+            } catch (err) {
+                if (typeof callback === "function") callback({ success: false, error: err.message });
             }
         });
 
-        // Join / leave ticket detail room for real-time replies & SLA alerts
+        // Join / leave ticket detail room (authenticated users only)
         socket.on("join_ticket", async (ticketId) => {
-            if (ticketId && await isSocketModuleAllowed(socket, "tickets")) {
+            if (socket.user?.id && ticketId && await isSocketModuleAllowed(socket, "tickets")) {
                 socket.join(`ticket_${ticketId}`);
             }
         });
@@ -209,17 +286,25 @@ const initSocket = (server, app) => {
             }
         });
 
-        // Send message event
+        // Send message event (strictly uses verified JWT socket.user.id)
         socket.on("send_message", async (data, callback) => {
             try {
+                const senderId = socket.user?.id;
+                if (!senderId) {
+                    throw new Error("Unauthorized: Authentication required to send messages");
+                }
                 if (!(await isSocketModuleAllowed(socket, "chat"))) {
                     throw new Error("Chat module is not enabled for your organization");
                 }
-                const senderId = socket.user?.id || data.senderId;
-                if (!senderId) throw new Error("Unauthorized sender");
+                const [activeRows] = await db.execute("SELECT active FROM users WHERE id = ?", [senderId]);
+                if (!activeRows.length || !activeRows[0].active) {
+                    throw new Error("Account is deactivated");
+                }
 
+                const companyId = Number(socket.user.company_id || 1);
                 const newMsg = await sendMessage({
                     conversationId: data.conversationId,
+                    companyId,
                     senderId,
                     messageText: data.messageText,
                     messageType: data.messageType || 'TEXT',
@@ -228,11 +313,19 @@ const initSocket = (server, app) => {
                     fileSize: data.fileSize,
                     fileMime: data.fileMime,
                     parentMessageId: data.parentMessageId,
-                    isAnnouncement: data.isAnnouncement
+                    isAnnouncement: data.isAnnouncement,
+                    announcementTitle: data.announcementTitle,
+                    announcementPriority: data.announcementPriority,
+                    publishAt: data.publishAt,
+                    announcementExpiry: data.announcementExpiry,
+                    mentions: data.mentions,
+                    metadata: data.metadata
                 });
 
-                // Broadcast to conversation room and all active participants' personal rooms
-                await emitToConversationParticipants(data.conversationId, "new_message", newMsg);
+                const isScheduledFuture = data.publishAt && new Date(data.publishAt).getTime() > Date.now();
+                if (!isScheduledFuture) {
+                    await emitToConversationParticipants(data.conversationId, "new_message", newMsg);
+                }
 
                 if (typeof callback === "function") {
                     callback({ success: true, message: newMsg });
@@ -245,19 +338,27 @@ const initSocket = (server, app) => {
             }
         });
 
-        // Typing indicator
-        socket.on("typing", ({ conversationId, userName }) => {
+        // Typing indicator (authenticated room members + respects typing_indicators_enabled)
+        socket.on("typing", async ({ conversationId, userName }) => {
+            if (!socket.user?.id || !conversationId) return;
+            if (!socket.rooms.has(`conv_${conversationId}`)) return;
+            try {
+                const chatSettings = await getChatSettings(socket.user.company_id || 1);
+                if (!chatSettings.typing_indicators_enabled) return;
+            } catch (_) {}
             socket.to(`conv_${conversationId}`).emit("user_typing", {
                 conversationId,
-                userId: socket.user?.id,
-                userName: userName || socket.user?.name || "Someone"
+                userId: socket.user.id,
+                userName: userName || socket.user.name || "Someone"
             });
         });
 
         socket.on("stop_typing", ({ conversationId }) => {
+            if (!socket.user?.id || !conversationId) return;
+            if (!socket.rooms.has(`conv_${conversationId}`)) return;
             socket.to(`conv_${conversationId}`).emit("user_stop_typing", {
                 conversationId,
-                userId: socket.user?.id
+                userId: socket.user.id
             });
         });
 
@@ -266,8 +367,8 @@ const initSocket = (server, app) => {
             try {
                 const userId = socket.user?.id;
                 if (!userId) throw new Error("Unauthorized");
-                const res = await toggleMessageReaction(messageId, userId, emoji);
-                io.to(`conv_${conversationId}`).emit("reaction_updated", res);
+                const res = await toggleMessageReaction(messageId, userId, emoji, socket.user.company_id || 1);
+                await emitToConversationParticipants(res.conversationId || conversationId, "reaction_updated", res);
                 if (typeof callback === "function") callback({ success: true, data: res });
             } catch (err) {
                 if (typeof callback === "function") callback({ success: false, error: err.message });
@@ -278,12 +379,15 @@ const initSocket = (server, app) => {
         socket.on("mark_read", async ({ conversationId }, callback) => {
             try {
                 const userId = socket.user?.id;
-                if (!userId) return;
+                if (!userId) {
+                    if (typeof callback === "function") callback({ success: false, error: "Unauthorized" });
+                    return;
+                }
                 const res = await markConversationRead(conversationId, userId);
                 await emitToConversationParticipants(conversationId, "conversation_read", res);
                 if (typeof callback === "function") callback({ success: true });
             } catch (err) {
-                if (typeof callback === "function") callback({ success: false });
+                if (typeof callback === "function") callback({ success: false, error: err.message });
             }
         });
 
@@ -500,17 +604,28 @@ const initSocket = (server, app) => {
             }
         });
 
-        socket.on("disconnect", () => {
+        socket.on("disconnect", async () => {
             const userId = socket.user?.id;
             if (userId) {
                 const key = Number(userId);
+                const companyId = Number(onlineUserCompanyMap.get(key) || socket.user?.company_id || 1);
                 const set = onlineUserSockets.get(key);
                 if (set) {
                     set.delete(socket.id);
                     if (set.size === 0) {
                         onlineUserSockets.delete(key);
+                        onlineUserCompanyMap.delete(key);
                         db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
-                        io.emit("presence_update", { userId: key, online: false, lastActiveAt: new Date().toISOString() });
+                        try {
+                            const chatSettings = await getChatSettings(companyId);
+                            if (chatSettings.presence_enabled) {
+                                io.to(`company_${companyId}`).emit("presence_update", {
+                                    userId: key,
+                                    online: false,
+                                    lastActiveAt: new Date().toISOString()
+                                });
+                            }
+                        } catch (_) {}
                     }
                 }
             }

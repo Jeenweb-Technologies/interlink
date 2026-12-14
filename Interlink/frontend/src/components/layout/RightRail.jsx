@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useLocation } from "react-router-dom";
+import FloatingBookmarksPopup from "../chat/FloatingBookmarksPopup";
 
 /**
  * Slim, non-scrolling Right Utility Rail.
@@ -30,6 +31,8 @@ export default function RightRail({
     const location = useLocation();
     const [orgOpen, setOrgOpen] = useState(false);
     const [notifOpen, setNotifOpen] = useState(false);
+    const [bookmarksOpen, setBookmarksOpen] = useState(false);
+    const [bookmarkCount, setBookmarkCount] = useState(0);
     const [nowMs, setNowMs] = useState(() => Date.now());
     const orgRef = useRef(null);
     const notifRef = useRef(null);
@@ -385,29 +388,68 @@ export default function RightRail({
                     })}
                 </div>
 
-                {/* Bottom Chat Quick Button */}
-                <div className="pt-2 border-t border-white/15 w-full flex flex-col items-center shrink-0">
+                {/* Bottom Bookmarks + Chat Quick Stack */}
+                <div className="pt-2 border-t border-white/15 w-full flex flex-col items-center gap-2 shrink-0">
                     {canReadChat && !isDeveloper && (
-                        <button
-                            type="button"
-                            onClick={() => handleNav("/chat")}
-                            title="Chat & Communication"
-                            className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
-                                location.pathname.startsWith("/chat")
-                                    ? "bg-blue-600 text-white shadow-lg shadow-blue-600/30"
-                                    : "bg-sky-500/25 text-sky-300 hover:bg-sky-500 hover:text-white"
-                            }`}
-                        >
-                            <i className="fa-solid fa-comment-dots text-sm"></i>
-                            {unreadChatCount > 0 && (
-                                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center leading-none ring-2 ring-slate-900/50">
-                                    {unreadChatCount > 99 ? "99+" : unreadChatCount}
-                                </span>
-                            )}
-                        </button>
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setOrgOpen(false);
+                                    setNotifOpen(false);
+                                    setBookmarksOpen((v) => !v);
+                                }}
+                                title="Bookmarked Messages"
+                                className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                                    bookmarksOpen
+                                        ? "bg-amber-500 text-white shadow-lg shadow-amber-500/30"
+                                        : "bg-amber-500/20 text-amber-300 hover:bg-amber-500 hover:text-white"
+                                }`}
+                            >
+                                <i className="fa-solid fa-bookmark text-sm"></i>
+                                {bookmarkCount > 0 && (
+                                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-amber-500 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center leading-none ring-2 ring-slate-900/50">
+                                        {bookmarkCount > 99 ? "99+" : bookmarkCount}
+                                    </span>
+                                )}
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setBookmarksOpen(false);
+                                    handleNav("/chat");
+                                }}
+                                title="Chat & Communication"
+                                className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                                    location.pathname.startsWith("/chat")
+                                        ? "bg-blue-600 text-white shadow-lg shadow-blue-600/30"
+                                        : "bg-sky-500/25 text-sky-300 hover:bg-sky-500 hover:text-white"
+                                }`}
+                            >
+                                <i className="fa-solid fa-comment-dots text-sm"></i>
+                                {unreadChatCount > 0 && (
+                                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center leading-none ring-2 ring-slate-900/50">
+                                        {unreadChatCount > 99 ? "99+" : unreadChatCount}
+                                    </span>
+                                )}
+                            </button>
+                        </>
                     )}
                 </div>
             </aside>
+
+            {canReadChat && !isDeveloper && (
+                <FloatingBookmarksPopup
+                    isOpen={bookmarksOpen}
+                    onClose={() => setBookmarksOpen(false)}
+                    onNavigate={(path) => {
+                        onNavigate(path);
+                        onMobileClose();
+                    }}
+                    onCountChange={setBookmarkCount}
+                />
+            )}
         </>
     );
 }

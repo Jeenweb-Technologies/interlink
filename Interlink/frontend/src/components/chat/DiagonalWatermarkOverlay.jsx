@@ -14,7 +14,8 @@ export default function DiagonalWatermarkOverlay({
     companyName = "Interlink",
     contextRef = "",
     senderHint = "",
-    dark = false
+    dark = false,
+    zIndexClass = "z-[1]"
 }) {
     const svgDataUrl = useMemo(() => {
         if (!enabled) return null;
@@ -83,7 +84,7 @@ export default function DiagonalWatermarkOverlay({
     return (
         <div
             aria-hidden="true"
-            className="absolute inset-0 pointer-events-none select-none z-[1] overflow-hidden"
+            className={`absolute inset-0 pointer-events-none select-none ${zIndexClass} overflow-hidden`}
             style={{
                 backgroundImage: svgDataUrl,
                 backgroundRepeat: "repeat",
