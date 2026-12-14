@@ -7,8 +7,35 @@ const {
     findUserByMobile,
     updateUserProfile,
     updateUserPassword,
-    getUserById
+    getUserById,
+    getUserSidebarPreferences,
+    updateUserSidebarPreferences
 } = require("../models/userModel.js");
+
+const sanitizeSidebarPreferences = (raw) => {
+    if (!raw) return null;
+    let parsed = raw;
+    if (typeof raw === "string") {
+        try {
+            parsed = JSON.parse(raw);
+        } catch {
+            return null;
+        }
+    }
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.leftRailModules)) {
+        return null;
+    }
+    const seen = new Set();
+    const cleaned = [];
+    for (const item of parsed.leftRailModules) {
+        const id = String(item || "").trim();
+        if (id && id.length <= 64 && !seen.has(id)) {
+            seen.add(id);
+            cleaned.push(id);
+        }
+    }
+    return { leftRailModules: cleaned };
+};
 
 const { findCompaniesByOrgId, getUserCompanies } = require("../models/companyModel.js");
 
@@ -49,6 +76,7 @@ const sendLoginSuccess = async (res, {
     db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [user.id]).catch(() => {});
 
     const deviceSummary = await getUserDeviceSummary(user.id);
+    const sidebarPreferences = sanitizeSidebarPreferences(user.sidebar_preferences);
 
     return res.status(200).json({
         success: true,
@@ -66,6 +94,7 @@ const sendLoginSuccess = async (res, {
             companies: userCompanies,
             enabledModules,
             modules: user.modules || [],
+            sidebar_preferences: sidebarPreferences,
             device_verification_required: isDeviceVerificationRequired,
             device_id: deviceSummary.device_id,
             device_status: deviceSummary.device_status
@@ -665,21 +694,64 @@ const getMyPermissions = async (req, res) => {
     try {
         const userId = req.user.id;
         const orgId = req.user.organization_id || 1;
-        const [permSummary, deviceSummary] = await Promise.all([
+        const [permSummary, deviceSummary, rawSidebarPrefs] = await Promise.all([
             buildUserPermissionsSummary(userId, req.user.role, orgId),
-            getUserDeviceSummary(userId)
+            getUserDeviceSummary(userId),
+            getUserSidebarPreferences(userId).catch(() => null)
         ]);
 
         return res.status(200).json({
             success: true,
             ...permSummary,
             device_id: deviceSummary.device_id,
-            device_status: deviceSummary.device_status
+            device_status: deviceSummary.device_status,
+            sidebar_preferences: sanitizeSidebarPreferences(rawSidebarPrefs)
         });
 
     } catch (error) {
         console.error('getMyPermissions Error:', error);
         return res.status(500).json({ success: false, message: 'Internal Server Error' });
+    }
+};
+
+// ================= SIDEBAR PREFERENCES =================
+
+const getSidebarPreferencesController = async (req, res) => {
+    try {
+        const raw = await getUserSidebarPreferences(req.user.id);
+        return res.status(200).json({
+            success: true,
+            preferences: sanitizeSidebarPreferences(raw)
+        });
+    } catch (error) {
+        console.error("Get Sidebar Preferences Error:", error);
+        return res.status(500).json({ success: false, message: "Internal Server Error" });
+    }
+};
+
+const updateSidebarPreferencesController = async (req, res) => {
+    try {
+        const rawBody = req.body;
+        const normalized = rawBody?.leftRailModules === null
+            ? null
+            : sanitizeSidebarPreferences(rawBody);
+
+        if (rawBody?.leftRailModules !== null && !normalized) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid sidebar preferences payload"
+            });
+        }
+
+        await updateUserSidebarPreferences(req.user.id, normalized);
+        return res.status(200).json({
+            success: true,
+            message: "Sidebar preferences saved",
+            preferences: normalized
+        });
+    } catch (error) {
+        console.error("Update Sidebar Preferences Error:", error);
+        return res.status(500).json({ success: false, message: "Internal Server Error" });
     }
 };
 
@@ -725,5 +797,7 @@ module.exports = {
     changePasswordController,
     requestDeviceRegistration,
     getMyPermissions,
-    getActiveUsersController
+    getActiveUsersController,
+    getSidebarPreferencesController,
+    updateSidebarPreferencesController
 };

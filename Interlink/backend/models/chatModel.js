@@ -218,13 +218,13 @@ const createChatTables = async () => {
             id INT AUTO_INCREMENT PRIMARY KEY,
             company_id INT DEFAULT 1,
             user_id INT NOT NULL,
-            chat_scope ENUM('DEPARTMENT_ONLY', 'MULTI_DEPARTMENT', 'COMPANY_WIDE') NOT NULL DEFAULT 'DEPARTMENT_ONLY',
+            chat_scope ENUM('INHERIT_DEPT', 'DEPARTMENT_ONLY', 'MULTI_DEPARTMENT', 'COMPANY_WIDE') NOT NULL DEFAULT 'INHERIT_DEPT',
             allowed_department_ids JSON DEFAULT NULL,
-            can_direct_chat BOOLEAN DEFAULT TRUE,
-            can_create_group BOOLEAN DEFAULT TRUE,
-            can_create_broadcast BOOLEAN DEFAULT FALSE,
-            can_send_files BOOLEAN DEFAULT TRUE,
-            can_download_files BOOLEAN DEFAULT TRUE,
+            can_direct_chat BOOLEAN DEFAULT NULL,
+            can_create_group BOOLEAN DEFAULT NULL,
+            can_create_broadcast BOOLEAN DEFAULT NULL,
+            can_send_files BOOLEAN DEFAULT NULL,
+            can_download_files BOOLEAN DEFAULT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             UNIQUE KEY uq_cudp_user (user_id),
@@ -232,7 +232,40 @@ const createChatTables = async () => {
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
-    await ensureColumn("chat_user_department_permissions", "can_download_files", "BOOLEAN DEFAULT TRUE");
+    await ensureColumn("chat_user_department_permissions", "can_download_files", "BOOLEAN DEFAULT NULL");
+    try {
+        await db.execute(`
+            ALTER TABLE chat_user_department_permissions
+            MODIFY COLUMN chat_scope ENUM('INHERIT_DEPT', 'DEPARTMENT_ONLY', 'MULTI_DEPARTMENT', 'COMPANY_WIDE') NOT NULL DEFAULT 'INHERIT_DEPT',
+            MODIFY COLUMN can_direct_chat BOOLEAN NULL DEFAULT NULL,
+            MODIFY COLUMN can_create_group BOOLEAN NULL DEFAULT NULL,
+            MODIFY COLUMN can_create_broadcast BOOLEAN NULL DEFAULT NULL,
+            MODIFY COLUMN can_send_files BOOLEAN NULL DEFAULT NULL,
+            MODIFY COLUMN can_download_files BOOLEAN NULL DEFAULT NULL
+        `);
+    } catch (_) {}
+
+    // 6b. Department-Level Chat Rules & Cross-Department Matrix Table
+    await db.execute(`
+        CREATE TABLE IF NOT EXISTS chat_department_permissions (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            company_id INT DEFAULT 1,
+            department_id INT NOT NULL,
+            allow_internal_chat BOOLEAN DEFAULT TRUE,
+            cross_dept_scope ENUM('NONE', 'SELECTED', 'ALL') NOT NULL DEFAULT 'NONE',
+            allowed_department_ids JSON DEFAULT NULL,
+            can_direct_chat BOOLEAN DEFAULT NULL,
+            can_create_group BOOLEAN DEFAULT NULL,
+            can_create_broadcast BOOLEAN DEFAULT NULL,
+            can_send_files BOOLEAN DEFAULT NULL,
+            can_download_files BOOLEAN DEFAULT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_cdp_company_dept (company_id, department_id),
+            INDEX idx_cdp_company (company_id),
+            FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
 
     // 7. Announcement Acknowledgements Table
     await db.execute(`
@@ -393,8 +426,35 @@ const updateChatSettings = async (companyId = 1, data) => {
     return await getChatSettings(companyId);
 };
 
+const parseJsonIdList = (val) => {
+    if (!val) return [];
+    try {
+        const arr = typeof val === "string" ? JSON.parse(val) : val;
+        return Array.isArray(arr) ? [...new Set(arr.map(Number).filter((n) => Number.isFinite(n) && n > 0))] : [];
+    } catch (_) {
+        return [];
+    }
+};
+
 /**
- * Compute active user effective chat permissions by merging Global Settings + User Type + User Overrides
+ * Resolve all assigned department IDs for a user (primary users.department_id + user_departments junction)
+ */
+const getUserEffectiveDepartmentIds = async (userId) => {
+    const [uRows] = await db.execute("SELECT department_id FROM users WHERE id = ?", [userId]);
+    const ids = new Set();
+    if (uRows[0]?.department_id) ids.add(Number(uRows[0].department_id));
+    try {
+        const [udRows] = await db.execute("SELECT department_id FROM user_departments WHERE user_id = ?", [userId]);
+        for (const r of udRows) {
+            if (r.department_id) ids.add(Number(r.department_id));
+        }
+    } catch (_) {}
+    return Array.from(ids);
+};
+
+/**
+ * Compute active user effective chat permissions by merging:
+ * Global Settings -> User Type Role -> Department Rules -> User Overrides
  */
 const getMyUserChatPermissions = async (userId, companyId = 1) => {
     const globalSettings = await getChatSettings(companyId);
@@ -407,6 +467,11 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
         return {
             is_admin: false,
             ...globalSettings,
+            department_ids: [],
+            allow_internal_chat: false,
+            chat_scope: "DEPARTMENT_ONLY",
+            raw_chat_scope: "INHERIT_DEPT",
+            allowed_department_ids: [],
             can_direct_chat: false,
             can_create_group: false,
             can_create_broadcast: false,
@@ -417,12 +482,16 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
 
     const u = userRows[0];
     const isGlobalAdmin = isUserGlobalAdminRole(u.role);
+    const deptIds = await getUserEffectiveDepartmentIds(userId);
 
     if (isGlobalAdmin) {
         return {
             is_admin: true,
-            department_id: u.department_id || null,
+            department_id: u.department_id || deptIds[0] || null,
+            department_ids: deptIds,
+            allow_internal_chat: true,
             chat_scope: "COMPANY_WIDE",
+            raw_chat_scope: "COMPANY_WIDE",
             allowed_department_ids: [],
             can_direct_chat: true,
             can_create_group: globalSettings.allow_group_creation !== "DISABLED",
@@ -455,11 +524,26 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
         )
         : [[]];
 
+    let cdpRows = [];
+    if (deptIds.length > 0) {
+        const ph = deptIds.map(() => "?").join(",");
+        const [rows] = await db.execute(
+            `SELECT * FROM chat_department_permissions WHERE company_id = ? AND department_id IN (${ph})`,
+            [companyId, ...deptIds]
+        );
+        cdpRows = rows;
+    }
+
     const udp = udpRows[0] || null;
     const utp = utpRows[0] || null;
 
+    // Resolution order: User Override -> Department Rule -> User Type Role -> Default
     const resolveCap = (field, defaultVal) => {
         if (udp && udp[field] !== undefined && udp[field] !== null) return Boolean(udp[field]);
+        const deptOverrides = cdpRows.filter(d => d[field] !== undefined && d[field] !== null);
+        if (deptOverrides.length > 0) {
+            return deptOverrides.some(d => Boolean(d[field]));
+        }
         if (utp && utp[field] !== undefined && utp[field] !== null) return Boolean(utp[field]);
         return defaultVal;
     };
@@ -470,22 +554,57 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
     const userCanSendFiles = resolveCap("can_send_files", true);
     const userCanDownload = resolveCap("can_download_files", true);
 
-    let parsedAllowedDepts = [];
-    if (udp?.allowed_department_ids) {
-        try {
-            parsedAllowedDepts = typeof udp.allowed_department_ids === "string"
-                ? JSON.parse(udp.allowed_department_ids)
-                : udp.allowed_department_ids;
-        } catch (_) {
-            parsedAllowedDepts = [];
+    const rawScope = udp?.chat_scope || "INHERIT_DEPT";
+    const cdpByDeptId = new Map(cdpRows.map(r => [Number(r.department_id), r]));
+
+    // Internal within-own-department permission per assigned dept
+    const internalAllowedDeptIds = deptIds.filter(did => {
+        const rule = cdpByDeptId.get(did);
+        if (rawScope === "COMPANY_WIDE") return true;
+        return rule ? Boolean(rule.allow_internal_chat) : true;
+    });
+
+    let effectiveScope = "DEPARTMENT_ONLY";
+    let effectiveAllowedCrossDepts = [];
+
+    if (rawScope === "COMPANY_WIDE") {
+        effectiveScope = "COMPANY_WIDE";
+    } else if (rawScope === "MULTI_DEPARTMENT") {
+        effectiveScope = "MULTI_DEPARTMENT";
+        effectiveAllowedCrossDepts = parseJsonIdList(udp?.allowed_department_ids);
+    } else if (rawScope === "DEPARTMENT_ONLY") {
+        effectiveScope = "DEPARTMENT_ONLY";
+    } else {
+        // INHERIT_DEPT: evaluate Department Rules
+        if (!globalSettings.cross_department_chat) {
+            effectiveScope = "DEPARTMENT_ONLY";
+        } else if (cdpRows.some(r => r.cross_dept_scope === "ALL")) {
+            effectiveScope = "COMPANY_WIDE";
+        } else {
+            const crossSet = new Set();
+            for (const r of cdpRows) {
+                if (r.cross_dept_scope === "SELECTED") {
+                    for (const tid of parseJsonIdList(r.allowed_department_ids)) crossSet.add(tid);
+                }
+            }
+            if (crossSet.size > 0) {
+                effectiveScope = "MULTI_DEPARTMENT";
+                effectiveAllowedCrossDepts = Array.from(crossSet);
+            } else {
+                effectiveScope = "DEPARTMENT_ONLY";
+            }
         }
     }
 
     return {
         is_admin: false,
-        department_id: u.department_id || null,
-        chat_scope: udp?.chat_scope || "DEPARTMENT_ONLY",
-        allowed_department_ids: Array.isArray(parsedAllowedDepts) ? parsedAllowedDepts : [],
+        department_id: u.department_id || deptIds[0] || null,
+        department_ids: deptIds,
+        internal_allowed_department_ids: internalAllowedDeptIds,
+        allow_internal_chat: deptIds.length === 0 ? true : internalAllowedDeptIds.length > 0,
+        raw_chat_scope: rawScope,
+        chat_scope: effectiveScope,
+        allowed_department_ids: effectiveAllowedCrossDepts,
         can_direct_chat: globalSettings.allow_direct_messaging && userCanDirect,
         can_create_group: globalSettings.allow_group_creation === "ALL" && userCanGroup,
         can_create_broadcast: globalSettings.allow_broadcast_creation === "ALL" && userCanBroadcast,
@@ -507,6 +626,51 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
 };
 
 /**
+ * Evaluate whether sender is authorized to direct-chat target under Department Rules + User Overrides
+ */
+const assertCanDirectChatTarget = async (senderId, targetUserId, companyId = 1, senderEffectivePerms = null) => {
+    const perms = senderEffectivePerms || await getMyUserChatPermissions(senderId, companyId);
+    if (perms.is_admin) return true;
+    if (!perms.can_direct_chat) {
+        throw new Error("Direct 1-on-1 messaging is disabled by workspace policy or your account permissions.");
+    }
+
+    const [targetRows] = await db.execute("SELECT id FROM users WHERE id = ?", [targetUserId]);
+    if (!targetRows.length) throw new Error("Target colleague not found");
+
+    if (perms.chat_scope === "COMPANY_WIDE") return true;
+
+    const senderDepts = Array.isArray(perms.department_ids) ? perms.department_ids.map(Number) : [];
+    const targetDepts = await getUserEffectiveDepartmentIds(targetUserId);
+
+    if (senderDepts.length === 0 || targetDepts.length === 0) {
+        throw new Error("Department Policy: Unassigned department members cannot direct chat under restricted department scope.");
+    }
+
+    const sharedDepts = senderDepts.filter(d => targetDepts.includes(d));
+    const internalAllowed = Array.isArray(perms.internal_allowed_department_ids)
+        ? perms.internal_allowed_department_ids.map(Number)
+        : senderDepts;
+
+    if (sharedDepts.length > 0) {
+        if (sharedDepts.some(d => internalAllowed.includes(d))) {
+            return true;
+        }
+        throw new Error("Department Policy: Chat within your department is disabled by administrator policy.");
+    }
+
+    if (perms.chat_scope === "MULTI_DEPARTMENT") {
+        const allowedCross = Array.isArray(perms.allowed_department_ids) ? perms.allowed_department_ids.map(Number) : [];
+        if (targetDepts.some(d => allowedCross.includes(d))) {
+            return true;
+        }
+        throw new Error("Department Policy: You are not authorized to message members outside your designated departments.");
+    }
+
+    throw new Error("Department Policy: You can only chat with permitted members in your own assigned department.");
+};
+
+/**
  * Get or create 1-to-1 direct conversation between two users with scope & policy enforcement
  */
 const getOrCreateDirectConversation = async (currentUserId, targetUserId, companyId = 1) => {
@@ -515,49 +679,7 @@ const getOrCreateDirectConversation = async (currentUserId, targetUserId, compan
     }
 
     const effectivePerms = await getMyUserChatPermissions(currentUserId, companyId);
-    if (!effectivePerms.is_admin && !effectivePerms.can_direct_chat) {
-        throw new Error("Direct 1-on-1 messaging is disabled by workspace policy or your account permissions.");
-    }
-
-    const [senderRows] = await db.execute("SELECT id, role, department_id FROM users WHERE id = ?", [currentUserId]);
-    const sender = senderRows[0];
-
-    if (!effectivePerms.is_admin) {
-        const [permRows] = await db.execute(
-            "SELECT chat_scope, allowed_department_ids FROM chat_user_department_permissions WHERE user_id = ? AND company_id = ?",
-            [currentUserId, companyId]
-        );
-        const perm = permRows[0] || { chat_scope: "DEPARTMENT_ONLY", allowed_department_ids: null };
-
-        const [targetRows] = await db.execute("SELECT id, department_id FROM users WHERE id = ?", [targetUserId]);
-        const target = targetRows[0];
-        if (!target) throw new Error("Target colleague not found");
-
-        if (perm.chat_scope === "DEPARTMENT_ONLY") {
-            const senderDept = sender?.department_id ?? null;
-            const targetDept = target?.department_id ?? null;
-            if (senderDept === null || targetDept === null || Number(senderDept) !== Number(targetDept)) {
-                throw new Error("Department Policy: You can only chat with members in your own assigned department.");
-            }
-        } else if (perm.chat_scope === "MULTI_DEPARTMENT") {
-            let allowed = [];
-            if (perm.allowed_department_ids) {
-                try {
-                    allowed = typeof perm.allowed_department_ids === "string"
-                        ? JSON.parse(perm.allowed_department_ids)
-                        : perm.allowed_department_ids;
-                } catch (_) { allowed = []; }
-            }
-            const senderDept = sender?.department_id ?? null;
-            const targetDept = target?.department_id ?? null;
-            const allowedIds = Array.isArray(allowed) ? allowed.map(Number) : [];
-            const inOwnDept = senderDept !== null && targetDept !== null && Number(targetDept) === Number(senderDept);
-            const inAllowedDept = targetDept !== null && allowedIds.includes(Number(targetDept));
-            if (!inOwnDept && !inAllowedDept) {
-                throw new Error("Department Policy: You are not authorized to message members outside your designated departments.");
-            }
-        }
-    }
+    await assertCanDirectChatTarget(currentUserId, targetUserId, companyId, effectivePerms);
 
     // Check if direct conversation already exists between these 2 users
     const [existing] = await db.execute(`
@@ -791,6 +913,19 @@ const getUserConversations = async (userId, companyId = 1) => {
                   AND cp.status = 'ACTIVE'
                   AND (m.publish_at IS NULL OR m.publish_at <= NOW())
             ) AS unread_count,
+            -- Unread @Mentions Count
+            (
+                SELECT COUNT(*)
+                FROM chat_messages m
+                WHERE m.conversation_id = c.id
+                  AND m.id > COALESCE(cp.last_read_message_id, 0)
+                  AND m.sender_id != ?
+                  AND cp.status = 'ACTIVE'
+                  AND m.is_deleted = FALSE
+                  AND (m.publish_at IS NULL OR m.publish_at <= NOW())
+                  AND m.mentions IS NOT NULL
+                  AND (JSON_CONTAINS(m.mentions, ?) OR JSON_CONTAINS(m.mentions, '"all"'))
+            ) AS unread_mentions_count,
             -- Active Participants Count
             (SELECT COUNT(*) FROM chat_participants p WHERE p.conversation_id = c.id AND p.status = 'ACTIVE') AS member_count,
             -- Max read watermark across other active participants
@@ -812,11 +947,12 @@ const getUserConversations = async (userId, companyId = 1) => {
     `;
 
     const [rows] = await db.execute(query, [
-        userId, userId, userId, userId, userId, userId, userId, userId, userId
+        userId, userId, userId, userId, userId, userId, userId, JSON.stringify(Number(userId)), userId, userId, userId
     ]);
     return rows.map(r => ({
         ...r,
         unread_count: Number(r.unread_count || 0),
+        unread_mentions_count: Number(r.unread_mentions_count || 0),
         member_count: Number(r.member_count || 0),
         max_other_read_message_id: Number(r.max_other_read_message_id || 0),
         is_pinned: Boolean(r.is_pinned),
@@ -984,33 +1120,12 @@ const sendMessage = async ({
 
     const effectivePerms = await getMyUserChatPermissions(senderId, conv.company_id || companyId);
     if (conv.type === 'DIRECT' && !isGlobalAdmin && !effectivePerms.is_admin) {
-        if (!effectivePerms.can_direct_chat) {
-            throw new Error("Direct 1-on-1 messaging is disabled by workspace policy or your account permissions.");
-        }
         const [otherRows] = await db.execute(
-            `SELECT u.department_id
-             FROM chat_participants cp
-             JOIN users u ON u.id = cp.user_id
-             WHERE cp.conversation_id = ? AND cp.user_id != ?
-             LIMIT 1`,
+            "SELECT user_id FROM chat_participants WHERE conversation_id = ? AND user_id != ? LIMIT 1",
             [conversationId, senderId]
         );
-        const targetDept = otherRows[0]?.department_id ?? null;
-        const senderDept = effectivePerms.department_id ?? null;
-
-        if (effectivePerms.chat_scope === 'DEPARTMENT_ONLY') {
-            if (senderDept === null || targetDept === null || Number(senderDept) !== Number(targetDept)) {
-                throw new Error("Department Policy: You can only chat with members in your own assigned department.");
-            }
-        } else if (effectivePerms.chat_scope === 'MULTI_DEPARTMENT') {
-            const allowedIds = Array.isArray(effectivePerms.allowed_department_ids)
-                ? effectivePerms.allowed_department_ids.map(Number)
-                : [];
-            const inOwnDept = senderDept !== null && targetDept !== null && Number(senderDept) === Number(targetDept);
-            const inAllowedDept = targetDept !== null && allowedIds.includes(Number(targetDept));
-            if (!inOwnDept && !inAllowedDept) {
-                throw new Error("Department Policy: You are not authorized to message members outside your designated departments.");
-            }
+        if (otherRows[0]?.user_id) {
+            await assertCanDirectChatTarget(senderId, otherRows[0].user_id, conv.company_id || companyId, effectivePerms);
         }
     }
     if (fileUrl) {
@@ -1185,7 +1300,7 @@ const deleteMessage = async (messageId, userId, isGlobalAdmin = false, companyId
     }
 
     await db.execute(
-        "UPDATE chat_messages SET is_deleted = TRUE, deleted_at = NOW() WHERE id = ?",
+        "UPDATE chat_messages SET is_deleted = TRUE, deleted_at = NOW(), is_pinned = FALSE WHERE id = ?",
         [messageId]
     );
 
@@ -1199,20 +1314,54 @@ const deleteMessage = async (messageId, userId, isGlobalAdmin = false, companyId
 };
 
 /**
- * Pin or Unpin a message
+ * Pin or Unpin a message (restricted to active participants or global admin in same company)
  */
-const togglePinMessage = async (messageId) => {
-    const [rows] = await db.execute("SELECT id, conversation_id, is_pinned FROM chat_messages WHERE id = ?", [messageId]);
+const togglePinMessage = async (messageId, userId, isGlobalAdmin = false, companyId = 1) => {
+    const [rows] = await db.execute(`
+        SELECT m.id, m.conversation_id, m.is_pinned, m.is_deleted, c.company_id,
+               cp.status AS participant_status
+        FROM chat_messages m
+        JOIN chat_conversations c ON c.id = m.conversation_id
+        LEFT JOIN chat_participants cp ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
+        WHERE m.id = ?
+    `, [userId, messageId]);
     if (rows.length === 0) throw new Error("Message not found");
-    const nextPinned = !rows[0].is_pinned;
+    const row = rows[0];
+    if (row.is_deleted) throw new Error("Cannot pin a deleted message");
+
+    const sameCompany = Number(row.company_id || 1) === Number(companyId || 1) || Number(companyId) === 1;
+    const isActiveMember = row.participant_status === 'ACTIVE';
+    if (!isActiveMember && !(isGlobalAdmin && sameCompany)) {
+        const err = new Error("Access denied: You must be an active member of this conversation to pin messages.");
+        err.statusCode = 403;
+        throw err;
+    }
+
+    const nextPinned = !row.is_pinned;
     await db.execute("UPDATE chat_messages SET is_pinned = ? WHERE id = ?", [nextPinned ? 1 : 0, messageId]);
-    return { messageId: Number(messageId), conversationId: rows[0].conversation_id, isPinned: nextPinned };
+    return { messageId: Number(messageId), conversationId: row.conversation_id, isPinned: nextPinned };
 };
 
 /**
- * Acknowledge an announcement
+ * Acknowledge an announcement (restricted to active participants or global admin)
  */
-const acknowledgeAnnouncement = async (messageId, userId) => {
+const acknowledgeAnnouncement = async (messageId, userId, isGlobalAdmin = false, companyId = 1) => {
+    const [rows] = await db.execute(`
+        SELECT m.id, m.conversation_id, m.is_deleted, c.company_id, cp.status AS participant_status
+        FROM chat_messages m
+        JOIN chat_conversations c ON c.id = m.conversation_id
+        LEFT JOIN chat_participants cp ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
+        WHERE m.id = ?
+    `, [userId, messageId]);
+    if (rows.length === 0 || rows[0].is_deleted) throw new Error("Announcement message not found");
+    const row = rows[0];
+    const sameCompany = Number(row.company_id || 1) === Number(companyId || 1) || Number(companyId) === 1;
+    if (row.participant_status !== 'ACTIVE' && !(isGlobalAdmin && sameCompany)) {
+        const err = new Error("Access denied: Not an active participant of this conversation.");
+        err.statusCode = 403;
+        throw err;
+    }
+
     await db.execute(`
         INSERT IGNORE INTO chat_announcement_acknowledgements (message_id, user_id)
         VALUES (?, ?)
@@ -1223,13 +1372,35 @@ const acknowledgeAnnouncement = async (messageId, userId) => {
         [messageId]
     );
 
-    return { messageId: Number(messageId), userId, ackCount: Number(countRows[0].total_acks), acknowledgedByMe: true };
+    return {
+        messageId: Number(messageId),
+        conversationId: row.conversation_id,
+        userId,
+        ackCount: Number(countRows[0].total_acks),
+        acknowledgedByMe: true
+    };
 };
 
 /**
- * Get announcement acknowledgers audit list
+ * Get announcement acknowledgers audit list (participants or global admin only)
  */
-const getAnnouncementAcks = async (messageId) => {
+const getAnnouncementAcks = async (messageId, userId, isGlobalAdmin = false, companyId = 1) => {
+    const [msgRows] = await db.execute(`
+        SELECT m.id, c.company_id, cp.status AS participant_status
+        FROM chat_messages m
+        JOIN chat_conversations c ON c.id = m.conversation_id
+        LEFT JOIN chat_participants cp ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
+        WHERE m.id = ?
+    `, [userId, messageId]);
+    if (msgRows.length === 0) throw new Error("Announcement message not found");
+    const row = msgRows[0];
+    const sameCompany = Number(row.company_id || 1) === Number(companyId || 1) || Number(companyId) === 1;
+    if (!row.participant_status && !(isGlobalAdmin && sameCompany)) {
+        const err = new Error("Access denied: Not authorized to view acknowledgements.");
+        err.statusCode = 403;
+        throw err;
+    }
+
     const [rows] = await db.execute(`
         SELECT caa.user_id, caa.acknowledged_at, u.name, u.username, u.email, dept.department_name
         FROM chat_announcement_acknowledgements caa
@@ -1242,9 +1413,25 @@ const getAnnouncementAcks = async (messageId) => {
 };
 
 /**
- * Report a message for moderation
+ * Report a message for moderation (active participants only)
  */
-const reportChatMessage = async (messageId, reporterId, reason) => {
+const reportChatMessage = async (messageId, reporterId, reason, isGlobalAdmin = false, companyId = 1) => {
+    const [msgRows] = await db.execute(`
+        SELECT m.id, m.is_deleted, c.company_id, cp.status AS participant_status
+        FROM chat_messages m
+        JOIN chat_conversations c ON c.id = m.conversation_id
+        LEFT JOIN chat_participants cp ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
+        WHERE m.id = ?
+    `, [reporterId, messageId]);
+    if (msgRows.length === 0 || msgRows[0].is_deleted) throw new Error("Message not found");
+    const row = msgRows[0];
+    const sameCompany = Number(row.company_id || 1) === Number(companyId || 1) || Number(companyId) === 1;
+    if (row.participant_status !== 'ACTIVE' && !(isGlobalAdmin && sameCompany)) {
+        const err = new Error("Access denied: You can only report messages in conversations you belong to.");
+        err.statusCode = 403;
+        throw err;
+    }
+
     await db.execute(`
         INSERT INTO chat_message_reports (message_id, reporter_id, reason)
         VALUES (?, ?, ?)
@@ -1300,25 +1487,30 @@ const getChatReports = async (companyId = 1, statusFilter = 'ALL') => {
 };
 
 /**
- * Moderate a reported message (DISMISSED, REVIEWED, or DELETED)
+ * Moderate a reported message (DISMISSED, REVIEWED, or DELETED; enforces company isolation & Legal Hold)
  */
-const moderateChatReport = async (reportId, moderatorId, action, resolutionNote = null) => {
+const moderateChatReport = async (reportId, moderatorId, action, resolutionNote = null, companyId = 1, isGlobalAdmin = false) => {
     const allowedActions = ['DISMISSED', 'REVIEWED', 'DELETED'];
     const targetStatus = allowedActions.includes(action) ? action : 'REVIEWED';
 
     const [rows] = await db.execute(`
-        SELECT r.id, r.message_id, m.conversation_id
+        SELECT r.id, r.message_id, m.conversation_id, m.synced_announcement_id, c.company_id
         FROM chat_message_reports r
         JOIN chat_messages m ON m.id = r.message_id
-        WHERE r.id = ?
-    `, [reportId]);
+        JOIN chat_conversations c ON c.id = m.conversation_id
+        WHERE r.id = ? AND (c.company_id = ? OR ? = 1)
+    `, [reportId, companyId, companyId]);
     if (rows.length === 0) throw new Error("Report not found");
 
     const report = rows[0];
 
     if (targetStatus === 'DELETED') {
+        const settings = await getChatSettings(report.company_id || companyId);
+        if (settings.legal_hold_enabled && !isGlobalAdmin) {
+            throw new Error("Corporate Legal Hold is enabled — reported messages cannot be deleted.");
+        }
         await db.execute(
-            "UPDATE chat_messages SET is_deleted = TRUE, deleted_at = NOW() WHERE id = ?",
+            "UPDATE chat_messages SET is_deleted = TRUE, deleted_at = NOW(), is_pinned = FALSE WHERE id = ?",
             [report.message_id]
         );
     }
@@ -1333,6 +1525,8 @@ const moderateChatReport = async (reportId, moderatorId, action, resolutionNote 
         reportId: Number(reportId),
         messageId: report.message_id,
         conversationId: report.conversation_id,
+        companyId: report.company_id || companyId,
+        syncedAnnouncementId: report.synced_announcement_id || null,
         status: targetStatus
     };
 };
@@ -1466,9 +1660,27 @@ const updateConversationPreferences = async (conversationId, userId, { is_pinned
 };
 
 /**
- * Get channel active participants list
+ * Get channel active participants list (verified participant or global admin in same company only)
  */
-const getChannelParticipants = async (conversationId) => {
+const getChannelParticipants = async (conversationId, userId, isGlobalAdmin = false, companyId = 1) => {
+    const [accessRows] = await db.execute(`
+        SELECT c.company_id, c.historic_access_on_remove, cp.status AS participant_status
+        FROM chat_conversations c
+        LEFT JOIN chat_participants cp ON cp.conversation_id = c.id AND cp.user_id = ?
+        WHERE c.id = ?
+    `, [userId, conversationId]);
+
+    if (accessRows.length === 0) throw new Error("Conversation not found");
+    const conv = accessRows[0];
+    const sameCompany = Number(conv.company_id || 1) === Number(companyId || 1) || Number(companyId) === 1;
+    const isMember = conv.participant_status === 'ACTIVE' || (conv.participant_status === 'REMOVED' && conv.historic_access_on_remove === 'VISIBLE');
+
+    if (!isMember && !(isGlobalAdmin && sameCompany)) {
+        const err = new Error("Access denied: You are not a member of this channel.");
+        err.statusCode = 403;
+        throw err;
+    }
+
     const [rows] = await db.execute(`
         SELECT 
             cp.id, cp.conversation_id, cp.user_id, cp.role, cp.status, cp.joined_at,
@@ -1484,9 +1696,22 @@ const getChannelParticipants = async (conversationId) => {
 };
 
 /**
- * Mark conversation read
+ * Mark conversation read (active participants only)
  */
-const markConversationRead = async (conversationId, userId, messageId = null) => {
+const markConversationRead = async (conversationId, userId) => {
+    const [partRows] = await db.execute(
+        "SELECT id FROM chat_participants WHERE conversation_id = ? AND user_id = ? AND status = 'ACTIVE'",
+        [conversationId, userId]
+    );
+    if (partRows.length === 0) {
+        const err = new Error("Access denied: Not an active participant.");
+        err.statusCode = 403;
+        throw err;
+    }
+    return await _markConversationReadInner(conversationId, userId, null);
+};
+
+const _markConversationReadInner = async (conversationId, userId, messageId = null) => {
     let targetMessageId = messageId;
     if (!targetMessageId) {
         const [maxRow] = await db.execute(
@@ -1506,11 +1731,22 @@ const markConversationRead = async (conversationId, userId, messageId = null) =>
 };
 
 /**
- * Toggle message reaction emoji
+ * Toggle message reaction emoji (active participants only, blocks deleted messages)
  */
-const toggleMessageReaction = async (messageId, userId, emoji) => {
-    const [rows] = await db.execute("SELECT reactions FROM chat_messages WHERE id = ?", [messageId]);
-    if (rows.length === 0) throw new Error("Message not found");
+const toggleMessageReaction = async (messageId, userId, emoji, companyId = 1) => {
+    const [rows] = await db.execute(`
+        SELECT m.id, m.conversation_id, m.reactions, m.is_deleted, cp.status AS participant_status
+        FROM chat_messages m
+        JOIN chat_conversations c ON c.id = m.conversation_id
+        LEFT JOIN chat_participants cp ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
+        WHERE m.id = ?
+    `, [userId, messageId]);
+    if (rows.length === 0 || rows[0].is_deleted) throw new Error("Message not found");
+    if (rows[0].participant_status !== 'ACTIVE') {
+        const err = new Error("Access denied: You must be an active participant to react.");
+        err.statusCode = 403;
+        throw err;
+    }
 
     let reactions = rows[0].reactions;
     if (typeof reactions === 'string') {
@@ -1536,7 +1772,7 @@ const toggleMessageReaction = async (messageId, userId, emoji) => {
         [JSON.stringify(reactions), messageId]
     );
 
-    return { messageId: Number(messageId), reactions };
+    return { messageId: Number(messageId), conversationId: rows[0].conversation_id, reactions };
 };
 
 /**
@@ -1625,7 +1861,114 @@ const saveChatUserTypePermission = async (companyId = 1, userTypeId, perms) => {
 };
 
 /**
- * Fetch all users with their Chat & Department Scope permissions
+ * Fetch all departments with their Chat Governance Rules (within-dept chat, cross-dept scope & capability defaults)
+ */
+const getAllDepartmentChatPermissions = async (companyId = 1) => {
+    const query = `
+        SELECT
+            d.id AS department_id,
+            d.company_id,
+            d.department_name,
+            d.description,
+            d.head_of_department,
+            d.status,
+            COALESCE(cdp.allow_internal_chat, TRUE) AS allow_internal_chat,
+            COALESCE(cdp.cross_dept_scope, 'NONE') AS cross_dept_scope,
+            cdp.allowed_department_ids,
+            cdp.can_direct_chat,
+            cdp.can_create_group,
+            cdp.can_create_broadcast,
+            cdp.can_send_files,
+            cdp.can_download_files,
+            (
+                SELECT COUNT(DISTINCT u.id)
+                FROM users u
+                LEFT JOIN user_departments ud ON ud.user_id = u.id
+                WHERE u.active = TRUE AND (u.department_id = d.id OR ud.department_id = d.id)
+            ) AS member_count
+        FROM departments d
+        LEFT JOIN chat_department_permissions cdp ON cdp.department_id = d.id AND cdp.company_id = ?
+        WHERE (d.company_id = ? OR ? = 1) AND (d.status = 'ACTIVE' OR d.status IS NULL)
+        ORDER BY d.department_name ASC
+    `;
+    const [rows] = await db.execute(query, [companyId, companyId, companyId]);
+    const parseNullableBool = (v) => (v === null || v === undefined ? null : Boolean(v));
+    return rows.map(r => ({
+        ...r,
+        member_count: Number(r.member_count || 0),
+        allow_internal_chat: Boolean(r.allow_internal_chat),
+        cross_dept_scope: r.cross_dept_scope || 'NONE',
+        allowed_department_ids: parseJsonIdList(r.allowed_department_ids),
+        can_direct_chat: parseNullableBool(r.can_direct_chat),
+        can_create_group: parseNullableBool(r.can_create_group),
+        can_create_broadcast: parseNullableBool(r.can_create_broadcast),
+        can_send_files: parseNullableBool(r.can_send_files),
+        can_download_files: parseNullableBool(r.can_download_files)
+    }));
+};
+
+/**
+ * Save / Update Department-Level Chat Governance Rules
+ */
+const saveDepartmentChatPermission = async (companyId = 1, departmentId, data = {}) => {
+    const {
+        allow_internal_chat = true,
+        cross_dept_scope = 'NONE',
+        allowed_department_ids = [],
+        can_direct_chat = null,
+        can_create_group = null,
+        can_create_broadcast = null,
+        can_send_files = null,
+        can_download_files = null
+    } = data;
+
+    const validScope = ['NONE', 'SELECTED', 'ALL'].includes(cross_dept_scope) ? cross_dept_scope : 'NONE';
+    const toNullableBit = (v) => (v === null || v === undefined ? null : (v ? 1 : 0));
+    const cleanAllowedIds = validScope === 'SELECTED' ? parseJsonIdList(allowed_department_ids) : [];
+    const formattedAllowed = cleanAllowedIds.length > 0 ? JSON.stringify(cleanAllowedIds) : null;
+
+    await db.execute(`
+        INSERT INTO chat_department_permissions
+        (company_id, department_id, allow_internal_chat, cross_dept_scope, allowed_department_ids, can_direct_chat, can_create_group, can_create_broadcast, can_send_files, can_download_files)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+            allow_internal_chat = VALUES(allow_internal_chat),
+            cross_dept_scope = VALUES(cross_dept_scope),
+            allowed_department_ids = VALUES(allowed_department_ids),
+            can_direct_chat = VALUES(can_direct_chat),
+            can_create_group = VALUES(can_create_group),
+            can_create_broadcast = VALUES(can_create_broadcast),
+            can_send_files = VALUES(can_send_files),
+            can_download_files = VALUES(can_download_files),
+            updated_at = NOW()
+    `, [
+        companyId,
+        departmentId,
+        allow_internal_chat !== false ? 1 : 0,
+        validScope,
+        formattedAllowed,
+        toNullableBit(can_direct_chat),
+        toNullableBit(can_create_group),
+        toNullableBit(can_create_broadcast),
+        toNullableBit(can_send_files),
+        toNullableBit(can_download_files)
+    ]);
+
+    return {
+        departmentId: Number(departmentId),
+        allow_internal_chat: allow_internal_chat !== false,
+        cross_dept_scope: validScope,
+        allowed_department_ids: cleanAllowedIds,
+        can_direct_chat,
+        can_create_group,
+        can_create_broadcast,
+        can_send_files,
+        can_download_files
+    };
+};
+
+/**
+ * Fetch all users with their merged Chat & Department Scope permissions (Role -> Department -> User overrides)
  */
 const getAllUserChatPermissions = async (companyId = 1) => {
     const query = `
@@ -1638,30 +1981,62 @@ const getAllUserChatPermissions = async (companyId = 1) => {
             u.active,
             u.department_id, 
             dept.department_name, 
+            u.user_type_id,
             ut.type_name,
             CASE
                 WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN 'COMPANY_WIDE'
-                ELSE COALESCE(cudp.chat_scope, 'DEPARTMENT_ONLY')
+                ELSE COALESCE(cudp.chat_scope, 'INHERIT_DEPT')
             END AS chat_scope,
             cudp.allowed_department_ids,
-            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_direct_chat, TRUE) END AS can_direct_chat,
-            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_create_group, TRUE) END AS can_create_group,
-            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_create_broadcast, FALSE) END AS can_create_broadcast,
-            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_send_files, TRUE) END AS can_send_files,
-            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_download_files, TRUE) END AS can_download_files
+            COALESCE(cdp.allow_internal_chat, TRUE) AS dept_allow_internal_chat,
+            COALESCE(cdp.cross_dept_scope, 'NONE') AS dept_cross_dept_scope,
+            cdp.allowed_department_ids AS dept_allowed_department_ids,
+            cdp.can_direct_chat AS dept_can_direct_chat,
+            cdp.can_create_group AS dept_can_create_group,
+            cdp.can_create_broadcast AS dept_can_create_broadcast,
+            cdp.can_send_files AS dept_can_send_files,
+            cdp.can_download_files AS dept_can_download_files,
+            cudp.can_direct_chat AS override_can_direct_chat,
+            cudp.can_create_group AS override_can_create_group,
+            cudp.can_create_broadcast AS override_can_create_broadcast,
+            cudp.can_send_files AS override_can_send_files,
+            cudp.can_download_files AS override_can_download_files,
+            COALESCE(cdp.can_direct_chat, cutp.can_direct_chat, TRUE) AS role_can_direct_chat,
+            COALESCE(cdp.can_create_group, cutp.can_create_group, TRUE) AS role_can_create_group,
+            COALESCE(cdp.can_create_broadcast, cutp.can_create_broadcast, FALSE) AS role_can_create_broadcast,
+            COALESCE(cdp.can_send_files, cutp.can_send_files, TRUE) AS role_can_send_files,
+            COALESCE(cdp.can_download_files, cutp.can_download_files, TRUE) AS role_can_download_files,
+            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_direct_chat, cdp.can_direct_chat, cutp.can_direct_chat, TRUE) END AS can_direct_chat,
+            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_create_group, cdp.can_create_group, cutp.can_create_group, TRUE) END AS can_create_group,
+            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_create_broadcast, cdp.can_create_broadcast, cutp.can_create_broadcast, FALSE) END AS can_create_broadcast,
+            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_send_files, cdp.can_send_files, cutp.can_send_files, TRUE) END AS can_send_files,
+            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_download_files, cdp.can_download_files, cutp.can_download_files, TRUE) END AS can_download_files
         FROM users u
         LEFT JOIN departments dept ON dept.id = u.department_id
+        LEFT JOIN chat_department_permissions cdp ON cdp.department_id = u.department_id AND cdp.company_id = ?
         LEFT JOIN user_types ut ON ut.id = u.user_type_id
+        LEFT JOIN chat_user_type_permissions cutp ON cutp.user_type_id = u.user_type_id AND cutp.company_id = ?
         LEFT JOIN chat_user_department_permissions cudp ON cudp.user_id = u.id AND cudp.company_id = ?
         WHERE u.active = TRUE AND (u.company_id = ? OR ? = 1)
         ORDER BY u.name ASC
     `;
-    const [rows] = await db.execute(query, [companyId, companyId, companyId]);
+    const [rows] = await db.execute(query, [companyId, companyId, companyId, companyId, companyId]);
+    const parseNullableBool = (v) => (v === null || v === undefined ? null : Boolean(v));
     return rows.map(r => ({
         ...r,
-        allowed_department_ids: typeof r.allowed_department_ids === 'string'
-            ? (() => { try { return JSON.parse(r.allowed_department_ids); } catch (_) { return []; } })()
-            : (r.allowed_department_ids || []),
+        allowed_department_ids: parseJsonIdList(r.allowed_department_ids),
+        dept_allow_internal_chat: Boolean(r.dept_allow_internal_chat),
+        dept_allowed_department_ids: parseJsonIdList(r.dept_allowed_department_ids),
+        override_can_direct_chat: parseNullableBool(r.override_can_direct_chat),
+        override_can_create_group: parseNullableBool(r.override_can_create_group),
+        override_can_create_broadcast: parseNullableBool(r.override_can_create_broadcast),
+        override_can_send_files: parseNullableBool(r.override_can_send_files),
+        override_can_download_files: parseNullableBool(r.override_can_download_files),
+        role_can_direct_chat: Boolean(r.role_can_direct_chat),
+        role_can_create_group: Boolean(r.role_can_create_group),
+        role_can_create_broadcast: Boolean(r.role_can_create_broadcast),
+        role_can_send_files: Boolean(r.role_can_send_files),
+        role_can_download_files: Boolean(r.role_can_download_files),
         can_direct_chat: Boolean(r.can_direct_chat),
         can_create_group: Boolean(r.can_create_group),
         can_create_broadcast: Boolean(r.can_create_broadcast),
@@ -1671,18 +2046,24 @@ const getAllUserChatPermissions = async (companyId = 1) => {
 };
 
 /**
- * Save / Update User specific Chat & Department Scope permission
+ * Save / Update User specific Chat & Department Scope permission (INHERIT_DEPT + null = inherit Role/Dept)
  */
 const saveUserChatPermission = async (companyId = 1, userId, data) => {
     const {
-        chat_scope = 'DEPARTMENT_ONLY',
+        chat_scope = 'INHERIT_DEPT',
         allowed_department_ids = [],
-        can_direct_chat = true,
-        can_create_group = true,
-        can_create_broadcast = false,
-        can_send_files = true,
-        can_download_files = true
+        can_direct_chat = null,
+        can_create_group = null,
+        can_create_broadcast = null,
+        can_send_files = null,
+        can_download_files = null
     } = data;
+
+    const validScope = ['INHERIT_DEPT', 'DEPARTMENT_ONLY', 'MULTI_DEPARTMENT', 'COMPANY_WIDE'].includes(chat_scope)
+        ? chat_scope
+        : 'INHERIT_DEPT';
+
+    const toNullableBit = (v) => (v === null || v === undefined ? null : (v ? 1 : 0));
 
     const formattedAllowedDepts = Array.isArray(allowed_department_ids) && allowed_department_ids.length > 0
         ? JSON.stringify(allowed_department_ids)
@@ -1704,13 +2085,13 @@ const saveUserChatPermission = async (companyId = 1, userId, data) => {
     `, [
         companyId,
         userId,
-        chat_scope,
+        validScope,
         formattedAllowedDepts,
-        can_direct_chat ? 1 : 0,
-        can_create_group ? 1 : 0,
-        can_create_broadcast ? 1 : 0,
-        can_send_files ? 1 : 0,
-        can_download_files ? 1 : 0
+        toNullableBit(can_direct_chat),
+        toNullableBit(can_create_group),
+        toNullableBit(can_create_broadcast),
+        toNullableBit(can_send_files),
+        toNullableBit(can_download_files)
     ]);
 
     return { userId, ...data };
@@ -1721,12 +2102,12 @@ const saveUserChatPermission = async (companyId = 1, userId, data) => {
  */
 const toggleBookmarkMessage = async (messageId, userId, companyId = 1) => {
     const [rows] = await db.execute(`
-        SELECT m.id, m.conversation_id, m.created_at, p.status, p.removed_at
+        SELECT m.id, m.conversation_id, m.created_at, c.company_id AS conv_company_id, p.status, p.removed_at
         FROM chat_messages m
         JOIN chat_conversations c ON c.id = m.conversation_id
         JOIN chat_participants p ON p.conversation_id = m.conversation_id AND p.user_id = ?
-        WHERE m.id = ? AND c.company_id = ? AND m.is_deleted = FALSE
-    `, [userId, messageId, companyId]);
+        WHERE m.id = ? AND m.is_deleted = FALSE
+    `, [userId, messageId]);
 
     if (!rows.length) {
         const err = new Error("Message not found or access denied.");
@@ -1735,7 +2116,7 @@ const toggleBookmarkMessage = async (messageId, userId, companyId = 1) => {
     }
 
     const msg = rows[0];
-    const settings = await getChatSettings(companyId);
+    const settings = await getChatSettings(msg.conv_company_id || companyId);
     if (msg.status === 'REMOVED') {
         if (settings.historic_access_on_remove === 'HIDDEN') {
             const err = new Error("You were removed from this conversation.");
@@ -1767,12 +2148,116 @@ const toggleBookmarkMessage = async (messageId, userId, companyId = 1) => {
 };
 
 /**
- * List personal bookmarked messages for a user across accessible conversations
+ * Forward an accessible message (text, attachment, or KB article) to one or more target conversations
+ */
+const forwardChatMessage = async (messageId, userId, targetConversationIds = [], companyId = 1) => {
+    const cleanTargetIds = [...new Set(
+        (Array.isArray(targetConversationIds) ? targetConversationIds : [])
+            .map(id => parseInt(id, 10))
+            .filter(id => Number.isFinite(id) && id > 0)
+    )].slice(0, 15);
+
+    if (cleanTargetIds.length === 0) {
+        const err = new Error("Select at least one conversation to forward to.");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const [rows] = await db.execute(`
+        SELECT
+            m.id, m.conversation_id, m.sender_id, m.message_text, m.message_type,
+            m.file_url, m.file_name, m.file_size, m.file_mime, m.is_deleted,
+            m.publish_at, m.metadata, m.created_at,
+            c.company_id, c.type AS conv_type, c.title AS conv_title, c.historic_access_on_remove,
+            p.status AS participant_status, p.removed_at,
+            u.name AS sender_name, u.username AS sender_username
+        FROM chat_messages m
+        JOIN chat_conversations c ON c.id = m.conversation_id
+        JOIN chat_participants p ON p.conversation_id = m.conversation_id AND p.user_id = ?
+        JOIN users u ON u.id = m.sender_id
+        WHERE m.id = ? AND m.is_deleted = FALSE
+    `, [userId, messageId]);
+
+    if (!rows.length) {
+        const err = new Error("Message not found or access denied.");
+        err.statusCode = 403;
+        throw err;
+    }
+
+    const src = rows[0];
+    if (src.participant_status === 'REMOVED') {
+        const settings = await getChatSettings(companyId);
+        if (settings.historic_access_on_remove === 'HIDDEN' || (src.removed_at && new Date(src.created_at) > new Date(src.removed_at))) {
+            const err = new Error("Access denied: Cannot forward messages outside your access window.");
+            err.statusCode = 403;
+            throw err;
+        }
+    }
+    if (src.publish_at && new Date(src.publish_at).getTime() > Date.now() && Number(src.sender_id) !== Number(userId)) {
+        const err = new Error("Scheduled message is not yet published.");
+        err.statusCode = 403;
+        throw err;
+    }
+
+    let srcMeta = {};
+    if (src.metadata) {
+        try {
+            srcMeta = typeof src.metadata === 'string' ? JSON.parse(src.metadata) : src.metadata;
+        } catch (_) { srcMeta = {}; }
+    }
+
+    const forwardedMetadata = {
+        ...srcMeta,
+        forwarded: true,
+        forwarded_from_message_id: Number(src.id),
+        forwarded_from_conversation_id: Number(src.conversation_id),
+        forwarded_from_sender_id: Number(src.sender_id),
+        forwarded_from_sender_name: src.sender_name || src.sender_username || "Colleague",
+        forwarded_from_channel_title: src.conv_title || (src.conv_type === "DIRECT" ? "Direct Message" : "Channel"),
+        forwarded_original_created_at: src.created_at
+    };
+
+    const forwardedMessages = [];
+    const failedTargets = [];
+
+    for (const targetConvId of cleanTargetIds) {
+        try {
+            const msg = await sendMessage({
+                conversationId: targetConvId,
+                companyId,
+                senderId: userId,
+                messageText: src.message_text || "",
+                messageType: src.message_type === 'SYSTEM' ? 'TEXT' : (src.message_type || 'TEXT'),
+                fileUrl: src.file_url || null,
+                fileName: src.file_name || null,
+                fileSize: src.file_size || null,
+                fileMime: src.file_mime || null,
+                parentMessageId: null,
+                isAnnouncement: false,
+                metadata: forwardedMetadata
+            });
+            forwardedMessages.push(msg);
+        } catch (targetErr) {
+            failedTargets.push({ conversationId: targetConvId, error: targetErr.message });
+        }
+    }
+
+    if (forwardedMessages.length === 0) {
+        const err = new Error(failedTargets[0]?.error || "Unable to forward message to the selected chat(s).");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    return { forwardedMessages, failedTargets };
+};
+
+/**
+ * List personal bookmarked messages for a user across accessible conversations with full sender/time details
  */
 const getUserBookmarkedMessages = async (userId, companyId = 1, limit = 100) => {
     const settings = await getChatSettings(companyId);
     const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 200);
-    const params = [userId, userId, userId, companyId];
+    const params = [userId, userId, userId, userId];
 
     let accessClause = settings.historic_access_on_remove === 'HIDDEN'
         ? "AND p.status = 'ACTIVE'"
@@ -1792,9 +2277,17 @@ const getUserBookmarkedMessages = async (userId, companyId = 1, limit = 100) => 
             m.id,
             m.conversation_id,
             m.sender_id,
+            CASE WHEN m.sender_id = ? THEN 1 ELSE 0 END AS is_sent_by_me,
             m.message_text,
             m.message_type,
+            m.file_url,
             m.file_name,
+            m.file_size,
+            m.file_mime,
+            m.metadata,
+            m.is_pinned,
+            m.is_edited,
+            m.edited_at,
             m.is_announcement,
             m.announcement_title,
             m.created_at,
@@ -1807,14 +2300,16 @@ const getUserBookmarkedMessages = async (userId, companyId = 1, limit = 100) => 
                 LIMIT 1
             ) AS other_user_name,
             u.name AS sender_name,
-            u.username AS sender_username
+            u.username AS sender_username,
+            u.role AS sender_role,
+            s_dept.department_name AS sender_department
         FROM chat_message_bookmarks cmb
         JOIN chat_messages m ON m.id = cmb.message_id
         JOIN chat_conversations c ON c.id = m.conversation_id
         JOIN chat_participants p ON p.conversation_id = c.id AND p.user_id = ?
         JOIN users u ON u.id = m.sender_id
+        LEFT JOIN departments s_dept ON s_dept.id = u.department_id
         WHERE cmb.user_id = ?
-          AND c.company_id = ?
           AND m.is_deleted = FALSE
           ${accessClause}
           AND (m.publish_at IS NULL OR m.publish_at <= NOW() OR m.sender_id = ?)
@@ -1822,7 +2317,13 @@ const getUserBookmarkedMessages = async (userId, companyId = 1, limit = 100) => 
         LIMIT ${safeLimit}
     `, params);
 
-    return rows;
+    return rows.map(r => ({
+        ...r,
+        is_sent_by_me: Boolean(r.is_sent_by_me),
+        is_pinned: Boolean(r.is_pinned),
+        is_edited: Boolean(r.is_edited),
+        is_announcement: Boolean(r.is_announcement)
+    }));
 };
 
 /**
@@ -1836,7 +2337,7 @@ const searchChatMessages = async (userId, companyId = 1, searchQuery = "", limit
     const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 30, 1), 50);
     const likePattern = `%${trimmed}%`;
 
-    const params = [userId, userId, companyId];
+    const params = [userId, userId];
     let accessClause = settings.historic_access_on_remove === 'HIDDEN'
         ? "AND p.status = 'ACTIVE'"
         : "AND (p.status = 'ACTIVE' OR (p.status = 'REMOVED' AND p.removed_at IS NOT NULL AND m.created_at <= p.removed_at))";
@@ -1873,8 +2374,7 @@ const searchChatMessages = async (userId, companyId = 1, searchQuery = "", limit
         JOIN chat_conversations c ON c.id = m.conversation_id
         JOIN chat_participants p ON p.conversation_id = c.id AND p.user_id = ?
         JOIN users u ON u.id = m.sender_id
-        WHERE c.company_id = ?
-          AND m.is_deleted = FALSE
+        WHERE m.is_deleted = FALSE
           ${accessClause}
           AND (m.publish_at IS NULL OR m.publish_at <= NOW() OR m.sender_id = ?)
           AND (m.message_text LIKE ? OR m.file_name LIKE ? OR m.announcement_title LIKE ?)
@@ -1897,8 +2397,11 @@ const exportConversationMessages = async (conversationId, userId, companyId = 1)
     }
 
     const [convRows] = await db.execute(
-        `SELECT id, type, title, created_at FROM chat_conversations WHERE id = ? AND company_id = ?`,
-        [conversationId, companyId]
+        `SELECT c.id, c.type, c.title, c.created_at
+         FROM chat_conversations c
+         JOIN chat_participants cp ON cp.conversation_id = c.id AND cp.user_id = ?
+         WHERE c.id = ?`,
+        [userId, conversationId]
     );
     if (!convRows.length) {
         const err = new Error("Conversation not found.");
@@ -1930,6 +2433,9 @@ module.exports = {
     saveChatUserTypePermission,
     getAllUserChatPermissions,
     saveUserChatPermission,
+    getAllDepartmentChatPermissions,
+    saveDepartmentChatPermission,
+    getUserEffectiveDepartmentIds,
     editMessage,
     deleteMessage,
     togglePinMessage,
@@ -1948,6 +2454,7 @@ module.exports = {
     getAttachmentAccessInfo,
     toggleBookmarkMessage,
     getUserBookmarkedMessages,
+    forwardChatMessage,
     searchChatMessages,
     exportConversationMessages
 };

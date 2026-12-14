@@ -40,6 +40,7 @@ import { usePermission } from "../../context/PermissionContext";
 import FilePreviewModal from "../../components/FilePreviewModal";
 import KbSearchSuggestPanel from "../../components/knowledge/KbSearchSuggestPanel";
 import DiagonalWatermarkOverlay from "../../components/chat/DiagonalWatermarkOverlay";
+import ForwardMessageModal from "../../components/chat/ForwardMessageModal";
 import { getChatDateKey, formatChatDateSeparator } from "../../utils/chatHelpers";
 
 /**
@@ -179,11 +180,15 @@ export default function ChatPage() {
 
     // Composer State
     const [messageText, setMessageText] = useState("");
+    const [activeFormats, setActiveFormats] = useState({ bold: false, italic: false, code: false });
+    const [linkPopover, setLinkPopover] = useState({ open: false, label: "", url: "https://" });
+    const savedLinkRangeRef = useRef(null);
     const [sending, setSending] = useState(false);
     const [selectedFile, setSelectedFile] = useState(null);
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
     const [typingUser, setTypingUser] = useState(null);
     const [replyingToMsg, setReplyingToMsg] = useState(null);
+    const [forwardingMsg, setForwardingMsg] = useState(null);
 
     // Side Panels
     const [showDetailsPanel, setShowDetailsPanel] = useState(false);
@@ -332,13 +337,117 @@ export default function ChatPage() {
         } catch (_) {}
     }, []);
 
-    // Auto-expanding textarea up to 160px
+    // Auto-expanding rich-text composer height up to 160px
     const adjustTextareaHeight = useCallback(() => {
         if (textareaRef.current) {
             textareaRef.current.style.height = "auto";
             const scrollH = textareaRef.current.scrollHeight;
             textareaRef.current.style.height = `${Math.min(Math.max(scrollH, 42), 160)}px`;
         }
+    }, []);
+
+    // Serialize WYSIWYG contentEditable DOM into clean inline Markdown (`**bold**`, `*italic*`, `code`, [label](url))
+    const serializeComposerToMarkdown = useCallback((rootEl) => {
+        if (!rootEl) return "";
+        const serializeNode = (node) => {
+            if (!node) return "";
+            if (node.nodeType === Node.TEXT_NODE) {
+                return (node.nodeValue || "").replace(/\u00A0/g, " ");
+            }
+            if (node.nodeType !== Node.ELEMENT_NODE) return "";
+
+            const tag = node.tagName.toUpperCase();
+            if (tag === "BR") return "\n";
+            if (node.dataset?.mention === "true") {
+                return (node.textContent || "").replace(/\u00A0/g, " ");
+            }
+
+            const inner = Array.from(node.childNodes).map(serializeNode).join("");
+            if (tag === "CODE") {
+                return inner.trim() ? `\`${inner.replace(/`/g, "")}\`` : "";
+            }
+            if (tag === "A") {
+                const href = node.getAttribute("href") || "";
+                const label = inner.trim() || href;
+                return href ? `[${label}](${href})` : label;
+            }
+            const fontWeight = node.style?.fontWeight;
+            const isBold = tag === "B" || tag === "STRONG" || fontWeight === "bold" || Number(fontWeight) >= 600;
+            const isItalic = tag === "I" || tag === "EM" || node.style?.fontStyle === "italic";
+            if (isBold && isItalic) {
+                return inner.trim() ? `***${inner}***` : inner;
+            }
+            if (isBold) {
+                return inner.trim() ? `**${inner}**` : inner;
+            }
+            if (isItalic) {
+                return inner.trim() ? `*${inner}*` : inner;
+            }
+            if (tag === "DIV" || tag === "P") {
+                return inner;
+            }
+            return inner;
+        };
+
+        const parts = [];
+        Array.from(rootEl.childNodes).forEach((child, idx) => {
+            const tag = child.nodeType === Node.ELEMENT_NODE ? child.tagName.toUpperCase() : "";
+            if (tag === "DIV" || tag === "P") {
+                const content = serializeNode(child).replace(/\n+$/, "");
+                if (parts.length > 0) parts.push("\n");
+                parts.push(content);
+            } else {
+                const val = serializeNode(child);
+                if (idx === rootEl.childNodes.length - 1 && tag === "BR") return;
+                parts.push(val);
+            }
+        });
+        return parts.join("").replace(/\u00A0/g, " ").replace(/\n{3,}/g, "\n\n");
+    }, []);
+
+    const updateActiveFormats = useCallback(() => {
+        const el = textareaRef.current;
+        if (!el || typeof window === "undefined") return;
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0 || !el.contains(sel.anchorNode)) {
+            setActiveFormats({ bold: false, italic: false, code: false });
+            return;
+        }
+        let inCode = false;
+        let cur = sel.anchorNode;
+        while (cur && cur !== el) {
+            if (cur.nodeType === Node.ELEMENT_NODE && cur.tagName.toUpperCase() === "CODE") {
+                inCode = true;
+                break;
+            }
+            cur = cur.parentNode;
+        }
+        setActiveFormats({
+            bold: Boolean(document.queryCommandState("bold")),
+            italic: Boolean(document.queryCommandState("italic")),
+            code: inCode
+        });
+    }, []);
+
+    const placeCaretEnd = useCallback((el) => {
+        if (!el) return;
+        el.focus();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+    }, []);
+
+    const getTextBeforeCaret = useCallback((el) => {
+        if (!el) return "";
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0 || !el.contains(sel.anchorNode)) return "";
+        const range = sel.getRangeAt(0).cloneRange();
+        range.selectNodeContents(el);
+        range.setEnd(sel.focusNode, sel.focusOffset);
+        return range.toString().replace(/\u00A0/g, " ");
     }, []);
 
     useEffect(() => {
@@ -408,9 +517,65 @@ export default function ChatPage() {
         ).slice(0, 10);
     }, [channelParticipants, availableUsers, mentionQuery, activeConv, user.id]);
 
+    // Unified known directory tokens for accurate multi-word @mention highlighting & resolution
+    const knownMentionTargets = useMemo(() => {
+        const list = [{ id: "all", name: "all", username: "all" }];
+        const seen = new Set(["all"]);
+        [...(channelParticipants || []), ...(availableUsers || [])].forEach(u => {
+            const uid = u.user_id || u.id;
+            if (!uid || seen.has(uid)) return;
+            seen.add(uid);
+            list.push({
+                id: uid,
+                name: (u.name || "").trim(),
+                username: (u.username || "").trim()
+            });
+        });
+        if (user?.id && !seen.has(user.id)) {
+            list.push({ id: user.id, name: (user.name || "").trim(), username: (user.username || "").trim() });
+        }
+        return list;
+    }, [channelParticipants, availableUsers, user?.id, user?.name, user?.username]);
+
+    const mentionSplitRegex = useMemo(() => {
+        const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const tokens = [];
+        knownMentionTargets.forEach(t => {
+            if (t.name) tokens.push(t.name);
+            if (t.username) tokens.push(t.username);
+        });
+        const uniqueSorted = [...new Set(tokens.filter(Boolean))].sort((a, b) => b.length - a.length);
+        if (uniqueSorted.length > 0) {
+            const knownAlternation = uniqueSorted.map(escapeRe).join("|");
+            return new RegExp(`(@(?:${knownAlternation})(?![A-Za-z0-9_])|@[A-Za-z0-9_.]+)`, "gi");
+        }
+        return /(@[A-Za-z0-9_.]+)/g;
+    }, [knownMentionTargets]);
+
+    const resolveMentionIdsFromText = useCallback((text) => {
+        if (!text) return [];
+        const matches = text.match(mentionSplitRegex) || [];
+        const ids = [];
+        matches.forEach(rawTag => {
+            const needle = rawTag.slice(1).trim().toLowerCase();
+            if (!needle) return;
+            if (needle === "all") {
+                ids.push("all");
+                return;
+            }
+            const found = knownMentionTargets.find(
+                t => (t.name && t.name.toLowerCase() === needle) || (t.username && t.username.toLowerCase() === needle)
+            );
+            if (found && found.id && found.id !== user.id) {
+                ids.push(found.id);
+            }
+        });
+        return [...new Set(ids)];
+    }, [mentionSplitRegex, knownMentionTargets, user.id]);
+
     // Parse inline Markdown (`code`, [label](url), **bold**, *italic*) + @mention pills safely in JSX
     const renderMentionText = useCallback((chunkText, isMine, keyPrefix) => {
-        const parts = chunkText.split(/(@[A-Za-z0-9_]+(?:\s[A-Za-z0-9_]+)?)/g);
+        const parts = chunkText.split(mentionSplitRegex);
         return parts.map((part, idx) => {
             if (part && part.startsWith("@")) {
                 const tagContent = part.slice(1).trim().toLowerCase();
@@ -418,8 +583,8 @@ export default function ChatPage() {
                 const myUsername = (user.username || "").toLowerCase();
                 const isMe =
                     tagContent === "all" ||
-                    (myName && tagContent.includes(myName)) ||
-                    (myUsername && tagContent.includes(myUsername));
+                    (myName && tagContent === myName) ||
+                    (myUsername && tagContent === myUsername);
 
                 return (
                     <span
@@ -439,12 +604,12 @@ export default function ChatPage() {
             }
             return part;
         });
-    }, [user.name, user.username]);
+    }, [mentionSplitRegex, user.name, user.username]);
 
     const renderMessageContent = useCallback((text, isMine) => {
         if (!text) return null;
-        // Tokenize code spans, safe https/http links, **bold**, and *italic*
-        const tokenRegex = /(`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
+        // Tokenize code spans, safe https/http links, ***bold+italic***, **bold**, and *italic*
+        const tokenRegex = /(`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*\*[^*\n]+\*\*\*|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
         const segments = text.split(tokenRegex);
         return segments.map((seg, idx) => {
             if (!seg) return null;
@@ -475,6 +640,13 @@ export default function ChatPage() {
                         </a>
                     );
                 }
+            }
+            if (seg.startsWith("***") && seg.endsWith("***") && seg.length > 6) {
+                return (
+                    <strong key={`bi-${idx}`} className="font-bold italic">
+                        {renderMentionText(seg.slice(3, -3), isMine, `bi-${idx}`)}
+                    </strong>
+                );
             }
             if (seg.startsWith("**") && seg.endsWith("**") && seg.length > 4) {
                 return (
@@ -562,6 +734,13 @@ export default function ChatPage() {
             const isFromMe = String(resolvedMsg.sender_id) === String(user.id);
             const targetConv = conversationsRef.current.find(c => String(c.id) === String(resolvedMsg.conversation_id));
             const isMuted = Boolean(targetConv?.is_muted);
+            let parsedMentions = resolvedMsg.mentions;
+            if (typeof parsedMentions === "string") {
+                try { parsedMentions = JSON.parse(parsedMentions); } catch (_) { parsedMentions = []; }
+            }
+            const amIMentioned = Array.isArray(parsedMentions) && parsedMentions.some(
+                m => String(m) === "all" || Number(m) === Number(user.id)
+            );
 
             if (isCurrentActive) {
                 setMessages(prev => {
@@ -582,17 +761,26 @@ export default function ChatPage() {
                                 setSelectedConvId(Number(resolvedMsg.conversation_id));
                                 toast.dismiss(t.id);
                             }}
-                            className={`max-w-md w-full bg-white shadow-xl rounded-2xl pointer-events-auto flex ring-1 ring-black/5 p-3.5 gap-3 cursor-pointer hover:bg-slate-50 transition-all border border-slate-200 ${t.visible ? "animate-enter" : "animate-leave"}`}
+                            className={`max-w-md w-full bg-white shadow-xl rounded-2xl pointer-events-auto flex ring-1 ring-black/5 p-3.5 gap-3 cursor-pointer hover:bg-slate-50 transition-all border ${
+                                amIMentioned ? "border-amber-300 ring-amber-200/60" : "border-slate-200"
+                            } ${t.visible ? "animate-enter" : "animate-leave"}`}
                         >
-                            <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center font-bold text-sm shrink-0">
-                                {(resolvedMsg.sender_name || "U").charAt(0).toUpperCase()}
+                            <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 ${
+                                amIMentioned ? "bg-amber-100 text-amber-800" : "bg-blue-50 text-[#2878C7]"
+                            }`}>
+                                {amIMentioned ? "@" : (resolvedMsg.sender_name || "U").charAt(0).toUpperCase()}
                             </div>
                             <div className="flex-1 min-w-0">
-                                <div className="flex items-center justify-between">
+                                <div className="flex items-center justify-between gap-2">
                                     <p className="text-xs font-bold text-slate-900 truncate">
                                         {resolvedMsg.sender_name || "New Message"}
+                                        {amIMentioned && (
+                                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-extrabold uppercase">
+                                                @Mentioned you
+                                            </span>
+                                        )}
                                     </p>
-                                    <span className="text-[10px] text-blue-600 font-semibold">Just now</span>
+                                    <span className="text-[10px] text-blue-600 font-semibold shrink-0">Just now</span>
                                 </div>
                                 <p className="text-xs text-slate-500 truncate mt-0.5">
                                     {resolvedMsg.message_text || (resolvedMsg.file_name ? `📎 ${resolvedMsg.file_name}` : "Sent an attachment")}
@@ -603,9 +791,12 @@ export default function ChatPage() {
 
                     if (window.Notification && Notification.permission === "granted") {
                         try {
-                            new Notification(resolvedMsg.sender_name || "New Message", {
-                                body: resolvedMsg.message_text || "Sent an attachment"
-                            });
+                            new Notification(
+                                amIMentioned
+                                    ? `${resolvedMsg.sender_name || "Colleague"} mentioned you`
+                                    : (resolvedMsg.sender_name || "New Message"),
+                                { body: resolvedMsg.message_text || "Sent an attachment" }
+                            );
                         } catch (_) {}
                     }
                 }
@@ -627,7 +818,8 @@ export default function ChatPage() {
                             last_message_type: resolvedMsg.message_type,
                             last_message_time: resolvedMsg.created_at,
                             last_message_sender_name: resolvedMsg.sender_name,
-                            unread_count: (isCurrentActive || isFromMe) ? 0 : (Number(c.unread_count || 0) + 1)
+                            unread_count: (isCurrentActive || isFromMe) ? 0 : (Number(c.unread_count || 0) + 1),
+                            unread_mentions_count: (isCurrentActive || isFromMe) ? 0 : (Number(c.unread_mentions_count || 0) + (amIMentioned ? 1 : 0))
                         };
                     }
                     return c;
@@ -647,7 +839,7 @@ export default function ChatPage() {
         socket.on("conversation_read", ({ conversationId, userId: readerId, lastReadMessageId }) => {
             if (Number(readerId) === Number(user.id)) {
                 setConversations(prev => prev.map(c =>
-                    String(c.id) === String(conversationId) ? { ...c, unread_count: 0 } : c
+                    String(c.id) === String(conversationId) ? { ...c, unread_count: 0, unread_mentions_count: 0 } : c
                 ));
                 return;
             }
@@ -700,7 +892,7 @@ export default function ChatPage() {
 
         socket.on("message_deleted", ({ messageId }) => {
             setMessages(prev => prev.map(m => String(m.id) === String(messageId)
-                ? { ...m, is_deleted: true, message_text: "This message was deleted", file_url: null, file_name: null }
+                ? { ...m, is_deleted: true, is_pinned: false, message_text: "This message was deleted", file_url: null, file_name: null }
                 : m));
         });
 
@@ -843,7 +1035,7 @@ export default function ChatPage() {
                     setMessages(res.data.messages);
                 }
                 await markConversationRead(selectedConvId);
-                setConversations(prev => prev.map(c => c.id === selectedConvId ? { ...c, unread_count: 0 } : c));
+                setConversations(prev => prev.map(c => c.id === selectedConvId ? { ...c, unread_count: 0, unread_mentions_count: 0 } : c));
             } catch (err) {
                 console.error("Error loading messages:", err);
                 toast.error(err.response?.data?.message || "Unable to load messages");
@@ -984,6 +1176,7 @@ export default function ChatPage() {
                 setMessages(prev => prev.map(m => String(m.id) === String(msg.id) ? { ...m, bookmarked_by_me: isNowBookmarked } : m));
                 toast.success(isNowBookmarked ? "Message saved to bookmarks" : "Bookmark removed");
                 loadBookmarks();
+                window.dispatchEvent(new CustomEvent("chat_bookmarks_updated"));
             }
         } catch (err) {
             toast.error(err.response?.data?.message || "Unable to bookmark message");
@@ -1066,21 +1259,148 @@ export default function ChatPage() {
         }
     };
 
-    const applyMarkdownFormat = (wrapStart, wrapEnd = wrapStart, placeholder = "text") => {
+    const syncComposerState = useCallback(() => {
         const el = textareaRef.current;
         if (!el) return;
-        const start = el.selectionStart || 0;
-        const end = el.selectionEnd || 0;
-        const selected = messageText.slice(start, end) || placeholder;
-        const nextText = messageText.slice(0, start) + wrapStart + selected + wrapEnd + messageText.slice(end);
-        setMessageText(nextText);
-        setTimeout(() => {
+        const serialized = serializeComposerToMarkdown(el);
+        setMessageText(serialized);
+        adjustTextareaHeight();
+        updateActiveFormats();
+
+        const textBeforeCursor = getTextBeforeCaret(el);
+        const match = textBeforeCursor.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/);
+        if (match) {
+            setMentionQuery(match[1]);
+            setShowMentionDropdown(true);
+            setMentionSelectedIndex(0);
+        } else {
+            setShowMentionDropdown(false);
+            setMentionQuery("");
+        }
+
+        if (socketRef.current && selectedConvId && myChatPermissions?.typing_indicators_enabled !== false) {
+            socketRef.current.emit("typing", {
+                conversationId: selectedConvId,
+                userName: user.name || "Colleague"
+            });
+        }
+    }, [serializeComposerToMarkdown, adjustTextareaHeight, updateActiveFormats, getTextBeforeCaret, selectedConvId, myChatPermissions?.typing_indicators_enabled, user.name]);
+
+    const insertPlainTextAtCaret = useCallback((text) => {
+        const el = textareaRef.current;
+        if (!el) return;
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0 || !el.contains(sel.anchorNode)) {
+            placeCaretEnd(el);
+        }
+        document.execCommand("insertText", false, text);
+        syncComposerState();
+    }, [placeCaretEnd, syncComposerState]);
+
+    const applyRichFormat = useCallback((type) => {
+        const el = textareaRef.current;
+        if (!el) return;
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0 || !el.contains(sel.anchorNode)) {
+            placeCaretEnd(el);
+        }
+
+        if (type === "bold") {
+            document.execCommand("bold");
+            syncComposerState();
+            return;
+        }
+        if (type === "italic") {
+            document.execCommand("italic");
+            syncComposerState();
+            return;
+        }
+        if (type === "code") {
+            const curSel = window.getSelection();
+            if (!curSel || curSel.rangeCount === 0) return;
+            const range = curSel.getRangeAt(0);
+            let existingCode = range.commonAncestorContainer;
+            while (existingCode && existingCode !== el) {
+                if (existingCode.nodeType === Node.ELEMENT_NODE && existingCode.tagName.toUpperCase() === "CODE") break;
+                existingCode = existingCode.parentNode;
+            }
+            if (existingCode && existingCode !== el && existingCode.tagName?.toUpperCase() === "CODE") {
+                const txt = document.createTextNode(existingCode.textContent || "");
+                existingCode.replaceWith(txt);
+                const nextRange = document.createRange();
+                nextRange.selectNodeContents(txt);
+                nextRange.collapse(false);
+                curSel.removeAllRanges();
+                curSel.addRange(nextRange);
+            } else {
+                const selectedStr = range.toString();
+                const codeEl = document.createElement("code");
+                codeEl.className = "px-1.5 py-0.5 rounded bg-slate-100 text-rose-700 border border-slate-200 font-mono text-[12px]";
+                codeEl.textContent = selectedStr || "code";
+                range.deleteContents();
+                range.insertNode(codeEl);
+                const space = document.createTextNode("\u00A0");
+                codeEl.after(space);
+                const nextRange = document.createRange();
+                if (!selectedStr) {
+                    nextRange.selectNodeContents(codeEl);
+                } else {
+                    nextRange.setStartAfter(space);
+                    nextRange.collapse(true);
+                }
+                curSel.removeAllRanges();
+                curSel.addRange(nextRange);
+            }
+            syncComposerState();
+            return;
+        }
+        if (type === "link") {
+            const curSel = window.getSelection();
+            savedLinkRangeRef.current = curSel && curSel.rangeCount > 0 ? curSel.getRangeAt(0).cloneRange() : null;
+            const selectedStr = savedLinkRangeRef.current ? savedLinkRangeRef.current.toString().trim() : "";
+            setLinkPopover({ open: true, label: selectedStr, url: "https://" });
+        }
+    }, [placeCaretEnd, syncComposerState]);
+
+    const handleInsertRichLink = useCallback((e) => {
+        if (e) e.preventDefault();
+        const el = textareaRef.current;
+        const cleanUrl = (linkPopover.url || "").trim();
+        const cleanLabel = (linkPopover.label || "").trim() || cleanUrl;
+        if (!cleanUrl || !/^https?:\/\/\S+/i.test(cleanUrl)) {
+            toast.error("Enter a valid http:// or https:// URL");
+            return;
+        }
+        if (el) {
             el.focus();
-            const selStart = start + wrapStart.length;
-            el.setSelectionRange(selStart, selStart + selected.length);
-            adjustTextareaHeight();
-        }, 0);
-    };
+            const sel = window.getSelection();
+            if (savedLinkRangeRef.current) {
+                sel.removeAllRanges();
+                sel.addRange(savedLinkRangeRef.current);
+            } else {
+                placeCaretEnd(el);
+            }
+            const range = sel.getRangeAt(0);
+            const anchor = document.createElement("a");
+            anchor.href = cleanUrl;
+            anchor.target = "_blank";
+            anchor.rel = "noopener noreferrer";
+            anchor.className = "underline font-semibold text-[#0056cf]";
+            anchor.textContent = cleanLabel;
+            range.deleteContents();
+            range.insertNode(anchor);
+            const space = document.createTextNode("\u00A0");
+            anchor.after(space);
+            const nextRange = document.createRange();
+            nextRange.setStartAfter(space);
+            nextRange.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(nextRange);
+            syncComposerState();
+        }
+        savedLinkRangeRef.current = null;
+        setLinkPopover({ open: false, label: "", url: "https://" });
+    }, [linkPopover, placeCaretEnd, syncComposerState]);
 
     const handleStopVoiceRecording = useCallback(() => {
         if (recordTimerRef.current) {
@@ -1268,6 +1588,8 @@ export default function ChatPage() {
         setSending(true);
         try {
             const isAnnouncement = Boolean(isAnnouncementMode && announcementTitle.trim());
+            const resolvedMentions = resolveMentionIdsFromText(trimmed);
+            const finalMentions = resolvedMentions.length > 0 ? resolvedMentions : null;
             const res = await postChatMessage(selectedConvId, {
                 messageText: trimmed,
                 parentMessageId: replyingToMsg?.id || null,
@@ -1276,7 +1598,7 @@ export default function ChatPage() {
                 announcementPriority: isAnnouncement ? announcementPriority : "COMPANY_UPDATE",
                 publishAt: (isAnnouncement && announcementPublishAt) ? announcementPublishAt : null,
                 announcementExpiry: (isAnnouncement && announcementExpiry) ? announcementExpiry : null,
-                mentions: mentionedUserIds.length > 0 ? mentionedUserIds : null
+                mentions: finalMentions
             }, selectedFile);
 
             if (res.data?.success && res.data.message) {
@@ -1287,8 +1609,12 @@ export default function ChatPage() {
                 }
                 setMessages(prev => prev.some(m => String(m.id) === String(newMsg.id)) ? prev : [...prev, newMsg]);
                 setMessageText("");
+                setActiveFormats({ bold: false, italic: false, code: false });
                 setReplyingToMsg(null);
-                if (textareaRef.current) textareaRef.current.style.height = "42px";
+                if (textareaRef.current) {
+                    textareaRef.current.innerHTML = "";
+                    textareaRef.current.style.height = "42px";
+                }
                 setSelectedFile(null);
                 setAnnouncementTitle("");
                 setAnnouncementPublishAt("");
@@ -1356,9 +1682,13 @@ export default function ChatPage() {
 
     const handleInsertKbLink = (article, shareUrl) => {
         const snippet = `${article.title}: ${shareUrl}`;
-        setMessageText(prev => (prev ? `${prev}\n${snippet}` : snippet));
-        setTimeout(adjustTextareaHeight, 0);
-        textareaRef.current?.focus();
+        const el = textareaRef.current;
+        if (el) {
+            placeCaretEnd(el);
+            const prefix = serializeComposerToMarkdown(el).trim() ? "\n" : "";
+            document.execCommand("insertText", false, prefix + snippet);
+            syncComposerState();
+        }
     };
 
     const kbContextText = useMemo(() => {
@@ -1469,62 +1799,56 @@ export default function ChatPage() {
         }
     };
 
-    // Typing Event & Cursor-Aware Mention Detection
-    const handleTextChange = (e) => {
-        const val = e.target.value;
-        setMessageText(val);
-        adjustTextareaHeight();
-
-        const cursor = e.target.selectionStart ?? val.length;
-        const textBeforeCursor = val.slice(0, cursor);
-        const match = textBeforeCursor.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/);
-
-        if (match) {
-            setMentionQuery(match[1]);
-            setShowMentionDropdown(true);
-            setMentionSelectedIndex(0);
-        } else {
-            setShowMentionDropdown(false);
-            setMentionQuery("");
-        }
-
-        if (socketRef.current && selectedConvId && myChatPermissions?.typing_indicators_enabled !== false) {
-            socketRef.current.emit("typing", {
-                conversationId: selectedConvId,
-                userName: user.name || "Colleague"
-            });
-        }
-    };
-
-    // Insert @mention at exact cursor position
+    // Insert @mention pill directly at exact DOM caret position inside WYSIWYG composer
     const handleSelectMention = (candidate) => {
-        const val = messageText;
-        const cursor = textareaRef.current?.selectionStart ?? val.length;
-        const textBeforeCursor = val.slice(0, cursor);
-        const textAfterCursor = val.slice(cursor);
+        const el = textareaRef.current;
+        if (!el) return;
+        el.focus();
 
-        const updatedBefore = textBeforeCursor.replace(/(?:^|\s)@([a-zA-Z0-9_]*)$/, (match) => {
-            const prefix = match.startsWith(" ") ? " " : "";
-            const displayName = candidate.name || candidate.username;
-            return `${prefix}@${displayName} `;
-        });
-
-        setMessageText(updatedBefore + textAfterCursor);
-        if (candidate.id !== "all") {
-            const uid = candidate.user_id || candidate.id;
-            if (uid) setMentionedUserIds(prev => [...new Set([...prev, uid])]);
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) {
+            const node = sel.anchorNode;
+            const offset = sel.anchorOffset;
+            if (node.nodeType === Node.TEXT_NODE) {
+                const textBefore = (node.nodeValue || "").slice(0, offset);
+                const atMatch = textBefore.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/);
+                if (atMatch) {
+                    const matchStart = textBefore.lastIndexOf("@");
+                    const replaceRange = document.createRange();
+                    replaceRange.setStart(node, matchStart);
+                    replaceRange.setEnd(node, offset);
+                    replaceRange.deleteContents();
+                    sel.removeAllRanges();
+                    sel.addRange(replaceRange);
+                }
+            }
+        } else {
+            placeCaretEnd(el);
         }
+
+        const displayName = candidate.name || candidate.username;
+        const pill = document.createElement("span");
+        pill.dataset.mention = "true";
+        pill.contentEditable = "false";
+        pill.className = "inline-block font-bold text-[#0056cf] bg-blue-50 border border-blue-200 px-1.5 py-0.2 rounded-md mx-0.5 text-[12px] select-none";
+        pill.textContent = `@${displayName}`;
+
+        const curRange = window.getSelection().getRangeAt(0);
+        curRange.insertNode(pill);
+        const trailingSpace = document.createTextNode("\u00A0");
+        pill.after(trailingSpace);
+        const afterRange = document.createRange();
+        afterRange.setStartAfter(trailingSpace);
+        afterRange.collapse(true);
+        const curSel = window.getSelection();
+        curSel.removeAllRanges();
+        curSel.addRange(afterRange);
+
+        const uid = candidate.id === "all" ? "all" : (candidate.user_id || candidate.id);
+        if (uid) setMentionedUserIds(prev => [...new Set([...prev, uid])]);
         setShowMentionDropdown(false);
         setMentionQuery("");
-
-        setTimeout(() => {
-            if (textareaRef.current) {
-                textareaRef.current.focus();
-                const pos = updatedBefore.length;
-                textareaRef.current.setSelectionRange(pos, pos);
-                adjustTextareaHeight();
-            }
-        }, 0);
+        syncComposerState();
     };
 
     // Reactions, Edits, Deletes, Pins, Announcements, Reports
@@ -1560,7 +1884,7 @@ export default function ChatPage() {
             if (res.data?.success) {
                 toast.success("Message deleted");
                 setMessages(prev => prev.map(m => String(m.id) === String(msg.id)
-                    ? { ...m, is_deleted: true, message_text: "This message was deleted", file_url: null, file_name: null }
+                    ? { ...m, is_deleted: true, is_pinned: false, message_text: "This message was deleted", file_url: null, file_name: null }
                     : m));
             }
         } catch (err) {
@@ -2080,6 +2404,15 @@ export default function ChatPage() {
                                             </button>
                                         </div>
 
+                                        {Number(conv.unread_mentions_count) > 0 && !conv.is_muted && (
+                                            <span
+                                                className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold"
+                                                title="You were @mentioned in unread messages"
+                                            >
+                                                @
+                                            </span>
+                                        )}
+
                                         {conv.unread_count > 0 && !conv.is_muted && (
                                             <span className="px-1.5 py-0.5 rounded-full bg-[#2878C7] text-white text-[10px] font-extrabold min-w-4 text-center">
                                                 {conv.unread_count}
@@ -2381,6 +2714,22 @@ export default function ChatPage() {
                                                                 : "bg-white/95 text-slate-800 border border-slate-200/90 rounded-bl-xs"
                                                         }`}
                                                     >
+                                                        {(() => {
+                                                            let meta = msg.metadata;
+                                                            if (typeof meta === "string") {
+                                                                try { meta = JSON.parse(meta); } catch (_) { meta = null; }
+                                                            }
+                                                            if (!meta?.forwarded) return null;
+                                                            return (
+                                                                <div className={`mb-1.5 flex items-center gap-1 text-[10px] font-semibold italic ${isMine ? "text-sky-100" : "text-slate-400"}`}>
+                                                                    <i className="fa-solid fa-share text-[9px]"></i>
+                                                                    <span>
+                                                                        Forwarded{meta.forwarded_from_sender_name ? ` from ${meta.forwarded_from_sender_name}` : ""}
+                                                                    </span>
+                                                                </div>
+                                                            );
+                                                        })()}
+
                                                         {/* Quoted Reply Preview */}
                                                         {msg.parent_message_id && (
                                                             <div
@@ -2613,6 +2962,14 @@ export default function ChatPage() {
                                                             </button>
 
                                                             <button
+                                                                onClick={() => setForwardingMsg(msg)}
+                                                                className="hover:text-[#2878C7] transition-colors cursor-pointer"
+                                                                title="Forward message"
+                                                            >
+                                                                <i className="fa-solid fa-share text-[10px]"></i>
+                                                            </button>
+
+                                                            <button
                                                                 onClick={() => handleTogglePinMessage(msg)}
                                                                 className="hover:text-amber-500 transition-colors cursor-pointer"
                                                                 title={msg.is_pinned ? "Unpin message" : "Pin message"}
@@ -2798,12 +3155,99 @@ export default function ChatPage() {
                                     )}
 
                                     {/* Compact Formatting & Composer Action Bar */}
-                                    <div className="flex flex-wrap items-center justify-between gap-1.5 px-0.5 min-w-0">
+                                    <div className="relative flex flex-wrap items-center justify-between gap-1.5 px-0.5 min-w-0">
+                                        {linkPopover.open && (
+                                            <div className="absolute bottom-full mb-2 left-0 z-50 bg-white border border-slate-200 rounded-xl shadow-xl p-3 w-72 sm:w-80 space-y-2">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-[11px] font-bold text-slate-800">Insert Formatted Link</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setLinkPopover({ open: false, label: "", url: "https://" })}
+                                                        className="text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
+                                                    >
+                                                        <i className="fa-solid fa-xmark"></i>
+                                                    </button>
+                                                </div>
+                                                <input
+                                                    type="text"
+                                                    value={linkPopover.label}
+                                                    onChange={(e) => setLinkPopover(prev => ({ ...prev, label: e.target.value }))}
+                                                    placeholder="Display text (optional)"
+                                                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#2878C7]"
+                                                />
+                                                <input
+                                                    type="url"
+                                                    value={linkPopover.url}
+                                                    onChange={(e) => setLinkPopover(prev => ({ ...prev, url: e.target.value }))}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === "Enter") {
+                                                            e.preventDefault();
+                                                            handleInsertRichLink();
+                                                        }
+                                                    }}
+                                                    placeholder="https://example.com"
+                                                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#2878C7]"
+                                                />
+                                                <div className="flex justify-end gap-1.5 pt-1">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setLinkPopover({ open: false, label: "", url: "https://" })}
+                                                        className="px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                                    >
+                                                        Cancel
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleInsertRichLink}
+                                                        className="px-3 py-1 text-[11px] font-bold bg-[#2878C7] text-white rounded-lg hover:bg-[#1e63a8] cursor-pointer"
+                                                    >
+                                                        Insert
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+
                                         <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
-                                            <button type="button" onClick={() => applyMarkdownFormat("**", "**", "bold")} className="px-2 py-1 rounded-lg hover:bg-slate-100 font-bold cursor-pointer" title="Bold (**text**)">B</button>
-                                            <button type="button" onClick={() => applyMarkdownFormat("*", "*", "italic")} className="px-2 py-1 rounded-lg hover:bg-slate-100 italic font-serif cursor-pointer" title="Italic (*text*)">I</button>
-                                            <button type="button" onClick={() => applyMarkdownFormat("`", "`", "code")} className="px-2 py-1 rounded-lg hover:bg-slate-100 font-mono cursor-pointer" title="Inline Code (`code`)">&lt;/&gt;</button>
-                                            <button type="button" onClick={() => applyMarkdownFormat("[", "](https://)", "link label")} className="px-2 py-1 rounded-lg hover:bg-slate-100 cursor-pointer" title="Insert Link ([label](url))">
+                                            <button
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => applyRichFormat("bold")}
+                                                className={`px-2 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
+                                                    activeFormats.bold ? "bg-blue-100 text-[#0056cf]" : "hover:bg-slate-100"
+                                                }`}
+                                                title="Bold (Ctrl+B)"
+                                            >
+                                                B
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => applyRichFormat("italic")}
+                                                className={`px-2 py-1 rounded-lg italic font-serif transition-colors cursor-pointer ${
+                                                    activeFormats.italic ? "bg-blue-100 text-[#0056cf]" : "hover:bg-slate-100"
+                                                }`}
+                                                title="Italic (Ctrl+I)"
+                                            >
+                                                I
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => applyRichFormat("code")}
+                                                className={`px-2 py-1 rounded-lg font-mono transition-colors cursor-pointer ${
+                                                    activeFormats.code ? "bg-blue-100 text-[#0056cf]" : "hover:bg-slate-100"
+                                                }`}
+                                                title="Inline Code"
+                                            >
+                                                &lt;/&gt;
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => applyRichFormat("link")}
+                                                className="px-2 py-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+                                                title="Insert Link"
+                                            >
                                                 <i className="fa-solid fa-link text-[10px]"></i>
                                             </button>
 
@@ -2872,19 +3316,13 @@ export default function ChatPage() {
                                             {/* @Mention Trigger Button */}
                                             <button
                                                 type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
                                                 onClick={() => {
-                                                    setMessageText(prev => prev + (prev.endsWith(" ") || prev === "" ? "@" : " @"));
+                                                    const current = serializeComposerToMarkdown(textareaRef.current);
+                                                    insertPlainTextAtCaret(current.endsWith(" ") || current === "" ? "@" : " @");
                                                     setShowMentionDropdown(true);
                                                     setMentionQuery("");
                                                     setMentionSelectedIndex(0);
-                                                    setTimeout(() => {
-                                                        if (textareaRef.current) {
-                                                            textareaRef.current.focus();
-                                                            const len = textareaRef.current.value.length;
-                                                            textareaRef.current.setSelectionRange(len, len);
-                                                            adjustTextareaHeight();
-                                                        }
-                                                    }, 0);
                                                 }}
                                                 className="p-1.5 rounded-lg text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 transition-colors cursor-pointer"
                                                 title="Mention a colleague (@)"
@@ -2908,7 +3346,8 @@ export default function ChatPage() {
                                                             <button
                                                                 key={em}
                                                                 type="button"
-                                                                onClick={() => { setMessageText(prev => prev + em); setShowEmojiPicker(false); }}
+                                                                onMouseDown={(e) => e.preventDefault()}
+                                                                onClick={() => { insertPlainTextAtCaret(em); setShowEmojiPicker(false); }}
                                                                 className="hover:scale-125 transition-transform cursor-pointer"
                                                             >
                                                                 {em}
@@ -2974,44 +3413,71 @@ export default function ChatPage() {
                                                 </div>
                                             )}
 
-                                            <textarea
-                                                ref={textareaRef}
-                                                rows={1}
-                                                value={messageText}
-                                                onChange={handleTextChange}
-                                                onKeyDown={(e) => {
-                                                    if (showMentionDropdown && mentionCandidates.length > 0) {
-                                                        if (e.key === "ArrowDown") {
-                                                            e.preventDefault();
-                                                            setMentionSelectedIndex(prev => (prev + 1) % mentionCandidates.length);
-                                                            return;
-                                                        }
-                                                        if (e.key === "ArrowUp") {
-                                                            e.preventDefault();
-                                                            setMentionSelectedIndex(prev => (prev - 1 + mentionCandidates.length) % mentionCandidates.length);
-                                                            return;
-                                                        }
-                                                        if (e.key === "Enter" || e.key === "Tab") {
-                                                            e.preventDefault();
-                                                            const sel = mentionCandidates[mentionSelectedIndex] || mentionCandidates[0];
-                                                            if (sel) handleSelectMention(sel);
-                                                            return;
-                                                        }
-                                                        if (e.key === "Escape") {
-                                                            e.preventDefault();
-                                                            setShowMentionDropdown(false);
-                                                            return;
-                                                        }
-                                                    }
-                                                    if (e.key === "Enter" && !e.shiftKey) {
+                                            <div className="relative">
+                                                {!messageText && (
+                                                    <span className="pointer-events-none absolute left-3.5 top-2.5 text-xs sm:text-sm text-slate-400 font-medium truncate right-3.5 select-none">
+                                                        Message {activeDisplay.name}... (Type @ to tag, Shift+Enter for new line)
+                                                    </span>
+                                                )}
+                                                <div
+                                                    ref={textareaRef}
+                                                    contentEditable
+                                                    suppressContentEditableWarning
+                                                    role="textbox"
+                                                    aria-multiline="true"
+                                                    aria-label={`Message ${activeDisplay.name}`}
+                                                    onInput={syncComposerState}
+                                                    onKeyUp={updateActiveFormats}
+                                                    onMouseUp={updateActiveFormats}
+                                                    onPaste={(e) => {
                                                         e.preventDefault();
-                                                        handleSendMessage();
-                                                    }
-                                                }}
-                                                placeholder={`Message ${activeDisplay.name}... (Type @ to tag, Shift+Enter for new line)`}
-                                                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] text-xs sm:text-sm resize-none placeholder:text-slate-400 font-medium max-h-40 overflow-y-auto transition-all"
-                                                style={{ minHeight: "42px" }}
-                                            />
+                                                        const plain = e.clipboardData?.getData("text/plain") || "";
+                                                        document.execCommand("insertText", false, plain);
+                                                        syncComposerState();
+                                                    }}
+                                                    onKeyDown={(e) => {
+                                                        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+                                                            e.preventDefault();
+                                                            applyRichFormat("bold");
+                                                            return;
+                                                        }
+                                                        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
+                                                            e.preventDefault();
+                                                            applyRichFormat("italic");
+                                                            return;
+                                                        }
+                                                        if (showMentionDropdown && mentionCandidates.length > 0) {
+                                                            if (e.key === "ArrowDown") {
+                                                                e.preventDefault();
+                                                                setMentionSelectedIndex(prev => (prev + 1) % mentionCandidates.length);
+                                                                return;
+                                                            }
+                                                            if (e.key === "ArrowUp") {
+                                                                e.preventDefault();
+                                                                setMentionSelectedIndex(prev => (prev - 1 + mentionCandidates.length) % mentionCandidates.length);
+                                                                return;
+                                                            }
+                                                            if (e.key === "Enter" || e.key === "Tab") {
+                                                                e.preventDefault();
+                                                                const sel = mentionCandidates[mentionSelectedIndex] || mentionCandidates[0];
+                                                                if (sel) handleSelectMention(sel);
+                                                                return;
+                                                            }
+                                                            if (e.key === "Escape") {
+                                                                e.preventDefault();
+                                                                setShowMentionDropdown(false);
+                                                                return;
+                                                            }
+                                                        }
+                                                        if (e.key === "Enter" && !e.shiftKey) {
+                                                            e.preventDefault();
+                                                            handleSendMessage();
+                                                        }
+                                                    }}
+                                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#2878C7] text-xs sm:text-sm text-slate-800 font-medium max-h-40 overflow-y-auto whitespace-pre-wrap break-words transition-all"
+                                                    style={{ minHeight: "42px" }}
+                                                />
+                                            </div>
                                         </div>
 
                                         <button
@@ -3948,6 +4414,16 @@ export default function ChatPage() {
                         </form>
                     </div>
                 </div>
+            )}
+
+            {/* ── Modal: Forward Message ─────────────────────────────────── */}
+            {forwardingMsg && (
+                <ForwardMessageModal
+                    message={forwardingMsg}
+                    conversations={conversations}
+                    onClose={() => setForwardingMsg(null)}
+                    onSuccess={() => fetchConversationsList({ silent: true })}
+                />
             )}
 
             {/* ── Modal: In-App Secure Document & Media Viewer ───────────── */}

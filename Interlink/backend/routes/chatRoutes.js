@@ -19,6 +19,8 @@ const {
     saveUserTypePermission,
     getAllUserPermissionsController,
     saveUserPermissionController,
+    getAllDepartmentPermissionsController,
+    saveDepartmentPermissionController,
     editMessageController,
     deleteMessageController,
     togglePinMessageController,
@@ -38,6 +40,7 @@ const {
     getMyChatPermissionsController,
     toggleBookmarkController,
     getBookmarksController,
+    forwardMessageController,
     searchChatMessagesController,
     exportChatMessagesController
 } = require("../controllers/chatController.js");
@@ -71,6 +74,7 @@ router.post("/conversations/:conversationId/preferences", updateConversationPref
 router.get("/search", searchChatMessagesController);
 router.get("/bookmarks", getBookmarksController);
 router.post("/messages/:messageId/bookmark", toggleBookmarkController);
+router.post("/messages/:messageId/forward", forwardMessageController);
 router.get("/conversations/:conversationId/export", exportChatMessagesController);
 router.get("/conversations/:conversationId/messages", getMessages);
 router.post("/conversations/:conversationId/messages", upload.single("file"), postMessage);
@@ -108,5 +112,9 @@ router.put("/reports/:reportId", verifyPermission("chat_settings_master", "updat
 // User Chat Scope & Department Cross-Communication Permissions
 router.get("/user-permissions", verifyPermission("chat_settings_master", "read"), getAllUserPermissionsController);
 router.put("/user-permissions/:userId", verifyPermission("chat_settings_master", "update"), saveUserPermissionController);
+
+// Department-Level Chat Rules (Within-Dept Chat + Cross-Dept Matrix + Capability Overrides)
+router.get("/department-permissions", verifyPermission("chat_settings_master", "read"), getAllDepartmentPermissionsController);
+router.put("/department-permissions/:departmentId", verifyPermission("chat_settings_master", "update"), saveDepartmentPermissionController);
 
 module.exports = router;
