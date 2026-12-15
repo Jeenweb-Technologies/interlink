@@ -5,6 +5,7 @@ const {
     ALLOWED_PROCESS_TYPES,
     WorkflowValidationError,
     safeJsonParse,
+    generateShortId,
     assertAllowedProcessType,
     assertNoPurchaseWorkflowText,
     seedWorkflowTemplates
@@ -168,7 +169,7 @@ exports.cloneTemplate = async (req, res) => {
         const tpl = tplRows[0];
         assertAllowedProcessType(tpl.process_type);
 
-        const customKey = `${tpl.workflow_key.replace(/^tpl_/, "")}_${nanoid(5).toLowerCase()}`;
+        const customKey = `${tpl.workflow_key.replace(/^tpl_/, "")}_${generateShortId(5).toLowerCase()}`;
         const finalName = (name && name.trim()) || `${tpl.name} (Custom)`;
 
         const [defRes] = await conn.execute(
@@ -331,7 +332,7 @@ exports.createDefinition = async (req, res) => {
         assertNoPurchaseWorkflowText(name, description, JSON.stringify(outcomes_json));
         const validatedSteps = validateWorkflowSteps(steps_json);
 
-        const workflowKey = `wf_${normalizedProcess.toLowerCase()}_${nanoid(6).toLowerCase()}`;
+        const workflowKey = `wf_${normalizedProcess.toLowerCase()}_${generateShortId(6).toLowerCase()}`;
 
         await conn.beginTransaction();
         const [defRes] = await conn.execute(

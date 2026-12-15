@@ -235,7 +235,7 @@ export default function RetentionGovernancePage() {
                 ) : (
                     <div className="bg-white rounded-2xl border border-[#E2E8F0] overflow-x-auto">
                         <table className="w-full text-left border-collapse text-xs">
-                            <thead>
+                            <thead className="org-themed-thead">
                                 <tr className="bg-[#F6F8FB] border-b border-[#E2E8F0] text-[#5B6573] font-bold">
                                     <th className="py-3 px-4">Document</th>
                                     <th className="py-3 px-4">Classification</th>

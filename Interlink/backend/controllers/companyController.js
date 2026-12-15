@@ -1,11 +1,75 @@
+const fs = require("fs");
+const path = require("path");
 const db = require("../config/db.js");
+const { uploadDir } = require("../config/uploadConfig.js");
 const {
+    findOrganizationById,
+    updateOrganizationBranding,
     findCompaniesByOrgId,
     findCompanyById,
     createCompanyRecord,
     getUserCompanies,
     checkUserCompanyAccess
 } = require("../models/companyModel.js");
+
+const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+const ALLOWED_LOGO_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+
+const sanitizeHex = (val, fallback) => {
+    if (typeof val === "string" && HEX_COLOR_RE.test(val.trim())) {
+        return val.trim().toUpperCase();
+    }
+    return fallback;
+};
+
+const sanitizeThemeConfig = (raw) => {
+    if (!raw) return null;
+    let parsed = raw;
+    if (typeof raw === "string") {
+        try {
+            parsed = JSON.parse(raw);
+        } catch {
+            return null;
+        }
+    }
+    if (typeof parsed !== "object" || parsed === null) return null;
+
+    const s = parsed.sidebar && typeof parsed.sidebar === "object" ? parsed.sidebar : {};
+    const d = parsed.datatable && typeof parsed.datatable === "object" ? parsed.datatable : {};
+
+    return {
+        sidebar: {
+            preset: typeof s.preset === "string" ? s.preset.slice(0, 40) : "interlink-navy",
+            leftBg: sanitizeHex(s.leftBg, "#071328"),
+            rightBg: sanitizeHex(s.rightBg, "#0B1931"),
+            leftIconColor: sanitizeHex(s.leftIconColor, "#CBD5E1"),
+            rightIconColor: sanitizeHex(s.rightIconColor, "#E2E8F0"),
+            accent: sanitizeHex(s.accent, "#2563EB"),
+            text: sanitizeHex(s.text, "#E2E8F0"),
+        },
+        datatable: {
+            preset: typeof d.preset === "string" ? d.preset.slice(0, 40) : "interlink-navy",
+            headerBg: sanitizeHex(d.headerBg, "#17365D"),
+            headerText: sanitizeHex(d.headerText, "#FFFFFF"),
+            headerBorder: sanitizeHex(d.headerBorder, "#102642"),
+            accent: sanitizeHex(d.accent, "#17365D"),
+        },
+    };
+};
+
+const removeLocalLogoFile = (logoUrl) => {
+    if (!logoUrl || typeof logoUrl !== "string" || !logoUrl.startsWith("/uploads/")) return;
+    const filename = path.basename(logoUrl);
+    if (!filename) return;
+    const fullPath = path.join(uploadDir, filename);
+    if (fs.existsSync(fullPath)) {
+        try {
+            fs.unlinkSync(fullPath);
+        } catch (_) {
+            // Non-fatal cleanup
+        }
+    }
+};
 
 // 1. Get all companies under the authenticated user's organization
 const getCompanies = async (req, res) => {
@@ -260,11 +324,130 @@ const deleteCompany = async (req, res) => {
     }
 };
 
+// 7. Get organization branding & theme for the authenticated user's organization
+const getOrganizationBranding = async (req, res) => {
+    try {
+        const organizationId = req.user?.organization_id || 1;
+        const organization = await findOrganizationById(organizationId);
+        if (!organization) {
+            return res.status(404).json({
+                success: false,
+                message: "Organization not found"
+            });
+        }
+        return res.status(200).json({
+            success: true,
+            organization: {
+                id: organization.id,
+                name: organization.name,
+                email: organization.email,
+                logo_url: organization.logo_url || null,
+                theme_config: organization.theme_config || null
+            }
+        });
+    } catch (error) {
+        console.error("Error in getOrganizationBranding:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to fetch organization branding",
+            error: error.message
+        });
+    }
+};
+
+// 8. Update organization name, logo, and theme (admin or users with organization_master update permission)
+const updateOrganizationBrandingHandler = async (req, res) => {
+    try {
+        const organizationId = req.user?.organization_id || 1;
+
+        const existingOrg = await findOrganizationById(organizationId);
+        if (!existingOrg) {
+            if (req.file) removeLocalLogoFile(`/uploads/${req.file.filename}`);
+            return res.status(404).json({
+                success: false,
+                message: "Organization not found"
+            });
+        }
+
+        const { name, theme_config, reset_theme, remove_logo } = req.body;
+        const trimmedName = typeof name === "string" ? name.trim() : "";
+        if (!trimmedName) {
+            if (req.file) removeLocalLogoFile(`/uploads/${req.file.filename}`);
+            return res.status(400).json({
+                success: false,
+                message: "Organization name is required"
+            });
+        }
+
+        let nextLogoUrl = existingOrg.logo_url || null;
+        if (req.file) {
+            const ext = path.extname(req.file.originalname || "").toLowerCase();
+            if (!ALLOWED_LOGO_EXTS.has(ext) || !String(req.file.mimetype || "").startsWith("image/")) {
+                removeLocalLogoFile(`/uploads/${req.file.filename}`);
+                return res.status(400).json({
+                    success: false,
+                    message: "Logo must be a PNG, JPG, WEBP, or GIF image."
+                });
+            }
+            if (existingOrg.logo_url) {
+                removeLocalLogoFile(existingOrg.logo_url);
+            }
+            nextLogoUrl = `/uploads/${req.file.filename}`;
+        } else if (remove_logo === true || remove_logo === "true") {
+            if (existingOrg.logo_url) {
+                removeLocalLogoFile(existingOrg.logo_url);
+            }
+            nextLogoUrl = null;
+        }
+
+        let nextThemeConfig = existingOrg.theme_config || null;
+        if (reset_theme === true || reset_theme === "true") {
+            nextThemeConfig = null;
+        } else if (theme_config !== undefined) {
+            const sanitized = sanitizeThemeConfig(theme_config);
+            if (!sanitized) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid theme configuration payload"
+                });
+            }
+            nextThemeConfig = sanitized;
+        }
+
+        const updatedOrg = await updateOrganizationBranding(organizationId, {
+            name: trimmedName.slice(0, 150),
+            logo_url: nextLogoUrl,
+            theme_config: nextThemeConfig
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: "Organization branding & theme updated successfully",
+            organization: {
+                id: updatedOrg.id,
+                name: updatedOrg.name,
+                email: updatedOrg.email,
+                logo_url: updatedOrg.logo_url || null,
+                theme_config: updatedOrg.theme_config || null
+            }
+        });
+    } catch (error) {
+        console.error("Error in updateOrganizationBrandingHandler:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to update organization branding",
+            error: error.message
+        });
+    }
+};
+
 module.exports = {
     getCompanies,
     createCompany,
     getCompanyDetails,
     switchActiveCompany,
     updateCompany,
-    deleteCompany
+    deleteCompany,
+    getOrganizationBranding,
+    updateOrganizationBrandingHandler
 };

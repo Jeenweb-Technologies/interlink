@@ -78,6 +78,8 @@ const createOrganizationAndCompanyTables = async () => {
     // 4. Automatically ensure columns on existing tables
     await ensureColumn('organizations', 'email', 'VARCHAR(150) DEFAULT NULL');
     await ensureColumn('organizations', 'status', "VARCHAR(50) DEFAULT 'pending'");
+    await ensureColumn('organizations', 'logo_url', 'VARCHAR(500) DEFAULT NULL');
+    await ensureColumn('organizations', 'theme_config', 'TEXT DEFAULT NULL');
     await ensureColumn('companies', 'name', 'VARCHAR(150) DEFAULT NULL');
     await ensureColumn('companies', 'email', 'VARCHAR(150) DEFAULT NULL');
     await ensureColumn('companies', 'phone', 'VARCHAR(50) DEFAULT NULL');
@@ -197,9 +199,52 @@ const initCompanyModel = async () => {
 };
 
 // Model helper functions
+const parseThemeConfig = (raw) => {
+    if (!raw) return null;
+    if (typeof raw === "object") return raw;
+    try {
+        return JSON.parse(raw);
+    } catch {
+        return null;
+    }
+};
+
 const findOrganizationById = async (id) => {
     const [rows] = await db.execute("SELECT * FROM organizations WHERE id = ?", [id]);
-    return rows[0] || null;
+    const org = rows[0] || null;
+    if (org) {
+        org.theme_config = parseThemeConfig(org.theme_config);
+    }
+    return org;
+};
+
+const updateOrganizationBranding = async (orgId, { name, logo_url, theme_config }) => {
+    const fields = [];
+    const params = [];
+
+    if (name !== undefined) {
+        fields.push("name = ?");
+        params.push(name);
+    }
+    if (logo_url !== undefined) {
+        fields.push("logo_url = ?");
+        params.push(logo_url);
+    }
+    if (theme_config !== undefined) {
+        fields.push("theme_config = ?");
+        params.push(theme_config === null ? null : JSON.stringify(theme_config));
+    }
+
+    if (fields.length === 0) {
+        return findOrganizationById(orgId);
+    }
+
+    params.push(orgId);
+    await db.execute(
+        `UPDATE organizations SET ${fields.join(", ")} WHERE id = ?`,
+        params
+    );
+    return findOrganizationById(orgId);
 };
 
 const findCompaniesByOrgId = async (orgId) => {
@@ -322,6 +367,7 @@ module.exports = {
     initCompanyModel,
     createOrganizationAndCompanyTables,
     findOrganizationById,
+    updateOrganizationBranding,
     findCompaniesByOrgId,
     findCompanyById,
     createCompanyRecord,

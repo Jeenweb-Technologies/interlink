@@ -24,8 +24,26 @@ export default function CalendarPage() {
 
     // Current navigation date & view
     const [currentDate, setCurrentDate] = useState(new Date());
-    const [currentView, setCurrentView] = useState("month"); // 'month', 'week', 'day', 'agenda'
+    const [currentView, setCurrentView] = useState(() => {
+        const v = searchParams.get("view");
+        return ["month", "week", "day", "agenda"].includes(v) ? v : "month";
+    }); // 'month', 'week', 'day', 'agenda'
     const [timezone, setTimezone] = useState(resolveDefaultCalendarTimezone);
+
+    useEffect(() => {
+        const v = searchParams.get("view");
+        if (v && ["month", "week", "day", "agenda"].includes(v)) {
+            setCurrentView(v);
+        }
+        if (searchParams.get("openCreate") === "true") {
+            setSelectedEvent(null);
+            setSelectedInitialDate(formatDateStrInTz(new Date(), timezone));
+            setIsEventModalOpen(true);
+            const next = new URLSearchParams(searchParams);
+            next.delete("openCreate");
+            setSearchParams(next, { replace: true });
+        }
+    }, [searchParams, setSearchParams, timezone]);
 
     const timezoneOptions = useMemo(() => {
         if (COMMON_CALENDAR_TIMEZONES.some((opt) => opt.value === timezone)) {

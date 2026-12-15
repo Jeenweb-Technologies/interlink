@@ -13,6 +13,7 @@ import CreateUserType from "./pages/admin/user/CreateUserType";
 import ActivityReport from "./pages/admin/ActivityReport";
 import Profile from "./pages/Profile";
 import CompanyMaster from "./pages/admin/CompanyMaster";
+import OrganizationMaster from "./pages/admin/OrganizationMaster";
 import DepartmentMaster from "./pages/admin/DepartmentMaster";
 import ChatSettingsMaster from "./pages/admin/ChatSettingsMaster";
 import ChatPage from "./pages/chat/ChatPage";
@@ -399,6 +400,12 @@ export default function AppRoutes() {
                         />
                     </Route>
 
+                    <Route element={<ProtectedRoute allowedRole="admin" requiredMaster="organization_master" requiredAction="read" />}>
+                        <Route
+                            path="/admin/organization"
+                            element={<OrganizationMaster />}
+                        />
+                    </Route>
                     <Route element={<ProtectedRoute allowedRole="admin" requiredMaster="company_master" requiredAction="read" />}>
                         <Route
                             path="/admin/companies"

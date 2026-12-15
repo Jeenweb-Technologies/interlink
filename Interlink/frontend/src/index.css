@@ -48,6 +48,35 @@
     color: rgba(255, 255, 255, 0.35);
 }
 
+/* Organization Master: DataTable & module table theme defaults and overrides */
+:root {
+    --org-table-header-bg: #17365D;
+    --org-table-header-text: #FFFFFF;
+    --org-table-header-border: #102642;
+    --org-table-accent: #17365D;
+    --org-table-accent-text: #FFFFFF;
+}
+
+html[data-org-table-themed="true"] .org-themed-thead,
+html[data-org-table-themed="true"] .org-themed-thead tr,
+html[data-org-table-themed="true"] .org-themed-thead th {
+    background-color: var(--org-table-header-bg, #17365D) !important;
+    color: var(--org-table-header-text, #FFFFFF) !important;
+    border-color: var(--org-table-header-border, #102642) !important;
+}
+
+html[data-org-table-themed="true"] .org-table-action-slot button.text-white,
+html[data-org-table-themed="true"] .org-table-action-slot button[style*="linear-gradient"] {
+    background: var(--org-table-accent, #17365D) !important;
+    background-color: var(--org-table-accent, #17365D) !important;
+    color: var(--org-table-accent-text, #FFFFFF) !important;
+}
+
+html[data-org-table-themed="true"] .org-table-action-slot button.text-white:hover,
+html[data-org-table-themed="true"] .org-table-action-slot button[style*="linear-gradient"]:hover {
+    filter: brightness(0.92);
+}
+
 /* Global transparent, thin vertical & horizontal scrollbar across every page */
 *,
 html,

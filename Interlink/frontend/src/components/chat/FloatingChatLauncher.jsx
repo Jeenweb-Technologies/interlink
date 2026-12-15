@@ -269,7 +269,7 @@ export default function FloatingChatLauncher({
         <div
             role="dialog"
             aria-label="Quick Chat"
-            className="fixed lg:absolute right-[60px] bottom-2.5 lg:-bottom-2.5 w-[calc(100vw-72px)] sm:w-[320px] h-[440px] max-h-[75vh] bg-white border border-slate-200 rounded-xl shadow-2xl shadow-slate-900/20 flex flex-col overflow-hidden z-[70] animate-in fade-in slide-in-from-right-2 duration-150 text-slate-800"
+            className="fixed lg:absolute right-[78px] bottom-2.5 lg:-bottom-2.5 w-[calc(100vw-88px)] sm:w-[320px] h-[440px] max-h-[75vh] bg-white border border-slate-200 rounded-xl shadow-2xl shadow-slate-900/20 flex flex-col overflow-hidden z-[70] animate-in fade-in slide-in-from-right-2 duration-150 text-slate-800"
         >
             {/* Top Bar: + | Search... | Settings | Pop-out | Close */}
             <div className="px-3 py-2.5 border-b border-slate-200/90 flex items-center gap-2 bg-white shrink-0">

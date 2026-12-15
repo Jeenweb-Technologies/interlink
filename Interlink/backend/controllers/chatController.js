@@ -863,14 +863,22 @@ const getAttachmentFileController = async (req, res) => {
             return res.status(403).json({ success: false, message: "File download is restricted by workspace policy." });
         }
 
-        const fileNameOnDisk = path.basename(info.file_url);
+        const fileNameOnDisk = path.basename(String(info.file_url || "").split("?")[0]);
         const candidatePaths = [
             path.join(uploadConfig.privateChatDir, fileNameOnDisk),
-            path.join(uploadConfig.uploadDir, fileNameOnDisk)
+            path.join(uploadConfig.uploadDir, fileNameOnDisk),
+            path.resolve(__dirname, "..", "private_chat_uploads", fileNameOnDisk),
+            path.resolve(__dirname, "..", "uploads", fileNameOnDisk),
+            path.resolve(process.cwd(), "private_chat_uploads", fileNameOnDisk),
+            path.resolve(process.cwd(), "uploads", fileNameOnDisk)
         ];
         const fullPath = candidatePaths.find((p) => fs.existsSync(p));
         if (!fullPath) {
-            return res.status(404).json({ success: false, message: "Attachment file not found on server." });
+            console.warn(`[ChatAttachment] File missing for messageId=${messageId}: ${fileNameOnDisk}. Checked:`, candidatePaths);
+            return res.status(404).json({
+                success: false,
+                message: `Attachment file not found on server (${fileNameOnDisk}).`
+            });
         }
 
         res.setHeader("Cache-Control", "no-store, private");
@@ -885,7 +893,7 @@ const getAttachmentFileController = async (req, res) => {
             res.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
         }
 
-        return res.sendFile(fullPath);
+        return res.sendFile(fullPath, { dotfiles: "allow" });
     } catch (err) {
         const status = err.message.includes("Access denied") ? 403 : 404;
         return res.status(status).json({ success: false, message: err.message || "Unable to access attachment" });
@@ -902,7 +910,7 @@ const getOnlineUsersController = async (req, res) => {
         if (!settings.presence_enabled) {
             return res.status(200).json({ success: true, presenceEnabled: false, userIds: [] });
         }
-        return res.status(200).json({ success: true, presenceEnabled: true, userIds: getOnlineUserIds(companyId) });
+        return res.status(200).json({ success: true, presenceEnabled: true, userIds: await getOnlineUserIds(companyId) });
     } catch (err) {
         return res.status(500).json({ success: false, message: "Failed to fetch online presence" });
     }

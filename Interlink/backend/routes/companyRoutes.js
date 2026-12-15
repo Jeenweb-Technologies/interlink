@@ -5,14 +5,38 @@ const {
     getCompanyDetails,
     switchActiveCompany,
     updateCompany,
-    deleteCompany
+    deleteCompany,
+    getOrganizationBranding,
+    updateOrganizationBrandingHandler
 } = require("../controllers/companyController.js");
-const { verifyToken } = require("../middleware/authMiddleware.js");
+const { verifyToken, verifyPermission } = require("../middleware/authMiddleware.js");
+const upload = require("../middleware/uploadMiddleware.js");
 
 const router = express.Router();
 
+const handleLogoUpload = (req, res, next) => {
+    upload.single("logo")(req, res, (err) => {
+        if (err) {
+            return res.status(400).json({
+                success: false,
+                message: err.message || "Invalid logo file upload"
+            });
+        }
+        next();
+    });
+};
+
 // All company routes require authentication
 router.use(verifyToken);
+
+// Organization-level branding & theme routes (must stay above /:id)
+router.get("/organization", getOrganizationBranding);
+router.put(
+    "/organization",
+    verifyPermission("organization_master", "update"),
+    handleLogoUpload,
+    updateOrganizationBrandingHandler
+);
 
 router.get("/", getCompanies);
 router.post("/", createCompany);

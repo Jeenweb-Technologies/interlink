@@ -1,17 +1,11 @@
 import React from "react";
-import { useNavigate, useLocation } from "react-router-dom";
 import * as XLSX from "xlsx";
-import { usePermission } from "../../context/PermissionContext";
+import { resolveBackendOrigin } from "../../utils/socketConfig";
 
 export const getReceiptUrl = (filePath) => {
     if (!filePath) return "";
     if (filePath.startsWith("http://") || filePath.startsWith("https://")) return filePath;
-    let originBase = "https://interlink.jeenhost.in";
-    if (import.meta.env.VITE_API_URL) {
-        originBase = import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "");
-    } else if (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
-        originBase = "http://localhost:5000";
-    }
+    const originBase = resolveBackendOrigin();
     const cleanPath = filePath.startsWith("/") ? filePath : `/${filePath}`;
     return `${originBase}${cleanPath}`;
 };
@@ -72,47 +66,6 @@ export function ReimbursementStatusBadge({ status }) {
 }
 
 export function ExpenseSubNav() {
-    const navigate = useNavigate();
-    const location = useLocation();
-    const { hasPermission, isAdmin } = usePermission();
-
-    const canApprove = isAdmin || hasPermission("expense_approvals", "read");
-    const canFinance = isAdmin || hasPermission("expense_finance", "read");
-    const canSettings = isAdmin || hasPermission("expense_settings", "read");
-    const canReports = isAdmin || hasPermission("expense_reports", "read") || canFinance;
-
-    const tabs = [
-        { label: "My Expenses", path: "/expenses", icon: "fa-solid fa-wallet", exact: true, visible: true },
-        { label: "New Claim", path: "/expenses/new", icon: "fa-solid fa-plus-circle", visible: isAdmin || hasPermission("expenses", "write") },
-        { label: "Approval Queue", path: "/expenses/approvals", icon: "fa-solid fa-stamp", visible: canApprove },
-        { label: "Finance Review", path: "/expenses/finance", icon: "fa-solid fa-scale-balanced", visible: canFinance },
-        { label: "Reimbursements", path: "/expenses/reimbursements", icon: "fa-solid fa-money-check-dollar", visible: true },
-        { label: "Allowance Settings", path: "/expenses/settings", icon: "fa-solid fa-sliders", visible: canSettings },
-        { label: "Expense Reports", path: "/expenses/reports", icon: "fa-solid fa-chart-pie", visible: canReports }
-    ].filter((t) => t.visible);
-
-    return (
-        <div className="flex flex-wrap items-center gap-1.5 bg-white border border-slate-200/80 rounded-2xl p-1.5 shadow-2xs mb-6">
-            {tabs.map((tab) => {
-                const active = tab.exact
-                    ? location.pathname === tab.path
-                    : location.pathname.startsWith(tab.path);
-                return (
-                    <button
-                        key={tab.path}
-                        type="button"
-                        onClick={() => navigate(tab.path)}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
-                            active
-                                ? "bg-[#17365D] text-white shadow-2xs"
-                                : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
-                        }`}
-                    >
-                        <i className={`${tab.icon} text-[11px]`}></i>
-                        <span>{tab.label}</span>
-                    </button>
-                );
-            })}
-        </div>
-    );
+    // Expense navigation now lives in the permanent ModuleSubSidebar.
+    return null;
 }

@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { io } from "socket.io-client";
+import { createInterlinkSocket } from "../../utils/socketConfig";
 import {
     getPolls,
     getPollStats,
@@ -17,6 +17,7 @@ import PollExportRetentionModal from "./PollExportRetentionModal";
 
 export default function PollsSurveysPage() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const currentUser = useMemo(() => {
         try {
             return JSON.parse(localStorage.getItem("user") || "{}");
@@ -41,11 +42,21 @@ export default function PollsSurveysPage() {
     const abortControllerRef = useRef(null);
 
     // Filters (Mega Dropdown)
-    const [activeScope, setActiveScope] = useState("all"); // all | pending | my_created | closed
+    const [activeScope, setActiveScope] = useState(() => {
+        const sc = searchParams.get("scope");
+        return ["all", "pending", "my_created", "closed"].includes(sc) ? sc : "all";
+    }); // all | pending | my_created | closed
     const [selectedType, setSelectedType] = useState("all"); // all | poll | survey | form
     const [responseModeFilter, setResponseModeFilter] = useState("all"); // all | anonymous | identified
     const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
     const filterDropdownRef = useRef(null);
+
+    useEffect(() => {
+        const sc = searchParams.get("scope");
+        if (sc && ["all", "pending", "my_created", "closed"].includes(sc)) {
+            setActiveScope(sc);
+        }
+    }, [searchParams]);
 
     // Modals
     const [activeRespondentPollId, setActiveRespondentPollId] = useState(null);
@@ -151,19 +162,7 @@ export default function PollsSurveysPage() {
         const token = localStorage.getItem("token");
         if (!token) return;
 
-        const isLocal = typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
-        const socketUrl =
-            import.meta.env.VITE_SOCKET_URL ||
-            (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "") : null) ||
-            (isLocal ? "http://localhost:5000" : "https://interlink.jeenhost.in");
-        const socketPath = import.meta.env.VITE_SOCKET_PATH || "/api/socket.io";
-
-        const socket = io(socketUrl, {
-            path: socketPath,
-            auth: { token },
-            withCredentials: true,
-            transports: ["polling", "websocket"]
-        });
+        const socket = createInterlinkSocket();
 
         socket.on("poll_created", () => fetchFeed({ silent: true }));
         socket.on("poll_updated", () => fetchFeed({ silent: true }));

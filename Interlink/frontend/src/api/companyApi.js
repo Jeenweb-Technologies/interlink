@@ -19,3 +19,13 @@ export const updateCompany = async (id, data) => {
 export const deleteCompany = async (id) => {
     return apiClient.delete(`/companies/${id}`);
 };
+
+export const getOrganizationBranding = async () => {
+    return apiClient.get("/companies/organization");
+};
+
+export const updateOrganizationBranding = async (formData) => {
+    return apiClient.put("/companies/organization", formData, {
+        headers: { "Content-Type": "multipart/form-data" }
+    });
+};

@@ -72,7 +72,18 @@ export default function WorkflowInboxPage() {
     const [error, setError] = useState("");
     const [permissionDenied, setPermissionDenied] = useState(false);
 
-    const [tab, setTab] = useState("pending_my_action");
+    const validTabs = ["pending_my_action", "delegated_to_me", "escalated", "my_requests"];
+    const urlTab = searchParams.get("tab");
+    const tab = validTabs.includes(urlTab) ? urlTab : "pending_my_action";
+    const setTab = useCallback(
+        (nextTab) => {
+            const next = new URLSearchParams(searchParams);
+            if (!nextTab || nextTab === "pending_my_action") next.delete("tab");
+            else next.set("tab", nextTab);
+            setSearchParams(next, { replace: true });
+        },
+        [searchParams, setSearchParams]
+    );
     const [processFilter, setProcessFilter] = useState(() => searchParams.get("process_type") || "");
     const [search, setSearch] = useState("");
     const [kpis, setKpis] = useState({

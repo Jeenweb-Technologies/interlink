@@ -9,8 +9,7 @@ import {
 import {
     PROCESS_TYPE_META,
     STATUS_BADGE_MAP,
-    STATUS_LABEL_MAP,
-    isWorkflowAdminUser
+    STATUS_LABEL_MAP
 } from "./workflowTokens";
 
 export function ProcessBadge({ processType }) {
@@ -184,48 +183,15 @@ export function WorkflowSuccessBanner({ message, onDismiss }) {
     );
 }
 
-export function WorkflowNavHeader({ title, subtitle, activePath, onNavigate, rightSlot = null }) {
-    const isAdmin = isWorkflowAdminUser();
-    const tabs = [
-        { label: "Approvals", path: "/workflows/inbox" },
-        { label: "Out-of-Office Backup", path: "/workflows/delegations" },
-        ...(isAdmin
-            ? [
-                  { label: "Templates", path: "/workflows/templates" },
-                  { label: "Rule Builder", path: "/workflows/designer" },
-                  { label: "History & Reports", path: "/workflows/reports" }
-              ]
-            : [])
-    ];
-
+export function WorkflowNavHeader({ title, subtitle, rightSlot = null }) {
     return (
-        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 sm:p-5 space-y-4">
+        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 sm:p-5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div className="space-y-1">
                     <h1 className="text-lg font-bold text-[#17212F]">{title}</h1>
                     {subtitle && <p className="text-xs text-[#5B6573]">{subtitle}</p>}
                 </div>
                 {rightSlot && <div className="flex items-center gap-2 flex-wrap">{rightSlot}</div>}
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap border-t border-[#E2E8F0] pt-3">
-                {tabs.map((tab) => {
-                    const isActive = activePath === tab.path || activePath.startsWith(`${tab.path}/`);
-                    return (
-                        <button
-                            key={tab.path}
-                            type="button"
-                            onClick={() => onNavigate(tab.path)}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                                isActive
-                                    ? "bg-[#17365D] text-white"
-                                    : "bg-[#F6F8FB] text-[#5B6573] hover:text-[#17212F] hover:bg-slate-200/70"
-                            }`}
-                        >
-                            {tab.label}
-                        </button>
-                    );
-                })}
             </div>
         </div>
     );

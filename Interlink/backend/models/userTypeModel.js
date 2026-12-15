@@ -3,6 +3,7 @@ const db = require('../config/db.js');
 // ─── Masters list (must match frontend) ─────────────────────────────────────
 const MASTERS = [
     // Organization & System Masters
+    { key: 'organization_master', label: 'Organization Master' },
     { key: 'company_master', label: 'Company Master' },
     { key: 'department_master', label: 'Department Master' },
     { key: 'chat_settings_master', label: 'Chat Settings Master' },

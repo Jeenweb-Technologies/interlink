@@ -303,19 +303,9 @@ export default function CompanyMaster() {
                         <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
                             Company Master
                         </h1>
-                        <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
-                            Manage multiple companies, subsidiaries, and branches under your organization.
-                        </p>
+                        
                     </div>
                 </div>
-
-                <button
-                    onClick={openCreateModal}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer self-start sm:self-auto"
-                >
-                    <i className="fa-solid fa-plus"></i>
-                    <span>Add New Company</span>
-                </button>
             </div>
 
             {/* Quick KPI Cards */}

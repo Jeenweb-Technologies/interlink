@@ -356,7 +356,7 @@ export default function WorkflowDelegationsPage() {
                             />
                         ) : (
                             <table className="w-full text-xs text-left">
-                                <thead>
+                                <thead className="org-themed-thead">
                                     <tr className="border-b border-[#E2E8F0] text-[#5B6573]">
                                         <th className="py-2 px-3">Scope</th>
                                         <th className="py-2 px-3">Process</th>

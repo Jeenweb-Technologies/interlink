@@ -438,7 +438,7 @@ export default function MailboxConnectionsPage() {
                         </div>
                         <div className="overflow-x-auto">
                             <table className="w-full text-xs border border-[#E2E8F0]">
-                                <thead className="bg-[#F6F8FB] text-[#17365D]">
+                                <thead className="org-themed-thead bg-[#F6F8FB] text-[#17365D]">
                                     <tr>
                                         <th className="p-2.5 text-left border-b border-[#E2E8F0]">Provider</th>
                                         <th className="p-2.5 text-center border-b border-[#E2E8F0]">Labels</th>
