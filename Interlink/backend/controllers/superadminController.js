@@ -301,7 +301,7 @@ const createOrganization = async (req, res) => {
         try {
             const [compResult] = await conn.execute(
                 "INSERT INTO companies (organization_id, name, email, phone) VALUES (?, ?, ?, ?)",
-                [orgId, compName, email.trim(), mob_no ? mob_no.trim() : null]
+                [orgId, compName, email.trim(), cleanMobNo]
             );
             companyId = compResult.insertId;
         } catch (compErr) {
@@ -324,8 +324,8 @@ const createOrganization = async (req, res) => {
             INSERT INTO users (
                 name, username, email, password, role,
                 organization_id, company_id,
-                mob_no, device_verification_required, is_approved, active
-            ) VALUES (?, ?, ?, ?, 'admin', ?, ?, ?, 0, 1, ?)
+                mob_no, device_verification_required, active
+            ) VALUES (?, ?, ?, ?, 'admin', ?, ?, ?, 0, ?)
         `, [
             name.trim(),
             finalUsername,
