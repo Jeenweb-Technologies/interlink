@@ -400,7 +400,7 @@ export default function AppRoutes() {
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute allowedRole="admin" />}>
+                    <Route element={<ProtectedRoute allowedRole="admin" requiredMaster="organization_master" requiredAction="read" />}>
                         <Route
                             path="/admin/organization"
                             element={<OrganizationMaster />}

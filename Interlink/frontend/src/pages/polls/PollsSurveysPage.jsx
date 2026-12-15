@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { io } from "socket.io-client";
+import { createInterlinkSocket } from "../../utils/socketConfig";
 import {
     getPolls,
     getPollStats,
@@ -162,22 +162,7 @@ export default function PollsSurveysPage() {
         const token = localStorage.getItem("token");
         if (!token) return;
 
-        const isLocal = typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
-        const originFallback = typeof window !== "undefined" && window.location.origin !== "null"
-            ? window.location.origin
-            : "https://myinterlink.in";
-        const socketUrl =
-            (import.meta.env.VITE_SOCKET_URL || "").trim() ||
-            (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "") : null) ||
-            (isLocal ? "http://localhost:5000" : originFallback);
-        const socketPath = import.meta.env.VITE_SOCKET_PATH || "/api/socket.io";
-
-        const socket = io(socketUrl, {
-            path: socketPath,
-            auth: { token },
-            withCredentials: true,
-            transports: ["polling", "websocket"]
-        });
+        const socket = createInterlinkSocket();
 
         socket.on("poll_created", () => fetchFeed({ silent: true }));
         socket.on("poll_updated", () => fetchFeed({ silent: true }));

@@ -355,24 +355,10 @@ const getOrganizationBranding = async (req, res) => {
     }
 };
 
-// 8. Update organization name, logo, and theme (admin / super_admin only)
+// 8. Update organization name, logo, and theme (admin or users with organization_master update permission)
 const updateOrganizationBrandingHandler = async (req, res) => {
     try {
         const organizationId = req.user?.organization_id || 1;
-        const roleLower = String(req.user?.role || "").toLowerCase();
-        const isAdmin =
-            roleLower === "admin" ||
-            roleLower === "super_admin" ||
-            roleLower === "super admin" ||
-            roleLower === "developer";
-
-        if (!isAdmin) {
-            if (req.file) removeLocalLogoFile(`/uploads/${req.file.filename}`);
-            return res.status(403).json({
-                success: false,
-                message: "Only organization administrators can update branding and theme settings."
-            });
-        }
 
         const existingOrg = await findOrganizationById(organizationId);
         if (!existingOrg) {

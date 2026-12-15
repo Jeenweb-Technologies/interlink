@@ -9,7 +9,7 @@ const {
     getOrganizationBranding,
     updateOrganizationBrandingHandler
 } = require("../controllers/companyController.js");
-const { verifyToken } = require("../middleware/authMiddleware.js");
+const { verifyToken, verifyPermission } = require("../middleware/authMiddleware.js");
 const upload = require("../middleware/uploadMiddleware.js");
 
 const router = express.Router();
@@ -31,7 +31,12 @@ router.use(verifyToken);
 
 // Organization-level branding & theme routes (must stay above /:id)
 router.get("/organization", getOrganizationBranding);
-router.put("/organization", handleLogoUpload, updateOrganizationBrandingHandler);
+router.put(
+    "/organization",
+    verifyPermission("organization_master", "update"),
+    handleLogoUpload,
+    updateOrganizationBrandingHandler
+);
 
 router.get("/", getCompanies);
 router.post("/", createCompany);

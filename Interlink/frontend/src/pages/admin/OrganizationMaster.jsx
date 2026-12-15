@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import toast from "react-hot-toast";
+import { usePermission } from "../../context/PermissionContext";
 import {
     getOrganizationBranding,
     updateOrganizationBranding,
@@ -19,6 +20,17 @@ import {
 
 export default function OrganizationMaster() {
     const fileInputRef = useRef(null);
+    const { hasPermission } = usePermission();
+    const user = useMemo(() => {
+        try {
+            return JSON.parse(localStorage.getItem("user") || "{}");
+        } catch {
+            return {};
+        }
+    }, []);
+    const roleLower = String(user.role || "").toLowerCase();
+    const isAdmin = roleLower === "admin" || roleLower === "super_admin" || roleLower === "super admin" || roleLower === "developer";
+    const canEdit = isAdmin || hasPermission("organization_master", "update");
 
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -155,6 +167,10 @@ export default function OrganizationMaster() {
 
     const handleSave = async (e) => {
         e.preventDefault();
+        if (!canEdit) {
+            toast.error("You only have view access to Organization Master.");
+            return;
+        }
         if (!orgName.trim()) {
             toast.error("Organization name is required");
             return;
@@ -236,33 +252,43 @@ export default function OrganizationMaster() {
                 </div>
 
                 <div className="flex items-center gap-2 self-start sm:self-auto">
-                    <button
-                        type="button"
-                        onClick={handleResetDefaults}
-                        className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
-                    >
-                        <i className="fa-solid fa-rotate-left mr-1.5 text-slate-400"></i>
-                        Reset Default
-                    </button>
-                    <button
-                        type="button"
-                        onClick={handleSave}
-                        disabled={saving}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer disabled:opacity-60"
-                    >
-                        {saving ? (
-                            <i className="fa-solid fa-circle-notch fa-spin"></i>
-                        ) : (
-                            <i className="fa-solid fa-floppy-disk"></i>
-                        )}
-                        <span>{saving ? "Saving..." : "Save Branding & Theme"}</span>
-                    </button>
+                    {!canEdit && (
+                        <span className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-xs font-semibold">
+                            <i className="fa-solid fa-eye mr-1.5"></i>
+                            View Only
+                        </span>
+                    )}
+                    {canEdit && (
+                        <>
+                            <button
+                                type="button"
+                                onClick={handleResetDefaults}
+                                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
+                            >
+                                <i className="fa-solid fa-rotate-left mr-1.5 text-slate-400"></i>
+                                Reset Default
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleSave}
+                                disabled={saving}
+                                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer disabled:opacity-60"
+                            >
+                                {saving ? (
+                                    <i className="fa-solid fa-circle-notch fa-spin"></i>
+                                ) : (
+                                    <i className="fa-solid fa-floppy-disk"></i>
+                                )}
+                                <span>{saving ? "Saving..." : "Save Branding & Theme"}</span>
+                            </button>
+                        </>
+                    )}
                 </div>
             </div>
 
             <form onSubmit={handleSave} className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
                 {/* Left Column: Controls */}
-                <div className="xl:col-span-7 space-y-6">
+                <fieldset disabled={!canEdit} className="xl:col-span-7 space-y-6 disabled:opacity-80">
                     {/* 1. Organization Identity Card */}
                     <section className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
                         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -497,7 +523,7 @@ export default function OrganizationMaster() {
                             />
                         </div>
                     </section>
-                </div>
+                </fieldset>
 
                 {/* Right Column: Live Interactive Workspace Preview */}
                 <div className="xl:col-span-5 xl:sticky xl:top-6 space-y-4">

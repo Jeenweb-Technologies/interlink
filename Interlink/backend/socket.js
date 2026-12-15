@@ -10,6 +10,13 @@ const {
 const { getMeetingByRoomCode, getMeetingParticipants, getWhiteboardByMeeting, updateMeeting } = require("./models/meetingModel.js");
 const { isModuleEnabledForOrg } = require("./services/moduleService.js");
 const { resolveSafeEndDate } = require("./services/meetingLifecycleService.js");
+const {
+    createMySqlSocketAdapter,
+    registerSharedUserPresence,
+    unregisterSharedUserPresence,
+    fetchSharedOnlineUserIds,
+    startPresenceHeartbeat
+} = require("./services/mysqlSocketAdapter.js");
 
 const isSocketModuleAllowed = async (socket, moduleKey, roomCode = null) => {
     try {
@@ -38,7 +45,7 @@ let io = null;
 const onlineUserSockets = new Map(); // userId -> Set<socketId>
 const onlineUserCompanyMap = new Map(); // userId -> companyId
 
-const getOnlineUserIds = (companyId = null) => {
+const getLocalOnlineUserIds = (companyId = null) => {
     if (companyId === null || companyId === undefined) {
         return Array.from(onlineUserSockets.keys());
     }
@@ -46,6 +53,14 @@ const getOnlineUserIds = (companyId = null) => {
     return Array.from(onlineUserSockets.keys()).filter(
         (uid) => Number(onlineUserCompanyMap.get(uid) || 1) === targetCompanyId
     );
+};
+
+const getOnlineUserIds = async (companyId = null) => {
+    try {
+        return await fetchSharedOnlineUserIds(db, companyId);
+    } catch {
+        return getLocalOnlineUserIds(companyId);
+    }
 };
 const roomWhiteboards = new Map();
 
@@ -117,6 +132,7 @@ const checkAndAutoEndMeeting = (roomCode) => {
 const initSocket = (server, app) => {
     io = new Server(server, {
         path: "/socket.io",
+        adapter: createMySqlSocketAdapter(db),
         cors: {
             origin: (origin, callback) => callback(null, true),
             credentials: true,
@@ -127,6 +143,7 @@ const initSocket = (server, app) => {
         pingTimeout: 60000,
         pingInterval: 25000
     });
+    startPresenceHeartbeat(db, () => onlineUserSockets.size);
 
     // Normalize /api/socket.io -> /socket.io AFTER `new Server(server)` so these listeners
     // sit ahead of Engine.IO's own `request` and `upgrade` listeners on `server`.
@@ -172,6 +189,29 @@ const initSocket = (server, app) => {
                 return next(new Error("Unauthorized: Account is deactivated or missing"));
             }
             const dbUser = rows[0];
+            let resolvedCompanyId = dbUser.company_id || 1;
+            const requestedCompId =
+                socket.handshake.auth?.companyId ||
+                socket.handshake.headers?.["x-company-id"] ||
+                socket.handshake.headers?.["company-id"];
+            if (requestedCompId) {
+                const parsedCompId = parseInt(requestedCompId, 10);
+                if (!isNaN(parsedCompId) && parsedCompId > 0 && parsedCompId !== resolvedCompanyId) {
+                    const roleLower = String(dbUser.role || decoded.role || "").toLowerCase();
+                    if (roleLower === "super admin" || roleLower === "super_admin" || roleLower === "developer") {
+                        resolvedCompanyId = parsedCompId;
+                    } else if (roleLower === "admin") {
+                        const [compRows] = await db.execute(
+                            "SELECT id FROM companies WHERE id = ? AND organization_id = ? LIMIT 1",
+                            [parsedCompId, dbUser.organization_id || 1]
+                        );
+                        if (compRows.length > 0) {
+                            resolvedCompanyId = parsedCompId;
+                        }
+                    }
+                }
+            }
+
             socket.user = {
                 ...decoded,
                 id: dbUser.id,
@@ -179,7 +219,7 @@ const initSocket = (server, app) => {
                 username: dbUser.username,
                 role: dbUser.role || decoded.role,
                 organization_id: dbUser.organization_id || 1,
-                company_id: dbUser.company_id || 1
+                company_id: resolvedCompanyId
             };
             next();
         } catch (err) {
@@ -199,11 +239,16 @@ const initSocket = (server, app) => {
                 onlineUserSockets.set(key, new Set());
             }
             const set = onlineUserSockets.get(key);
-            const wasOffline = set.size === 0;
+            const wasLocallyOffline = set.size === 0;
             set.add(socket.id);
             onlineUserCompanyMap.set(key, companyId);
 
             try {
+                let wasOffline = wasLocallyOffline;
+                try {
+                    wasOffline = await registerSharedUserPresence(db, socket.id, key, companyId);
+                } catch (_) {}
+
                 const chatSettings = await getChatSettings(companyId);
                 if (wasOffline) {
                     db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
@@ -215,8 +260,9 @@ const initSocket = (server, app) => {
                         });
                     }
                 }
+                const onlineIds = chatSettings.presence_enabled ? await getOnlineUserIds(companyId) : [];
                 socket.emit("online_users_list", {
-                    userIds: chatSettings.presence_enabled ? getOnlineUserIds(companyId) : []
+                    userIds: onlineIds
                 });
             } catch (_) {
                 socket.emit("online_users_list", { userIds: [] });
@@ -231,7 +277,7 @@ const initSocket = (server, app) => {
             const companyId = Number(socket.user.company_id || 1);
             try {
                 const chatSettings = await getChatSettings(companyId);
-                const list = chatSettings.presence_enabled ? getOnlineUserIds(companyId) : [];
+                const list = chatSettings.presence_enabled ? await getOnlineUserIds(companyId) : [];
                 if (typeof callback === "function") {
                     callback({ userIds: list });
                 } else {
@@ -615,23 +661,33 @@ const initSocket = (server, app) => {
                 const key = Number(userId);
                 const companyId = Number(onlineUserCompanyMap.get(key) || socket.user?.company_id || 1);
                 const set = onlineUserSockets.get(key);
+                let isLocallyOffline = true;
                 if (set) {
                     set.delete(socket.id);
                     if (set.size === 0) {
                         onlineUserSockets.delete(key);
                         onlineUserCompanyMap.delete(key);
-                        db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
-                        try {
-                            const chatSettings = await getChatSettings(companyId);
-                            if (chatSettings.presence_enabled) {
-                                io.to(`company_${companyId}`).emit("presence_update", {
-                                    userId: key,
-                                    online: false,
-                                    lastActiveAt: new Date().toISOString()
-                                });
-                            }
-                        } catch (_) {}
+                    } else {
+                        isLocallyOffline = false;
                     }
+                }
+                let isGloballyOffline = isLocallyOffline;
+                try {
+                    isGloballyOffline = await unregisterSharedUserPresence(db, socket.id, key);
+                } catch (_) {}
+
+                if (isGloballyOffline) {
+                    db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
+                    try {
+                        const chatSettings = await getChatSettings(companyId);
+                        if (chatSettings.presence_enabled) {
+                            io.to(`company_${companyId}`).emit("presence_update", {
+                                userId: key,
+                                online: false,
+                                lastActiveAt: new Date().toISOString()
+                            });
+                        }
+                    } catch (_) {}
                 }
             }
         });

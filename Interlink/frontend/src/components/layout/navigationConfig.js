@@ -18,6 +18,7 @@ export function buildNavigationModel({
     sidebarPreferences = null,
 }) {
     const canReadUsers = isAdmin || hasPermission("user_master", "read") || hasPermission("device_approval", "read");
+    const canReadOrgMaster = isAdmin || hasPermission("organization_master", "read");
     const canReadCompany = isAdmin || hasPermission("company_master", "read");
     const canReadDepartment = isAdmin || hasPermission("department_master", "read");
     const canReadChatSettings = hasModule("chat") && (isAdmin || hasPermission("chat_settings_master", "read"));
@@ -379,7 +380,7 @@ export function buildNavigationModel({
                 matchPaths: ["/admin/organization"],
                 icon: "fa-solid fa-palette",
                 accent: "text-sky-600 bg-sky-50",
-                visible: isAdmin,
+                visible: canReadOrgMaster,
             },
             {
                 id: "master-company",
@@ -659,7 +660,7 @@ export function buildNavigationModel({
             { id: "p-rem", title: "Reminder Center", category: "Navigation", path: "/reminders", icon: "fa-solid fa-bell text-rose-500", visible: hasModule("reminders") },
             { id: "p-ann", title: "Announcements", category: "Navigation", path: "/announcements", icon: "fa-solid fa-bullhorn text-amber-500", visible: hasModule("announcements") },
             { id: "p-polls", title: "Polls & Surveys", category: "Navigation", path: "/polls", icon: "fa-solid fa-square-poll-vertical text-teal-500", visible: hasModule("polls") },
-            { id: "p-org", title: "Organization Master", category: "Masters", path: "/admin/organization", icon: "fa-solid fa-palette text-sky-500", visible: isAdmin },
+            { id: "p-org", title: "Organization Master", category: "Masters", path: "/admin/organization", icon: "fa-solid fa-palette text-sky-500", visible: canReadOrgMaster },
             { id: "p-comp", title: "Company Master", category: "Masters", path: "/admin/companies", icon: "fa-solid fa-building text-blue-500", visible: canReadCompany },
             { id: "p-dept", title: "Department Master", category: "Masters", path: "/admin/departments", icon: "fa-solid fa-sitemap text-indigo-500", visible: canReadDepartment },
             { id: "p-chatsettings", title: "Chat Settings Master", category: "Masters", path: "/admin/chat-settings", icon: "fa-solid fa-sliders text-cyan-500", visible: canReadChatSettings },
