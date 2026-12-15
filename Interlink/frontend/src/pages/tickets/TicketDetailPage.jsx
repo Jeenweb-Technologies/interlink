@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import toast from "react-hot-toast";
-import { io as createSocketClient } from "socket.io-client";
+import { createInterlinkSocket } from "../../utils/socketConfig";
 import {
     getTicketById,
     getTicketMetadata,
@@ -28,7 +28,6 @@ import {
 } from "../../components/tickets/TicketBadges";
 import TicketKbSuggestionsPanel from "../../components/tickets/TicketKbSuggestionsPanel";
 import FilePreviewModal from "../../components/FilePreviewModal";
-import apiClient from "../../api/authApi";
 import { usePermission } from "../../context/PermissionContext";
 
 export default function TicketDetailPage() {
@@ -116,11 +115,7 @@ export default function TicketDetailPage() {
     useEffect(() => {
         const token = localStorage.getItem("token");
         if (!token || !id) return;
-        const baseOrigin = (apiClient.defaults.baseURL || "http://localhost:5000/api").replace(/\/api\/?$/, "");
-        const socket = createSocketClient(baseOrigin, {
-            auth: { token },
-            transports: ["polling", "websocket"]
-        });
+        const socket = createInterlinkSocket();
 
         socket.on("connect", () => {
             socket.emit("join_ticket", id);

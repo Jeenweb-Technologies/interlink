@@ -115,7 +115,21 @@ const checkAndAutoEndMeeting = (roomCode) => {
 };
 
 const initSocket = (server, app) => {
-    // Intercept and normalize /api/socket.io to /socket.io so Socket.IO works behind Passenger /api mount
+    io = new Server(server, {
+        path: "/socket.io",
+        cors: {
+            origin: (origin, callback) => callback(null, true),
+            credentials: true,
+            methods: ["GET", "POST"]
+        },
+        transports: ["polling", "websocket"],
+        allowEIO3: true,
+        pingTimeout: 60000,
+        pingInterval: 25000
+    });
+
+    // Normalize /api/socket.io -> /socket.io AFTER `new Server(server)` so these listeners
+    // sit ahead of Engine.IO's own `request` and `upgrade` listeners on `server`.
     if (server) {
         server.prependListener("request", (req, res) => {
             if (req.url && req.url.startsWith("/api/socket.io")) {
@@ -130,19 +144,10 @@ const initSocket = (server, app) => {
         });
     }
 
-    io = new Server(server, {
-        cors: {
-            origin: (origin, callback) => callback(null, true),
-            credentials: true,
-            methods: ["GET", "POST"]
-        },
-        transports: ["polling", "websocket"],
-        allowEIO3: true
-    });
-
-    // Directly bind /api/socket.io and /socket.io in Express for cPanel / Passenger environments
+    // Fallback Express mount in case a reverse proxy / lsnode invokes `app` directly
     if (app) {
         app.use(["/api/socket.io", "/socket.io"], (req, res) => {
+            if (res.headersSent || res.writableEnded) return;
             req.url = (req.originalUrl || req.url).replace(/^.*\/socket\.io/, "/socket.io");
             io.engine.handleRequest(req, res);
         });

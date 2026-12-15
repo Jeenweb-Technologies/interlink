@@ -48,9 +48,9 @@ export function createInterlinkSocket(extraOptions = {}) {
         path: socketPath,
         auth: { token },
         withCredentials: true,
-        transports: ["websocket", "polling"],
-        reconnectionAttempts: 3,
-        reconnectionDelay: 4000,
+        transports: ["polling", "websocket"],
+        reconnectionAttempts: 5,
+        reconnectionDelay: 3000,
         timeout: 20000,
         ...extraOptions
     });
