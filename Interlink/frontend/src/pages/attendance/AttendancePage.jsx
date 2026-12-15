@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
     getAttendanceCapabilities,
@@ -26,6 +27,7 @@ const STATUS_BADGE_MAP = {
 };
 
 export default function AttendancePage() {
+    const [searchParams] = useSearchParams();
     const user = useMemo(() => JSON.parse(localStorage.getItem("user") || "{}"), []);
     const isAdminRole = ["admin", "super admin", "super_admin", "developer"].includes(String(user.role || "").toLowerCase());
 
@@ -33,7 +35,18 @@ export default function AttendancePage() {
     const [preventSelfApproval, setPreventSelfApproval] = useState(true);
 
     // Primary Tab: "today" | "calendar" | "admin"
-    const [activeTab, setActiveTab] = useState("today");
+    const [activeTab, setActiveTab] = useState(() => {
+        const t = searchParams.get("tab");
+        return ["today", "calendar", "admin"].includes(t) ? t : "today";
+    });
+
+    useEffect(() => {
+        const t = searchParams.get("tab");
+        if (t && ["today", "calendar", "admin"].includes(t)) {
+            if (t === "admin" && !canManageAttendance) return;
+            setActiveTab(t);
+        }
+    }, [searchParams, canManageAttendance]);
 
     // Today's State
     const [todayData, setTodayData] = useState(null);

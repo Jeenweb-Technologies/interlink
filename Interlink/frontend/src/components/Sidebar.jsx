@@ -23,7 +23,10 @@ import LeftRail from "./layout/LeftRail";
 import RightRail from "./layout/RightRail";
 import AppsLauncherModal from "./layout/AppsLauncherModal";
 import SearchModal from "./layout/SearchModal";
+import ModuleSubSidebar from "./layout/ModuleSubSidebar";
 import { buildNavigationModel } from "./layout/navigationConfig";
+import { buildHoverFlyoutConfig } from "./layout/subNavConfig";
+import { SubSidebarProvider } from "../context/SubSidebarContext";
 import dashboardBg from "../assets/dashboard-bg.jpg";
 
 export { InterlinkLogo, TopBar };
@@ -498,6 +501,26 @@ export function DashboardLayout({ children = null }) {
         ]
     );
 
+    const hoverFlyouts = useMemo(
+        () =>
+            buildHoverFlyoutConfig({
+                isAdmin,
+                isDeveloper,
+                hasModule,
+                hasPermission,
+                unackAnnouncementsCount,
+                pendingPollsCount,
+            }),
+        [
+            isAdmin,
+            isDeveloper,
+            hasModule,
+            hasPermission,
+            unackAnnouncementsCount,
+            pendingPollsCount,
+        ]
+    );
+
     const isAppsActive = useMemo(() => {
         const allApps = [...nav.secondaryModules, ...nav.masterItems, ...nav.reportItems];
         return allApps.some((item) =>
@@ -510,22 +533,27 @@ export function DashboardLayout({ children = null }) {
     }, [nav.secondaryModules, nav.masterItems, nav.reportItems, location.pathname]);
 
     return (
-        <div className="flex h-screen w-full overflow-hidden bg-[#F6F8FB] font-sans text-slate-800">
-            {/* 1. Left Rail (Full height, non-scrolling, icon + label below) */}
-            <LeftRail
-                isMobileOpen={mobileLeftOpen}
-                onMobileClose={() => setMobileLeftOpen(false)}
-                user={user}
-                primaryModules={nav.primaryModules}
-                quickActions={nav.quickActions}
-                hasAppsMenu={nav.hasAppsMenu}
-                isAppsActive={isAppsActive}
-                isAppsOpen={isAppsOpen}
-                onOpenApps={() => setIsAppsOpen(true)}
-                onOpenSearch={() => setIsSearchOpen(true)}
-                onNavigate={handleNavigate}
-                onLogout={handleLogout}
-            />
+        <SubSidebarProvider pendingApprovalsCount={pendingApprovalsCount}>
+            <div className="flex h-screen w-full overflow-hidden bg-[#F6F8FB] font-sans text-slate-800">
+                {/* 1. Left Rail (Full height, non-scrolling, icon + label below) */}
+                <LeftRail
+                    isMobileOpen={mobileLeftOpen}
+                    onMobileClose={() => setMobileLeftOpen(false)}
+                    user={user}
+                    primaryModules={nav.primaryModules}
+                    quickActions={nav.quickActions}
+                    hoverFlyouts={hoverFlyouts}
+                    hasAppsMenu={nav.hasAppsMenu}
+                    isAppsActive={isAppsActive}
+                    isAppsOpen={isAppsOpen}
+                    onOpenApps={() => setIsAppsOpen(true)}
+                    onOpenSearch={() => setIsSearchOpen(true)}
+                    onNavigate={handleNavigate}
+                    onLogout={handleLogout}
+                />
+
+                {/* 1b. Permanent Docked Module Sub-Sidebar (Reports, Documents, Mail, etc.) */}
+                <ModuleSubSidebar />
 
             {/* 2. Center Workspace + Right Rail Wrapper */}
             <div className="relative flex-1 flex min-w-0 h-full overflow-hidden">
@@ -607,6 +635,7 @@ export function DashboardLayout({ children = null }) {
                     onNotificationClick={handleNotificationClick}
                     onMarkAllRead={handleMarkAllRead}
                     rightRailUtilities={nav.rightRailUtilities}
+                    hoverFlyouts={hoverFlyouts}
                     canReadChat={nav.canReadChat}
                     unreadChatCount={unreadChatCount}
                     hasModule={hasModule}
@@ -643,6 +672,7 @@ export function DashboardLayout({ children = null }) {
                     quickActions={nav.quickActions}
                 />
             )}
-        </div>
+            </div>
+        </SubSidebarProvider>
     );
 }

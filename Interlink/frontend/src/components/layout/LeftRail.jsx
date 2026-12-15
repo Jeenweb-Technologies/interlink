@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useLocation } from "react-router-dom";
+import ModuleHoverFlyout, { useHoverFlyout } from "./ModuleHoverFlyout";
 
 /**
  * Fixed, non-collapsible, non-scrolling Left Navigation Rail.
@@ -12,6 +13,7 @@ export default function LeftRail({
     user = {},
     primaryModules = [],
     quickActions = [],
+    hoverFlyouts = {},
     hasAppsMenu = false,
     isAppsActive = false,
     isAppsOpen = false,
@@ -25,6 +27,14 @@ export default function LeftRail({
     const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
     const quickAddRef = useRef(null);
     const avatarRef = useRef(null);
+    const {
+        activeFlyout,
+        flyoutConfig,
+        openForElement,
+        scheduleClose,
+        cancelClose,
+        closeNow,
+    } = useHoverFlyout(hoverFlyouts);
 
     useEffect(() => {
         const handleOutside = (e) => {
@@ -47,6 +57,7 @@ export default function LeftRail({
         .join("");
 
     const handleNav = (path) => {
+        closeNow();
         onNavigate(path);
         onMobileClose();
     };
@@ -133,11 +144,17 @@ export default function LeftRail({
                 >
                     {primaryModules.map((item) => {
                         const active = item.match(location.pathname, location.search);
+                        const hasFlyout = Boolean(hoverFlyouts?.[item.id]) && !quickAddOpen && !avatarMenuOpen && !isAppsOpen;
+                        const flyoutHovered = activeFlyout?.id === item.id;
                         return (
                             <button
                                 key={item.id}
                                 type="button"
                                 onClick={() => handleNav(item.path)}
+                                onMouseEnter={(e) => {
+                                    if (hasFlyout) openForElement(item.id, e.currentTarget);
+                                }}
+                                onMouseLeave={scheduleClose}
                                 title={item.fullTitle}
                                 className="w-full shrink-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl group cursor-pointer transition-colors focus:outline-none"
                             >
@@ -145,7 +162,9 @@ export default function LeftRail({
                                     className={`relative w-9 h-9 rounded-full flex items-center justify-center text-sm transition-all duration-150 ${
                                         active
                                             ? "bg-blue-600/20 text-sky-400 ring-2 ring-sky-400 shadow-md shadow-blue-600/20"
-                                            : "text-slate-400 group-hover:text-white group-hover:bg-slate-800/80"
+                                            : flyoutHovered
+                                                ? "text-white bg-slate-800/90"
+                                                : "text-slate-400 group-hover:text-white group-hover:bg-slate-800/80"
                                     }`}
                                 >
                                     <i className={item.icon}></i>
@@ -266,6 +285,19 @@ export default function LeftRail({
                     </div>
                 </div>
             </aside>
+
+            {flyoutConfig && activeFlyout && !quickAddOpen && !avatarMenuOpen && !isAppsOpen && (
+                <ModuleHoverFlyout
+                    key={flyoutConfig.id}
+                    config={flyoutConfig}
+                    anchorRect={activeFlyout.rect}
+                    side="right"
+                    onMouseEnter={cancelClose}
+                    onMouseLeave={scheduleClose}
+                    onNavigate={handleNav}
+                    onClose={closeNow}
+                />
+            )}
         </>
     );
 }

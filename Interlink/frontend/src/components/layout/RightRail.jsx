@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { useFloatingChat } from "../../context/FloatingChatContext";
 import FloatingChatLauncher from "../chat/FloatingChatLauncher";
 import FloatingBookmarksPopup from "../chat/FloatingBookmarksPopup";
+import ModuleHoverFlyout, { useHoverFlyout } from "./ModuleHoverFlyout";
 
 /**
  * Slim, non-scrolling Right Utility Rail.
@@ -24,6 +25,7 @@ export default function RightRail({
     onNotificationClick = () => {},
     onMarkAllRead = () => {},
     rightRailUtilities = [],
+    hoverFlyouts = {},
     canReadChat = false,
     unreadChatCount = 0,
     hasModule = () => false,
@@ -44,6 +46,14 @@ export default function RightRail({
     const orgRef = useRef(null);
     const notifRef = useRef(null);
     const chatRef = useRef(null);
+    const {
+        activeFlyout,
+        flyoutConfig,
+        openForElement,
+        scheduleClose,
+        cancelClose,
+        closeNow,
+    } = useHoverFlyout(hoverFlyouts);
 
     useEffect(() => {
         const handleOutside = (e) => {
@@ -122,6 +132,7 @@ export default function RightRail({
     };
 
     const handleNav = (path) => {
+        closeNow();
         setChatLauncherOpen?.(false);
         onNavigate(path);
         onMobileClose();
@@ -401,11 +412,17 @@ export default function RightRail({
 
                     {rightRailUtilities.map((util) => {
                         const active = util.match(location.pathname);
+                        const flyoutKey = util.moduleId;
+                        const hasFlyout = Boolean(flyoutKey && hoverFlyouts?.[flyoutKey]) && !orgOpen && !notifOpen && !bookmarksOpen && !isChatLauncherOpen;
                         return (
                             <button
                                 key={util.id}
                                 type="button"
                                 onClick={() => handleNav(util.path)}
+                                onMouseEnter={(e) => {
+                                    if (hasFlyout) openForElement(flyoutKey, e.currentTarget);
+                                }}
+                                onMouseLeave={scheduleClose}
                                 title={util.title}
                                 className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                                     active
@@ -502,6 +519,19 @@ export default function RightRail({
                         onMobileClose();
                     }}
                     onCountChange={setBookmarkCount}
+                />
+            )}
+
+            {flyoutConfig && activeFlyout && !orgOpen && !notifOpen && !bookmarksOpen && !isChatLauncherOpen && (
+                <ModuleHoverFlyout
+                    key={flyoutConfig.id}
+                    config={flyoutConfig}
+                    anchorRect={activeFlyout.rect}
+                    side="left"
+                    onMouseEnter={cancelClose}
+                    onMouseLeave={scheduleClose}
+                    onNavigate={handleNav}
+                    onClose={closeNow}
                 />
             )}
         </>

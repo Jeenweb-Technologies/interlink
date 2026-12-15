@@ -1,19 +1,10 @@
-import { useNavigate, useLocation } from "react-router-dom";
 import {
-    Mail,
-    PenSquare,
-    Plug,
-    GitBranch,
-    Clock,
-    BookUser,
-    Activity,
     ShieldAlert,
     RefreshCw,
     SearchX,
     Inbox,
     Lock
 } from "lucide-react";
-import { usePermission } from "../../context/PermissionContext";
 
 const PROVIDER_LABELS = {
     google_oauth: { label: "Google Workspace / Gmail", color: "bg-red-50 text-red-700 border-red-200" },
@@ -55,54 +46,9 @@ export function StatusPill({ status }) {
     );
 }
 
-export function MailModuleNav({ screenId }) {
-    const navigate = useNavigate();
-    const location = useLocation();
-    const { hasPermission } = usePermission();
-    const user = JSON.parse(localStorage.getItem("user") || "{}");
-    const isAdmin = ["admin", "super admin", "super_admin", "developer"].includes(String(user.role || "").toLowerCase());
-
-    const items = [
-        { label: "Unified Mailbox", path: "/mail", icon: Mail, exact: true, visible: true },
-        { label: "Compose", path: "/mail/compose", icon: PenSquare, visible: isAdmin || hasPermission("mail", "write") },
-        { label: "Connections", path: "/mail/connections", icon: Plug, visible: isAdmin || hasPermission("mail_connections", "read") },
-        { label: "Automation Rules", path: "/mail/rules", icon: GitBranch, visible: isAdmin || hasPermission("mail", "read") },
-        { label: "Auto-Reply", path: "/mail/auto-reply", icon: Clock, visible: isAdmin || hasPermission("mail_connections", "read") },
-        { label: "Mail Directory", path: "/mail/directory", icon: BookUser, visible: isAdmin || hasPermission("mail_directory", "read") },
-        { label: "Activity & Sync Health", path: "/mail/activity", icon: Activity, visible: isAdmin || hasPermission("mail", "read") }
-    ].filter((i) => i.visible);
-
-    return (
-        <div className="bg-[#F6F8FB] border-b border-slate-200/80 px-4 md:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-                {items.map((item) => {
-                    const Icon = item.icon;
-                    const active = item.exact
-                        ? location.pathname === item.path
-                        : location.pathname.startsWith(item.path);
-                    return (
-                        <button
-                            key={item.path}
-                            onClick={() => navigate(item.path)}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                                active
-                                    ? "bg-[#17365D] text-white shadow-2xs"
-                                    : "text-[#5B6573] hover:text-[#17212F] hover:bg-white"
-                            }`}
-                        >
-                            <Icon className="w-3.5 h-3.5" />
-                            <span>{item.label}</span>
-                        </button>
-                    );
-                })}
-            </div>
-            {screenId && (
-                <span className="text-[11px] font-mono font-semibold text-[#5B6573] bg-white border border-slate-200/80 px-2 py-0.5 rounded-lg">
-                    {screenId}
-                </span>
-            )}
-        </div>
-    );
+export function MailModuleNav() {
+    // Mail navigation now lives in the permanent ModuleSubSidebar.
+    return null;
 }
 
 export function MailTransparencyBanner({ policy }) {

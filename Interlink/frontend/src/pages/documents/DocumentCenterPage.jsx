@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
     Folder,
@@ -47,6 +47,7 @@ import {
     fetchDocumentStreamBlob
 } from "../../api/documentApi";
 import { usePermission } from "../../context/PermissionContext";
+import { useSubSidebarOverride } from "../../context/SubSidebarContext";
 import UploadDocumentModal from "../../components/documents/UploadDocumentModal";
 import {
     ClassificationBadge,
@@ -64,6 +65,7 @@ import {
 
 export default function DocumentCenterPage() {
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
     const { hasPermission, isAdmin } = usePermission();
     const canWrite = isAdmin || hasPermission("documents", "write");
     const canUpdate = isAdmin || hasPermission("documents", "update");
@@ -78,9 +80,15 @@ export default function DocumentCenterPage() {
     const [quota, setQuota] = useState(null);
     const [counts, setCounts] = useState({ active_count: 0, archived_count: 0, trash_count: 0 });
 
-    const [selectedSpaceId, setSelectedSpaceId] = useState(null);
+    const [selectedSpaceId, setSelectedSpaceId] = useState(() => {
+        const sp = searchParams.get("space");
+        return sp ? Number(sp) : null;
+    });
     const [currentFolderId, setCurrentFolderId] = useState(null);
-    const [viewMode, setViewMode] = useState("active"); // active | archived | trash | search_all
+    const [viewMode, setViewMode] = useState(() => {
+        const v = searchParams.get("view");
+        return ["active", "shared", "search_all", "archived", "trash"].includes(v) ? v : "active";
+    }); // active | archived | trash | search_all
     const [layoutMode, setLayoutMode] = useState("grid"); // grid | list
 
     const [folders, setFolders] = useState([]);
@@ -240,11 +248,28 @@ export default function DocumentCenterPage() {
         return () => clearTimeout(t);
     }, [loadContents]);
 
-    const handleSelectSpace = (spaceId) => {
+    const handleSelectSpace = useCallback((spaceId) => {
         setViewMode("active");
         setSelectedSpaceId(spaceId);
         setCurrentFolderId(null);
-    };
+    }, []);
+
+    useEffect(() => {
+        const v = searchParams.get("view");
+        if (v && ["active", "shared", "search_all", "archived", "trash"].includes(v)) {
+            setViewMode(v);
+            setCurrentFolderId(null);
+            const next = new URLSearchParams(searchParams);
+            next.delete("view");
+            setSearchParams(next, { replace: true });
+        }
+        const sp = searchParams.get("space");
+        if (sp) {
+            setViewMode("active");
+            setSelectedSpaceId(Number(sp));
+            setCurrentFolderId(null);
+        }
+    }, [searchParams, setSearchParams]);
 
     const handleCreateFolder = async (e) => {
         e.preventDefault();
@@ -420,21 +445,161 @@ export default function DocumentCenterPage() {
         setDateTo("");
     };
 
-    if (permissionDenied) {
-        return <DocPermissionDeniedState onBack={() => navigate("/user/home")} />;
-    }
-
-    const groupedSpaces = {
-        personal: spaces.filter((s) => s.space_type === "personal"),
-        department: spaces.filter((s) => s.space_type === "department"),
-        team: spaces.filter((s) => s.space_type === "team"),
-        project: spaces.filter((s) => s.space_type === "project")
-    };
+    const groupedSpaces = useMemo(
+        () => ({
+            personal: spaces.filter((s) => s.space_type === "personal"),
+            department: spaces.filter((s) => s.space_type === "department"),
+            team: spaces.filter((s) => s.space_type === "team"),
+            project: spaces.filter((s) => s.space_type === "project"),
+        }),
+        [spaces]
+    );
 
     const showSpaceQuota = viewMode === "active" && Boolean(quota?.space_quota_bytes);
     const usedBytes = showSpaceQuota ? (quota?.space_used_bytes ?? 0) : (quota?.tenant_used_bytes ?? 0);
     const maxBytes = (showSpaceQuota ? quota?.space_quota_bytes : quota?.policy?.max_storage_bytes) || 1;
     const quotaPct = Math.min(100, Math.round((usedBytes / maxBytes) * 100));
+
+    const docSubSidebarConfig = useMemo(() => {
+        const mapSpaceItems = (list, icon) =>
+            list.map((s) => ({
+                id: `doc-space-${s.id}`,
+                label: s.name,
+                icon,
+                count: Number(s.doc_count || 0),
+                active: viewMode === "active" && Number(selectedSpaceId) === Number(s.id),
+                onClick: () => handleSelectSpace(s.id),
+            }));
+
+        const sections = [
+            {
+                id: "doc-personal",
+                label: "My Space",
+                defaultOpen: true,
+                items: mapSpaceItems(groupedSpaces.personal, "fa-solid fa-user"),
+            },
+            ...(groupedSpaces.department.length > 0
+                ? [
+                      {
+                          id: "doc-depts",
+                          label: "Departments",
+                          defaultOpen: true,
+                          items: mapSpaceItems(groupedSpaces.department, "fa-solid fa-building"),
+                      },
+                  ]
+                : []),
+            {
+                id: "doc-teams",
+                label: "Team Spaces",
+                defaultOpen: true,
+                action: canWrite
+                    ? { label: "+ New", onClick: () => setShowTeamModal(true) }
+                    : null,
+                items: mapSpaceItems(groupedSpaces.team, "fa-solid fa-users"),
+            },
+            ...(groupedSpaces.project.length > 0
+                ? [
+                      {
+                          id: "doc-projects",
+                          label: "Project Files",
+                          defaultOpen: true,
+                          items: mapSpaceItems(groupedSpaces.project, "fa-solid fa-diagram-project"),
+                      },
+                  ]
+                : []),
+            {
+                id: "doc-lifecycle",
+                label: "Views & Recovery",
+                defaultOpen: true,
+                items: [
+                    {
+                        id: "doc-view-shared",
+                        label: "Shared with Me",
+                        icon: "fa-solid fa-share-nodes",
+                        active: viewMode === "shared",
+                        onClick: () => {
+                            setViewMode("shared");
+                            setCurrentFolderId(null);
+                        },
+                    },
+                    {
+                        id: "doc-view-all",
+                        label: "All Accessible Files",
+                        icon: "fa-solid fa-magnifying-glass",
+                        active: viewMode === "search_all",
+                        onClick: () => {
+                            setViewMode("search_all");
+                            setCurrentFolderId(null);
+                        },
+                    },
+                    {
+                        id: "doc-view-archived",
+                        label: "Archived",
+                        icon: "fa-solid fa-box-archive",
+                        count: Number(counts.archived_count || 0),
+                        active: viewMode === "archived",
+                        onClick: () => {
+                            setViewMode("archived");
+                            setCurrentFolderId(null);
+                        },
+                    },
+                    {
+                        id: "doc-view-trash",
+                        label: "Trash & Recovery",
+                        icon: "fa-solid fa-trash-can",
+                        tone: "danger",
+                        count: Number(counts.trash_count || 0),
+                        active: viewMode === "trash",
+                        onClick: () => {
+                            setViewMode("trash");
+                            setCurrentFolderId(null);
+                        },
+                    },
+                ],
+            },
+        ].filter((sec) => sec.items.length > 0 || sec.id === "doc-teams");
+
+        return {
+            excludeSectionIds: ["doc-vault-fallback"],
+            sections,
+            footerExtra: (
+                <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[#17212F]">
+                        <span>Storage Quota</span>
+                        <span>{quotaPct}%</span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                            className={`h-full transition-all ${
+                                quotaPct > 85 ? "bg-rose-500" : "bg-[#2878C7]"
+                            }`}
+                            style={{ width: `${quotaPct}%` }}
+                        />
+                    </div>
+                    <p className="text-[11px] text-[#5B6573]">
+                        {formatBytes(usedBytes)} of {formatBytes(maxBytes)} used
+                    </p>
+                </div>
+            ),
+        };
+    }, [
+        groupedSpaces,
+        viewMode,
+        selectedSpaceId,
+        canWrite,
+        counts.archived_count,
+        counts.trash_count,
+        quotaPct,
+        usedBytes,
+        maxBytes,
+        handleSelectSpace,
+    ]);
+
+    useSubSidebarOverride("documents", docSubSidebarConfig);
+
+    if (permissionDenied) {
+        return <DocPermissionDeniedState onBack={() => navigate("/user/home")} />;
+    }
 
     return (
         <div
@@ -450,7 +615,7 @@ export default function DocumentCenterPage() {
             onDrop={handleExternalDrop}
         >
             {/* Header */}
-            <div className="bg-white rounded-2xl border border-[#E2E8F0] px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-3">
+            <div className="bg-white rounded-2xl border border-[#E2E8F0] px-4 py-3.5 sm:px-5 sm:py-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded bg-[#17365D] text-white shrink-0 whitespace-nowrap">
                         DOC-01 / DOC-02
@@ -460,75 +625,7 @@ export default function DocumentCenterPage() {
                     </h1>
                 </div>
 
-                <div className="flex items-center gap-2 overflow-x-auto pb-1 flex-nowrap">
-                    <button
-                        type="button"
-                        onClick={() => navigate("/documents/access-requests")}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
-                    >
-                        <KeyRound className="w-3.5 h-3.5 text-[#2878C7]" />
-                        Access Requests
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => navigate("/documents/approvals")}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
-                    >
-                        Approval Center
-                    </button>
-                    {(isAdmin || hasPermission("document_retention", "read")) && (
-                        <button
-                            type="button"
-                            onClick={() => navigate("/documents/governance/retention")}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
-                        >
-                            Retention &amp; Legal Hold
-                        </button>
-                    )}
-                    {(isAdmin || hasPermission("document_audit", "read")) && (
-                        <>
-                            <button
-                                type="button"
-                                onClick={() => navigate("/documents/audit")}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
-                            >
-                                Audit Center
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => navigate("/documents/security/dlp")}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
-                            >
-                                DLP Alerts
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => navigate("/documents/reports")}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
-                            >
-                                Reports
-                            </button>
-                        </>
-                    )}
-                    {(isAdmin || hasPermission("document_policies", "read")) && (
-                        <>
-                            <button
-                                type="button"
-                                onClick={() => navigate("/documents/settings/classifications")}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
-                            >
-                                <ShieldCheck className="w-3.5 h-3.5 text-[#2878C7]" />
-                                Classification Policies
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => navigate("/documents/settings/watermark")}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-bold text-[#17212F] cursor-pointer shrink-0 whitespace-nowrap"
-                            >
-                                Watermark Settings
-                            </button>
-                        </>
-                    )}
+                <div className="flex items-center gap-2 flex-wrap">
                     {isAdmin && (
                         <button
                             type="button"
@@ -565,218 +662,9 @@ export default function DocumentCenterPage() {
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                {/* Left Navigation Rail */}
-                <aside className="lg:col-span-3 bg-white rounded-2xl border border-[#E2E8F0] p-4 space-y-4">
-                    {loadingOverview ? (
-                        <div className="space-y-2 animate-pulse">
-                            <div className="h-8 bg-slate-100 rounded-xl" />
-                            <div className="h-8 bg-slate-100 rounded-xl" />
-                            <div className="h-8 bg-slate-100 rounded-xl" />
-                        </div>
-                    ) : (
-                        <>
-                            {/* Personal */}
-                            <div className="space-y-1">
-                                <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#5B6573]">My Space</div>
-                                {groupedSpaces.personal.map((s) => (
-                                    <button
-                                        key={s.id}
-                                        type="button"
-                                        onClick={() => handleSelectSpace(s.id)}
-                                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
-                                            viewMode === "active" && Number(selectedSpaceId) === Number(s.id)
-                                                ? "bg-[#17365D] text-white"
-                                                : "text-[#17212F] hover:bg-[#F6F8FB]"
-                                        }`}
-                                    >
-                                        <span className="flex items-center gap-2 truncate">
-                                            <User className="w-3.5 h-3.5 shrink-0" />
-                                            <span className="truncate">{s.name}</span>
-                                        </span>
-                                        <span className="text-[10px] opacity-80">{s.doc_count || 0}</span>
-                                    </button>
-                                ))}
-                            </div>
-
-                            {/* Departments */}
-                            {groupedSpaces.department.length > 0 && (
-                                <div className="space-y-1">
-                                    <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#5B6573]">Departments</div>
-                                    {groupedSpaces.department.map((s) => (
-                                        <button
-                                            key={s.id}
-                                            type="button"
-                                            onClick={() => handleSelectSpace(s.id)}
-                                            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
-                                                viewMode === "active" && Number(selectedSpaceId) === Number(s.id)
-                                                    ? "bg-[#17365D] text-white"
-                                                    : "text-[#17212F] hover:bg-[#F6F8FB]"
-                                            }`}
-                                        >
-                                            <span className="flex items-center gap-2 truncate">
-                                                <Building2 className="w-3.5 h-3.5 shrink-0" />
-                                                <span className="truncate">{s.name}</span>
-                                            </span>
-                                            <span className="text-[10px] opacity-80">{s.doc_count || 0}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-
-                            {/* Teams */}
-                            <div className="space-y-1">
-                                <div className="px-2 flex items-center justify-between">
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#5B6573]">Team Spaces</span>
-                                    {canWrite && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowTeamModal(true)}
-                                            className="text-[11px] font-bold text-[#2878C7] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
-                                        >
-                                            <Plus className="w-3 h-3" /> New
-                                        </button>
-                                    )}
-                                </div>
-                                {groupedSpaces.team.length === 0 ? (
-                                    <p className="px-3 py-1 text-[11px] text-[#5B6573]">No team spaces yet.</p>
-                                ) : (
-                                    groupedSpaces.team.map((s) => (
-                                        <button
-                                            key={s.id}
-                                            type="button"
-                                            onClick={() => handleSelectSpace(s.id)}
-                                            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
-                                                viewMode === "active" && Number(selectedSpaceId) === Number(s.id)
-                                                    ? "bg-[#17365D] text-white"
-                                                    : "text-[#17212F] hover:bg-[#F6F8FB]"
-                                            }`}
-                                        >
-                                            <span className="flex items-center gap-2 truncate">
-                                                <Users className="w-3.5 h-3.5 shrink-0" />
-                                                <span className="truncate">{s.name}</span>
-                                            </span>
-                                            <span className="text-[10px] opacity-80">{s.doc_count || 0}</span>
-                                        </button>
-                                    ))
-                                )}
-                            </div>
-
-                            {/* Projects */}
-                            {groupedSpaces.project.length > 0 && (
-                                <div className="space-y-1">
-                                    <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#5B6573]">Project Files</div>
-                                    {groupedSpaces.project.map((s) => (
-                                        <button
-                                            key={s.id}
-                                            type="button"
-                                            onClick={() => handleSelectSpace(s.id)}
-                                            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
-                                                viewMode === "active" && Number(selectedSpaceId) === Number(s.id)
-                                                    ? "bg-[#17365D] text-white"
-                                                    : "text-[#17212F] hover:bg-[#F6F8FB]"
-                                            }`}
-                                        >
-                                            <span className="flex items-center gap-2 truncate">
-                                                <FolderKanban className="w-3.5 h-3.5 shrink-0" />
-                                                <span className="truncate">{s.name}</span>
-                                            </span>
-                                            <span className="text-[10px] opacity-80">{s.doc_count || 0}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-
-                            {/* Lifecycle views */}
-                            <div className="pt-3 border-t border-[#E2E8F0] space-y-1">
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setViewMode("shared");
-                                        setCurrentFolderId(null);
-                                    }}
-                                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-                                        viewMode === "shared" ? "bg-[#2878C7] text-white" : "text-[#17212F] hover:bg-[#F6F8FB]"
-                                    }`}
-                                >
-                                    <span className="flex items-center gap-2">
-                                        <Share2 className="w-3.5 h-3.5" />
-                                        Shared with Me
-                                    </span>
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setViewMode("search_all");
-                                        setCurrentFolderId(null);
-                                    }}
-                                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-                                        viewMode === "search_all" ? "bg-[#2878C7] text-white" : "text-[#17212F] hover:bg-[#F6F8FB]"
-                                    }`}
-                                >
-                                    <span className="flex items-center gap-2">
-                                        <FileSearch className="w-3.5 h-3.5" />
-                                        All Accessible Files
-                                    </span>
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setViewMode("archived");
-                                        setCurrentFolderId(null);
-                                    }}
-                                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-                                        viewMode === "archived" ? "bg-[#17365D] text-white" : "text-[#17212F] hover:bg-[#F6F8FB]"
-                                    }`}
-                                >
-                                    <span className="flex items-center gap-2">
-                                        <Archive className="w-3.5 h-3.5" />
-                                        Archived
-                                    </span>
-                                    <span className="text-[10px] opacity-80">{counts.archived_count || 0}</span>
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setViewMode("trash");
-                                        setCurrentFolderId(null);
-                                    }}
-                                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-                                        viewMode === "trash" ? "bg-rose-600 text-white" : "text-[#17212F] hover:bg-[#F6F8FB]"
-                                    }`}
-                                >
-                                    <span className="flex items-center gap-2">
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                        Trash &amp; Recovery
-                                    </span>
-                                    <span className="text-[10px] opacity-80">{counts.trash_count || 0}</span>
-                                </button>
-                            </div>
-
-                            {/* Storage Quota Meter */}
-                            <div className="pt-3 border-t border-[#E2E8F0] space-y-1.5">
-                                <div className="flex items-center justify-between text-[11px] font-bold text-[#17212F]">
-                                    <span>Storage Quota</span>
-                                    <span>{quotaPct}%</span>
-                                </div>
-                                <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                                    <div
-                                        className={`h-full transition-all ${
-                                            quotaPct > 85 ? "bg-rose-500" : "bg-[#2878C7]"
-                                        }`}
-                                        style={{ width: `${quotaPct}%` }}
-                                    />
-                                </div>
-                                <p className="text-[11px] text-[#5B6573]">
-                                    {formatBytes(usedBytes)} of {formatBytes(maxBytes)} used
-                                </p>
-                            </div>
-                        </>
-                    )}
-                </aside>
-
-                {/* Main Explorer Pane */}
-                <main className="lg:col-span-9 space-y-4">
+            <div className="space-y-4">
+                {/* Main Explorer Pane (Spaces & Governance now live in ModuleSubSidebar) */}
+                <main className="w-full space-y-4">
                     {/* Search & Filter Toolbar */}
                     <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 space-y-3">
                         <div className="flex flex-col sm:flex-row gap-2 sm:items-center justify-between">

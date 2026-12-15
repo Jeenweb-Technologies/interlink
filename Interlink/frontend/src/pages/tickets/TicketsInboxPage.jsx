@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useEffect, useCallback, useMemo } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
+import { useSubSidebarOverride } from "../../context/SubSidebarContext";
 import {
     getTickets,
     getTicketMetadata,
@@ -16,6 +17,7 @@ import {
 
 export default function TicketsInboxPage() {
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -33,8 +35,8 @@ export default function TicketsInboxPage() {
     const [pagination, setPagination] = useState({ total: 0, page: 1, totalPages: 1 });
 
     // Filters
-    const [scope, setScope] = useState("all"); // all | my_requests | assigned_to_me | unassigned | escalated | sla_breached
-    const [selectedQueueId, setSelectedQueueId] = useState("");
+    const [scope, setScope] = useState(() => searchParams.get("scope") || "all"); // all | my_requests | assigned_to_me | unassigned | escalated | sla_breached
+    const [selectedQueueId, setSelectedQueueId] = useState(() => searchParams.get("queue") || "");
     const [search, setSearch] = useState("");
     const [statusFilter, setStatusFilter] = useState("");
     const [priorityFilter, setPriorityFilter] = useState("");
@@ -130,6 +132,91 @@ export default function TicketsInboxPage() {
 
     const s = queueSummary.summary || {};
 
+    useEffect(() => {
+        const spScope = searchParams.get("scope");
+        if (spScope) {
+            setScope(spScope);
+            setSelectedQueueId("");
+            setStatusFilter("");
+            setPage(1);
+            const next = new URLSearchParams(searchParams);
+            next.delete("scope");
+            setSearchParams(next, { replace: true });
+        }
+    }, [searchParams, setSearchParams]);
+
+    const ticketSubSidebarConfig = useMemo(() => {
+        const viewItems = [
+            { key: "all", label: "All Accessible Tickets", icon: "fa-solid fa-layer-group", count: Number(s.active_total || 0) },
+            { key: "my_requests", label: "My Requests", icon: "fa-solid fa-user", count: Number(s.my_requests_count || 0) },
+            ...(isAgent
+                ? [
+                      { key: "assigned_to_me", label: "Assigned to Me", icon: "fa-solid fa-user-check", count: Number(s.assigned_to_me_count || 0) },
+                      { key: "unassigned", label: "Unassigned Triage", icon: "fa-solid fa-inbox", count: Number(s.unassigned || 0) },
+                      { key: "escalated", label: "Escalated", icon: "fa-solid fa-fire", count: Number(s.escalated_count || 0) },
+                      { key: "sla_breached", label: "SLA Breached", icon: "fa-solid fa-triangle-exclamation", count: Number(s.sla_breached_count || 0) },
+                  ]
+                : []),
+        ].map((item) => ({
+            id: `tkt-view-${item.key}`,
+            label: item.label,
+            icon: item.icon,
+            count: item.count,
+            active: scope === item.key && !selectedQueueId,
+            onClick: () => {
+                setScope(item.key);
+                setSelectedQueueId("");
+                setStatusFilter("");
+                setPage(1);
+            },
+        }));
+
+        const queueItems = (queueSummary.queues || []).map((q) => {
+            const active = String(selectedQueueId) === String(q.id);
+            const missingAgents =
+                isAgent &&
+                (q.assignment_strategy === "round_robin" || q.assignment_strategy === "least_loaded") &&
+                Number(q.agent_count || 0) === 0;
+            return {
+                id: `tkt-queue-${q.id}`,
+                label: q.name,
+                title: missingAgents ? "Auto-assign enabled with 0 available agents" : q.name,
+                icon: missingAgents ? "fa-solid fa-triangle-exclamation" : "fa-solid fa-headset",
+                count: Number(q.active_count || 0),
+                active,
+                onClick: () => {
+                    setSelectedQueueId(active ? "" : String(q.id));
+                    setScope("all");
+                    setPage(1);
+                },
+            };
+        });
+
+        return {
+            excludeSectionIds: ["tkt-views"],
+            sections: [
+                {
+                    id: "tkt-live-views",
+                    label: "Views",
+                    defaultOpen: true,
+                    items: viewItems,
+                },
+                ...(queueItems.length > 0
+                    ? [
+                          {
+                              id: "tkt-live-queues",
+                              label: "Team Queues",
+                              defaultOpen: true,
+                              items: queueItems,
+                          },
+                      ]
+                    : []),
+            ],
+        };
+    }, [s, isAgent, scope, selectedQueueId, queueSummary.queues]);
+
+    useSubSidebarOverride("tickets", ticketSubSidebarConfig);
+
     const autoAssignEmptyQueues = (queueSummary.queues || []).filter(
         (q) =>
             (q.assignment_strategy === "round_robin" || q.assignment_strategy === "least_loaded") &&
@@ -161,22 +248,6 @@ export default function TicketsInboxPage() {
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                        onClick={() => navigate("/tickets/reports")}
-                        className="px-3.5 py-2 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-xs font-semibold text-[#17212F] cursor-pointer flex items-center gap-1.5"
-                    >
-                        <i className="fa-solid fa-chart-line text-[#2878C7]" />
-                        Reports
-                    </button>
-                    {isAgent && (
-                        <button
-                            onClick={() => navigate("/tickets/settings")}
-                            className="px-3.5 py-2 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-xs font-semibold text-[#17212F] cursor-pointer flex items-center gap-1.5"
-                        >
-                            <i className="fa-solid fa-sliders text-[#5B6573]" />
-                            Assignment &amp; SLA Settings
-                        </button>
-                    )}
                     <button
                         onClick={() => navigate("/tickets/new")}
                         className="px-4 py-2 rounded-lg bg-[#17365D] hover:bg-[#102642] text-white text-xs font-semibold shadow-xs cursor-pointer flex items-center gap-1.5"
@@ -239,106 +310,9 @@ export default function TicketsInboxPage() {
                 ))}
             </div>
 
-            {/* Main Split: Queues Sidebar + Ticket Table */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                {/* Left Queue Rail */}
-                <div className="lg:col-span-3 bg-white border border-[#E2E8F0] rounded-xl p-3.5 space-y-4 shadow-2xs">
-                    <div>
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#5B6573] px-2 mb-2">
-                            Views
-                        </p>
-                        <div className="space-y-1">
-                            {[
-                                { key: "all", label: "All Accessible Tickets", icon: "fa-layer-group", count: s.active_total },
-                                { key: "my_requests", label: "My Requests", icon: "fa-user", count: s.my_requests_count },
-                                ...(isAgent
-                                    ? [
-                                          { key: "assigned_to_me", label: "Assigned to Me", icon: "fa-user-check", count: s.assigned_to_me_count },
-                                          { key: "unassigned", label: "Unassigned Triage", icon: "fa-inbox", count: s.unassigned },
-                                          { key: "escalated", label: "Escalated", icon: "fa-fire", count: s.escalated_count },
-                                          { key: "sla_breached", label: "SLA Breached", icon: "fa-triangle-exclamation", count: s.sla_breached_count }
-                                      ]
-                                    : [])
-                            ].map((item) => {
-                                const active = scope === item.key && !selectedQueueId;
-                                return (
-                                    <button
-                                        key={item.key}
-                                        onClick={() => {
-                                            setScope(item.key);
-                                            setSelectedQueueId("");
-                                            setStatusFilter("");
-                                            setPage(1);
-                                        }}
-                                        className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                                            active
-                                                ? "bg-[#17365D] text-white"
-                                                : "text-[#17212F] hover:bg-[#F6F8FB]"
-                                        }`}
-                                    >
-                                        <span className="flex items-center gap-2 truncate">
-                                            <i className={`fa-solid ${item.icon} w-4 text-center ${active ? "text-white" : "text-[#5B6573]"}`} />
-                                            {item.label}
-                                        </span>
-                                        <span
-                                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                                active ? "bg-white/20 text-white" : "bg-slate-100 text-[#5B6573]"
-                                            }`}
-                                        >
-                                            {Number(item.count || 0)}
-                                        </span>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-
-                    {queueSummary.queues.length > 0 && (
-                        <div className="pt-3 border-t border-[#EDF2F7]">
-                            <p className="text-[11px] font-bold uppercase tracking-wider text-[#5B6573] px-2 mb-2">
-                                Team Queues
-                            </p>
-                            <div className="space-y-1">
-                                {queueSummary.queues.map((q) => {
-                                    const active = String(selectedQueueId) === String(q.id);
-                                    const missingAgents =
-                                        isAgent &&
-                                        (q.assignment_strategy === "round_robin" || q.assignment_strategy === "least_loaded") &&
-                                        Number(q.agent_count || 0) === 0;
-                                    return (
-                                        <button
-                                            key={q.id}
-                                            onClick={() => {
-                                                setSelectedQueueId(active ? "" : String(q.id));
-                                                setScope("all");
-                                                setPage(1);
-                                            }}
-                                            title={missingAgents ? "Auto-assign enabled with 0 available agents" : q.name}
-                                            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                                                active
-                                                    ? "bg-blue-50 text-[#2878C7] font-semibold border border-blue-200"
-                                                    : "text-[#17212F] hover:bg-[#F6F8FB]"
-                                            }`}
-                                        >
-                                            <span className="truncate flex items-center gap-1.5">
-                                                <span className="truncate">{q.name}</span>
-                                                {missingAgents && (
-                                                    <i className="fa-solid fa-triangle-exclamation text-[10px] text-amber-500 shrink-0" />
-                                                )}
-                                            </span>
-                                            <span className="text-[11px] font-bold text-[#5B6573]">
-                                                {Number(q.active_count || 0)}
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* Right Ticket Table Workspace */}
-                <div className="lg:col-span-9 space-y-3">
+            {/* Ticket Table Workspace (Views & Team Queues live in ModuleSubSidebar) */}
+            <div className="space-y-4">
+                <div className="w-full space-y-3">
                     {/* Filter Bar */}
                     <div className="bg-white border border-[#E2E8F0] rounded-xl p-3 shadow-2xs flex flex-wrap items-center gap-2.5">
                         <div className="relative flex-1 min-w-[200px]">
