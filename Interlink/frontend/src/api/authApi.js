@@ -1,12 +1,11 @@
 import axios from "axios";
 import { getDeviceId } from "../utils/device";
+import { resolveBackendOrigin } from "../utils/socketConfig";
 
 const getBaseURL = () => {
-    if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
-    if (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
-        return "http://localhost:5000/api";
-    }
-    return "https://interlink.jeenhost.in/api";
+    const rawApi = (import.meta.env.VITE_API_URL || "").trim();
+    if (rawApi && rawApi.startsWith("/")) return rawApi;
+    return `${resolveBackendOrigin()}/api`;
 };
 
 export const apiClient = axios.create({
@@ -155,6 +154,14 @@ export const changePassword = async (data) => {
 
 export const getMyPermissions = async () => {
     return apiClient.get("/auth/my-permissions");
+};
+
+export const getSidebarPreferences = async () => {
+    return apiClient.get("/auth/sidebar-preferences");
+};
+
+export const updateSidebarPreferences = async (preferences) => {
+    return apiClient.put("/auth/sidebar-preferences", preferences);
 };
 
 export default apiClient;

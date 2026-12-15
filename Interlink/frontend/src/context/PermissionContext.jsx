@@ -145,7 +145,24 @@ export function PermissionProvider({ children }) {
                                 ...latest,
                                 enabledModules: freshModules,
                                 device_id: freshDeviceId,
-                                device_status: freshDeviceStatus
+                                device_status: freshDeviceStatus,
+                                ...(response.data.sidebar_preferences !== undefined
+                                    ? { sidebar_preferences: response.data.sidebar_preferences }
+                                    : {})
+                            })
+                        );
+                        window.dispatchEvent(new Event("user-profile-synced"));
+                    } else if (
+                        latest &&
+                        response.data.sidebar_preferences !== undefined &&
+                        JSON.stringify(latest.sidebar_preferences ?? null) !==
+                            JSON.stringify(response.data.sidebar_preferences ?? null)
+                    ) {
+                        localStorage.setItem(
+                            "user",
+                            JSON.stringify({
+                                ...latest,
+                                sidebar_preferences: response.data.sidebar_preferences
                             })
                         );
                         window.dispatchEvent(new Event("user-profile-synced"));

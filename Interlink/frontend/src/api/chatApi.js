@@ -96,6 +96,15 @@ export const saveUserChatPermission = async (userId, data) => {
     return apiClient.put(`/chat/user-permissions/${userId}`, data);
 };
 
+// Department-Level Chat Rules & Cross-Department Matrix
+export const getAllDepartmentChatPermissions = async () => {
+    return apiClient.get("/chat/department-permissions");
+};
+
+export const saveDepartmentChatPermission = async (departmentId, data) => {
+    return apiClient.put(`/chat/department-permissions/${departmentId}`, data);
+};
+
 // Advanced Enterprise Messaging
 export const editChatMessage = async (messageId, messageText) => {
     return apiClient.put(`/chat/messages/${messageId}`, { messageText });
@@ -154,6 +163,10 @@ export const searchChatMessages = async (query, limit = 30) => {
 
 export const toggleBookmarkChatMessage = async (messageId) => {
     return apiClient.post(`/chat/messages/${messageId}/bookmark`);
+};
+
+export const forwardChatMessageApi = async (messageId, targetConversationIds) => {
+    return apiClient.post(`/chat/messages/${messageId}/forward`, { targetConversationIds });
 };
 
 export const getBookmarkedChatMessages = async (limit = 100) => {

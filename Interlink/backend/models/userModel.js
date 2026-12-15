@@ -18,6 +18,7 @@ const createUsersTable = async () => {
             device_verification_required BOOLEAN DEFAULT TRUE,
             device_id VARCHAR(255) DEFAULT NULL,
             modules JSON DEFAULT NULL,
+            sidebar_preferences JSON DEFAULT NULL,
             active BOOLEAN DEFAULT TRUE,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -75,6 +76,10 @@ const createUsersTable = async () => {
         {
             name: 'employee_code',
             query: 'ALTER TABLE users ADD COLUMN employee_code VARCHAR(50) DEFAULT NULL'
+        },
+        {
+            name: 'sidebar_preferences',
+            query: 'ALTER TABLE users ADD COLUMN sidebar_preferences JSON DEFAULT NULL'
         }
     ];
 
@@ -259,6 +264,32 @@ const toggleUserActive = async (id, active) => {
     return result;
 };
 
+const getUserSidebarPreferences = async (userId) => {
+    const [rows] = await db.execute(
+        `SELECT sidebar_preferences FROM users WHERE id = ? LIMIT 1`,
+        [userId]
+    );
+    if (!rows.length || !rows[0].sidebar_preferences) return null;
+    const raw = rows[0].sidebar_preferences;
+    if (typeof raw === "string") {
+        try {
+            return JSON.parse(raw);
+        } catch {
+            return null;
+        }
+    }
+    return raw;
+};
+
+const updateUserSidebarPreferences = async (userId, preferences) => {
+    const payload = preferences ? JSON.stringify(preferences) : null;
+    const [result] = await db.execute(
+        `UPDATE users SET sidebar_preferences = ? WHERE id = ?`,
+        [payload, userId]
+    );
+    return result;
+};
+
 module.exports = {
     initUserModel,
     createUsersTable,
@@ -270,5 +301,7 @@ module.exports = {
     updateUserProfile,
     updateUserPassword,
     getUserById,
-    toggleUserActive
+    toggleUserActive,
+    getUserSidebarPreferences,
+    updateUserSidebarPreferences
 };

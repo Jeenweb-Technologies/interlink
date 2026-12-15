@@ -22,37 +22,47 @@ const verifyToken = async (req, res, next) => {
 
     try {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        req.user = decoded;
+        const [rows] = await db.execute(
+            "SELECT id, name, username, role, organization_id, company_id, active FROM users WHERE id = ?",
+            [decoded.id]
+        );
 
-        if (!req.user.username || !req.user.name || !req.user.organization_id) {
-            const [rows] = await db.execute(
-                "SELECT name, username, role, organization_id, company_id FROM users WHERE id = ?",
-                [req.user.id]
-            );
-
-            if (rows.length) {
-                req.user = {
-                    ...req.user,
-                    name: rows[0].name,
-                    username: rows[0].username,
-                    role: rows[0].role || req.user.role,
-                    organization_id: rows[0].organization_id || 1,
-                    company_id: rows[0].company_id || 1
-                };
-            }
+        if (rows.length === 0 || !rows[0].active) {
+            return res.status(401).json({
+                success: false,
+                message: "Account is deactivated or no longer exists."
+            });
         }
 
-        // Default fallbacks
-        req.user.organization_id = req.user.organization_id || 1;
-        req.user.tenant_id = req.user.organization_id;
-        req.user.company_id = req.user.company_id || 1;
+        const dbUser = rows[0];
+        req.user = {
+            ...decoded,
+            id: dbUser.id,
+            name: dbUser.name,
+            username: dbUser.username,
+            role: dbUser.role || decoded.role,
+            organization_id: dbUser.organization_id || 1,
+            company_id: dbUser.company_id || 1
+        };
 
-        // Allow frontend header override for switching companies dynamically
+        req.user.tenant_id = req.user.organization_id;
+
+        // Allow frontend header override ONLY for platform admins/developers or admins within their organization
         const headerCompId = req.headers["x-company-id"] || req.headers["company-id"];
         if (headerCompId) {
             const parsed = parseInt(headerCompId, 10);
-            if (!isNaN(parsed) && parsed > 0) {
-                req.user.company_id = parsed;
+            if (!isNaN(parsed) && parsed > 0 && parsed !== req.user.company_id) {
+                if (isPlatformDeveloperRole(req.user.role)) {
+                    req.user.company_id = parsed;
+                } else if (String(req.user.role || "").toLowerCase() === "admin") {
+                    const [compRows] = await db.execute(
+                        "SELECT id FROM companies WHERE id = ? AND organization_id = ? LIMIT 1",
+                        [parsed, req.user.organization_id]
+                    );
+                    if (compRows.length > 0) {
+                        req.user.company_id = parsed;
+                    }
+                }
             }
         }
 

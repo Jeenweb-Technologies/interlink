@@ -1,4 +1,15 @@
+const crypto = require("crypto");
 const db = require("../config/db.js");
+
+const SHORT_ID_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const generateShortId = (length = 6) => {
+    const bytes = crypto.randomBytes(length);
+    let out = "";
+    for (let i = 0; i < length; i++) {
+        out += SHORT_ID_ALPHABET[bytes[i] % SHORT_ID_ALPHABET.length];
+    }
+    return out;
+};
 
 const ALLOWED_PROCESS_TYPES = Object.freeze([
     "EXPENSE_CLAIM",
@@ -698,6 +709,7 @@ module.exports = {
     BLOCKED_PROCESS_KEYWORDS,
     WorkflowValidationError,
     safeJsonParse,
+    generateShortId,
     assertAllowedProcessType,
     assertNoPurchaseWorkflowText,
     seedWorkflowTemplates,

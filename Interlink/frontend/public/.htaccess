@@ -1,26 +1,18 @@
 # ==============================================================================
 # Interlink Production .htaccess (Apache / LiteSpeed / cPanel)
-# Domain: https://interlink.jeenhost.in/
+# Domain: myinterlink.in (supports both HTTP and HTTPS)
 # ==============================================================================
 
 # Disable directory browsing
 Options -Indexes
 
 # ------------------------------------------------------------------------------
-# 1. Force HTTPS
+# 1. Socket.IO & API Routing for cPanel Phusion Passenger
 # ------------------------------------------------------------------------------
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteBase /
 
-    # Redirect HTTP to HTTPS
-    RewriteCond %{HTTPS} !=on
-    RewriteCond %{HTTP:X-Forwarded-Proto} !https
-    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
-
-    # --------------------------------------------------------------------------
-    # 2. Socket.IO & API Routing for cPanel Phusion Passenger
-    # --------------------------------------------------------------------------
     # Disable response buffering so real-time polling updates stream without delay
     <IfModule mod_passenger.c>
         PassengerBufferResponse off
@@ -31,7 +23,7 @@ Options -Indexes
     RewriteRule ^socket\.io/(.*)$ /api/socket.io/$1 [PT,L,QSA]
 
     # --------------------------------------------------------------------------
-    # 3. Single Page Application (React / Vite) Client-Side Routing
+    # 2. Single Page Application (React / Vite) Client-Side Routing
     # --------------------------------------------------------------------------
     # Do NOT rewrite API or Socket.IO requests to index.html
     RewriteCond %{REQUEST_URI} ^/(api|socket\.io) [NC]
@@ -47,14 +39,13 @@ Options -Indexes
 </IfModule>
 
 # ------------------------------------------------------------------------------
-# 4. Security Headers
+# 3. Security Headers (No HSTS so both http:// and https:// remain accessible)
 # ------------------------------------------------------------------------------
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
     Header always set X-Frame-Options "SAMEORIGIN"
     Header always set X-XSS-Protection "1; mode=block"
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
-    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
 
     # Cache Control: Never cache index.html so updates are instantly reflected
     <Files "index.html">

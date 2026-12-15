@@ -1,8 +1,8 @@
-const { nanoid } = require("nanoid");
 const db = require("../config/db.js");
 const {
     WorkflowValidationError,
     safeJsonParse,
+    generateShortId,
     assertAllowedProcessType,
     assertNoPurchaseWorkflowText
 } = require("../models/workflowModel.js");
@@ -19,7 +19,7 @@ const {
 
 const generateInstanceCode = () => {
     const year = new Date().getFullYear();
-    return `WF-${year}-${nanoid(6).toUpperCase()}`;
+    return `WF-${year}-${generateShortId(6).toUpperCase()}`;
 };
 
 const computeSlaDueDate = (slaHours) => {
