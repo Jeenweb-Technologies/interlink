@@ -1,3 +1,5 @@
+const crypto = require("crypto");
+const nanoid = (size = 6) => crypto.randomBytes(Math.ceil((size * 3) / 4)).toString("base64url").slice(0, size);
 const db = require("../config/db.js");
 const {
     WorkflowValidationError,

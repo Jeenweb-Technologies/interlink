@@ -82,6 +82,8 @@ const allowedOrigins = [
     "http://myinterlink.in",
     "https://www.myinterlink.in",
     "http://www.myinterlink.in",
+    "https://interlink.jeenhost.in",
+    "http://interlink.jeenhost.in",
     "http://localhost:5173",
     "http://localhost:5174",
     "http://localhost:5175",
