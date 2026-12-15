@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getPortfolioMetrics, getProjects } from "../../api/projectApi";
 import DataTable from "../../components/DataTable";
@@ -13,8 +13,20 @@ import { usePermission } from "../../context/PermissionContext";
 
 export default function ProjectsPortfolioPage() {
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
     const { hasPermission } = usePermission();
     const canWriteProject = hasPermission("projects", "write");
+
+    const activeScope = searchParams.get("scope") || "all";
+    const setScopeParam = useCallback(
+        (nextScope) => {
+            const next = new URLSearchParams(searchParams);
+            if (!nextScope || nextScope === "all") next.delete("scope");
+            else next.set("scope", nextScope);
+            setSearchParams(next, { replace: true });
+        },
+        [searchParams, setSearchParams]
+    );
 
     // Data States
     const [metrics, setMetrics] = useState(null);
@@ -108,10 +120,40 @@ export default function ProjectsPortfolioPage() {
         loadData();
     }, [loadData]);
 
-    // Process projects based on "View By" sorting
+    useEffect(() => {
+        if (searchParams.get("openCreate") === "true" && canWriteProject) {
+            setCreateModalOpen(true);
+            const next = new URLSearchParams(searchParams);
+            next.delete("openCreate");
+            setSearchParams(next, { replace: true });
+        }
+    }, [searchParams, setSearchParams, canWriteProject]);
+
+    // Process projects based on active ?scope= and "View By" sorting
     const processedProjects = useMemo(() => {
-        if (viewBy === "none") return projects;
-        const copy = [...projects];
+        const uid = Number(currentUser.id);
+        let scoped = projects;
+        if (activeScope === "managed") {
+            scoped = projects.filter(
+                (p) => Number(p.owner_id) === uid || Number(p.sponsor_id) === uid
+            );
+        } else if (activeScope === "assigned") {
+            scoped = projects.filter(
+                (p) =>
+                    Number(p.owner_id) === uid ||
+                    Number(p.sponsor_id) === uid ||
+                    p.is_member === true ||
+                    Number(p.is_member) === 1 ||
+                    (Array.isArray(p.members) && p.members.some((m) => Number(m.user_id || m.id) === uid))
+            );
+        } else if (activeScope === "archived") {
+            scoped = projects.filter(
+                (p) => p.status === "completed" || p.status === "archived"
+            );
+        }
+
+        if (viewBy === "none") return scoped;
+        const copy = [...scoped];
         if (viewBy === "status") {
             const statusOrder = { active: 0, planning: 1, on_hold: 2, completed: 3, archived: 4 };
             copy.sort((a, b) => (statusOrder[a.status] ?? 99) - (statusOrder[b.status] ?? 99));
@@ -120,7 +162,7 @@ export default function ProjectsPortfolioPage() {
             copy.sort((a, b) => (priorityOrder[a.priority] ?? 99) - (priorityOrder[b.priority] ?? 99));
         }
         return copy;
-    }, [projects, viewBy]);
+    }, [projects, activeScope, currentUser.id, viewBy]);
 
     // Real-time search filter for Grid Card View
     const filteredProjects = useMemo(() => {
@@ -515,6 +557,29 @@ export default function ProjectsPortfolioPage() {
                         </p>
                     </div>
                 </div>
+
+                {/* Scope Quick-Filter Pills (synced with hover flyout ?scope=) */}
+                <div className="flex flex-wrap items-center gap-1.5 bg-white border border-[#E2E8F0] rounded-xl p-1 shadow-2xs self-start sm:self-auto">
+                    {[
+                        { key: "all", label: "All Projects" },
+                        { key: "assigned", label: "Assigned to Me" },
+                        { key: "managed", label: "Managed by Me" },
+                        { key: "archived", label: "Completed & Archived" },
+                    ].map((s) => (
+                        <button
+                            key={s.key}
+                            type="button"
+                            onClick={() => setScopeParam(s.key)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                activeScope === s.key
+                                    ? "bg-[#17365D] text-white shadow-2xs"
+                                    : "text-[#5B6573] hover:text-[#17212F] hover:bg-[#F6F8FB]"
+                            }`}
+                        >
+                            {s.label}
+                        </button>
+                    ))}
+                </div>
             </div>
 
             {/* Portfolio Executive KPI Cards */}
@@ -868,7 +933,10 @@ export default function ProjectsPortfolioPage() {
             <ProjectCreateModal
                 isOpen={createModalOpen}
                 onClose={() => setCreateModalOpen(false)}
-                onCreated={() => loadData()}
+                onCreated={() => {
+                    window.dispatchEvent(new Event("projects_updated"));
+                    loadData();
+                }}
             />
 
             {/* Edit Project Specifications Modal */}
@@ -879,7 +947,10 @@ export default function ProjectsPortfolioPage() {
                     setProjectToEdit(null);
                 }}
                 project={projectToEdit}
-                onUpdated={() => loadData()}
+                onUpdated={() => {
+                    window.dispatchEvent(new Event("projects_updated"));
+                    loadData();
+                }}
             />
 
             {/* Delete Project Confirmation Modal */}
@@ -890,7 +961,10 @@ export default function ProjectsPortfolioPage() {
                     setProjectToDelete(null);
                 }}
                 project={projectToDelete}
-                onDeleted={() => loadData()}
+                onDeleted={() => {
+                    window.dispatchEvent(new Event("projects_updated"));
+                    loadData();
+                }}
             />
         </div>
     );

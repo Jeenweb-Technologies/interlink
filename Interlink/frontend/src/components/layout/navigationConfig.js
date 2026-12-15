@@ -552,6 +552,7 @@ export function buildNavigationModel({
         : [
             {
                 id: "rr-tasks",
+                moduleId: "tasks",
                 title: "Task Management",
                 path: "/tasks",
                 icon: "fa-solid fa-list-check",
@@ -561,6 +562,7 @@ export function buildNavigationModel({
             },
             {
                 id: "rr-notes",
+                moduleId: "notes",
                 title: "Notes & Scratchpad",
                 path: "/notes",
                 icon: "fa-solid fa-note-sticky",
@@ -570,6 +572,7 @@ export function buildNavigationModel({
             },
             {
                 id: "rr-announcements",
+                moduleId: "announcements",
                 title: "Announcements",
                 path: "/announcements",
                 icon: "fa-solid fa-bullhorn",
@@ -580,6 +583,7 @@ export function buildNavigationModel({
             },
             {
                 id: "rr-calendar",
+                moduleId: "calendar",
                 title: "Calendar & Schedule",
                 path: "/calendar",
                 icon: "fa-solid fa-calendar-days",
@@ -589,6 +593,7 @@ export function buildNavigationModel({
             },
             {
                 id: "rr-reminders",
+                moduleId: "reminders",
                 title: "Reminder Center",
                 path: "/reminders",
                 icon: "fa-solid fa-clock",

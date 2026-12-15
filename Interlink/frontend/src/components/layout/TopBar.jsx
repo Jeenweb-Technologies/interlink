@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { getPageTitle, getBreadcrumbs } from "./navigationConfig";
+import { useSubSidebar } from "../../context/SubSidebarContext";
 import interlinkLogoImg from "../../assets/myInterlink (1).png";
 import interlinkFaviconImg from "../../assets/myInterlink (2).png";
 
@@ -68,6 +70,7 @@ export function BreadcrumbBar({
 }) {
     const navigate = useNavigate();
     const location = useLocation();
+    const subSidebar = useSubSidebar();
 
     const pageInfo = getPageTitle(location.pathname);
     const breadcrumbs = getBreadcrumbs(location.pathname, location.search, isDeveloper);
@@ -85,7 +88,7 @@ export function BreadcrumbBar({
             aria-label="Breadcrumb"
             className="h-11 w-full bg-[#F6F8FB]/95 backdrop-blur-xs border-b border-slate-200/75 px-3 sm:px-6 flex items-center justify-between gap-3 z-20 shrink-0 select-none"
         >
-            {/* Left: Mobile Drawer Button + Breadcrumb Trail */}
+            {/* Left: Mobile Drawer Button + Sub-Sidebar Toggle + Breadcrumb Trail */}
             <div className="flex items-center gap-2 min-w-0">
                 <button
                     type="button"
@@ -96,6 +99,33 @@ export function BreadcrumbBar({
                 >
                     <i className="fa-solid fa-bars text-sm"></i>
                 </button>
+
+                {subSidebar?.hasSubSidebar && (
+                    <>
+                        <button
+                            type="button"
+                            onClick={subSidebar.toggleCollapsed}
+                            className="hidden lg:inline-flex p-1.5 rounded-lg text-slate-600 hover:text-[#17365D] hover:bg-white border border-transparent hover:border-slate-200/80 transition-colors cursor-pointer shrink-0"
+                            title={subSidebar.isCollapsed ? `Show ${subSidebar.activeModule?.title} menu` : `Hide ${subSidebar.activeModule?.title} menu`}
+                            aria-label={subSidebar.isCollapsed ? "Show module sub-sidebar" : "Hide module sub-sidebar"}
+                        >
+                            {subSidebar.isCollapsed ? (
+                                <PanelLeftOpen className="w-4 h-4" />
+                            ) : (
+                                <PanelLeftClose className="w-4 h-4" />
+                            )}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={subSidebar.toggleMobileDrawer}
+                            className="lg:hidden p-1.5 rounded-lg text-[#2878C7] hover:text-[#17365D] hover:bg-white border border-blue-100 bg-blue-50/70 transition-colors cursor-pointer shrink-0"
+                            title={`Open ${subSidebar.activeModule?.title} menu`}
+                            aria-label="Open module menu"
+                        >
+                            <PanelLeftOpen className="w-4 h-4" />
+                        </button>
+                    </>
+                )}
 
                 <ol className="flex items-center gap-1.5 text-xs min-w-0 overflow-hidden">
                     {breadcrumbs.map((crumb, idx) => {

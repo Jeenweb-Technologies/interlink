@@ -10,7 +10,7 @@ import { useActiveMeeting } from "../../context/ActiveMeetingContext";
 
 export default function MeetingsPage() {
     const navigate = useNavigate();
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
     const { activeRoomCode, maximizeMeeting } = useActiveMeeting();
     const user = useMemo(() => {
         try {
@@ -27,7 +27,10 @@ export default function MeetingsPage() {
     const [loading, setLoading] = useState(true);
 
     // Filters (default to "my" so employees see only their own/invited meetings like Teams & Google Workspace)
-    const [filterTab, setFilterTab] = useState("all"); // all, live, scheduled, ended
+    const [filterTab, setFilterTab] = useState(() => {
+        const t = searchParams.get("tab");
+        return ["all", "live", "scheduled", "ended"].includes(t) ? t : "all";
+    }); // all, live, scheduled, ended
     const [scope, setScope] = useState("my"); // "my" or "all"
     const [selectedProject, setSelectedProject] = useState(() => searchParams.get("projectId") || "all");
     const [searchQuery, setSearchQuery] = useState("");
@@ -40,6 +43,21 @@ export default function MeetingsPage() {
     // Modals & Instant meeting
     const [isSchedulerOpen, setIsSchedulerOpen] = useState(false);
     const [isInstantModalOpen, setIsInstantModalOpen] = useState(false);
+
+    useEffect(() => {
+        const t = searchParams.get("tab");
+        if (t && ["all", "live", "scheduled", "ended"].includes(t)) {
+            setFilterTab(t);
+        }
+        const action = searchParams.get("action");
+        if (action === "instant" || action === "schedule") {
+            if (action === "instant") setIsInstantModalOpen(true);
+            else setIsSchedulerOpen(true);
+            const next = new URLSearchParams(searchParams);
+            next.delete("action");
+            setSearchParams(next, { replace: true });
+        }
+    }, [searchParams, setSearchParams]);
 
     // Fetch projects for project filter dropdown
     useEffect(() => {

@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
+import { useSubSidebarOverride } from "../../context/SubSidebarContext";
 import {
     getKbHome,
     searchKbArticles,
@@ -118,6 +119,28 @@ export default function KnowledgeHomePage() {
     const stats = homeData?.stats || {};
     const categories = homeData?.categories || [];
     const collections = homeData?.collections || [];
+
+    const kbSubSidebarConfig = useMemo(() => {
+        if (!categories.length) return null;
+        return {
+            sections: [
+                {
+                    id: "kb-live-categories",
+                    label: "Categories",
+                    defaultOpen: true,
+                    items: categories.map((cat) => ({
+                        id: `kb-cat-${cat.id}`,
+                        label: cat.name,
+                        icon: `fa-solid ${cat.icon || "fa-folder"}`,
+                        count: Number(cat.article_count ?? cat.published_count ?? 0) || undefined,
+                        path: `/knowledge/browse?categoryId=${cat.id}`,
+                    })),
+                },
+            ],
+        };
+    }, [categories]);
+
+    useSubSidebarOverride("knowledge", kbSubSidebarConfig);
     const pinned = homeData?.pinned || [];
     const popular = homeData?.popular || [];
     const recent = homeData?.recent || [];

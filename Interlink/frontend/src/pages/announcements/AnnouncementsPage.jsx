@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
     getAnnouncements,
@@ -18,6 +19,7 @@ import ViewAnnouncementModal from "./ViewAnnouncementModal";
 import { getCategoryTheme } from "../../utils/announcementColors";
 
 export default function AnnouncementsPage() {
+    const [searchParams] = useSearchParams();
     const currentUser = useMemo(() => {
         try {
             return JSON.parse(localStorage.getItem("user") || "{}");
@@ -40,10 +42,20 @@ export default function AnnouncementsPage() {
     const [loading, setLoading] = useState(true);
 
     // Filters
-    const [activeTab, setActiveTab] = useState("all"); // 'all', 'pinned', 'unacknowledged', 'archive'
+    const [activeTab, setActiveTab] = useState(() => {
+        const t = searchParams.get("tab");
+        return ["all", "pinned", "unacknowledged", "archive"].includes(t) ? t : "all";
+    }); // 'all', 'pinned', 'unacknowledged', 'archive'
     const [selectedCategory, setSelectedCategory] = useState("all");
     const [selectedPriority, setSelectedPriority] = useState("all");
     const [searchQuery, setSearchQuery] = useState("");
+
+    useEffect(() => {
+        const t = searchParams.get("tab");
+        if (t && ["all", "pinned", "unacknowledged", "archive"].includes(t)) {
+            setActiveTab(t);
+        }
+    }, [searchParams]);
 
     // Audience metadata (departments, teams, users for create modal)
     const [audienceTargets, setAudienceTargets] = useState({ departments: [], teams: [], users: [] });

@@ -8,6 +8,7 @@ import {
     generateKbShareLink
 } from "../../api/knowledgeBaseApi";
 import { usePermission } from "../../context/PermissionContext";
+import { useSubSidebarOverride } from "../../context/SubSidebarContext";
 import {
     PriorityBadge,
     StatusBadge,
@@ -115,6 +116,52 @@ export default function KnowledgeBrowserPage() {
             toast.error(err.response?.data?.message || "Failed to generate link.");
         }
     };
+
+    useEffect(() => {
+        const spCat = searchParams.get("categoryId") || "";
+        setCategoryId(spCat);
+    }, [searchParams]);
+
+    const kbBrowserSidebarConfig = useMemo(() => {
+        if (!categories.length) return null;
+        return {
+            sections: [
+                {
+                    id: "kb-live-categories",
+                    label: "Categories",
+                    defaultOpen: true,
+                    items: [
+                        {
+                            id: "kb-cat-all",
+                            label: "All Categories",
+                            icon: "fa-solid fa-layer-group",
+                            active: !categoryId,
+                            onClick: () => {
+                                setCategoryId("");
+                                const next = new URLSearchParams(searchParams);
+                                next.delete("categoryId");
+                                setSearchParams(next, { replace: true });
+                            },
+                        },
+                        ...categories.map((cat) => ({
+                            id: `kb-cat-${cat.id}`,
+                            label: cat.name,
+                            icon: `fa-solid ${cat.icon || "fa-folder"}`,
+                            active: String(categoryId) === String(cat.id),
+                            onClick: () => {
+                                setCategoryId(String(cat.id));
+                                const next = new URLSearchParams(searchParams);
+                                next.set("categoryId", String(cat.id));
+                                setSearchParams(next, { replace: true });
+                            },
+                        })),
+                    ],
+                },
+            ],
+        };
+    }, [categories, categoryId, searchParams, setSearchParams]);
+
+    useSubSidebarOverride("knowledge", kbBrowserSidebarConfig);
 
     if (permissionDenied) {
         return <KbPermissionDeniedState onBack={() => navigate("/knowledge")} />;
