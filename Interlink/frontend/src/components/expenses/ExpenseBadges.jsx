@@ -2,16 +2,12 @@ import React from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { usePermission } from "../../context/PermissionContext";
+import { resolveBackendOrigin } from "../../utils/socketConfig";
 
 export const getReceiptUrl = (filePath) => {
     if (!filePath) return "";
     if (filePath.startsWith("http://") || filePath.startsWith("https://")) return filePath;
-    let originBase = "https://interlink.jeenhost.in";
-    if (import.meta.env.VITE_API_URL) {
-        originBase = import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "");
-    } else if (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
-        originBase = "http://localhost:5000";
-    }
+    const originBase = resolveBackendOrigin();
     const cleanPath = filePath.startsWith("/") ? filePath : `/${filePath}`;
     return `${originBase}${cleanPath}`;
 };

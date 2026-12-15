@@ -1,17 +1,42 @@
 import { io } from "socket.io-client";
 
+/**
+ * Resolves the backend origin dynamically so both http://myinterlink.in and
+ * https://myinterlink.in (as well as localhost dev) work seamlessly.
+ */
+export function resolveBackendOrigin() {
+    const rawEnv = (import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || "").trim();
+    const cleanedEnv = rawEnv.replace(/\/api\/?$/, "");
+
+    if (typeof window !== "undefined") {
+        const { hostname, origin, protocol } = window.location;
+        if (hostname === "localhost" || hostname === "127.0.0.1") {
+            if (cleanedEnv && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleanedEnv)) {
+                return cleanedEnv;
+            }
+            return "http://localhost:5000";
+        }
+        if (cleanedEnv && cleanedEnv.startsWith("http")) {
+            try {
+                const parsed = new URL(cleanedEnv);
+                if (parsed.hostname === hostname) {
+                    return `${protocol}//${parsed.host}`;
+                }
+                return cleanedEnv;
+            } catch {
+                // fall back to window.location.origin
+            }
+        }
+        if (origin && origin !== "null") {
+            return origin;
+        }
+    }
+
+    return cleanedEnv || "https://myinterlink.in";
+}
+
 export function resolveSocketUrl() {
-    if (import.meta.env.VITE_SOCKET_URL) return import.meta.env.VITE_SOCKET_URL;
-    if (import.meta.env.VITE_API_URL) {
-        return import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "");
-    }
-    if (
-        typeof window !== "undefined" &&
-        (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
-    ) {
-        return "http://localhost:5000";
-    }
-    return typeof window !== "undefined" ? window.location.origin : "https://interlink.jeenhost.in";
+    return resolveBackendOrigin();
 }
 
 export function createInterlinkSocket(extraOptions = {}) {
@@ -23,9 +48,9 @@ export function createInterlinkSocket(extraOptions = {}) {
         path: socketPath,
         auth: { token },
         withCredentials: true,
-        transports: ["websocket", "polling"],
-        reconnectionAttempts: 3,
-        reconnectionDelay: 4000,
+        transports: ["polling", "websocket"],
+        reconnectionAttempts: 5,
+        reconnectionDelay: 3000,
         timeout: 20000,
         ...extraOptions
     });

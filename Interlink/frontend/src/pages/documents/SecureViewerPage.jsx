@@ -44,10 +44,15 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mi
 
 const getSocketBaseUrl = () => {
     if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "");
-    if (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
-        return "http://localhost:5000";
+    if (typeof window !== "undefined") {
+        if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
+            return "http://localhost:5000";
+        }
+        if (window.location.origin && window.location.origin !== "null") {
+            return window.location.origin;
+        }
     }
-    return "https://interlink.jeenhost.in";
+    return "https://myinterlink.in";
 };
 
 export default function SecureViewerPage() {
