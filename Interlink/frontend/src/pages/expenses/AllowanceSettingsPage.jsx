@@ -271,7 +271,7 @@ export default function AllowanceSettingsPage() {
                             </div>
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-xs">
-                                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                                    <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
                                         <tr>
                                             <th className="px-4 py-3">Category</th>
                                             <th className="px-4 py-3">Code / GL</th>

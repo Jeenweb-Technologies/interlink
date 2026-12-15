@@ -594,7 +594,7 @@ export default function TimesheetsPage() {
                             ) : (
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-xs border-collapse">
-                                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                        <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                             <tr>
                                                 <th className="px-5 py-3">Date</th>
                                                 <th className="px-4 py-3">Project & Task</th>
@@ -707,7 +707,7 @@ export default function TimesheetsPage() {
                         ) : (
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-xs border-collapse">
-                                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                    <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                         <tr>
                                             <th className="px-4 py-3">Employee</th>
                                             <th className="px-4 py-3">Period</th>
@@ -861,7 +861,7 @@ export default function TimesheetsPage() {
                             ) : (
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-xs border-collapse">
-                                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                        <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                             <tr>
                                                 <th className="px-4 py-2.5">Date</th>
                                                 <th className="px-4 py-2.5">Employee</th>

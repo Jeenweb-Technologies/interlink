@@ -6,7 +6,13 @@ import {
     getSidebarPreferences,
     updateSidebarPreferences,
 } from "../api/authApi";
-import { getCompanies, switchCompany } from "../api/companyApi";
+import { getCompanies, switchCompany, getOrganizationBranding } from "../api/companyApi";
+import {
+    DEFAULT_ORG_THEME,
+    applyOrgThemeToRoot,
+    readCachedOrgBranding,
+    writeCachedOrgBranding,
+} from "../utils/orgTheme";
 import { usePermission } from "../context/PermissionContext";
 import { getAnnouncementStats } from "../api/announcementApi";
 import { getPollStats } from "../api/pollApi";
@@ -173,6 +179,10 @@ export function DashboardLayout({ children = null }) {
     const [isAppsOpen, setIsAppsOpen] = useState(false);
 
     const [user, setUser] = useState(readStoredUser);
+    const [organization, setOrganization] = useState(() => {
+        const u = readStoredUser();
+        return readCachedOrgBranding(u?.organization_id || 1);
+    });
     const [sidebarPreferences, setSidebarPreferences] = useState(() =>
         readStoredSidebarPrefs(readStoredUser())
     );
@@ -192,6 +202,56 @@ export function DashboardLayout({ children = null }) {
     }, []);
 
     const userId = user?.id;
+    const orgId = user?.organization_id || 1;
+
+    // ─── Organization Branding & Theme Sync ─────────────────────────────────────
+    useEffect(() => {
+        const cached = readCachedOrgBranding(orgId);
+        if (cached?.theme_config) {
+            applyOrgThemeToRoot(cached.theme_config);
+        }
+
+        if (!localStorage.getItem("token") || !userId) {
+            applyOrgThemeToRoot(DEFAULT_ORG_THEME);
+            return;
+        }
+
+        let active = true;
+        getOrganizationBranding()
+            .then((res) => {
+                if (!active || !res.data?.success || !res.data.organization) return;
+                const org = res.data.organization;
+                setOrganization(org);
+                writeCachedOrgBranding(org.id || orgId, org);
+                applyOrgThemeToRoot(org.theme_config);
+            })
+            .catch(() => {});
+
+        const handleBrandingUpdate = (e) => {
+            if (e?.detail) {
+                setOrganization(e.detail);
+                writeCachedOrgBranding(e.detail.id || orgId, e.detail);
+                applyOrgThemeToRoot(e.detail.theme_config);
+            } else {
+                getOrganizationBranding()
+                    .then((res) => {
+                        if (res.data?.success && res.data.organization) {
+                            const org = res.data.organization;
+                            setOrganization(org);
+                            writeCachedOrgBranding(org.id || orgId, org);
+                            applyOrgThemeToRoot(org.theme_config);
+                        }
+                    })
+                    .catch(() => {});
+            }
+        };
+
+        window.addEventListener("org-branding-updated", handleBrandingUpdate);
+        return () => {
+            active = false;
+            window.removeEventListener("org-branding-updated", handleBrandingUpdate);
+        };
+    }, [userId, orgId]);
 
     useEffect(() => {
         if (!localStorage.getItem("token") || !userId) return;
@@ -457,6 +517,7 @@ export function DashboardLayout({ children = null }) {
         localStorage.removeItem("token");
         localStorage.removeItem("interlink_active_task_timer");
         sessionStorage.removeItem("loginTime");
+        applyOrgThemeToRoot(DEFAULT_ORG_THEME);
         window.dispatchEvent(new Event("auth-change"));
         navigate("/");
     };
@@ -467,9 +528,10 @@ export function DashboardLayout({ children = null }) {
         }
         window.scrollTo(0, 0);
         if (isDashboardHome) {
-            document.title = "User Dashboard - Interlink";
+            const brandTitle = organization?.name?.trim() || "Interlink";
+            document.title = `User Dashboard - ${brandTitle}`;
         }
-    }, [location.pathname, isDashboardHome]);
+    }, [location.pathname, isDashboardHome, organization?.name]);
 
     // ─── Navigation Model ───────────────────────────────────────────────────────
     const nav = useMemo(
@@ -551,6 +613,7 @@ export function DashboardLayout({ children = null }) {
                             onRightMenuClick={() => setMobileRightOpen((v) => !v)}
                             unreadNotifCount={unreadNotifCount}
                             isDeveloper={isDeveloper}
+                            orgName={organization?.name || ""}
                         />
                     ) : (
                         <div className="lg:hidden flex items-center justify-between px-3 pt-2.5 z-20 shrink-0">
@@ -597,6 +660,7 @@ export function DashboardLayout({ children = null }) {
                     onMobileClose={() => setMobileRightOpen(false)}
                     isDeveloper={isDeveloper}
                     isAdmin={isAdmin}
+                    organization={organization}
                     companies={companies}
                     activeCompanyId={activeCompanyId}
                     onCompanyChange={handleCompanyChange}

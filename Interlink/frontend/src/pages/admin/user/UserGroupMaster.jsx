@@ -377,7 +377,7 @@ function EditForm({ row, onClose, onSave, saving }) {
 
             <div className="overflow-x-auto">
               <table className="w-full border-collapse" style={{ minWidth: 500 }}>
-                <thead>
+                <thead className="org-themed-thead">
                   <tr className="bg-slate-50">
                     <th className="text-left py-2.5 px-3.5 text-xs font-bold text-slate-500 uppercase tracking-[0.05em] border-b-2 border-slate-200 min-w-[160px]">
                       Master Module

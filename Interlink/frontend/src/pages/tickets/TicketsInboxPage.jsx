@@ -436,7 +436,7 @@ export default function TicketsInboxPage() {
                         <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-2xs overflow-hidden">
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left border-collapse">
-                                    <thead>
+                                    <thead className="org-themed-thead">
                                         <tr className="bg-[#F6F8FB] border-b border-[#E2E8F0] text-[11px] font-bold uppercase tracking-wider text-[#5B6573]">
                                             <th className="py-3 px-4">Ticket</th>
                                             <th className="py-3 px-3">Category / Queue</th>

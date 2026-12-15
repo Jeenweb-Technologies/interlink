@@ -1176,7 +1176,7 @@ export default function DocumentCenterPage() {
                             {documents.length > 0 && layoutMode === "list" && (
                                 <div className="bg-white rounded-2xl border border-[#E2E8F0] overflow-x-auto">
                                     <table className="w-full text-left border-collapse">
-                                        <thead>
+                                        <thead className="org-themed-thead">
                                             <tr className="border-b border-[#E2E8F0] bg-[#F6F8FB] text-[11px] font-bold uppercase text-[#5B6573]">
                                                 <th className="py-3 px-4">Document</th>
                                                 <th className="py-3 px-4">Classification</th>

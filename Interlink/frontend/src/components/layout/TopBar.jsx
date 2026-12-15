@@ -64,19 +64,21 @@ export function BreadcrumbBar({
     onRightMenuClick = () => {},
     unreadNotifCount = 0,
     isDeveloper = false,
+    orgName = "",
 }) {
     const navigate = useNavigate();
     const location = useLocation();
 
     const pageInfo = getPageTitle(location.pathname);
     const breadcrumbs = getBreadcrumbs(location.pathname, location.search, isDeveloper);
+    const brandTitle = orgName?.trim() || "Interlink";
 
     useEffect(() => {
         if (location.pathname.startsWith("/chat")) return;
         document.title = pageInfo.title
-            ? `${pageInfo.title} - Interlink`
-            : "Interlink - Enterprise Collaboration Suite";
-    }, [location.pathname, pageInfo.title]);
+            ? `${pageInfo.title} - ${brandTitle}`
+            : `${brandTitle} - Enterprise Collaboration Suite`;
+    }, [location.pathname, pageInfo.title, brandTitle]);
 
     return (
         <nav

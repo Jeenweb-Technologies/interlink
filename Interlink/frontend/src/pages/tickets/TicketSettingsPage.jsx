@@ -501,7 +501,7 @@ export default function TicketSettingsPage() {
 
                             <div className="overflow-x-auto border border-[#E2E8F0] rounded-xl">
                                 <table className="w-full text-left border-collapse text-xs">
-                                    <thead>
+                                    <thead className="org-themed-thead">
                                         <tr className="bg-[#F6F8FB] border-b border-[#E2E8F0] text-[11px] font-bold uppercase text-[#5B6573]">
                                             <th className="py-2.5 px-4">Policy</th>
                                             <th className="py-2.5 px-3">Scope</th>

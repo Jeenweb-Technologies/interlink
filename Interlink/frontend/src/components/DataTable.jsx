@@ -20,7 +20,7 @@ const saveTablePreference = async (tableId, visibleKeys) => {
 };
 
 const DragIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor" className="h-4 w-4 text-blue-100">
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor" className="h-4 w-4 opacity-70">
     <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 6.75h.008v.008H8.25V6.75Zm0 5.25h.008v.008H8.25V12Zm0 5.25h.008v.008H8.25v-.008Zm7.5-10.5h.008v.008h-.008V6.75Zm0 5.25h.008v.008h-.008V12Zm0 5.25h.008v.008h-.008v-.008Z" />
   </svg>
 );
@@ -319,15 +319,29 @@ export default function DataTable({
                   <button
                     onClick={() => setShowColumnChooser(v => !v)}
                     title="Show / hide columns"
+                    style={
+                      showColumnChooser
+                        ? {
+                            borderColor: 'var(--org-table-accent, #17365D)',
+                            color: 'var(--org-table-accent, #17365D)',
+                          }
+                        : undefined
+                    }
                     className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border relative transition-colors ${
                       showColumnChooser
-                        ? 'border-[#17365D] bg-slate-100 text-[#17365D]'
+                        ? 'bg-slate-100'
                         : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50'
                     }`}
                   >
                     <ColumnsIcon />
                     {hiddenColumns.size > 0 && (
-                      <span className="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-[#17365D] text-white text-[10px] font-bold leading-none shadow">
+                      <span
+                        style={{
+                          backgroundColor: 'var(--org-table-accent, #17365D)',
+                          color: 'var(--org-table-accent-text, #FFFFFF)',
+                        }}
+                        className="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full text-[10px] font-bold leading-none shadow"
+                      >
                         {hiddenColumns.size}
                       </span>
                     )}
@@ -364,7 +378,8 @@ export default function DataTable({
                                 checked={isVisible}
                                 disabled={isLocked}
                                 onChange={() => !isLocked && handleToggleColumn(col.key)}
-                                className="accent-[#17365D] h-3.5 w-3.5 flex-shrink-0"
+                                style={{ accentColor: "var(--org-table-accent, #17365D)" }}
+                                className="h-3.5 w-3.5 flex-shrink-0"
                               />
                               <span className={`flex-1 font-medium ${isVisible ? 'text-slate-700' : 'text-slate-400'}`}>
                                 {col.label}
@@ -383,7 +398,8 @@ export default function DataTable({
                       <div className="border-t border-slate-100 p-2">
                         <button
                           onClick={handleResetColumns}
-                          className="w-full rounded-lg py-1.5 text-xs font-semibold text-[#17365D] hover:bg-slate-100 transition-colors flex items-center justify-center gap-1"
+                          style={{ color: "var(--org-table-accent, #17365D)" }}
+                          className="w-full rounded-lg py-1.5 text-xs font-semibold hover:bg-slate-100 transition-colors flex items-center justify-center gap-1"
                         >
                           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="h-3.5 w-3.5">
                             <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
@@ -397,7 +413,11 @@ export default function DataTable({
               )}
 
               {/* Page-level action button (Add, toggles, etc.) */}
-              {actionButton}
+              {actionButton && (
+                <div className="org-table-action-slot inline-flex items-center">
+                  {actionButton}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -427,8 +447,13 @@ export default function DataTable({
                       onDragStart={() => setDraggedColumn(column.key)}
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={() => handleDrop(column.key)}
-                      className="border-b border-[#102642] bg-[#17365D] px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-white select-none"
-                      style={{ minWidth: originalColumn.minWidth || '140px' }}
+                      className="border-b px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide select-none"
+                      style={{
+                        minWidth: originalColumn.minWidth || '140px',
+                        backgroundColor: 'var(--org-table-header-bg, #17365D)',
+                        color: 'var(--org-table-header-text, #FFFFFF)',
+                        borderColor: 'var(--org-table-header-border, #102642)',
+                      }}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <button
@@ -438,7 +463,7 @@ export default function DataTable({
                         >
                           {originalColumn.label}
                           {originalColumn.sortable !== false && (
-                            <span className="text-[10px] text-blue-200">⇅</span>
+                            <span className="text-[10px] opacity-75">⇅</span>
                           )}
                         </button>
                         <DragIcon />
@@ -534,9 +559,17 @@ export default function DataTable({
                   <button
                     key={p}
                     onClick={() => setCurrentPage(p)}
+                    style={
+                      p === safeCurrentPage
+                        ? {
+                            backgroundColor: 'var(--org-table-accent, #17365D)',
+                            color: 'var(--org-table-accent-text, #FFFFFF)',
+                          }
+                        : undefined
+                    }
                     className={`flex h-8 w-8 items-center justify-center rounded-md text-sm font-medium transition-colors ${
                       p === safeCurrentPage
-                        ? 'bg-[#17365D] text-white'
+                        ? 'shadow-xs'
                         : 'border border-slate-200 text-slate-600 hover:border-slate-400 hover:text-slate-900'
                     }`}
                   >

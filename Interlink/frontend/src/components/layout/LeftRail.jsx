@@ -63,7 +63,8 @@ export default function LeftRail({
             )}
 
             <aside
-                className={`fixed lg:static inset-y-0 left-0 z-50 lg:z-20 w-[72px] h-full bg-[#071328] border-r border-slate-800/80 text-slate-300 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
+                style={{ backgroundColor: "var(--org-rail-left-bg, #071328)" }}
+                className={`fixed lg:static inset-y-0 left-0 z-50 lg:z-20 w-[72px] h-full border-r border-white/10 text-slate-300 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
                     isMobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
                 }`}
             >
@@ -75,7 +76,8 @@ export default function LeftRail({
                                 type="button"
                                 onClick={() => setQuickAddOpen((v) => !v)}
                                 title="Quick Create"
-                                className="w-9 h-9 rounded-full bg-gradient-to-tr from-blue-600 via-indigo-500 to-sky-400 hover:brightness-110 text-white flex items-center justify-center shadow-lg shadow-blue-600/30 transition-all cursor-pointer"
+                                style={{ backgroundColor: "var(--org-rail-accent, #2563EB)" }}
+                                className="w-9 h-9 rounded-full hover:brightness-110 text-white flex items-center justify-center shadow-lg transition-all cursor-pointer"
                             >
                                 <i className={`fa-solid fa-plus text-sm transition-transform duration-150 ${quickAddOpen ? "rotate-45" : ""}`}></i>
                             </button>
@@ -120,7 +122,8 @@ export default function LeftRail({
                             onOpenSearch();
                         }}
                         title="Universal Search (Ctrl + K)"
-                        className="w-9 h-9 rounded-full bg-slate-800/75 hover:bg-slate-700/80 text-slate-300 hover:text-white border border-slate-700/60 flex items-center justify-center transition-colors cursor-pointer"
+                        style={{ color: "var(--org-rail-left-icon, #CBD5E1)" }}
+                        className="w-9 h-9 rounded-full bg-slate-800/75 hover:bg-slate-700/80 hover:brightness-110 border border-slate-700/60 flex items-center justify-center transition-colors cursor-pointer"
                     >
                         <i className="fa-solid fa-magnifying-glass text-xs"></i>
                     </button>
@@ -142,24 +145,41 @@ export default function LeftRail({
                                 className="w-full shrink-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl group cursor-pointer transition-colors focus:outline-none"
                             >
                                 <span
+                                    style={
+                                        active
+                                            ? {
+                                                  backgroundColor: "var(--org-rail-accent-soft, rgba(37, 99, 235, 0.22))",
+                                                  color: "var(--org-rail-left-active-label, #FFFFFF)",
+                                                  boxShadow: "0 0 0 2px var(--org-rail-accent, #38BDF8)",
+                                              }
+                                            : {
+                                                  color: "var(--org-rail-left-icon, #CBD5E1)",
+                                              }
+                                    }
                                     className={`relative w-9 h-9 rounded-full flex items-center justify-center text-sm transition-all duration-150 ${
                                         active
-                                            ? "bg-blue-600/20 text-sky-400 ring-2 ring-sky-400 shadow-md shadow-blue-600/20"
-                                            : "text-slate-400 group-hover:text-white group-hover:bg-slate-800/80"
+                                            ? "shadow-md"
+                                            : "group-hover:bg-white/10"
                                     }`}
                                 >
                                     <i className={item.icon}></i>
                                     {item.badge > 0 && (
-                                        <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-blue-500 text-white text-[9px] font-extrabold flex items-center justify-center leading-none ring-2 ring-[#071328]">
+                                        <span
+                                            style={{ backgroundColor: "var(--org-rail-accent, #2563EB)" }}
+                                            className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center leading-none ring-2 ring-slate-950/60"
+                                        >
                                             {item.badge > 99 ? "99+" : item.badge}
                                         </span>
                                     )}
                                 </span>
                                 <span
+                                    style={{
+                                        color: active
+                                            ? "var(--org-rail-left-active-label, #FFFFFF)"
+                                            : "var(--org-rail-left-icon, #CBD5E1)",
+                                    }}
                                     className={`mt-0.5 text-[10px] leading-tight text-center truncate max-w-[64px] transition-colors ${
-                                        active
-                                            ? "font-bold text-sky-400"
-                                            : "font-medium text-slate-400 group-hover:text-slate-200"
+                                        active ? "font-bold" : "font-medium opacity-85 group-hover:opacity-100"
                                     }`}
                                 >
                                     {item.label}
@@ -180,10 +200,21 @@ export default function LeftRail({
                             className="w-full shrink-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl group cursor-pointer transition-colors focus:outline-none"
                         >
                             <span
+                                style={
+                                    isAppsOpen || isAppsActive
+                                        ? {
+                                              backgroundColor: "var(--org-rail-accent-soft, rgba(37, 99, 235, 0.22))",
+                                              color: "var(--org-rail-left-active-label, #FFFFFF)",
+                                              boxShadow: "0 0 0 2px var(--org-rail-accent, #38BDF8)",
+                                          }
+                                        : {
+                                              color: "var(--org-rail-left-icon, #CBD5E1)",
+                                          }
+                                }
                                 className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-150 ${
                                     isAppsOpen || isAppsActive
-                                        ? "bg-blue-600/20 text-sky-400 ring-2 ring-sky-400 shadow-md shadow-blue-600/20"
-                                        : "text-slate-400 group-hover:text-white group-hover:bg-slate-800/80"
+                                        ? "shadow-md"
+                                        : "group-hover:bg-white/10"
                                 }`}
                             >
                                 <svg className="w-4 h-4" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -199,10 +230,16 @@ export default function LeftRail({
                                 </svg>
                             </span>
                             <span
+                                style={{
+                                    color:
+                                        isAppsOpen || isAppsActive
+                                            ? "var(--org-rail-left-active-label, #FFFFFF)"
+                                            : "var(--org-rail-left-icon, #CBD5E1)",
+                                }}
                                 className={`mt-0.5 text-[10px] leading-tight text-center truncate max-w-[64px] transition-colors ${
                                     isAppsOpen || isAppsActive
-                                        ? "font-bold text-sky-400"
-                                        : "font-medium text-slate-400 group-hover:text-slate-200"
+                                        ? "font-bold"
+                                        : "font-medium opacity-85 group-hover:opacity-100"
                                 }`}
                             >
                                 Apps

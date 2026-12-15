@@ -788,7 +788,7 @@ export default function AttendancePage() {
                                     ) : (
                                         <div className="overflow-x-auto">
                                             <table className="w-full text-left text-xs border-collapse">
-                                                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                                <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                                     <tr>
                                                         <th className="px-5 py-3">Date</th>
                                                         <th className="px-4 py-3">Status</th>
@@ -842,7 +842,7 @@ export default function AttendancePage() {
                                 ) : (
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-left text-xs border-collapse">
-                                            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                            <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                                 <tr>
                                                     <th className="px-4 py-3">Work Date</th>
                                                     <th className="px-4 py-3">Requested Time</th>
@@ -885,7 +885,7 @@ export default function AttendancePage() {
                                 ) : (
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-left text-xs border-collapse">
-                                            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                            <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                                 <tr>
                                                     <th className="px-4 py-3">Type</th>
                                                     <th className="px-4 py-3">Period</th>

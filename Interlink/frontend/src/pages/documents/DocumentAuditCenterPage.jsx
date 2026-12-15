@@ -315,7 +315,7 @@ export default function DocumentAuditCenterPage() {
                     </div>
                     <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse">
-                            <thead>
+                            <thead className="org-themed-thead">
                                 <tr className="bg-[#F6F8FB] border-b border-[#E2E8F0] text-[11px] font-bold text-[#5B6573] uppercase tracking-wider">
                                     <th className="py-3 px-4">Timestamp</th>
                                     <th className="py-3 px-4">Actor</th>
