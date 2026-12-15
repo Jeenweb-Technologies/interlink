@@ -25,6 +25,8 @@ import {
   X,
   ArrowLeftRight,
   Check,
+  Coins,
+  ChevronDown,
 } from 'lucide-react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { theme } from '../../constants/theme';
@@ -49,10 +51,13 @@ import { MasterStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<MasterStackParamList, 'CompanyMaster'>;
 
+const CURRENCY_OPTIONS = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'CAD', 'AUD'] as const;
+
 interface FormData {
   name: string;
   email: string;
   phone: string;
+  default_currency: string;
 }
 
 const formatDate = (dateStr?: string): string => {
@@ -66,7 +71,7 @@ const formatDate = (dateStr?: string): string => {
 };
 
 export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
-  const { activeCompanyId, switchCompany: storeSwitchCompany, user } = useAuthStore();
+  const { activeCompanyId, switchCompany: storeSwitchCompany, updateUserProfile, user } = useAuthStore();
   const { hasPermission, isAdmin } = usePermissionStore();
 
   const canReadCompany =
@@ -74,16 +79,6 @@ export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
     user?.role === 'admin' ||
     user?.role === 'super admin' ||
     hasPermission('company_master', 'read');
-
-  if (!canReadCompany) {
-    return (
-      <NoPermissionView
-        moduleName="Company Master"
-        headerTitle="Company Master"
-        onBackPress={() => navigation.goBack()}
-      />
-    );
-  }
 
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -94,18 +89,28 @@ export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
   const [selectedCompany, setSelectedCompany] = useState<CompanyItem | null>(null);
-  const [formData, setFormData] = useState<FormData>({ name: '', email: '', phone: '' });
+  const [formData, setFormData] = useState<FormData>({
+    name: '',
+    email: '',
+    phone: '',
+    default_currency: 'INR',
+  });
+  const [currencyDropdownOpen, setCurrencyDropdownOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const loadCompanies = useCallback(async () => {
     try {
       const res = await fetchCompanies();
+      let list: CompanyItem[] = [];
       if (res.success && Array.isArray(res.companies)) {
-        setCompanies(res.companies);
+        list = res.companies;
       } else if (res.success && Array.isArray(res.data)) {
-        setCompanies(res.data);
+        list = res.data;
       } else if (Array.isArray(res)) {
-        setCompanies(res);
+        list = res;
+      }
+      if (list.length > 0 || res.success) {
+        setCompanies(list);
       }
     } catch (error) {
       console.error('Failed to load companies:', error);
@@ -116,8 +121,9 @@ export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
   }, []);
 
   useEffect(() => {
+    if (!canReadCompany) return;
     loadCompanies();
-  }, [loadCompanies]);
+  }, [canReadCompany, loadCompanies]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -127,17 +133,20 @@ export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
   const openCreateModal = () => {
     setModalMode('create');
     setSelectedCompany(null);
-    setFormData({ name: '', email: '', phone: '' });
+    setCurrencyDropdownOpen(false);
+    setFormData({ name: '', email: '', phone: '', default_currency: 'INR' });
     setIsModalOpen(true);
   };
 
   const openEditModal = (comp: CompanyItem) => {
     setModalMode('edit');
     setSelectedCompany(comp);
+    setCurrencyDropdownOpen(false);
     setFormData({
       name: comp.name || '',
       email: comp.email || '',
       phone: comp.phone || '',
+      default_currency: (comp.default_currency || 'INR').toUpperCase(),
     });
     setIsModalOpen(true);
   };
@@ -148,6 +157,8 @@ export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
       return;
     }
 
+    const currency = (formData.default_currency || 'INR').trim().toUpperCase();
+
     setSaving(true);
     try {
       if (modalMode === 'create') {
@@ -155,12 +166,19 @@ export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
           name: formData.name.trim(),
           email: formData.email.trim() || null,
           phone: formData.phone.trim() || null,
+          default_currency: currency,
         });
 
         if (res.success) {
           Alert.alert('Success', 'New company added successfully!');
           setIsModalOpen(false);
           await loadCompanies();
+          const createdComp = res.company || res.data?.company;
+          if (createdComp) {
+            await updateUserProfile({
+              companies: [...(user?.companies || companies), createdComp],
+            }).catch(() => {});
+          }
         } else {
           Alert.alert('Error', res.message || 'Failed to create company');
         }
@@ -169,12 +187,28 @@ export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
           name: formData.name.trim(),
           email: formData.email.trim() || null,
           phone: formData.phone.trim() || null,
+          default_currency: currency,
         });
 
         if (res.success) {
           Alert.alert('Success', 'Company updated successfully!');
           setIsModalOpen(false);
           await loadCompanies();
+          const updatedComp = res.company || res.data?.company;
+          const baseList = user?.companies || companies;
+          await updateUserProfile({
+            companies: baseList.map((c) =>
+              c.id === selectedCompany.id
+                ? {
+                    ...c,
+                    name: formData.name.trim(),
+                    email: formData.email.trim() || undefined,
+                    ...(updatedComp || {}),
+                    default_currency: currency,
+                  }
+                : c
+            ),
+          }).catch(() => {});
         } else {
           Alert.alert('Error', res.message || 'Failed to update company');
         }
@@ -239,9 +273,20 @@ export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
       c.name?.toLowerCase().includes(q) ||
       c.email?.toLowerCase().includes(q) ||
       c.phone?.toLowerCase().includes(q) ||
-      c.address?.toLowerCase().includes(q)
+      c.address?.toLowerCase().includes(q) ||
+      c.default_currency?.toLowerCase().includes(q)
     );
   });
+
+  if (!canReadCompany) {
+    return (
+      <NoPermissionView
+        moduleName="Company Master"
+        headerTitle="Company Master"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
 
   return (
     <ScreenWrapper
@@ -356,6 +401,16 @@ export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
                         <Text style={styles.contactText}>{item.phone || '—'}</Text>
                       </View>
 
+                      <View style={styles.contactRow}>
+                        <Coins size={13} color={theme.colors.textMuted} />
+                        <Text style={styles.contactText}>Base Currency: </Text>
+                        <View style={styles.currencyBadge}>
+                          <Text style={styles.currencyBadgeText}>
+                            {(item.default_currency || 'INR').toUpperCase()}
+                          </Text>
+                        </View>
+                      </View>
+
                       {item.address ? (
                         <View style={styles.contactRow}>
                           <MapPin size={13} color={theme.colors.textMuted} />
@@ -434,7 +489,10 @@ export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
         visible={isModalOpen}
         animationType="slide"
         transparent
-        onRequestClose={() => setIsModalOpen(false)}
+        onRequestClose={() => {
+          setCurrencyDropdownOpen(false);
+          setIsModalOpen(false);
+        }}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -453,7 +511,10 @@ export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
                 </Text>
               </View>
               <TouchableOpacity
-                onPress={() => setIsModalOpen(false)}
+                onPress={() => {
+                  setCurrencyDropdownOpen(false);
+                  setIsModalOpen(false);
+                }}
                 style={styles.modalCloseBtn}
                 activeOpacity={0.7}
               >
@@ -504,103 +565,63 @@ export const CompanyMasterScreen: React.FC<Props> = ({ navigation }) => {
                 />
               </View>
 
-              <View style={styles.modalActions}>
-              
-                <Button
-                  title={modalMode === 'create' ? 'Create Company' : 'Save Changes'}
-                  variant="primary"
-                  loading={saving}
-                  onPress={handleFormSubmit}
-                  style={styles.modalSubmitBtn}
-                />
-              </View>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Create / Edit Company Modal */}
-      <Modal
-        visible={isModalOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setIsModalOpen(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <View style={styles.modalTitleBlock}>
-                <Text style={styles.modalTitle}>
-                  {modalMode === 'create' ? 'Create New Company' : 'Edit Company Details'}
-                </Text>
-                <Text style={styles.modalSubtitle}>
-                  {modalMode === 'create'
-                    ? 'Fill in the company profile details below.'
-                    : 'Update the company information below.'}
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => setIsModalOpen(false)}
-                style={styles.modalCloseBtn}
-                activeOpacity={0.7}
-              >
-                <X size={20} color={theme.colors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              contentContainerStyle={styles.modalScroll}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
               <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>
-                  Company Name <Text style={styles.requiredStar}>*</Text>
-                </Text>
-                <Input
-                  placeholder="e.g. Acme Logistics Pvt Ltd"
-                  value={formData.name}
-                  onChangeText={(val) => setFormData((prev) => ({ ...prev, name: val }))}
-                  dark={false}
-                  leftIcon={<Building2 size={16} color={theme.colors.textMuted} />}
-                />
-              </View>
+                <View style={styles.currencyLabelRow}>
+                  <Coins size={14} color={theme.colors.accent} />
+                  <Text style={styles.formLabel}>Base Currency (Expenses & Reporting)</Text>
+                </View>
 
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Official Email Address</Text>
-                <Input
-                  placeholder="e.g. info@acmelogistics.com"
-                  value={formData.email}
-                  onChangeText={(val) => setFormData((prev) => ({ ...prev, email: val }))}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  dark={false}
-                  leftIcon={<Mail size={16} color={theme.colors.textMuted} />}
-                />
-              </View>
+                <TouchableOpacity
+                  style={styles.dropdownTrigger}
+                  onPress={() => setCurrencyDropdownOpen((prev) => !prev)}
+                  activeOpacity={0.75}
+                >
+                  <View style={styles.dropdownTriggerLeft}>
+                    <View style={styles.currencyBadge}>
+                      <Text style={styles.currencyBadgeText}>
+                        {(formData.default_currency || 'INR').toUpperCase()}
+                      </Text>
+                    </View>
+                    <Text style={styles.dropdownTriggerText}>
+                      {(formData.default_currency || 'INR').toUpperCase()} — Default Base Currency
+                    </Text>
+                  </View>
+                  <ChevronDown size={18} color={theme.colors.textSecondary} />
+                </TouchableOpacity>
 
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Phone / Helpline Number</Text>
-                <Input
-                  placeholder="e.g. +91 9876543210"
-                  value={formData.phone}
-                  onChangeText={(val) => setFormData((prev) => ({ ...prev, phone: val }))}
-                  keyboardType="phone-pad"
-                  dark={false}
-                  leftIcon={<Phone size={16} color={theme.colors.textMuted} />}
-                />
+                {currencyDropdownOpen && (
+                  <View style={styles.dropdownMenu}>
+                    <ScrollView nestedScrollEnabled style={styles.dropdownScroll}>
+                      {CURRENCY_OPTIONS.map((curr) => {
+                        const isSelected = (formData.default_currency || 'INR').toUpperCase() === curr;
+                        return (
+                          <TouchableOpacity
+                            key={curr}
+                            style={[styles.dropdownItem, isSelected && styles.dropdownItemActive]}
+                            onPress={() => {
+                              setFormData((prev) => ({ ...prev, default_currency: curr }));
+                              setCurrencyDropdownOpen(false);
+                            }}
+                            activeOpacity={0.75}
+                          >
+                            <Text
+                              style={[
+                                styles.dropdownItemText,
+                                isSelected && styles.dropdownItemTextActive,
+                              ]}
+                            >
+                              {curr}
+                            </Text>
+                            {isSelected && <Check size={16} color={theme.colors.accent} />}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                )}
               </View>
 
               <View style={styles.modalActions}>
-                <Button
-                  title="Cancel"
-                  variant="outline"
-                  onPress={() => setIsModalOpen(false)}
-                  style={styles.modalCancelBtn}
-                />
                 <Button
                   title={modalMode === 'create' ? 'Create Company' : 'Save Changes'}
                   variant="primary"
@@ -880,10 +901,81 @@ const styles = StyleSheet.create({
     gap: 12,
     marginTop: 10,
   },
-  modalCancelBtn: {
+  modalSubmitBtn: {
     flex: 1,
   },
-  modalSubmitBtn: {
-    flex: 1.5,
+  currencyBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  currencyBadgeText: {
+    fontSize: 11,
+    fontWeight: theme.typography.weights.bold,
+    color: '#1D4ED8',
+    letterSpacing: 0.4,
+  },
+  currencyLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  dropdownTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    backgroundColor: theme.colors.canvas,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radii.md,
+  },
+  dropdownTriggerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  dropdownTriggerText: {
+    fontSize: 13,
+    color: theme.colors.textPrimary,
+    fontWeight: theme.typography.weights.medium,
+  },
+  dropdownMenu: {
+    marginTop: 4,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radii.md,
+    ...theme.shadows.md,
+    overflow: 'hidden',
+  },
+  dropdownScroll: {
+    maxHeight: 190,
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.borderSubtle,
+  },
+  dropdownItemActive: {
+    backgroundColor: 'rgba(40, 120, 199, 0.08)',
+  },
+  dropdownItemText: {
+    fontSize: 14,
+    color: theme.colors.textPrimary,
+    fontWeight: theme.typography.weights.medium,
+  },
+  dropdownItemTextActive: {
+    fontWeight: theme.typography.weights.bold,
+    color: theme.colors.accent,
   },
 });

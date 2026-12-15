@@ -5,6 +5,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   Alert,
+  Image,
 } from 'react-native';
 import {
   User,
@@ -15,7 +16,6 @@ import {
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { theme } from '../../constants/theme';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
-import { InterlinkLogo } from '../../components/common/InterlinkLogo';
 import { Input, TextInputMethods } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
@@ -53,6 +53,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
     if (!validate()) return;
 
     const result = await login(username.trim(), password);
+
+    if (result.success) {
+      Alert.alert('Success', 'Login successfully');
+      return;
+    }
 
     if (!result.success) {
       if (result.status === 'DEVICE_REGISTRATION_REQUIRED') {
@@ -101,7 +106,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
     >
       {/* Brand & Heading */}
       <View style={styles.headerArea}>
-        <InterlinkLogo size="lg" light={false} subtitle="WORKSPACE PORTAL" />
+        <View style={styles.logoWrap}>
+          <Image
+            source={require('../../Images/logo.png')}
+            style={styles.logoImage}
+            resizeMode="contain"
+          />
+        </View>
+        <Text style={styles.logoSubtitle}>WORKSPACE PORTAL</Text>
       </View>
 
       {/* Login Form Card */}
@@ -183,7 +195,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
             <Text style={styles.jeenwebText}>JEENWEB</Text>
           </View>
         </View>
-        <Text style={styles.versionText}>Version: 01.27.11</Text>
+        <Text style={styles.versionText}>Version: 01.15.12</Text>
       </View>
     </ScreenWrapper>
   );
@@ -206,6 +218,24 @@ const styles = StyleSheet.create({
   headerArea: {
     alignItems: 'center',
     marginBottom: theme.spacing.xl,
+  },
+  logoWrap: {
+    width: 220,
+    height: 62,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoImage: {
+    width: 220,
+    height: 220,
+  },
+  logoSubtitle: {
+    fontSize: 10,
+    fontWeight: theme.typography.weights.bold,
+    color: theme.colors.blue,
+    letterSpacing: 1.5,
+    marginTop: 2,
   },
   title: {
     fontSize: 26,

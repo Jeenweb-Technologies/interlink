@@ -11,6 +11,7 @@ import {
   Alert,
   Platform,
   KeyboardAvoidingView,
+  RefreshControl,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -29,8 +30,10 @@ import {
   CheckCircle2,
   Edit2,
   Briefcase,
-  Layers,
-  Filter,
+  Lock,
+  PieChart,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppHeader } from '../../components/common/AppHeader';
@@ -43,8 +46,10 @@ import {
   getTimesheetApprovalsQueue,
   approveTimesheet,
   rejectTimesheet,
+  getTimesheetReports,
   CurrentTimesheetResponse,
   TimesheetApprovalQueueItem,
+  TimesheetReportResponse,
   TimeEntryItem,
 } from '../../api/timesheetApi';
 import { fetchProjects, ProjectItem } from '../../api/projectApi';
@@ -54,15 +59,64 @@ import { useAuthStore } from '../../store/authStore';
 import { usePermissionStore } from '../../store/permissionStore';
 import { NoPermissionView } from '../../components/common/NoPermissionView';
 
-const CATEGORIES = [
-  'DEVELOPMENT',
-  'DESIGN',
-  'TESTING',
-  'MEETING',
-  'BUG_FIX',
-  'RESEARCH',
-  'OTHER',
-];
+// Matches MySQL time_entries.category ENUM and web TimesheetsPage.jsx options
+const CATEGORY_OPTIONS = [
+  { value: 'DEVELOPMENT', label: 'Development' },
+  { value: 'DESIGN', label: 'Design / UI' },
+  { value: 'MEETING', label: 'Client / Team Meeting' },
+  { value: 'QA', label: 'QA & Testing' },
+  { value: 'SUPPORT', label: 'Support & Bug Fixing' },
+  { value: 'DOCUMENTATION', label: 'Documentation' },
+  { value: 'OTHER', label: 'Other' },
+] as const;
+
+const QUEUE_FILTER_OPTIONS = [
+  { value: 'SUBMITTED', label: 'Pending' },
+  { value: 'APPROVED', label: 'Approved' },
+  { value: 'REJECTED', label: 'Rejected' },
+  { value: 'ALL', label: 'All' },
+] as const;
+
+// ── Local Date Helpers (TimeZone Safe, matching frontend TimesheetsPage.jsx) ──
+const getTodayDateStr = (): string => {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+const formatDateStr = (dateInput?: string | Date | null): string => {
+  if (!dateInput) return '';
+  if (typeof dateInput === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateInput)) return dateInput;
+    if (dateInput.includes('T')) {
+      const d = new Date(dateInput);
+      if (!isNaN(d.getTime())) {
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      }
+    }
+    return dateInput.slice(0, 10);
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${dateInput.getFullYear()}-${pad(dateInput.getMonth() + 1)}-${pad(dateInput.getDate())}`;
+};
+
+const formatDisplayDate = (
+  dateStr?: string | null,
+  options: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' }
+): string => {
+  const ymd = formatDateStr(dateStr);
+  if (!ymd) return '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  if (!y || !m || !d) return dateStr || '';
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString([], options);
+};
+
+const formatCategoryLabel = (cat?: string): string => {
+  const match = CATEGORY_OPTIONS.find((c) => c.value === cat);
+  return match ? match.label : cat || 'Development';
+};
 
 export const TimesheetsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -70,24 +124,16 @@ export const TimesheetsScreen: React.FC = () => {
   const { user } = useAuthStore();
   const { hasPermission, isAdmin: isPermAdmin } = usePermissionStore();
   const isAdmin = user?.role === 'admin' || user?.role === 'super admin' || isPermAdmin;
-  const canRead = isAdmin || hasPermission('timesheets', 'read');
+  const canRead = hasPermission('timesheets', 'read');
 
-  if (!canRead) {
-    return (
-      <NoPermissionView
-        moduleName="Timesheets"
-        headerTitle="Timesheets"
-        onBackPress={() => navigation.goBack()}
-      />
-    );
-  }
-
-  const [activeTab, setActiveTab] = useState<'weekly' | 'approvals'>('weekly');
+  const [activeTab, setActiveTab] = useState<'weekly' | 'approvals' | 'reports'>('weekly');
+  const [refreshing, setRefreshing] = useState(false);
 
   // Weekly Timesheet State
-  const [currentWeekDate, setCurrentWeekDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [currentWeekDate, setCurrentWeekDate] = useState<string>(getTodayDateStr);
   const [timesheetData, setTimesheetData] = useState<CurrentTimesheetResponse | null>(null);
   const [loadingTimesheet, setLoadingTimesheet] = useState(true);
+  const [timesheetError, setTimesheetError] = useState<string | null>(null);
   const [submittingTimesheet, setSubmittingTimesheet] = useState(false);
   const [selectedDayFilter, setSelectedDayFilter] = useState<string | null>(null);
 
@@ -100,21 +146,30 @@ export const TimesheetsScreen: React.FC = () => {
   const [editingEntryId, setEditingEntryId] = useState<number | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<number | undefined>(undefined);
   const [selectedTaskId, setSelectedTaskId] = useState<number | undefined>(undefined);
-  const [workDate, setWorkDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [workDate, setWorkDate] = useState<string>(getTodayDateStr);
   const [durationHours, setDurationHours] = useState('1');
   const [durationMinutes, setDurationMinutes] = useState('0');
   const [description, setDescription] = useState('');
   const [isBillable, setIsBillable] = useState(true);
-  const [category, setCategory] = useState('DEVELOPMENT');
+  const [category, setCategory] = useState<string>('DEVELOPMENT');
   const [savingEntry, setSavingEntry] = useState(false);
 
   // Approvals Queue State
   const [queue, setQueue] = useState<TimesheetApprovalQueueItem[]>([]);
   const [loadingQueue, setLoadingQueue] = useState(false);
+  const [queueError, setQueueError] = useState<string | null>(null);
   const [queueStatusFilter, setQueueStatusFilter] = useState<'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'ALL'>('SUBMITTED');
   const [rejectModalItem, setRejectModalItem] = useState<TimesheetApprovalQueueItem | null>(null);
   const [rejectionComments, setRejectionComments] = useState('');
   const [actionInProgress, setActionInProgress] = useState(false);
+
+  // Reports State
+  const [reportStartDate, setReportStartDate] = useState('');
+  const [reportEndDate, setReportEndDate] = useState('');
+  const [reportProjectId, setReportProjectId] = useState<string>('');
+  const [reportData, setReportData] = useState<TimesheetReportResponse | null>(null);
+  const [loadingReport, setLoadingReport] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
 
   // Safe bottom padding for modals to prevent hiding behind Android gesture pill or bottom bar
   const modalBottomPadding = Math.max(insets.bottom, Platform.OS === 'android' ? 28 : 20) + 12;
@@ -123,12 +178,29 @@ export const TimesheetsScreen: React.FC = () => {
   const fetchTimesheet = useCallback(async (dateStr: string) => {
     try {
       setLoadingTimesheet(true);
+      setTimesheetError(null);
       const res = await getCurrentTimesheet({ date: dateStr });
-      if (res.success && res.data) {
-        setTimesheetData(res.data.data);
+      if (res.success) {
+        // Backend returns { success: true, data: { timesheet, entries, approvals } }
+        // apiRequest already returns parsed body directly (no axios .data wrapper)
+        const rawData = res.data as any;
+        const normalized: CurrentTimesheetResponse | null =
+          rawData?.timesheet
+            ? rawData
+            : rawData?.data?.timesheet
+              ? rawData.data
+              : (res as any)?.timesheet
+                ? (res as any)
+                : null;
+        setTimesheetData(normalized);
+        if (!normalized) {
+          setTimesheetError('Unexpected timesheet response format.');
+        }
+      } else {
+        setTimesheetError(res.message || 'Failed to load weekly timesheet.');
       }
-    } catch {
-      // Ignore
+    } catch (err: any) {
+      setTimesheetError(err?.message || 'Failed to load weekly timesheet.');
     } finally {
       setLoadingTimesheet(false);
     }
@@ -142,72 +214,134 @@ export const TimesheetsScreen: React.FC = () => {
         fetchTasks().catch(() => null),
       ]);
       if (projRes?.success && projRes.data) {
-        const pList = Array.isArray(projRes.data) ? projRes.data : (projRes.data as any).projects || [];
-        setProjects(pList);
-        if (pList.length > 0 && selectedProjectId === undefined) {
-          setSelectedProjectId(pList[0].id);
+        const pRaw = projRes.data as any;
+        const pList = Array.isArray(pRaw) ? pRaw : pRaw?.projects || pRaw?.data || [];
+        const normalizedProjects = Array.isArray(pList) ? pList : [];
+        setProjects(normalizedProjects);
+        if (normalizedProjects.length === 1) {
+          setSelectedProjectId((prev) => prev ?? normalizedProjects[0].id);
         }
       }
       if (taskRes?.success && taskRes.data) {
-        const tList = Array.isArray(taskRes.data) ? taskRes.data : (taskRes.data as any).tasks || [];
-        setTasks(tList);
+        const tRaw = taskRes.data as any;
+        const tList = Array.isArray(tRaw) ? tRaw : tRaw?.tasks || tRaw?.data || [];
+        setTasks(Array.isArray(tList) ? tList : []);
       }
     } catch {
-      // Ignore
+      // Ignore secondary lookup error
     }
-  }, [selectedProjectId]);
+  }, []);
 
   // 3. Fetch Approvals Queue
   const fetchQueue = useCallback(async (statusFilter: string) => {
     try {
       setLoadingQueue(true);
+      setQueueError(null);
       const res = await getTimesheetApprovalsQueue({ status: statusFilter });
-      if (res.success && res.data?.queue) {
-        setQueue(res.data.queue);
+      if (res.success) {
+        const qList = (res as any).queue || (res.data as any)?.queue || [];
+        setQueue(Array.isArray(qList) ? qList : []);
+      } else {
+        setQueueError(res.message || 'Failed to load approvals queue.');
       }
-    } catch {
-      // Ignore
+    } catch (err: any) {
+      setQueueError(err?.message || 'Failed to load approvals queue.');
     } finally {
       setLoadingQueue(false);
     }
   }, []);
 
+  // 4. Fetch Timesheet Reports
+  const fetchReports = useCallback(
+    async (overrides?: { startDate?: string; endDate?: string; projectId?: string }) => {
+      const startDate = overrides?.startDate !== undefined ? overrides.startDate : reportStartDate;
+      const endDate = overrides?.endDate !== undefined ? overrides.endDate : reportEndDate;
+      const projectId = overrides?.projectId !== undefined ? overrides.projectId : reportProjectId;
+      try {
+        setLoadingReport(true);
+        setReportError(null);
+        const res = await getTimesheetReports({
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+          projectId: projectId || undefined,
+        });
+        if (res.success) {
+          const rep = (res as any).report || (res.data as any)?.report || null;
+          setReportData(rep);
+        } else {
+          setReportError(res.message || 'Failed to generate timesheet report.');
+        }
+      } catch (err: any) {
+        setReportError(err?.message || 'Failed to generate timesheet report.');
+      } finally {
+        setLoadingReport(false);
+      }
+    },
+    [reportStartDate, reportEndDate, reportProjectId]
+  );
+
   useEffect(() => {
+    if (!canRead) return;
     fetchTimesheet(currentWeekDate);
     loadProjectsAndTasks();
-  }, [currentWeekDate, fetchTimesheet, loadProjectsAndTasks]);
+  }, [canRead, currentWeekDate, fetchTimesheet, loadProjectsAndTasks]);
 
   useEffect(() => {
-    if (activeTab === 'approvals') {
+    if (!canRead) return;
+    if (activeTab === 'approvals' && isAdmin) {
       fetchQueue(queueStatusFilter);
     }
-  }, [activeTab, queueStatusFilter, fetchQueue]);
+    if (activeTab === 'reports') {
+      fetchReports();
+    }
+  }, [canRead, activeTab, isAdmin, queueStatusFilter, fetchQueue, fetchReports]);
 
-  // Week Shift
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      if (activeTab === 'weekly') {
+        await Promise.all([fetchTimesheet(currentWeekDate), loadProjectsAndTasks()]);
+      } else if (activeTab === 'approvals' && isAdmin) {
+        await fetchQueue(queueStatusFilter);
+      } else if (activeTab === 'reports') {
+        await fetchReports();
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  // Week Shift (Timezone Safe)
   const shiftWeek = (deltaWeeks: number) => {
-    const d = new Date(currentWeekDate);
-    d.setDate(d.getDate() + deltaWeeks * 7);
-    setCurrentWeekDate(d.toISOString().slice(0, 10));
+    const ymd = formatDateStr(currentWeekDate) || getTodayDateStr();
+    const [y, m, d] = ymd.split('-').map(Number);
+    const next = new Date(y, m - 1, d + deltaWeeks * 7);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    setCurrentWeekDate(`${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`);
     setSelectedDayFilter(null);
   };
 
-  // 7-Day Week Ribbon Array
+  // 7-Day Week Ribbon Array (Timezone Safe)
   const weekDays = useMemo(() => {
     if (!timesheetData?.timesheet?.period_start_date) return [];
-    const start = new Date(timesheetData.timesheet.period_start_date);
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const dateStr = formatDateStr(timesheetData.timesheet.period_start_date);
+    const [year, month, day] = dateStr.split('-').map(Number);
+    if (!year || !month || !day) return [];
+
+    const todayStr = getTodayDateStr();
+    const pad = (n: number) => String(n).padStart(2, '0');
+
     return Array.from({ length: 7 }, (_, i) => {
-      const day = new Date(start);
-      day.setDate(start.getDate() + i);
-      const ymd = day.toISOString().slice(0, 10);
+      const current = new Date(year, month - 1, day + i);
+      const ymd = `${current.getFullYear()}-${pad(current.getMonth() + 1)}-${pad(current.getDate())}`;
       const dayEntries = (timesheetData.entries || []).filter(
-        (e) => (e.work_date || '').slice(0, 10) === ymd
+        (e) => formatDateStr(e.work_date) === ymd
       );
       const totalMins = dayEntries.reduce((sum, e) => sum + (Number(e.duration_minutes) || 0), 0);
       return {
         date: ymd,
-        dayName: day.toLocaleDateString([], { weekday: 'short' }),
-        dayNumber: day.getDate(),
+        dayName: current.toLocaleDateString([], { weekday: 'short' }),
+        dayNumber: current.getDate(),
         isToday: ymd === todayStr,
         totalHours: totalMins > 0 ? (totalMins / 60).toFixed(1) : null,
         entryCount: dayEntries.length,
@@ -215,26 +349,61 @@ export const TimesheetsScreen: React.FC = () => {
     });
   }, [timesheetData]);
 
-  // Filter tasks based on selected project
-  const filteredTasks = useMemo(() => {
-    if (!selectedProjectId) return tasks;
-    return tasks.filter((t) => Number(t.project_id) === Number(selectedProjectId));
-  }, [tasks, selectedProjectId]);
+  // Filter tasks based on selected project (also retain currently selected task if editing)
+  const availableTasksForProject = useMemo(() => {
+    if (!selectedProjectId) return [];
+    return tasks.filter(
+      (t) =>
+        (t.project_id && Number(t.project_id) === Number(selectedProjectId)) ||
+        (selectedTaskId && Number(t.id) === Number(selectedTaskId))
+    );
+  }, [tasks, selectedProjectId, selectedTaskId]);
 
   // Visible Entries filtered by selected day (if any)
   const visibleEntries = useMemo(() => {
     const all = timesheetData?.entries || [];
     if (!selectedDayFilter) return all;
-    return all.filter((e) => (e.work_date || '').slice(0, 10) === selectedDayFilter);
+    return all.filter((e) => formatDateStr(e.work_date) === selectedDayFilter);
   }, [timesheetData, selectedDayFilter]);
+
+  // Computed totals (reads backend timesheet fields with entry-sum fallback)
+  const summaryHours = useMemo(() => {
+    const ts = timesheetData?.timesheet;
+    if (ts && ts.total_hours !== undefined && ts.total_hours !== null) {
+      return {
+        total: Number(ts.total_hours || 0).toFixed(2),
+        billable: Number(ts.billable_hours || 0).toFixed(2),
+        nonBillable: Number(ts.non_billable_hours || 0).toFixed(2),
+      };
+    }
+    const entries = timesheetData?.entries || [];
+    let totalMins = 0;
+    let billableMins = 0;
+    entries.forEach((e) => {
+      const m = Number(e.duration_minutes || 0);
+      totalMins += m;
+      if (Boolean(e.is_billable)) billableMins += m;
+    });
+    return {
+      total: (totalMins / 60).toFixed(2),
+      billable: (billableMins / 60).toFixed(2),
+      nonBillable: ((totalMins - billableMins) / 60).toFixed(2),
+    };
+  }, [timesheetData]);
+
+  const latestRejectionComment = useMemo(() => {
+    const approvals = timesheetData?.approvals || [];
+    const rej = approvals.find((a) => a.action === 'REJECT');
+    return rej?.comment || timesheetData?.timesheet?.rejection_reason || null;
+  }, [timesheetData]);
 
   // Open Modal: Add or Edit
   const handleOpenEntryModal = (entry?: TimeEntryItem | null, defaultDate?: string) => {
     if (entry) {
       setEditingEntryId(entry.id);
       setSelectedProjectId(entry.project_id);
-      setSelectedTaskId(entry.task_id || undefined);
-      setWorkDate(entry.work_date?.slice(0, 10) || new Date().toISOString().slice(0, 10));
+      setSelectedTaskId(entry.task_id ? Number(entry.task_id) : undefined);
+      setWorkDate(formatDateStr(entry.work_date) || getTodayDateStr());
       const totalMins = Number(entry.duration_minutes) || 60;
       setDurationHours(String(Math.floor(totalMins / 60)));
       setDurationMinutes(String(totalMins % 60));
@@ -243,11 +412,9 @@ export const TimesheetsScreen: React.FC = () => {
       setCategory(entry.category || 'DEVELOPMENT');
     } else {
       setEditingEntryId(null);
-      if (projects.length > 0) {
-        setSelectedProjectId(projects[0].id);
-      }
+      setSelectedProjectId(projects.length === 1 ? projects[0].id : projects[0]?.id);
       setSelectedTaskId(undefined);
-      setWorkDate(defaultDate || selectedDayFilter || new Date().toISOString().slice(0, 10));
+      setWorkDate(defaultDate || selectedDayFilter || getTodayDateStr());
       setDurationHours('1');
       setDurationMinutes('0');
       setDescription('');
@@ -260,15 +427,23 @@ export const TimesheetsScreen: React.FC = () => {
   // Handle Save Time Entry (Insert or Update)
   const handleSaveEntry = async () => {
     if (!selectedProjectId) {
-      Alert.alert('Required', 'Please select a project');
+      Alert.alert('Required', 'Please select a project.');
       return;
     }
-    const hours = parseInt(durationHours || '0', 10);
-    const mins = parseInt(durationMinutes || '0', 10);
+    if (!timesheetData?.timesheet?.id) {
+      Alert.alert('Not Ready', 'Timesheet data is not loaded yet.');
+      return;
+    }
+    const hours = parseInt(durationHours || '0', 10) || 0;
+    const mins = parseInt(durationMinutes || '0', 10) || 0;
     const totalMinutes = hours * 60 + mins;
 
     if (totalMinutes <= 0) {
-      Alert.alert('Invalid Duration', 'Please enter a duration greater than 0 minutes');
+      Alert.alert('Invalid Duration', 'Please enter a duration greater than 0 minutes.');
+      return;
+    }
+    if (!description.trim()) {
+      Alert.alert('Required', 'Please enter a description of work.');
       return;
     }
 
@@ -276,12 +451,12 @@ export const TimesheetsScreen: React.FC = () => {
       setSavingEntry(true);
       const res = await saveTimeEntry({
         id: editingEntryId || undefined,
-        timesheet_id: timesheetData?.timesheet?.id,
+        timesheet_id: timesheetData.timesheet.id,
         project_id: selectedProjectId,
         task_id: selectedTaskId || null,
         work_date: workDate,
         duration_minutes: totalMinutes,
-        description: description.trim() || undefined,
+        description: description.trim(),
         is_billable: isBillable,
         category,
       });
@@ -292,10 +467,10 @@ export const TimesheetsScreen: React.FC = () => {
         setDescription('');
         fetchTimesheet(currentWeekDate);
       } else {
-        Alert.alert('Notice', res.message || 'Failed to save time entry');
+        Alert.alert('Notice', res.message || 'Failed to save time entry.');
       }
     } catch (err: any) {
-      Alert.alert('Error', err.message || 'Save failed');
+      Alert.alert('Error', err?.message || 'Save failed');
     } finally {
       setSavingEntry(false);
     }
@@ -303,7 +478,7 @@ export const TimesheetsScreen: React.FC = () => {
 
   // Handle Delete Entry
   const handleDeleteEntry = (id: number) => {
-    Alert.alert('Delete Time Entry', 'Are you sure you want to delete this log entry?', [
+    Alert.alert('Delete Time Entry', 'Are you sure you want to delete this time entry?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -313,9 +488,11 @@ export const TimesheetsScreen: React.FC = () => {
             const res = await deleteTimeEntry(id);
             if (res.success) {
               fetchTimesheet(currentWeekDate);
+            } else {
+              Alert.alert('Notice', res.message || 'Could not delete entry.');
             }
           } catch {
-            Alert.alert('Error', 'Could not delete entry');
+            Alert.alert('Error', 'Could not delete entry.');
           }
         },
       },
@@ -328,10 +505,14 @@ export const TimesheetsScreen: React.FC = () => {
       Alert.alert('Error', 'Timesheet not initialized.');
       return;
     }
+    if (Number(summaryHours.total) <= 0) {
+      Alert.alert('Cannot Submit', 'You cannot submit a timesheet with 0 hours logged.');
+      return;
+    }
 
     Alert.alert(
       'Submit Timesheet',
-      'Submit this weekly timesheet for manager review? Entries will be locked after submission.',
+      'Submit this weekly timesheet for manager approval? You will not be able to edit entries while under review.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -341,13 +522,13 @@ export const TimesheetsScreen: React.FC = () => {
               setSubmittingTimesheet(true);
               const res = await submitTimesheet(timesheetData.timesheet.id);
               if (res.success) {
-                Alert.alert('Submitted', 'Timesheet submitted successfully for review!');
+                Alert.alert('Submitted', 'Timesheet submitted for review!');
                 fetchTimesheet(currentWeekDate);
               } else {
                 Alert.alert('Notice', res.message || 'Submission failed');
               }
             } catch (err: any) {
-              Alert.alert('Error', err.message || 'Submission error');
+              Alert.alert('Error', err?.message || 'Submission error');
             } finally {
               setSubmittingTimesheet(false);
             }
@@ -361,15 +542,15 @@ export const TimesheetsScreen: React.FC = () => {
   const handleApprove = async (id: number) => {
     try {
       setActionInProgress(true);
-      const res = await approveTimesheet(id, { comments: 'Approved by manager' });
+      const res = await approveTimesheet(id, { comment: 'Approved by manager' });
       if (res.success) {
-        Alert.alert('Approved', 'Timesheet has been approved.');
+        Alert.alert('Approved', 'Timesheet approved and locked.');
         fetchQueue(queueStatusFilter);
       } else {
         Alert.alert('Notice', res.message || 'Approval failed');
       }
     } catch (err: any) {
-      Alert.alert('Error', err.message || 'Could not approve');
+      Alert.alert('Error', err?.message || 'Could not approve');
     } finally {
       setActionInProgress(false);
     }
@@ -379,15 +560,15 @@ export const TimesheetsScreen: React.FC = () => {
   const handleConfirmReject = async () => {
     if (!rejectModalItem) return;
     if (!rejectionComments.trim()) {
-      Alert.alert('Required', 'Please enter comments explaining the rejection.');
+      Alert.alert('Required', 'Please provide a reason for rejection.');
       return;
     }
 
     try {
       setActionInProgress(true);
-      const res = await rejectTimesheet(rejectModalItem.id, { comments: rejectionComments.trim() });
+      const res = await rejectTimesheet(rejectModalItem.id, { comment: rejectionComments.trim() });
       if (res.success) {
-        Alert.alert('Rejected', 'Timesheet rejected with feedback.');
+        Alert.alert('Rejected', 'Timesheet rejected and returned for revision.');
         setRejectModalItem(null);
         setRejectionComments('');
         fetchQueue(queueStatusFilter);
@@ -395,17 +576,31 @@ export const TimesheetsScreen: React.FC = () => {
         Alert.alert('Notice', res.message || 'Rejection failed');
       }
     } catch (err: any) {
-      Alert.alert('Error', err.message || 'Rejection error');
+      Alert.alert('Error', err?.message || 'Rejection error');
     } finally {
       setActionInProgress(false);
     }
   };
+
+  if (!canRead) {
+    return (
+      <NoPermissionView
+        moduleName="Timesheets"
+        headerTitle="Timesheets"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
 
   const status = timesheetData?.timesheet?.status || 'DRAFT';
   const isDraft = status === 'DRAFT';
   const isSubmitted = status === 'SUBMITTED';
   const isApproved = status === 'APPROVED';
   const isRejected = status === 'REJECTED';
+  const isTimesheetLocked =
+    Boolean(timesheetData?.timesheet?.is_locked) ||
+    status === 'SUBMITTED' ||
+    status === 'APPROVED';
 
   return (
     <ScreenWrapper dark={false} edges={['left', 'right']} statusBarStyle="light-content">
@@ -418,7 +613,7 @@ export const TimesheetsScreen: React.FC = () => {
         curveRadius={65}
       />
 
-      {/* Primary Sub Tabs Header */}
+      {/* Primary Sub Tabs Header (Matches Web: Weekly / Approvals [Admin] / Reports) */}
       <View style={styles.tabsHeader}>
         <TouchableOpacity
           style={[styles.tabButton, activeTab === 'weekly' && styles.tabButtonActive]}
@@ -426,25 +621,47 @@ export const TimesheetsScreen: React.FC = () => {
           activeOpacity={0.8}
         >
           <Calendar size={13} color={activeTab === 'weekly' ? '#FFFFFF' : '#64748B'} />
-          <Text style={[styles.tabText, activeTab === 'weekly' && styles.tabTextActive]}>
-            Weekly Timesheet
+          <Text
+            style={[styles.tabText, activeTab === 'weekly' && styles.tabTextActive]}
+            numberOfLines={1}
+          >
+            Weekly
           </Text>
         </TouchableOpacity>
 
+        {isAdmin && (
+          <TouchableOpacity
+            style={[styles.tabButton, activeTab === 'approvals' && styles.tabButtonActive]}
+            onPress={() => setActiveTab('approvals')}
+            activeOpacity={0.8}
+          >
+            <FileCheck size={13} color={activeTab === 'approvals' ? '#FFFFFF' : '#64748B'} />
+            <Text
+              style={[styles.tabText, activeTab === 'approvals' && styles.tabTextActive]}
+              numberOfLines={1}
+            >
+              Approvals
+            </Text>
+            {queue.length > 0 && activeTab !== 'approvals' && (
+              <View style={styles.tabBadge}>
+                <Text style={styles.tabBadgeText}>{queue.length}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity
-          style={[styles.tabButton, activeTab === 'approvals' && styles.tabButtonActive]}
-          onPress={() => setActiveTab('approvals')}
+          style={[styles.tabButton, activeTab === 'reports' && styles.tabButtonActive]}
+          onPress={() => setActiveTab('reports')}
           activeOpacity={0.8}
         >
-          <FileCheck size={13} color={activeTab === 'approvals' ? '#FFFFFF' : '#64748B'} />
-          <Text style={[styles.tabText, activeTab === 'approvals' && styles.tabTextActive]}>
-            Approvals Queue
+          <PieChart size={13} color={activeTab === 'reports' ? '#FFFFFF' : '#64748B'} />
+          <Text
+            style={[styles.tabText, activeTab === 'reports' && styles.tabTextActive]}
+            numberOfLines={1}
+          >
+            Reports
           </Text>
-          {queue.length > 0 && activeTab !== 'approvals' && (
-            <View style={styles.tabBadge}>
-              <Text style={styles.tabBadgeText}>{queue.length}</Text>
-            </View>
-          )}
         </TouchableOpacity>
       </View>
 
@@ -455,13 +672,20 @@ export const TimesheetsScreen: React.FC = () => {
           { paddingBottom: Math.max(insets.bottom, 24) + 60 },
         ]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[theme.colors.primary]}
+          />
+        }
       >
         {/* ========================================================================= */}
         {/* 1. WEEKLY TIMESHEET TAB */}
         {/* ========================================================================= */}
         {activeTab === 'weekly' && (
           <View style={styles.tabContentWrap}>
-            {/* Week Selector Bar */}
+            {/* Week Selector Card */}
             <View style={styles.weekSelectorCard}>
               <TouchableOpacity
                 style={styles.weekNavBtn}
@@ -473,42 +697,56 @@ export const TimesheetsScreen: React.FC = () => {
               </TouchableOpacity>
 
               <View style={styles.weekDateCenter}>
+                <Text style={styles.weekPeriodCaption}>Timesheet Period</Text>
                 <Text style={styles.weekDateRange}>
                   {timesheetData?.timesheet?.period_start_date
-                    ? `${new Date(
-                        timesheetData.timesheet.period_start_date
-                      ).toLocaleDateString([], {
+                    ? `${formatDisplayDate(timesheetData.timesheet.period_start_date, {
                         month: 'short',
                         day: 'numeric',
-                      })} – ${new Date(
-                        timesheetData.timesheet.period_end_date
-                      ).toLocaleDateString([], {
+                      })} — ${formatDisplayDate(timesheetData.timesheet.period_end_date, {
                         month: 'short',
                         day: 'numeric',
                         year: 'numeric',
                       })}`
-                    : currentWeekDate}
+                    : formatDisplayDate(currentWeekDate, {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
                 </Text>
-                <View
-                  style={[
-                    styles.statusBadge,
-                    isDraft && styles.badgeGray,
-                    isSubmitted && styles.badgeBlue,
-                    isApproved && styles.badgeGreen,
-                    isRejected && styles.badgeRed,
-                  ]}
-                >
-                  <Text
+                <View style={styles.weekBadgesRow}>
+                  <View
                     style={[
-                      styles.statusBadgeText,
-                      isDraft && styles.textGray,
-                      isSubmitted && styles.textBlue,
-                      isApproved && styles.textGreen,
-                      isRejected && styles.textRed,
+                      styles.statusBadge,
+                      isDraft && styles.badgeGray,
+                      isSubmitted && styles.badgeBlue,
+                      isApproved && styles.badgeGreen,
+                      isRejected && styles.badgeRed,
                     ]}
                   >
-                    {status}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.statusBadgeText,
+                        isDraft && styles.textGray,
+                        isSubmitted && styles.textBlue,
+                        isApproved && styles.textGreen,
+                        isRejected && styles.textRed,
+                      ]}
+                    >
+                      {status}
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.thisWeekPill}
+                    onPress={() => {
+                      setSelectedDayFilter(null);
+                      setCurrentWeekDate(getTodayDateStr());
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.thisWeekPillText}>This Week</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
 
@@ -521,6 +759,35 @@ export const TimesheetsScreen: React.FC = () => {
                 <ChevronRight size={18} color="#17365D" />
               </TouchableOpacity>
             </View>
+
+            {/* Error Banner if API call failed */}
+            {timesheetError && (
+              <View style={styles.errorBanner}>
+                <View style={styles.errorBannerLeft}>
+                  <AlertCircle size={16} color="#DC2626" />
+                  <Text style={styles.errorBannerText}>{timesheetError}</Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.retryBtn}
+                  onPress={() => fetchTimesheet(currentWeekDate)}
+                >
+                  <RefreshCw size={12} color="#DC2626" />
+                  <Text style={styles.retryBtnText}>Retry</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* Revision Requested Banner (when REJECTED) */}
+            {isRejected && (
+              <View style={styles.revisionBanner}>
+                <Text style={styles.revisionTitle}>
+                  Revision requested by manager. Please adjust and resubmit.
+                </Text>
+                {latestRejectionComment ? (
+                  <Text style={styles.revisionComment}>Reason: {latestRejectionComment}</Text>
+                ) : null}
+              </View>
+            )}
 
             {/* 7-Day Interactive Week Ribbon */}
             {weekDays.length > 0 && (
@@ -547,9 +814,7 @@ export const TimesheetsScreen: React.FC = () => {
                           d.isToday && styles.dayPillToday,
                           isSelected && styles.dayPillSelected,
                         ]}
-                        onPress={() =>
-                          setSelectedDayFilter(isSelected ? null : d.date)
-                        }
+                        onPress={() => setSelectedDayFilter(isSelected ? null : d.date)}
                         activeOpacity={0.8}
                       >
                         <Text
@@ -598,43 +863,51 @@ export const TimesheetsScreen: React.FC = () => {
             <View style={styles.hoursGrid}>
               <View style={styles.hourCard}>
                 <Text style={styles.hourCardLabel}>Total Logged</Text>
-                <Text style={styles.hourCardVal}>
-                  {timesheetData?.summary?.total_hours || '0.0'}h
-                </Text>
+                <Text style={styles.hourCardVal}>{summaryHours.total} hrs</Text>
               </View>
 
               <View style={styles.hourCard}>
-                <Text style={styles.hourCardLabel}>Billable Hours</Text>
+                <Text style={styles.hourCardLabel}>Billable</Text>
                 <Text style={[styles.hourCardVal, styles.textEmerald]}>
-                  {timesheetData?.summary?.billable_hours || '0.0'}h
+                  {summaryHours.billable} hrs
                 </Text>
               </View>
 
               <View style={styles.hourCard}>
                 <Text style={styles.hourCardLabel}>Non-Billable</Text>
                 <Text style={[styles.hourCardVal, styles.textSlate]}>
-                  {timesheetData?.summary?.non_billable_hours || '0.0'}h
+                  {summaryHours.nonBillable} hrs
                 </Text>
               </View>
             </View>
 
-            {/* Quick Action Button: Log Time */}
-            {isDraft && (
+            {/* Quick Action Button: Log Time or Locked Period Indicator */}
+            {!isTimesheetLocked ? (
               <TouchableOpacity
                 style={styles.logTimeBtn}
                 onPress={() => handleOpenEntryModal(null)}
                 activeOpacity={0.85}
               >
                 <Plus size={16} color="#FFFFFF" />
-                <Text style={styles.logTimeBtnText}>Log Time Entry</Text>
+                <Text style={styles.logTimeBtnText}>Log Time</Text>
               </TouchableOpacity>
+            ) : (
+              <View style={styles.lockedBanner}>
+                <Lock size={14} color="#64748B" />
+                <Text style={styles.lockedBannerText}>
+                  Locked Period ({status === 'APPROVED' ? 'Approved & Locked' : 'Under Review'})
+                </Text>
+              </View>
             )}
 
             {/* Entries List Header */}
             <View style={styles.entriesListHeader}>
               <Text style={styles.entriesListTitle}>
-                Logged Entries ({visibleEntries.length}
-                {selectedDayFilter ? ` for ${new Date(selectedDayFilter).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''})
+                Entries for This Timesheet ({visibleEntries.length}
+                {selectedDayFilter
+                  ? ` • ${formatDisplayDate(selectedDayFilter, { month: 'short', day: 'numeric' })}`
+                  : ''}
+                )
               </Text>
               {selectedDayFilter && (
                 <TouchableOpacity onPress={() => setSelectedDayFilter(null)}>
@@ -656,9 +929,9 @@ export const TimesheetsScreen: React.FC = () => {
                 <Text style={styles.emptySubtitle}>
                   {selectedDayFilter
                     ? 'No time entries logged for this specific day.'
-                    : "You haven't logged any time for this week yet."}
+                    : 'No time entries logged for this period yet. Tap "Log Time" to add hours worked.'}
                 </Text>
-                {isDraft && (
+                {!isTimesheetLocked && (
                   <TouchableOpacity
                     style={styles.emptyAddBtn}
                     onPress={() => handleOpenEntryModal(null, selectedDayFilter || undefined)}
@@ -669,87 +942,94 @@ export const TimesheetsScreen: React.FC = () => {
                 )}
               </View>
             ) : (
-              visibleEntries.map((entry) => (
-                <View key={entry.id} style={styles.entryCard}>
-                  <View style={styles.entryTopRow}>
-                    <View style={styles.entryTitleCol}>
-                      <View style={styles.projectRow}>
-                        <Briefcase size={13} color="#2563EB" />
-                        <Text style={styles.entryProjectText} numberOfLines={1}>
-                          {entry.project_name || 'Project'}
-                        </Text>
-                      </View>
-                      {entry.task_name && (
-                        <View style={styles.taskTagBox}>
-                          <Text style={styles.entryTaskText} numberOfLines={1}>
-                            {entry.task_name}
+              visibleEntries.map((entry) => {
+                const projLabel =
+                  entry.project_title || entry.project_name || `Project #${entry.project_id}`;
+                const taskLabel = entry.task_title || entry.task_name;
+                const mins = Number(entry.duration_minutes || 0);
+                const hrsDisplay =
+                  entry.duration_hours !== undefined && entry.duration_hours !== null
+                    ? `${Number(entry.duration_hours).toFixed(2)} hrs`
+                    : `${Math.floor(mins / 60)}h ${mins % 60}m`;
+
+                return (
+                  <View key={entry.id} style={styles.entryCard}>
+                    <View style={styles.entryTopRow}>
+                      <View style={styles.entryTitleCol}>
+                        <View style={styles.projectRow}>
+                          <Briefcase size={13} color="#2563EB" />
+                          <Text style={styles.entryProjectText} numberOfLines={1}>
+                            {entry.project_code ? `[${entry.project_code}] ` : ''}
+                            {projLabel}
                           </Text>
                         </View>
+                        {taskLabel ? (
+                          <View style={styles.taskTagBox}>
+                            <Text style={styles.entryTaskText} numberOfLines={1}>
+                              {taskLabel}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+
+                      <View style={styles.entryHoursPill}>
+                        <Text style={styles.entryHoursText}>{hrsDisplay}</Text>
+                      </View>
+                    </View>
+
+                    {entry.description ? (
+                      <Text style={styles.entryDescText} numberOfLines={3}>
+                        {entry.description}
+                      </Text>
+                    ) : null}
+
+                    <View style={styles.entryFooterRow}>
+                      <View style={styles.entryMetaGroup}>
+                        <View style={styles.entryCatChip}>
+                          <Text style={styles.entryCatText}>
+                            {formatCategoryLabel(entry.category)}
+                          </Text>
+                        </View>
+                        {Boolean(entry.is_billable) ? (
+                          <View style={styles.billableChip}>
+                            <Text style={styles.billableChipText}>Billable</Text>
+                          </View>
+                        ) : (
+                          <View style={styles.nonBillableChip}>
+                            <Text style={styles.nonBillableChipText}>Non-Billable</Text>
+                          </View>
+                        )}
+                        <Text style={styles.entryDateText}>
+                          {formatDisplayDate(entry.work_date)}
+                        </Text>
+                      </View>
+
+                      {!isTimesheetLocked && (
+                        <View style={styles.entryActionsWrap}>
+                          <TouchableOpacity
+                            style={styles.entryEditBtn}
+                            onPress={() => handleOpenEntryModal(entry)}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          >
+                            <Edit2 size={14} color="#2563EB" />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.entryDeleteBtn}
+                            onPress={() => handleDeleteEntry(entry.id)}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          >
+                            <Trash2 size={14} color="#EF4444" />
+                          </TouchableOpacity>
+                        </View>
                       )}
                     </View>
-
-                    <View style={styles.entryHoursPill}>
-                      <Text style={styles.entryHoursText}>
-                        {Math.floor(entry.duration_minutes / 60)}h{' '}
-                        {entry.duration_minutes % 60}m
-                      </Text>
-                    </View>
                   </View>
-
-                  {entry.description ? (
-                    <Text style={styles.entryDescText} numberOfLines={2}>
-                      {entry.description}
-                    </Text>
-                  ) : null}
-
-                  <View style={styles.entryFooterRow}>
-                    <View style={styles.entryMetaGroup}>
-                      <View style={styles.entryCatChip}>
-                        <Text style={styles.entryCatText}>{entry.category}</Text>
-                      </View>
-                      {entry.is_billable ? (
-                        <View style={styles.billableChip}>
-                          <Text style={styles.billableChipText}>Billable</Text>
-                        </View>
-                      ) : (
-                        <View style={styles.nonBillableChip}>
-                          <Text style={styles.nonBillableChipText}>Non-Billable</Text>
-                        </View>
-                      )}
-                      <Text style={styles.entryDateText}>
-                        {new Date(entry.work_date).toLocaleDateString([], {
-                          weekday: 'short',
-                          month: 'short',
-                          day: 'numeric',
-                        })}
-                      </Text>
-                    </View>
-
-                    {isDraft && (
-                      <View style={styles.entryActionsWrap}>
-                        <TouchableOpacity
-                          style={styles.entryEditBtn}
-                          onPress={() => handleOpenEntryModal(entry)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        >
-                          <Edit2 size={14} color="#2563EB" />
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.entryDeleteBtn}
-                          onPress={() => handleDeleteEntry(entry.id)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        >
-                          <Trash2 size={14} color="#EF4444" />
-                        </TouchableOpacity>
-                      </View>
-                    )}
-                  </View>
-                </View>
-              ))
+                );
+              })
             )}
 
             {/* Submit Timesheet Button */}
-            {isDraft && (timesheetData?.entries?.length || 0) > 0 && (
+            {!isTimesheetLocked && (timesheetData?.entries?.length || 0) > 0 && (
               <TouchableOpacity
                 style={[styles.submitWeeklyBtn, submittingTimesheet && styles.btnDisabled]}
                 onPress={handleSubmitTimesheet}
@@ -761,7 +1041,9 @@ export const TimesheetsScreen: React.FC = () => {
                 ) : (
                   <>
                     <Send size={15} color="#FFFFFF" />
-                    <Text style={styles.submitWeeklyText}>Submit Weekly Timesheet</Text>
+                    <Text style={styles.submitWeeklyText}>
+                      {isRejected ? 'Resubmit Weekly Timesheet' : 'Submit Timesheet'}
+                    </Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -770,105 +1052,383 @@ export const TimesheetsScreen: React.FC = () => {
         )}
 
         {/* ========================================================================= */}
-        {/* 2. APPROVALS QUEUE TAB */}
+        {/* 2. APPROVALS QUEUE TAB (Admin Only) */}
         {/* ========================================================================= */}
-        {activeTab === 'approvals' && (
+        {activeTab === 'approvals' && isAdmin && (
           <View style={styles.tabContentWrap}>
             {/* Filter Pills Row */}
             <View style={styles.filterPillsRow}>
-              {(['SUBMITTED', 'APPROVED', 'REJECTED', 'ALL'] as const).map((st) => (
+              {QUEUE_FILTER_OPTIONS.map((opt) => (
                 <TouchableOpacity
-                  key={st}
+                  key={opt.value}
                   style={[
                     styles.filterPill,
-                    queueStatusFilter === st && styles.filterPillActive,
+                    queueStatusFilter === opt.value && styles.filterPillActive,
                   ]}
-                  onPress={() => setQueueStatusFilter(st)}
+                  onPress={() => setQueueStatusFilter(opt.value)}
                 >
                   <Text
                     style={[
                       styles.filterPillText,
-                      queueStatusFilter === st && styles.filterPillTextActive,
+                      queueStatusFilter === opt.value && styles.filterPillTextActive,
                     ]}
                   >
-                    {st}
+                    {opt.label}
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
 
             <Text style={styles.sectionHeaderTitle}>
-              Timesheet Approvals Queue ({queue.length})
+              Timesheet Approval Queue ({queue.length})
             </Text>
+
+            {queueError && (
+              <View style={styles.errorBanner}>
+                <View style={styles.errorBannerLeft}>
+                  <AlertCircle size={16} color="#DC2626" />
+                  <Text style={styles.errorBannerText}>{queueError}</Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.retryBtn}
+                  onPress={() => fetchQueue(queueStatusFilter)}
+                >
+                  <RefreshCw size={12} color="#DC2626" />
+                  <Text style={styles.retryBtnText}>Retry</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {loadingQueue ? (
               <View style={styles.loadingContainer}>
                 <ActivityIndicator size="large" color={theme.colors.primary} />
-                <Text style={styles.loadingText}>Loading approvals queue...</Text>
+                <Text style={styles.loadingText}>Loading approval queue...</Text>
               </View>
             ) : queue.length === 0 ? (
               <View style={styles.emptyCard}>
                 <CheckCircle2 size={32} color="#10B981" />
-                <Text style={styles.emptyTitle}>Queue Is Clear!</Text>
+                <Text style={styles.emptyTitle}>No Timesheets Found</Text>
                 <Text style={styles.emptySubtitle}>
-                  No timesheets are currently pending under {queueStatusFilter} status.
+                  No timesheets in the queue matching status "{queueStatusFilter}".
                 </Text>
               </View>
             ) : (
-              queue.map((item) => (
-                <View key={item.id} style={styles.queueCard}>
-                  <View style={styles.queueHeader}>
-                    <View style={styles.queueUserWrap}>
-                      <View style={styles.queueAvatar}>
-                        <Text style={styles.queueAvatarText}>
-                          {(item.user_name || 'U').charAt(0).toUpperCase()}
-                        </Text>
+              queue.map((item) => {
+                const totalHrs =
+                  item.total_hours !== undefined && item.total_hours !== null
+                    ? Number(item.total_hours).toFixed(2)
+                    : ((Number(item.total_minutes) || 0) / 60).toFixed(2);
+                const billableHrs =
+                  item.billable_hours !== undefined && item.billable_hours !== null
+                    ? Number(item.billable_hours).toFixed(2)
+                    : ((Number(item.billable_minutes) || 0) / 60).toFixed(2);
+
+                return (
+                  <View key={item.id} style={styles.queueCard}>
+                    <View style={styles.queueHeader}>
+                      <View style={styles.queueUserWrap}>
+                        <View style={styles.queueAvatar}>
+                          <Text style={styles.queueAvatarText}>
+                            {(item.user_name || 'U').charAt(0).toUpperCase()}
+                          </Text>
+                        </View>
+                        <View style={styles.queueInfoCol}>
+                          <Text style={styles.queueUserName} numberOfLines={1}>
+                            {item.user_name || `User #${item.user_id}`}
+                          </Text>
+                          <Text style={styles.queueDeptText} numberOfLines={1}>
+                            {item.department_name || 'General'}
+                          </Text>
+                        </View>
                       </View>
-                      <View style={styles.queueInfoCol}>
-                        <Text style={styles.queueUserName} numberOfLines={1}>
-                          {item.user_name}
-                        </Text>
-                        <Text style={styles.queueDeptText} numberOfLines={1}>
-                          {item.department_name || item.user_email || 'Member'}
-                        </Text>
+
+                      <View style={styles.queueTotalPill}>
+                        <Text style={styles.queueTotalText}>{totalHrs} hrs</Text>
                       </View>
                     </View>
 
-                    <View style={styles.queueTotalPill}>
-                      <Text style={styles.queueTotalText}>
-                        {Math.round(((item.total_minutes || 0) / 60) * 10) / 10} hrs
+                    <View style={styles.queueMetaRow}>
+                      <Text style={styles.queuePeriodText}>
+                        Period:{' '}
+                        {formatDisplayDate(item.period_start_date, {
+                          month: 'short',
+                          day: 'numeric',
+                        })}{' '}
+                        —{' '}
+                        {formatDisplayDate(item.period_end_date, {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })}
+                      </Text>
+                      <Text style={styles.queueBillableText}>Billable: {billableHrs} hrs</Text>
+                    </View>
+
+                    <View style={styles.queueStatusRow}>
+                      <View
+                        style={[
+                          styles.statusBadge,
+                          item.status === 'SUBMITTED'
+                            ? styles.badgeBlue
+                            : item.status === 'APPROVED'
+                              ? styles.badgeGreen
+                              : styles.badgeRed,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.statusBadgeText,
+                            item.status === 'SUBMITTED'
+                              ? styles.textBlue
+                              : item.status === 'APPROVED'
+                                ? styles.textGreen
+                                : styles.textRed,
+                          ]}
+                        >
+                          {item.status}
+                        </Text>
+                      </View>
+                      {item.status !== 'SUBMITTED' && (
+                        <Text style={styles.queueLockedText}>Locked</Text>
+                      )}
+                    </View>
+
+                    {item.status === 'SUBMITTED' && (
+                      <View style={styles.queueActionsRow}>
+                        <TouchableOpacity
+                          style={[styles.rejectBtn, actionInProgress && styles.btnDisabled]}
+                          onPress={() => {
+                            setRejectModalItem(item);
+                            setRejectionComments('');
+                          }}
+                          disabled={actionInProgress}
+                          activeOpacity={0.8}
+                        >
+                          <XCircle size={15} color="#DC2626" />
+                          <Text style={styles.rejectBtnText}>Reject</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[styles.approveBtn, actionInProgress && styles.btnDisabled]}
+                          onPress={() => handleApprove(item.id)}
+                          disabled={actionInProgress}
+                          activeOpacity={0.8}
+                        >
+                          <CheckCircle size={15} color="#FFFFFF" />
+                          <Text style={styles.approveBtnText}>Approve</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                );
+              })
+            )}
+          </View>
+        )}
+
+        {/* ========================================================================= */}
+        {/* 3. TIMESHEET REPORTS TAB (Matches Web TimesheetsPage.jsx Tab 3) */}
+        {/* ========================================================================= */}
+        {activeTab === 'reports' && (
+          <View style={styles.tabContentWrap}>
+            {/* Filter Card */}
+            <View style={styles.reportFilterCard}>
+              <Text style={styles.sectionHeaderTitle}>Report Filters</Text>
+
+              <View style={styles.reportDatesRow}>
+                <View style={styles.reportDateCol}>
+                  <Text style={styles.reportFilterLabel}>Start Date</Text>
+                  <DateTimePickerField
+                    mode="date"
+                    value={reportStartDate}
+                    onChange={setReportStartDate}
+                    placeholder="Select start date"
+                  />
+                </View>
+                <View style={styles.reportDateCol}>
+                  <Text style={styles.reportFilterLabel}>End Date</Text>
+                  <DateTimePickerField
+                    mode="date"
+                    value={reportEndDate}
+                    onChange={setReportEndDate}
+                    placeholder="Select end date"
+                  />
+                </View>
+              </View>
+
+              <Text style={styles.reportFilterLabel}>Project</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipRow}
+              >
+                <TouchableOpacity
+                  style={[styles.pickChip, reportProjectId === '' && styles.pickChipActive]}
+                  onPress={() => setReportProjectId('')}
+                >
+                  <Text
+                    style={[
+                      styles.pickChipText,
+                      reportProjectId === '' && styles.pickChipTextActive,
+                    ]}
+                  >
+                    All Projects
+                  </Text>
+                </TouchableOpacity>
+                {projects.map((p) => {
+                  const pid = String(p.id);
+                  const active = reportProjectId === pid;
+                  return (
+                    <TouchableOpacity
+                      key={p.id}
+                      style={[styles.pickChip, active && styles.pickChipActive]}
+                      onPress={() => setReportProjectId(pid)}
+                    >
+                      <Text style={[styles.pickChipText, active && styles.pickChipTextActive]}>
+                        {p.code ? `[${p.code}] ${p.name}` : p.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <View style={styles.reportFilterActions}>
+                <TouchableOpacity
+                  style={styles.clearReportBtn}
+                  onPress={() => {
+                    setReportStartDate('');
+                    setReportEndDate('');
+                    setReportProjectId('');
+                    fetchReports({ startDate: '', endDate: '', projectId: '' });
+                  }}
+                >
+                  <Text style={styles.clearReportBtnText}>Reset</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.applyReportBtn}
+                  onPress={() => fetchReports()}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.applyReportBtnText}>Apply Filters</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {reportError && (
+              <View style={styles.errorBanner}>
+                <View style={styles.errorBannerLeft}>
+                  <AlertCircle size={16} color="#DC2626" />
+                  <Text style={styles.errorBannerText}>{reportError}</Text>
+                </View>
+                <TouchableOpacity style={styles.retryBtn} onPress={() => fetchReports()}>
+                  <RefreshCw size={12} color="#DC2626" />
+                  <Text style={styles.retryBtnText}>Retry</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* 4 Summary Metrics Cards */}
+            <View style={styles.reportMetricsGrid}>
+              <View style={styles.reportMetricCard}>
+                <Text style={styles.reportMetricLabel}>Total Hours Logged</Text>
+                <Text style={styles.reportMetricValue}>
+                  {reportData?.summary?.totalHours || '0.0'} hrs
+                </Text>
+              </View>
+              <View style={styles.reportMetricCard}>
+                <Text style={styles.reportMetricLabel}>Billable Hours</Text>
+                <Text style={[styles.reportMetricValue, styles.textEmerald]}>
+                  {reportData?.summary?.billableHours || '0.0'} hrs
+                </Text>
+              </View>
+              <View style={styles.reportMetricCard}>
+                <Text style={styles.reportMetricLabel}>Non-Billable Hours</Text>
+                <Text style={[styles.reportMetricValue, styles.textSlate]}>
+                  {reportData?.summary?.nonBillableHours || '0.0'} hrs
+                </Text>
+              </View>
+              <View style={styles.reportMetricCard}>
+                <Text style={styles.reportMetricLabel}>Billable Ratio</Text>
+                <Text style={[styles.reportMetricValue, styles.textIndigo]}>
+                  {reportData?.summary?.billablePercentage || 0}%
+                </Text>
+              </View>
+            </View>
+
+            <Text style={styles.sectionHeaderTitle}>
+              Detailed Time Entries ({reportData?.entries?.length || 0})
+            </Text>
+
+            {loadingReport ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator size="large" color={theme.colors.primary} />
+                <Text style={styles.loadingText}>Generating timesheet report...</Text>
+              </View>
+            ) : !reportData?.entries || reportData.entries.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <PieChart size={32} color="#94A3B8" />
+                <Text style={styles.emptyTitle}>No Entries Found</Text>
+                <Text style={styles.emptySubtitle}>
+                  No entries found for the selected criteria.
+                </Text>
+              </View>
+            ) : (
+              reportData.entries.map((r) => (
+                <View key={r.id} style={styles.entryCard}>
+                  <View style={styles.entryTopRow}>
+                    <View style={styles.entryTitleCol}>
+                      <View style={styles.projectRow}>
+                        <Briefcase size={13} color="#2563EB" />
+                        <Text style={styles.entryProjectText} numberOfLines={1}>
+                          {r.project_code ? `[${r.project_code}] ` : ''}
+                          {r.project_title || 'Unassigned'}
+                        </Text>
+                      </View>
+                      <Text style={styles.reportEmployeeText} numberOfLines={1}>
+                        {r.user_name || 'Employee'}
+                        {r.department_name ? ` • ${r.department_name}` : ''}
+                      </Text>
+                    </View>
+
+                    <View style={styles.entryHoursPill}>
+                      <Text style={styles.entryHoursText}>
+                        {Number(r.duration_hours || 0).toFixed(2)}h
                       </Text>
                     </View>
                   </View>
 
-                  <Text style={styles.queuePeriodText}>
-                    Period: {new Date(item.period_start_date).toLocaleDateString()} –{' '}
-                    {new Date(item.period_end_date).toLocaleDateString()}
-                  </Text>
+                  {r.description ? (
+                    <Text style={styles.entryDescText} numberOfLines={3}>
+                      {r.description}
+                    </Text>
+                  ) : null}
 
-                  {item.status === 'SUBMITTED' && (
-                    <View style={styles.queueActionsRow}>
-                      <TouchableOpacity
-                        style={[styles.rejectBtn, actionInProgress && styles.btnDisabled]}
-                        onPress={() => setRejectModalItem(item)}
-                        disabled={actionInProgress}
-                        activeOpacity={0.8}
-                      >
-                        <XCircle size={15} color="#DC2626" />
-                        <Text style={styles.rejectBtnText}>Reject</Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={[styles.approveBtn, actionInProgress && styles.btnDisabled]}
-                        onPress={() => handleApprove(item.id)}
-                        disabled={actionInProgress}
-                        activeOpacity={0.8}
-                      >
-                        <CheckCircle size={15} color="#FFFFFF" />
-                        <Text style={styles.approveBtnText}>Approve</Text>
-                      </TouchableOpacity>
+                  <View style={styles.entryFooterRow}>
+                    <View style={styles.entryMetaGroup}>
+                      <View style={styles.entryCatChip}>
+                        <Text style={styles.entryCatText}>
+                          {formatCategoryLabel(r.category)}
+                        </Text>
+                      </View>
+                      {Boolean(r.is_billable) ? (
+                        <View style={styles.billableChip}>
+                          <Text style={styles.billableChipText}>Billable: Yes</Text>
+                        </View>
+                      ) : (
+                        <View style={styles.nonBillableChip}>
+                          <Text style={styles.nonBillableChipText}>Billable: No</Text>
+                        </View>
+                      )}
+                      <Text style={styles.entryDateText}>
+                        {formatDisplayDate(r.work_date, {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })}
+                      </Text>
                     </View>
-                  )}
+                  </View>
                 </View>
               ))
             )}
@@ -878,7 +1438,6 @@ export const TimesheetsScreen: React.FC = () => {
 
       {/* ─────────────────────────────────────────────────────────────
           MODAL: LOG / EDIT TIME ENTRY
-          Protected with KeyboardAvoidingView & Safe Bottom Padding
       ───────────────────────────────────────────────────────────── */}
       <Modal
         visible={isEntryModalOpen}
@@ -897,19 +1456,18 @@ export const TimesheetsScreen: React.FC = () => {
           />
 
           <View style={[styles.modalCard, { paddingBottom: modalBottomPadding }]}>
-            {/* Top Drag Indicator */}
             <View style={styles.modalDragHandle} />
 
             {/* Header */}
             <View style={styles.modalHeader}>
               <View style={styles.modalHeaderTitleWrap}>
                 <Text style={styles.modalTitle}>
-                  {editingEntryId ? 'Edit Time Entry' : 'Log Time Entry'}
+                  {editingEntryId ? 'Edit Time Entry' : 'Log New Time Entry'}
                 </Text>
                 <Text style={styles.modalSubtitle}>
                   {editingEntryId
                     ? 'Update hours and project notes'
-                    : 'Record hours worked on project tasks'}
+                    : 'Record hours worked mapped to projects and tasks'}
                 </Text>
               </View>
               <TouchableOpacity
@@ -931,89 +1489,89 @@ export const TimesheetsScreen: React.FC = () => {
               <Text style={styles.inputLabel}>
                 Project <Text style={styles.requiredAsterisk}>*</Text>
               </Text>
+              {projects.length === 0 ? (
+                <Text style={styles.emptyInlineNote}>No active projects available.</Text>
+              ) : (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chipRow}
+                >
+                  {projects.map((p) => (
+                    <TouchableOpacity
+                      key={p.id}
+                      style={[
+                        styles.pickChip,
+                        selectedProjectId === p.id && styles.pickChipActive,
+                      ]}
+                      onPress={() => {
+                        setSelectedProjectId(p.id);
+                        setSelectedTaskId(undefined);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.pickChipText,
+                          selectedProjectId === p.id && styles.pickChipTextActive,
+                        ]}
+                      >
+                        {p.code ? `[${p.code}] ${p.name}` : p.name}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              )}
+
+              {/* Linked Task Picker */}
+              <Text style={styles.inputLabel}>Linked Task</Text>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.chipRow}
               >
-                {projects.map((p) => (
+                <TouchableOpacity
+                  style={[
+                    styles.pickChip,
+                    selectedTaskId === undefined && styles.pickChipActive,
+                  ]}
+                  onPress={() => setSelectedTaskId(undefined)}
+                >
+                  <Text
+                    style={[
+                      styles.pickChipText,
+                      selectedTaskId === undefined && styles.pickChipTextActive,
+                    ]}
+                  >
+                    General / No specific task
+                  </Text>
+                </TouchableOpacity>
+                {availableTasksForProject.map((t) => (
                   <TouchableOpacity
-                    key={p.id}
+                    key={t.id}
                     style={[
                       styles.pickChip,
-                      selectedProjectId === p.id && styles.pickChipActive,
+                      selectedTaskId === t.id && styles.pickChipActive,
                     ]}
-                    onPress={() => {
-                      setSelectedProjectId(p.id);
-                      setSelectedTaskId(undefined);
-                    }}
+                    onPress={() => setSelectedTaskId(t.id)}
                   >
                     <Text
                       style={[
                         styles.pickChipText,
-                        selectedProjectId === p.id && styles.pickChipTextActive,
+                        selectedTaskId === t.id && styles.pickChipTextActive,
                       ]}
                     >
-                      {p.name}
+                      {t.task_code ? `[${t.task_code}] ${t.title}` : t.title}
                     </Text>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
 
-              {/* Task Picker */}
-              {filteredTasks.length > 0 && (
-                <>
-                  <Text style={styles.inputLabel}>Task (Optional)</Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.chipRow}
-                  >
-                    <TouchableOpacity
-                      style={[
-                        styles.pickChip,
-                        selectedTaskId === undefined && styles.pickChipActive,
-                      ]}
-                      onPress={() => setSelectedTaskId(undefined)}
-                    >
-                      <Text
-                        style={[
-                          styles.pickChipText,
-                          selectedTaskId === undefined && styles.pickChipTextActive,
-                        ]}
-                      >
-                        General Work
-                      </Text>
-                    </TouchableOpacity>
-                    {filteredTasks.map((t) => (
-                      <TouchableOpacity
-                        key={t.id}
-                        style={[
-                          styles.pickChip,
-                          selectedTaskId === t.id && styles.pickChipActive,
-                        ]}
-                        onPress={() => setSelectedTaskId(t.id)}
-                      >
-                        <Text
-                          style={[
-                            styles.pickChipText,
-                            selectedTaskId === t.id && styles.pickChipTextActive,
-                          ]}
-                        >
-                          {t.title}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-                </>
-              )}
-
               {/* Work Date */}
               <View style={styles.fieldHeaderRow}>
-                <Text style={styles.inputLabel}>Work Date</Text>
-                <TouchableOpacity
-                  onPress={() => setWorkDate(new Date().toISOString().slice(0, 10))}
-                >
+                <Text style={styles.inputLabel}>
+                  Work Date <Text style={styles.requiredAsterisk}>*</Text>
+                </Text>
+                <TouchableOpacity onPress={() => setWorkDate(getTodayDateStr())}>
                   <Text style={styles.shortcutText}>Set Today</Text>
                 </TouchableOpacity>
               </View>
@@ -1025,63 +1583,71 @@ export const TimesheetsScreen: React.FC = () => {
               />
 
               {/* Duration Hours & Minutes */}
+              <Text style={styles.inputLabel}>
+                Duration <Text style={styles.requiredAsterisk}>*</Text>
+              </Text>
               <View style={styles.durationInputRow}>
                 <View style={styles.durationInputCol}>
-                  <Text style={styles.inputLabel}>Hours</Text>
                   <TextInput
-                    style={styles.textInput}
+                    style={styles.textInputCenter}
                     keyboardType="numeric"
                     value={durationHours}
                     onChangeText={setDurationHours}
                     placeholder="1"
                     placeholderTextColor="#94A3B8"
                   />
+                  <Text style={styles.durationUnitCaption}>Hours</Text>
                 </View>
                 <View style={styles.durationInputCol}>
-                  <Text style={styles.inputLabel}>Minutes</Text>
                   <TextInput
-                    style={styles.textInput}
+                    style={styles.textInputCenter}
                     keyboardType="numeric"
                     value={durationMinutes}
                     onChangeText={setDurationMinutes}
-                    placeholder="30"
+                    placeholder="0"
                     placeholderTextColor="#94A3B8"
                   />
+                  <Text style={styles.durationUnitCaption}>Mins</Text>
                 </View>
               </View>
 
               {/* Category */}
-              <Text style={styles.inputLabel}>Activity Category</Text>
+              <Text style={styles.inputLabel}>Category</Text>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.chipRow}
               >
-                {CATEGORIES.map((cat) => (
+                {CATEGORY_OPTIONS.map((cat) => (
                   <TouchableOpacity
-                    key={cat}
-                    style={[styles.pickChip, category === cat && styles.pickChipActive]}
-                    onPress={() => setCategory(cat)}
+                    key={cat.value}
+                    style={[
+                      styles.pickChip,
+                      category === cat.value && styles.pickChipActive,
+                    ]}
+                    onPress={() => setCategory(cat.value)}
                   >
                     <Text
                       style={[
                         styles.pickChipText,
-                        category === cat && styles.pickChipTextActive,
+                        category === cat.value && styles.pickChipTextActive,
                       ]}
                     >
-                      {cat}
+                      {cat.label}
                     </Text>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
 
-              {/* Description */}
-              <Text style={styles.inputLabel}>Description / Notes</Text>
+              {/* Description (Required by backend) */}
+              <Text style={styles.inputLabel}>
+                Description of Work <Text style={styles.requiredAsterisk}>*</Text>
+              </Text>
               <TextInput
                 style={[styles.textInput, styles.textArea]}
                 value={description}
                 onChangeText={setDescription}
-                placeholder="What did you accomplish?"
+                placeholder="Describe specific features delivered, bug fixes, or deliverables completed..."
                 placeholderTextColor="#94A3B8"
                 multiline
                 numberOfLines={3}
@@ -1096,7 +1662,9 @@ export const TimesheetsScreen: React.FC = () => {
                 <View>
                   <Text style={styles.toggleLabel}>Billable to Client</Text>
                   <Text style={styles.toggleSubtitle}>
-                    {isBillable ? 'Included in client invoices' : 'Internal / Non-chargeable work'}
+                    {isBillable
+                      ? 'Included in client invoices'
+                      : 'Internal / Non-chargeable work'}
                   </Text>
                 </View>
                 <View style={[styles.toggleSwitch, isBillable && styles.toggleSwitchActive]}>
@@ -1105,7 +1673,7 @@ export const TimesheetsScreen: React.FC = () => {
               </TouchableOpacity>
             </ScrollView>
 
-            {/* Modal Action Buttons Footer (Raised safely above Gesture Handle) */}
+            {/* Modal Action Buttons Footer */}
             <View style={styles.modalFooter}>
               <TouchableOpacity
                 style={styles.modalCancelBtn}
@@ -1125,7 +1693,7 @@ export const TimesheetsScreen: React.FC = () => {
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
                   <Text style={styles.modalSubmitText}>
-                    {editingEntryId ? 'Update Entry' : 'Save Log'}
+                    {editingEntryId ? 'Update Entry' : 'Save Time Entry'}
                   </Text>
                 )}
               </TouchableOpacity>
@@ -1155,12 +1723,23 @@ export const TimesheetsScreen: React.FC = () => {
 
           <View style={[styles.modalCardCenter, { paddingBottom: modalBottomPadding }]}>
             <Text style={styles.rejectModalTitle}>Reject Timesheet</Text>
-            <Text style={styles.rejectModalSubtitle}>
-              Please provide feedback explaining why this timesheet cannot be approved:
-            </Text>
+            {rejectModalItem && (
+              <View style={styles.rejectSummaryBox}>
+                <Text style={styles.rejectSummaryLine}>
+                  Employee: <Text style={styles.rejectSummaryBold}>{rejectModalItem.user_name}</Text>
+                </Text>
+                <Text style={styles.rejectSummaryLine}>
+                  Total Hours:{' '}
+                  <Text style={styles.rejectSummaryBold}>
+                    {rejectModalItem.total_hours || '0.00'} hrs
+                  </Text>
+                </Text>
+              </View>
+            )}
+            <Text style={styles.rejectModalSubtitle}>Rejection Reason *</Text>
             <TextInput
-              style={[styles.textInput, styles.textArea, styles.mt12]}
-              placeholder="e.g. Missing billable hours for project X..."
+              style={[styles.textInput, styles.textArea, styles.mt8]}
+              placeholder="Explain why this timesheet requires revision (e.g. Missing task details on Tuesday)..."
               placeholderTextColor="#94A3B8"
               multiline
               numberOfLines={3}
@@ -1182,7 +1761,7 @@ export const TimesheetsScreen: React.FC = () => {
                 {actionInProgress ? (
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.rejectConfirmText}>Confirm Rejection</Text>
+                  <Text style={styles.rejectConfirmText}>Reject & Return</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -1221,8 +1800,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 10,
+    paddingHorizontal: 6,
     borderRadius: 12,
-    gap: 6,
+    gap: 5,
   },
   tabButtonActive: {
     backgroundColor: '#17365D',
@@ -1258,6 +1838,62 @@ const styles = StyleSheet.create({
     gap: 14,
   },
 
+  /* Error & Revision Banners */
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  errorBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 8,
+  },
+  errorBannerText: {
+    fontSize: 12,
+    color: '#B91C1C',
+    flex: 1,
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: '#FEE2E2',
+  },
+  retryBtnText: {
+    fontSize: 11,
+    fontWeight: theme.typography.weights.bold,
+    color: '#DC2626',
+  },
+  revisionBanner: {
+    backgroundColor: '#FFF1F2',
+    borderWidth: 1,
+    borderColor: '#FECDD3',
+    borderRadius: 12,
+    padding: 12,
+    gap: 4,
+  },
+  revisionTitle: {
+    fontSize: 12,
+    fontWeight: theme.typography.weights.bold,
+    color: '#BE123C',
+  },
+  revisionComment: {
+    fontSize: 11,
+    color: '#9F1239',
+  },
+
   /* Week Selector Card */
   weekSelectorCard: {
     flexDirection: 'row',
@@ -1290,17 +1926,43 @@ const styles = StyleSheet.create({
   },
   weekDateCenter: {
     alignItems: 'center',
+    flex: 1,
+    paddingHorizontal: 6,
+  },
+  weekPeriodCaption: {
+    fontSize: 10,
+    fontWeight: theme.typography.weights.bold,
+    textTransform: 'uppercase',
+    color: '#94A3B8',
+    letterSpacing: 0.5,
   },
   weekDateRange: {
     fontSize: 14,
     fontWeight: theme.typography.weights.bold,
     color: '#0F172A',
+    marginTop: 2,
+  },
+  weekBadgesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
   },
   statusBadge: {
-    marginTop: 4,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 10,
+  },
+  thisWeekPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: '#EFF6FF',
+  },
+  thisWeekPillText: {
+    fontSize: 10,
+    fontWeight: theme.typography.weights.bold,
+    color: '#0056CF',
   },
   badgeGray: { backgroundColor: '#F1F5F9' },
   badgeBlue: { backgroundColor: '#EFF6FF' },
@@ -1419,27 +2081,29 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#64748B',
     marginBottom: 2,
+    fontWeight: theme.typography.weights.semibold,
   },
   hourCardVal: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: theme.typography.weights.bold,
     color: '#0F172A',
   },
   textEmerald: { color: '#059669' },
   textSlate: { color: '#64748B' },
+  textIndigo: { color: '#4338CA' },
 
-  /* Log Time Action Button */
+  /* Log Time Action Button / Locked Indicator */
   logTimeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#2563EB',
+    backgroundColor: '#2878C7',
     paddingVertical: 13,
     borderRadius: 14,
     gap: 6,
     ...Platform.select({
       ios: {
-        shadowColor: '#2563EB',
+        shadowColor: '#2878C7',
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.25,
         shadowRadius: 8,
@@ -1453,6 +2117,22 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: theme.typography.weights.bold,
+  },
+  lockedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    paddingVertical: 11,
+  },
+  lockedBannerText: {
+    fontSize: 12,
+    fontWeight: theme.typography.weights.bold,
+    color: '#475569',
   },
 
   /* Entries List */
@@ -1616,7 +2296,7 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
 
-  /* Approvals Queue Filter */
+  /* Approvals Queue Filter & Cards */
   filterPillsRow: {
     flexDirection: 'row',
     gap: 8,
@@ -1643,8 +2323,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: theme.typography.weights.bold,
   },
-
-  /* Queue Cards */
   sectionHeaderTitle: {
     fontSize: 14,
     fontWeight: theme.typography.weights.bold,
@@ -1656,7 +2334,7 @@ const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    gap: 10,
+    gap: 8,
   },
   queueHeader: {
     flexDirection: 'row',
@@ -1706,9 +2384,31 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weights.bold,
     color: '#2563EB',
   },
+  queueMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
   queuePeriodText: {
     fontSize: 11,
     color: '#64748B',
+  },
+  queueBillableText: {
+    fontSize: 11,
+    fontWeight: theme.typography.weights.bold,
+    color: '#059669',
+  },
+  queueStatusRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  queueLockedText: {
+    fontSize: 11,
+    color: '#94A3B8',
+    fontWeight: theme.typography.weights.semibold,
   },
   queueActionsRow: {
     flexDirection: 'row',
@@ -1748,6 +2448,89 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weights.bold,
   },
 
+  /* Reports Tab */
+  reportFilterCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 8,
+  },
+  reportDatesRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  reportDateCol: {
+    flex: 1,
+  },
+  reportFilterLabel: {
+    fontSize: 10,
+    fontWeight: theme.typography.weights.bold,
+    color: '#64748B',
+    textTransform: 'uppercase',
+    marginBottom: 4,
+    marginTop: 4,
+  },
+  reportFilterActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+    marginTop: 6,
+  },
+  clearReportBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+  },
+  clearReportBtnText: {
+    fontSize: 12,
+    fontWeight: theme.typography.weights.semibold,
+    color: '#475569',
+  },
+  applyReportBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: '#2878C7',
+  },
+  applyReportBtnText: {
+    fontSize: 12,
+    fontWeight: theme.typography.weights.bold,
+    color: '#FFFFFF',
+  },
+  reportMetricsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  reportMetricCard: {
+    width: '48%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  reportMetricLabel: {
+    fontSize: 10,
+    fontWeight: theme.typography.weights.bold,
+    color: '#64748B',
+    textTransform: 'uppercase',
+  },
+  reportMetricValue: {
+    fontSize: 18,
+    fontWeight: theme.typography.weights.bold,
+    color: '#0F172A',
+    marginTop: 4,
+  },
+  reportEmployeeText: {
+    fontSize: 11,
+    color: '#64748B',
+    marginLeft: 19,
+  },
+
   /* Empty & Loading */
   loadingContainer: {
     paddingVertical: 40,
@@ -1779,10 +2562,16 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 4,
   },
+  emptyInlineNote: {
+    fontSize: 12,
+    color: '#94A3B8',
+    fontStyle: 'italic',
+    marginBottom: 8,
+  },
   emptyAddBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#2563EB',
+    backgroundColor: '#2878C7',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
@@ -1795,9 +2584,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weights.bold,
   },
 
-  /* ─────────────────────────────────────────────────────────────
-     MODAL STYLES (Elevated above Gesture Handle & Keyboard Aware)
-  ───────────────────────────────────────────────────────────── */
+  /* MODAL STYLES */
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.55)',
@@ -1911,6 +2698,24 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#0F172A',
   },
+  textInputCenter: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    fontWeight: theme.typography.weights.bold,
+    color: '#0F172A',
+    textAlign: 'center',
+  },
+  durationUnitCaption: {
+    fontSize: 10,
+    color: '#94A3B8',
+    textAlign: 'center',
+    marginTop: 3,
+  },
   durationInputRow: {
     flexDirection: 'row',
     gap: 12,
@@ -1919,7 +2724,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   textArea: {
-    height: 72,
+    height: 76,
     textAlignVertical: 'top',
   },
   toggleRow: {
@@ -1984,7 +2789,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weights.semibold,
   },
   modalSubmitBtn: {
-    backgroundColor: '#2563EB',
+    backgroundColor: '#2878C7',
     paddingHorizontal: 20,
     paddingVertical: 11,
     borderRadius: 12,
@@ -2015,14 +2820,29 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weights.bold,
     color: '#DC2626',
   },
-  rejectModalSubtitle: {
+  rejectSummaryBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 10,
+    gap: 2,
+  },
+  rejectSummaryLine: {
     fontSize: 12,
     color: '#64748B',
-    marginTop: 4,
-    lineHeight: 16,
   },
-  mt12: {
-    marginTop: 12,
+  rejectSummaryBold: {
+    fontWeight: theme.typography.weights.bold,
+    color: '#0F172A',
+  },
+  rejectModalSubtitle: {
+    fontSize: 12,
+    fontWeight: theme.typography.weights.bold,
+    color: '#334155',
+    marginTop: 10,
+  },
+  mt8: {
+    marginTop: 8,
   },
   rejectModalFooter: {
     flexDirection: 'row',

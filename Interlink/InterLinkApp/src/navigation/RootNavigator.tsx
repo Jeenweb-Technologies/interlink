@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, StatusBar, Image } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuthStore } from '../store/authStore';
 import { AuthNavigator } from './AuthNavigator';
@@ -21,9 +21,16 @@ import { AttendanceScreen } from '../screens/attendance/AttendanceScreen';
 import { TimesheetsScreen } from '../screens/timesheets/TimesheetsScreen';
 import { CalendarScreen } from '../screens/calendar/CalendarScreen';
 import { ReminderCenterScreen } from '../screens/reminders/ReminderCenterScreen';
+import { SupportTicketsScreen } from '../screens/tickets/SupportTicketsScreen';
+import { KnowledgeBaseScreen } from '../screens/knowledge/KnowledgeBaseScreen';
+import { DocumentCenterScreen } from '../screens/documents/DocumentCenterScreen';
+import { AnnouncementsScreen } from '../screens/announcements/AnnouncementsScreen';
+import { PollsSurveysScreen } from '../screens/polls/PollsSurveysScreen';
+import { ExpensesScreen } from '../screens/expenses/ExpensesScreen';
+import { PerformanceScreen } from '../screens/performance/PerformanceScreen';
+import { ApprovalsScreen } from '../screens/workflows/ApprovalsScreen';
 import { SuperAdminScreen } from '../screens/superadmin/SuperAdminScreen';
 import { RootStackParamList } from './types';
-import { InterlinkLogo } from '../components/common/InterlinkLogo';
 import { theme } from '../constants/theme';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -50,11 +57,16 @@ export const RootNavigator: React.FC = () => {
   if (isInitializing || splashVisible) {
     return (
       <View style={styles.splashContainer}>
-        <StatusBar barStyle="light-content" />
-        <InterlinkLogo size="xl" light subtitle="WORKSPACE PORTAL" />
+        <StatusBar barStyle="dark-content" />
+        <Image
+          source={require('../Images/logo.png')}
+          style={styles.splashLogo}
+          resizeMode="contain"
+        />
+        <Text style={styles.splashSubtitle}>WORKSPACE PORTAL</Text>
         <ActivityIndicator
           size="large"
-          color={theme.colors.sky}
+          color={theme.colors.primary}
           style={styles.splashSpinner}
         />
         <Text style={styles.splashVersion}>Interlink Mobile v1.0.0</Text>
@@ -145,6 +157,46 @@ export const RootNavigator: React.FC = () => {
         options={{ animation: 'slide_from_right' }}
       />
       <Stack.Screen
+        name="SupportTicketsScreen"
+        component={SupportTicketsScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="KnowledgeBaseScreen"
+        component={KnowledgeBaseScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="DocumentCenterScreen"
+        component={DocumentCenterScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="AnnouncementsScreen"
+        component={AnnouncementsScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="PollsSurveysScreen"
+        component={PollsSurveysScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="ExpensesScreen"
+        component={ExpensesScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="PerformanceScreen"
+        component={PerformanceScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="ApprovalsScreen"
+        component={ApprovalsScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
         name="AddMenuScreen"
         component={AddMenuScreen}
         options={{
@@ -184,9 +236,21 @@ export const RootNavigator: React.FC = () => {
 const styles = StyleSheet.create({
   splashContainer: {
     flex: 1,
-    backgroundColor: theme.colors.bgDarkGradientStart,
+    backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  splashLogo: {
+    width: 260,
+    height: 150,
+  },
+  splashSubtitle: {
+    marginTop: 4,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 2.2,
+    color: '#64748B',
   },
   splashSpinner: {
     marginTop: theme.spacing.xl,
@@ -195,7 +259,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 36,
     fontSize: 12,
-    color: theme.colors.textWhiteMuted,
+    color: '#94A3B8',
     fontWeight: '500',
     letterSpacing: 0.5,
   },

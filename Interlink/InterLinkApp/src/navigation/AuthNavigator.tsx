@@ -6,13 +6,17 @@ import { DeviceRegistrationScreen } from '../screens/auth/DeviceRegistrationScre
 import { PendingApprovalScreen } from '../screens/auth/PendingApprovalScreen';
 import { RegisterOrgScreen } from '../screens/auth/RegisterOrgScreen';
 import { AuthStackParamList } from './types';
+import { useAuthStore } from '../store/authStore';
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
 
 export const AuthNavigator: React.FC = () => {
+  const { didSignOut } = useAuthStore();
+
   return (
     <Stack.Navigator
-      initialRouteName="Landing"
+      key={didSignOut ? 'auth-login' : 'auth-landing'}
+      initialRouteName={didSignOut ? 'Login' : 'Landing'}
       screenOptions={{
         headerShown: false,
         animation: 'slide_from_right',

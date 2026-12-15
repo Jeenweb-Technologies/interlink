@@ -9,26 +9,27 @@ import {
   FlatList,
   Animated,
   Platform,
+  Image,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   ArrowRight,
   ArrowLeft,
-  Building2,
   CheckSquare,
   Clock,
   Calendar,
   FolderKanban,
   MessageSquare,
-  ShieldCheck,
   Sparkles,
   Users,
-  BellRing,
   CheckCircle2,
+  Video,
+  Receipt,
+  BookOpen,
+  Zap,
 } from 'lucide-react-native';
 import { AuthStackParamList } from '../../navigation/types';
-import { InterlinkLogo } from '../../components/common/InterlinkLogo';
 import { theme } from '../../constants/theme';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -49,7 +50,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({ navigation }) => {
   const scrollX = useRef(new Animated.Value(0)).current;
 
   const goToSlide = (index: number) => {
-    if (index >= 0 && index <= 2) {
+    if (index >= 0 && index <= 1) {
       flatListRef.current?.scrollToIndex({
         index,
         animated: true,
@@ -59,7 +60,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({ navigation }) => {
   };
 
   const handleNext = () => {
-    if (currentIndex < 2) {
+    if (currentIndex < 1) {
       goToSlide(currentIndex + 1);
     } else {
       navigation.navigate('Login');
@@ -98,18 +99,30 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({ navigation }) => {
   });
 
   /**
-   * Reusable Consistent Header for All 3 Screens with Back button on screens 2 & 3
-   * Matching MyVms UI design reference
+   * Reusable Consistent Header for Both Slides with Back button on Slide 2
    */
   const renderHeader = (slideIndex = 0) => (
     <View style={[styles.slideTopHeader, { paddingTop: insets.top + 8 }]}>
       <View style={styles.brandRowSimple}>
-       
+        {slideIndex > 0 && (
+          <TouchableOpacity
+            style={styles.backBtnHeader}
+            onPress={() => goToSlide(slideIndex - 1)}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            activeOpacity={0.75}
+            accessibilityLabel="Previous slide"
+          >
+            <ArrowLeft size={16} color="#17365D" strokeWidth={2.3} />
+          </TouchableOpacity>
+        )}
 
-        <View style={styles.brandLogoSquare}>
-          <InterlinkLogo size="sm" showText={false} light />
+        <View style={styles.headerLogoWrap}>
+          <Image
+            source={require('../../Images/logo.png')}
+            style={styles.headerLogoImage}
+            resizeMode="contain"
+          />
         </View>
-        <Text style={styles.brandTitleText}>INTERLINK</Text>
       </View>
 
       <TouchableOpacity
@@ -123,8 +136,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({ navigation }) => {
   );
 
   /**
-   * Reusable Consistent Bottom Bar with 3 Clickable Dots & Action Arrow Button
-   * Matching MyVms UI design reference
+   * Reusable Consistent Bottom Bar with 2 Clickable Progress Indicators & Action Button
    */
   const renderBottomBar = (slideIndex: number, isLast = false) => (
     <View
@@ -133,9 +145,9 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({ navigation }) => {
         { paddingBottom: Math.max(insets.bottom, 22) },
       ]}
     >
-      {/* 3 Clickable Pagination Dots to jump directly to any previous/next slide */}
+      {/* 2 Clickable Pagination Dots */}
       <View style={styles.paginationDotsWrap}>
-        {[0, 1, 2].map((idx) => {
+        {[0, 1].map((idx) => {
           const isActive = slideIndex === idx;
           return (
             <TouchableOpacity
@@ -185,81 +197,68 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({ navigation }) => {
             {'Unified Workspace &\nModern Operations'}
           </Text>
           <Text style={styles.slide1SubHeading}>
-            Experience seamless workplace management with smart task tracking, automated timesheets, and real-time team collaboration.
+            Manage projects, tasks, live attendance, HD video meetings, whiteboards, and team chats in one connected app.
           </Text>
         </View>
 
         {/* Hero Visual Card */}
         <View style={styles.heroVisualCard}>
-          {/* Top Floating Badge */}
-        
+          {/* Top Floating Badge Row */}
+    
 
           {/* Metric 1: Active Projects */}
           <View style={styles.heroMetricRow}>
-            <View
-              style={[
-                styles.heroMetricIconWrap,
-                { backgroundColor: 'rgba(56, 189, 248, 0.16)' },
-              ]}
-            >
-              <FolderKanban size={18} color="#38BDF8" strokeWidth={2.2} />
+            <View style={[styles.heroMetricIconWrap, { backgroundColor: '#EFF6FF' }]}>
+              <FolderKanban size={18} color="#2563EB" strokeWidth={2.2} />
             </View>
             <View style={styles.heroMetricTexts}>
-              <Text style={styles.heroMetricTitle}>Project Deliverables</Text>
-              <Text style={styles.heroMetricSub}>12 Active · 4 Milestones This Week</Text>
+              <Text style={styles.heroMetricTitle}>Projects & Deliverables</Text>
+              <Text style={styles.heroMetricSub}>Kanban, Gantt & SLA Milestones</Text>
             </View>
-            <View style={styles.heroMetricBadge}>
-              <Text style={styles.heroMetricBadgeText}>+18%</Text>
+            <View style={[styles.heroMetricBadge, { backgroundColor: '#EFF6FF' }]}>
+              <Text style={[styles.heroMetricBadgeText, { color: '#2563EB' }]}>REAL-TIME</Text>
             </View>
           </View>
 
           {/* Metric 2: Today's Shift & Attendance */}
           <View style={styles.heroMetricRow}>
-            <View
-              style={[
-                styles.heroMetricIconWrap,
-                { backgroundColor: 'rgba(16, 185, 129, 0.16)' },
-              ]}
-            >
-              <Clock size={18} color="#10B981" strokeWidth={2.2} />
+            <View style={[styles.heroMetricIconWrap, { backgroundColor: '#ECFDF5' }]}>
+              <Clock size={18} color="#059669" strokeWidth={2.2} />
             </View>
             <View style={styles.heroMetricTexts}>
-              <Text style={styles.heroMetricTitle}>Live Attendance & Shifts</Text>
-              <Text style={styles.heroMetricSub}>Checked In · 09:00 AM - 06:00 PM</Text>
+              <Text style={styles.heroMetricTitle}>Attendance & Timesheets</Text>
+              <Text style={styles.heroMetricSub}>Shift Check-Ins & Weekly Logs</Text>
             </View>
-            <View
-              style={[
-                styles.heroMetricBadge,
-                { backgroundColor: 'rgba(16, 185, 129, 0.2)' },
-              ]}
-            >
-              <Text style={[styles.heroMetricBadgeText, { color: '#10B981' }]}>
-                ON DUTY
-              </Text>
+            <View style={[styles.heroMetricBadge, { backgroundColor: '#ECFDF5' }]}>
+              <Text style={[styles.heroMetricBadgeText, { color: '#059669' }]}>ON DUTY</Text>
             </View>
           </View>
 
-          {/* Metric 3: Team Collaboration Pulse */}
+          {/* Metric 3: Meetings & Whiteboard */}
           <View style={styles.heroMetricRow}>
-            <View
-              style={[
-                styles.heroMetricIconWrap,
-                { backgroundColor: 'rgba(99, 102, 241, 0.16)' },
-              ]}
-            >
-              <Users size={18} color="#818CF8" strokeWidth={2.2} />
+            <View style={[styles.heroMetricIconWrap, { backgroundColor: '#FFFBEB' }]}>
+              <Video size={18} color="#D97706" strokeWidth={2.2} />
             </View>
             <View style={styles.heroMetricTexts}>
-              <Text style={styles.heroMetricTitle}>Team Workload Pulse</Text>
-              <Text style={styles.heroMetricSub}>24 Active Members · 94% On-Track</Text>
+              <Text style={styles.heroMetricTitle}>Video Meetings & Whiteboard</Text>
+              <Text style={styles.heroMetricSub}>Live Calls, Notes & Canvas Sync</Text>
             </View>
-            <View
-              style={[
-                styles.heroMetricBadge,
-                { backgroundColor: 'rgba(99, 102, 241, 0.2)' },
-              ]}
-            >
-              <CheckCircle2 size={13} color="#818CF8" strokeWidth={2.4} />
+            <View style={[styles.heroMetricBadge, { backgroundColor: '#FFFBEB' }]}>
+              <Text style={[styles.heroMetricBadgeText, { color: '#D97706' }]}>HD SYNC</Text>
+            </View>
+          </View>
+
+          {/* Metric 4: Team Collaboration Pulse */}
+          <View style={styles.heroMetricRow}>
+            <View style={[styles.heroMetricIconWrap, { backgroundColor: '#EEF2FF' }]}>
+              <Users size={18} color="#4F46E5" strokeWidth={2.2} />
+            </View>
+            <View style={styles.heroMetricTexts}>
+              <Text style={styles.heroMetricTitle}>Team Collaboration</Text>
+              <Text style={styles.heroMetricSub}>Channels, Mentions & Approvals</Text>
+            </View>
+            <View style={[styles.heroMetricBadge, { backgroundColor: '#EEF2FF' }]}>
+              <CheckCircle2 size={14} color="#4F46E5" strokeWidth={2.4} />
             </View>
           </View>
         </View>
@@ -277,7 +276,8 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({ navigation }) => {
     const featureChips = [
       {
         id: 'tasks',
-        title: 'Tasks & Kanban Boards',
+        title: 'Tasks, Kanban & Gantt',
+        subtitle: 'Track sprints, blockers & priorities',
         icon: CheckSquare,
         bg: '#EFF6FF',
         border: '#BFDBFE',
@@ -285,7 +285,8 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({ navigation }) => {
       },
       {
         id: 'timesheets',
-        title: 'Timesheets & Shifts',
+        title: 'Attendance & Timesheets',
+        subtitle: 'Shift punch-ins, logs & weekly reviews',
         icon: Clock,
         bg: '#FEF3C7',
         border: '#FDE68A',
@@ -293,32 +294,36 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({ navigation }) => {
       },
       {
         id: 'calendar',
-        title: 'Calendar & Schedules',
+        title: 'Meetings & Calendar',
+        subtitle: 'HD video calls, schedules & whiteboard',
         icon: Calendar,
         bg: '#ECFDF5',
         border: '#A7F3D0',
         color: '#059669',
       },
       {
-        id: 'projects',
-        title: 'Projects & Workflows',
-        icon: FolderKanban,
+        id: 'expenses',
+        title: 'Expenses & Approvals',
+        subtitle: 'Receipts, allowances & workflow rules',
+        icon: Receipt,
         bg: '#EEF2FF',
         border: '#C7D2FE',
         color: '#4F46E5',
       },
       {
         id: 'chat',
-        title: 'Team Chat & Discussions',
+        title: 'Team Chat & Polls',
+        subtitle: 'Direct channels, announcements & files',
         icon: MessageSquare,
         bg: '#F5F3FF',
         border: '#DDD6FE',
         color: '#7C3AED',
       },
       {
-        id: 'masters',
-        title: 'Organization Masters',
-        icon: Building2,
+        id: 'knowledge',
+        title: 'Knowledge Base & Docs',
+        subtitle: 'SOPs, notes, tickets & company docs',
+        icon: BookOpen,
         bg: '#ECFEFF',
         border: '#A5F3FC',
         color: '#0891B2',
@@ -343,20 +348,25 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({ navigation }) => {
                     {
                       backgroundColor: chip.bg,
                       borderColor: chip.border,
-                      marginLeft: isOffset ? 44 : 0,
-                      marginRight: isOffset ? 0 : 44,
+                      marginLeft: isOffset ? 32 : 0,
+                      marginRight: isOffset ? 0 : 32,
                     },
                   ]}
                 >
                   <View style={styles.chipIconBubble}>
                     <IconComp size={19} color={chip.color} strokeWidth={2.4} />
                   </View>
-                  <Text
-                    style={[styles.chipCardTitleFull, { color: chip.color }]}
-                    numberOfLines={1}
-                  >
-                    {chip.title}
-                  </Text>
+                  <View style={styles.chipTextCol}>
+                    <Text
+                      style={[styles.chipCardTitleFull, { color: chip.color }]}
+                      numberOfLines={1}
+                    >
+                      {chip.title}
+                    </Text>
+                    <Text style={styles.chipCardSubFull} numberOfLines={1}>
+                      {chip.subtitle}
+                    </Text>
+                  </View>
                 </View>
               );
             })}
@@ -365,109 +375,22 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({ navigation }) => {
           {/* Description & Heading */}
           <View style={styles.slide2TextContent}>
             <Text style={styles.slide2Heading}>
-              A smarter way to coordinate your entire organization.
+              Every Department Connected in One App.
             </Text>
             <Text style={styles.slide2Description}>
-              Consolidate attendance, project tracking, calendar scheduling, and team discussions into one intuitive enterprise mobile portal.
+              Consolidate projects, attendance, approvals, expenses, knowledge articles, and team discussions into one seamless mobile workspace.
             </Text>
           </View>
         </View>
 
-        {renderBottomBar(1, false)}
+        {renderBottomBar(1, true)}
       </View>
     );
   };
 
-  // -------------------------------------------------------------
-  // SLIDE 3: Highlights & Capabilities (Matching MyVms Slide 3)
-  // -------------------------------------------------------------
-  const renderSlide3 = () => (
-    <View style={[styles.slideContainer, { width: SCREEN_WIDTH }]}>
-      {renderHeader(2)}
-
-      <View style={styles.slide3Body}>
-        {/* 3 Enterprise Highlight Cards */}
-        <View style={styles.highlightsContainer}>
-          {/* Highlight 1 */}
-          <View style={styles.societyHighlightCard}>
-            <View
-              style={[
-                styles.highlightIconSquare,
-                { backgroundColor: '#EFF6FF' },
-              ]}
-            >
-              <Building2 size={22} color="#2563EB" strokeWidth={2.2} />
-            </View>
-            <View style={styles.highlightTextCol}>
-              <Text style={styles.highlightCardTitle}>
-                Multi-Company & Organization
-              </Text>
-              <Text style={styles.highlightCardSub}>
-                Seamlessly switch workspaces, assign user roles, and manage permissions with full administrative oversight.
-              </Text>
-            </View>
-          </View>
-
-          {/* Highlight 2 */}
-          <View style={styles.societyHighlightCard}>
-            <View
-              style={[
-                styles.highlightIconSquare,
-                { backgroundColor: '#ECFDF5' },
-              ]}
-            >
-              <ShieldCheck size={22} color="#059669" strokeWidth={2.2} />
-            </View>
-            <View style={styles.highlightTextCol}>
-              <Text style={styles.highlightCardTitle}>
-                Hardware-Locked Device Security
-              </Text>
-              <Text style={styles.highlightCardSub}>
-                Unique device ID registration and biometric verification safeguarding company data.
-              </Text>
-            </View>
-          </View>
-
-          {/* Highlight 3 */}
-          <View style={styles.societyHighlightCard}>
-            <View
-              style={[
-                styles.highlightIconSquare,
-                { backgroundColor: '#FEF3C7' },
-              ]}
-            >
-              <BellRing size={22} color="#D97706" strokeWidth={2.2} />
-            </View>
-            <View style={styles.highlightTextCol}>
-              <Text style={styles.highlightCardTitle}>
-                Smart Alerts & Timely Approvals
-              </Text>
-              <Text style={styles.highlightCardSub}>
-                Never miss a milestone with alerts for timesheet submissions, meetings, and task deadlines.
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Lower Heading & Subtitle */}
-        <View style={styles.slide3TextContent}>
-          <Text style={styles.slide3Heading}>
-            Transform Your Business Operations.
-          </Text>
-          <Text style={styles.slide3Description}>
-            Deploy high-performance workplace management with real-time visibility, automated workflows, and enterprise reliability.
-          </Text>
-        </View>
-      </View>
-
-      {renderBottomBar(2, true)}
-    </View>
-  );
-
   const slides = [
     { key: 'slide1', render: renderSlide1 },
     { key: 'slide2', render: renderSlide2 },
-    { key: 'slide3', render: renderSlide3 },
   ];
 
   return (
@@ -519,6 +442,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  headerLogoWrap: {
+    width: 144,
+    height: 36,
+    overflow: 'hidden',
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+  },
+  headerLogoImage: {
+    width: 144,
+    height: 144,
+    marginTop: 2,
+  },
   backBtnHeader: {
     width: 32,
     height: 32,
@@ -529,31 +464,6 @@ const styles = StyleSheet.create({
     marginRight: 2,
     borderWidth: 1,
     borderColor: '#DBEAFE',
-  },
-  brandLogoSquare: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: '#17365D',
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#17365D',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.25,
-        shadowRadius: 4,
-      },
-      android: {
-        elevation: 2,
-      },
-    }),
-  },
-  brandTitleText: {
-    fontSize: 15,
-    fontWeight: '900',
-    color: '#17365D',
-    letterSpacing: 1,
   },
   headerSkipText: {
     fontSize: 14,
@@ -574,7 +484,25 @@ const styles = StyleSheet.create({
   },
   slide1HeadingWrap: {
     gap: 8,
-    paddingTop: 8,
+    paddingTop: 6,
+  },
+  eyebrowPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  eyebrowPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#2563EB',
+    letterSpacing: 0.7,
   },
   slide1Heading: {
     fontSize: 27,
@@ -590,57 +518,83 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   heroVisualCard: {
-    backgroundColor: '#17365D',
+    backgroundColor: '#485da4ff',
     borderRadius: 24,
-    padding: 18,
-    gap: 12,
+    padding: 16,
+    gap: 10,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderColor: '#E2E8F0',
     ...Platform.select({
       ios: {
-        shadowColor: '#0B1B36',
+        shadowColor: '#17365D',
         shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.2,
-        shadowRadius: 12,
+        shadowOpacity: 0.08,
+        shadowRadius: 16,
       },
       android: {
-        elevation: 5,
+        elevation: 4,
       },
     }),
+  },
+  heroCardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
   },
   heroFloatingBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+    gap: 5,
+    backgroundColor: '#EFF6FF',
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.3)',
-    marginBottom: 4,
+    borderColor: '#BFDBFE',
   },
   heroFloatingBadgeText: {
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '800',
-    color: '#38BDF8',
-    letterSpacing: 0.8,
+    color: '#2563EB',
+    letterSpacing: 0.7,
+  },
+  heroOnlinePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  heroOnlineDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#10B981',
+  },
+  heroOnlineText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#059669',
   },
   heroMetricRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: '#F8FAFC',
     padding: 10,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: '#E2E8F0',
   },
   heroMetricIconWrap: {
     width: 38,
     height: 38,
-    borderRadius: 10,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -650,24 +604,24 @@ const styles = StyleSheet.create({
   heroMetricTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#0F172A',
     marginBottom: 2,
   },
   heroMetricSub: {
     fontSize: 11,
-    color: '#94A3B8',
+    color: '#64748B',
     fontWeight: '500',
   },
   heroMetricBadge: {
-    backgroundColor: 'rgba(56, 189, 248, 0.2)',
+    backgroundColor: '#EFF6FF',
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: 8,
   },
   heroMetricBadgeText: {
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '800',
-    color: '#38BDF8',
+    color: '#2563EB',
   },
 
   // -------------------------------------------------------------
@@ -684,8 +638,8 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   featureChipCardFull: {
-    width: SCREEN_WIDTH - 48 - 44,
-    height: 52,
+    width: SCREEN_WIDTH - 48 - 32,
+    height: 56,
     borderRadius: 16,
     borderWidth: 1.5,
     flexDirection: 'row',
@@ -703,6 +657,9 @@ const styles = StyleSheet.create({
         elevation: 1,
       },
     }),
+  },
+  chipTextCol: {
+    flex: 1,
   },
   chipIconBubble: {
     width: 36,
@@ -726,7 +683,12 @@ const styles = StyleSheet.create({
   chipCardTitleFull: {
     fontSize: 13.5,
     fontWeight: '800',
-    flex: 1,
+  },
+  chipCardSubFull: {
+    fontSize: 11,
+    color: '#475569',
+    fontWeight: '500',
+    marginTop: 1,
   },
   slide2TextContent: {
     gap: 6,
@@ -747,82 +709,7 @@ const styles = StyleSheet.create({
   },
 
   // -------------------------------------------------------------
-  // SLIDE 3 STYLES
-  // -------------------------------------------------------------
-  slide3Body: {
-    flex: 1,
-    justifyContent: 'space-between',
-    paddingTop: 10,
-    paddingBottom: 10,
-  },
-  highlightsContainer: {
-    gap: 12,
-    paddingTop: 6,
-  },
-  societyHighlightCard: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 13,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#0F172A',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.04,
-        shadowRadius: 4,
-      },
-      android: {
-        elevation: 2,
-      },
-    }),
-  },
-  highlightIconSquare: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  highlightTextCol: {
-    flex: 1,
-  },
-  highlightCardTitle: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: '#17365D',
-    marginBottom: 2,
-  },
-  highlightCardSub: {
-    fontSize: 11.5,
-    color: '#5B6573',
-    lineHeight: 16,
-    fontWeight: '500',
-  },
-  slide3TextContent: {
-    gap: 6,
-    paddingTop: 6,
-  },
-  slide3Heading: {
-    fontSize: 24,
-    fontWeight: '900',
-    color: '#17365D',
-    lineHeight: 30,
-    letterSpacing: -0.5,
-  },
-  slide3Description: {
-    fontSize: 13,
-    color: '#5B6573',
-    lineHeight: 19,
-    fontWeight: '500',
-  },
-
-  // -------------------------------------------------------------
-  // CONSISTENT BOTTOM BAR & ACTION BUTTON (IDENTICAL ON ALL 3 SCREENS)
+  // CONSISTENT BOTTOM BAR & ACTION BUTTON (IDENTICAL ON BOTH SCREENS)
   // -------------------------------------------------------------
   slideBottomBar: {
     flexDirection: 'row',

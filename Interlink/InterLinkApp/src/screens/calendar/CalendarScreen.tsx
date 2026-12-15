@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -41,24 +41,78 @@ import {
   Sparkles,
   ExternalLink,
   Repeat,
+  Search,
+  TriangleExclamationPoint,
+  Building,
+  Globe,
+  Share2,
+  ChevronUp,
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppHeader } from '../../components/common/AppHeader';
+import { NoPermissionView } from '../../components/common/NoPermissionView';
 import { DateTimePickerField } from '../../components/common/DateTimePickerField';
 import { theme } from '../../constants/theme';
 import { useAuthStore } from '../../store/authStore';
+import { usePermissionStore } from '../../store/permissionStore';
 import {
   getCalendarFeed,
   getCalendars,
   createCalendar,
+  deleteCalendar,
+  getCalendarShares,
+  addCalendarShare,
+  removeCalendarShare,
   createCalendarEvent,
   updateCalendarEvent,
   deleteCalendarEvent,
   respondRSVP,
+  getEventById,
+  checkCalendarAvailability,
   CalendarItem,
+  CalendarShareItem,
   CalendarFeedItem,
   CreateEventPayload,
+  AttendeeItem,
+  AvailabilityResult,
+  AvailabilitySuggestedSlot,
 } from '../../api/calendarApi';
+import { fetchTaskMetadataApi, TaskMetadata } from '../../api/taskApi';
+import {
+  fetchCompanies,
+  fetchDepartments,
+  switchCompanyApi,
+  CompanyItem,
+  DepartmentItem,
+} from '../../api/masterApi';
+import {
+  DEFAULT_CALENDAR_TIMEZONE,
+  COMMON_CALENDAR_TIMEZONES,
+  loadSavedCalendarTimezone,
+  saveCalendarTimezone,
+  formatDateStrInTz,
+  formatTimeInputInTz,
+  formatTimeDisplayInTz,
+} from '../../utils/calendarTimezone';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const REMINDER_OPTIONS = [
+  { value: '', label: 'No reminder' },
+  { value: '0', label: 'At event time' },
+  { value: '5', label: '5 mins before' },
+  { value: '15', label: '15 mins before' },
+  { value: '30', label: '30 mins before' },
+  { value: '60', label: '1 hour before' },
+  { value: '1440', label: '1 day before' },
+];
+
+const RSVP_STATUS_LABEL: Record<string, { label: string; bg: string; text: string }> = {
+  accepted: { label: 'Accepted', bg: '#DCFCE7', text: '#15803D' },
+  tentative: { label: 'Tentative', bg: '#FEF3C7', text: '#B45309' },
+  declined: { label: 'Declined', bg: '#FFE4E6', text: '#BE123C' },
+  needs_action: { label: 'Pending', bg: '#F1F5F9', text: '#64748B' },
+};
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -109,17 +163,42 @@ const RECURRENCE_OPTIONS = [
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-// Format date to YYYY-MM-DD
-const toDateStr = (date: Date): string => {
+const SHARE_PERMISSION_OPTIONS: Array<{
+  value: 'free_busy_only' | 'view_details' | 'edit' | 'admin';
+  label: string;
+  shortLabel: string;
+  bg: string;
+  text: string;
+}> = [
+  { value: 'free_busy_only', label: 'Free/Busy Only', shortLabel: 'Free/Busy', bg: '#F1F5F9', text: '#475569' },
+  { value: 'view_details', label: 'View Details', shortLabel: 'View', bg: '#E0F2FE', text: '#0369A1' },
+  { value: 'edit', label: 'Can Edit', shortLabel: 'Can Edit', bg: '#ECFDF5', text: '#047857' },
+  { value: 'admin', label: 'Full Admin', shortLabel: 'Admin', bg: '#EEF2FF', text: '#4338CA' },
+];
+
+// Format date to YYYY-MM-DD in local or target timezone
+const toDateStr = (date: Date, tz?: string): string => {
+  if (tz) return formatDateStrInTz(date, tz);
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 };
 
-// Safe date key extraction (YYYY-MM-DD) from ISO or string
-const extractDateKey = (isoStr?: string | null): string => {
+// Safe date key extraction (YYYY-MM-DD) respecting timezone for timed items
+const extractDateKey = (
+  isoStr?: string | null,
+  tz?: string,
+  isAllDay?: boolean
+): string => {
   if (!isoStr) return '';
+  if (isAllDay || (!isoStr.includes('T') && isoStr.length <= 10)) {
+    return isoStr.slice(0, 10);
+  }
+  if (tz) {
+    const tzDate = formatDateStrInTz(isoStr, tz);
+    if (tzDate) return tzDate;
+  }
   if (isoStr.length >= 10 && isoStr.includes('-')) {
     return isoStr.slice(0, 10);
   }
@@ -131,9 +210,10 @@ const extractDateKey = (isoStr?: string | null): string => {
   }
 };
 
-// Format time from ISO
-const formatTimeStr = (isoStr?: string | null): string => {
+// Format time from ISO respecting timezone
+const formatTimeStr = (isoStr?: string | null, tz?: string): string => {
   if (!isoStr) return '';
+  if (tz) return formatTimeDisplayInTz(isoStr, tz);
   try {
     const d = new Date(isoStr);
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -146,18 +226,62 @@ export const CalendarScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const insets = useSafeAreaInsets();
-  const { user } = useAuthStore();
+  const {
+    user,
+    activeCompanyId,
+    activeCompany,
+    switchCompany: storeSwitchCompany,
+  } = useAuthStore();
+  const { hasPermission } = usePermissionStore();
+  const canReadCalendar = hasPermission('calendar', 'read');
+
+  // Active Workspace / Company Selection State
+  const [companies, setCompanies] = useState<CompanyItem[]>([]);
+  const [isCompanyModalOpen, setIsCompanyModalOpen] = useState(false);
+  const [currentCompanyId, setCurrentCompanyId] = useState<number>(
+    activeCompanyId || user?.company_id || 1
+  );
+
+  useEffect(() => {
+    if (activeCompanyId && activeCompanyId !== currentCompanyId) {
+      setCurrentCompanyId(activeCompanyId);
+    }
+  }, [activeCompanyId, currentCompanyId]);
+
+  const currentCompanyObj = useMemo(() => {
+    return (
+      companies.find((c) => c.id === currentCompanyId) ||
+      user?.companies?.find((c) => c.id === currentCompanyId) ||
+      activeCompany ||
+      null
+    );
+  }, [companies, currentCompanyId, user?.companies, activeCompany]);
 
   // Route initial params
   const initialOpenCreate = route.params?.openCreateEvent;
   const routeInitialDate = route.params?.initialDate;
+
+  // Timezone State
+  const [timezone, setTimezone] = useState<string>(DEFAULT_CALENDAR_TIMEZONE);
+  const [isTimezoneModalOpen, setIsTimezoneModalOpen] = useState(false);
+
+  const timezoneOptions = useMemo(() => {
+    if (COMMON_CALENDAR_TIMEZONES.some((opt) => opt.value === timezone)) {
+      return COMMON_CALENDAR_TIMEZONES;
+    }
+    return [...COMMON_CALENDAR_TIMEZONES, { value: timezone, label: timezone }];
+  }, [timezone]);
+
+  const activeTimezoneLabel = useMemo(() => {
+    return timezoneOptions.find((t) => t.value === timezone)?.label || timezone;
+  }, [timezoneOptions, timezone]);
 
   // Active navigation date & view
   const [currentDate, setCurrentDate] = useState<Date>(
     routeInitialDate ? new Date(routeInitialDate) : new Date()
   );
   const [selectedDateStr, setSelectedDateStr] = useState<string>(
-    routeInitialDate || toDateStr(new Date())
+    routeInitialDate || toDateStr(new Date(), DEFAULT_CALENDAR_TIMEZONE)
   );
   const [viewMode, setViewMode] = useState<CalendarViewMode>('month');
 
@@ -167,8 +291,27 @@ export const CalendarScreen: React.FC = () => {
   // Data state
   const [feedItems, setFeedItems] = useState<CalendarFeedItem[]>([]);
   const [calendars, setCalendars] = useState<CalendarItem[]>([]);
+  const [selectedCalendarIds, setSelectedCalendarIds] = useState<number[]>([]);
+  const [calendarsLoaded, setCalendarsLoaded] = useState(false);
+  const [myCalendarsExpanded, setMyCalendarsExpanded] = useState(true);
+  const lastCalWorkspaceRef = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Share Calendar Modal State
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+  const [calendarToShare, setCalendarToShare] = useState<CalendarItem | null>(null);
+  const [calendarShares, setCalendarShares] = useState<CalendarShareItem[]>([]);
+  const [loadingShares, setLoadingShares] = useState(false);
+  const [shareTargetType, setShareTargetType] = useState<'user' | 'department'>('user');
+  const [shareSelectedUserIds, setShareSelectedUserIds] = useState<number[]>([]);
+  const [shareDepartmentId, setShareDepartmentId] = useState<number | ''>('');
+  const [sharePermissionLevel, setSharePermissionLevel] = useState<
+    'free_busy_only' | 'view_details' | 'edit' | 'admin'
+  >('free_busy_only');
+  const [shareUserSearch, setShareUserSearch] = useState('');
+  const [submittingShare, setSubmittingShare] = useState(false);
+  const [departmentsList, setDepartmentsList] = useState<DepartmentItem[]>([]);
 
   // Modals
   const [isEventEditorOpen, setIsEventEditorOpen] = useState(Boolean(initialOpenCreate));
@@ -191,13 +334,19 @@ export const CalendarScreen: React.FC = () => {
   const [eventColor, setEventColor] = useState('#2878C7');
   const [eventCalendarId, setEventCalendarId] = useState<number | undefined>(undefined);
   const [eventRecurrence, setEventRecurrence] = useState<'none' | 'DAILY' | 'WEEKLY' | 'MONTHLY'>('none');
-  const [attendeeEmailInput, setAttendeeEmailInput] = useState('');
-  const [eventAttendees, setEventAttendees] = useState<Array<{ guest_email: string; guest_name: string }>>([]);
+  const [reminderMinutesBefore, setReminderMinutesBefore] = useState<string>('15');
+  const [eventAttendees, setEventAttendees] = useState<AttendeeItem[]>([]);
+  const [participantUsers, setParticipantUsers] = useState<TaskMetadata['users']>([]);
+  const [participantDropdownOpen, setParticipantDropdownOpen] = useState(false);
+  const [participantSearch, setParticipantSearch] = useState('');
+  const [checkingAvailability, setCheckingAvailability] = useState(false);
+  const [availabilityResult, setAvailabilityResult] = useState<AvailabilityResult | null>(null);
   const [savingEvent, setSavingEvent] = useState(false);
 
   // Dropdown states in Create New Event modal
   const [isCalendarDropdownOpen, setIsCalendarDropdownOpen] = useState(false);
   const [isRecurrenceDropdownOpen, setIsRecurrenceDropdownOpen] = useState(false);
+  const [isReminderDropdownOpen, setIsReminderDropdownOpen] = useState(false);
 
   // Inline Add Calendar inside Calendar Dropdown
   const [showInlineAddCalendar, setShowInlineAddCalendar] = useState(false);
@@ -210,7 +359,7 @@ export const CalendarScreen: React.FC = () => {
   const [newCalendarColor, setNewCalendarColor] = useState('#2878C7');
   const [creatingCalendar, setCreatingCalendar] = useState(false);
 
-  // Compute start and end date for current month range (with 7 days buffer)
+  // Compute start and end date for current month range (with 8 days buffer)
   const queryDateRange = useMemo(() => {
     const y = currentDate.getFullYear();
     const m = currentDate.getMonth();
@@ -221,29 +370,65 @@ export const CalendarScreen: React.FC = () => {
     const end = new Date(lastDay.getTime() + 8 * 24 * 60 * 60 * 1000);
 
     return {
-      startDate: toDateStr(start),
-      endDate: toDateStr(end),
+      startDate: formatDateStrInTz(start, timezone),
+      endDate: formatDateStrInTz(end, timezone),
     };
-  }, [currentDate]);
+  }, [currentDate, timezone]);
+
+  // Load saved timezone preference on mount
+  useEffect(() => {
+    loadSavedCalendarTimezone().then((tz) => {
+      setTimezone(tz);
+      if (!routeInitialDate) {
+        setSelectedDateStr(formatDateStrInTz(new Date(), tz));
+      }
+    });
+  }, [routeInitialDate]);
 
   // Load Calendars
   const loadCalendars = useCallback(async () => {
     try {
       const res = await getCalendars();
       if (res.success && Array.isArray(res.data)) {
-        setCalendars(res.data);
-        if (!eventCalendarId && res.data.length > 0) {
-          const def = res.data.find((c) => Boolean(c.is_default)) || res.data[0];
-          setEventCalendarId(def.id);
+        const list = res.data;
+        setCalendars(list);
+        if (lastCalWorkspaceRef.current !== currentCompanyId) {
+          lastCalWorkspaceRef.current = currentCompanyId;
+          setSelectedCalendarIds(list.map((c) => c.id));
+        } else {
+          setSelectedCalendarIds((prev) => {
+            const validPrev = prev.filter((id) => list.some((c) => c.id === id));
+            const newIds = list
+              .filter((c) => !prev.includes(c.id))
+              .map((c) => c.id);
+            if (prev.length === 0 && !calendarsLoaded) {
+              return list.map((c) => c.id);
+            }
+            return validPrev.length === 0 && newIds.length === 0 ? [] : [...validPrev, ...newIds.filter((id) => !validPrev.includes(id))];
+          });
+        }
+        setCalendarsLoaded(true);
+
+        if (list.length > 0) {
+          const existsInWorkspace = list.some((c) => c.id === eventCalendarId);
+          if (!eventCalendarId || !existsInWorkspace) {
+            const def = list.find((c) => Boolean(c.is_default)) || list[0];
+            setEventCalendarId(def.id);
+          }
+        } else {
+          setEventCalendarId(undefined);
         }
       }
     } catch (err) {
       console.error('Error fetching calendars:', err);
+    } finally {
+      setCalendarsLoaded(true);
     }
-  }, [eventCalendarId]);
+  }, [eventCalendarId, currentCompanyId, calendarsLoaded]);
 
   // Load Feed
   const loadFeed = useCallback(async () => {
+    if (!calendarsLoaded) return;
     try {
       setLoading(true);
       const res = await getCalendarFeed({
@@ -254,6 +439,7 @@ export const CalendarScreen: React.FC = () => {
         includeTasks: activeFilter === 'all' || activeFilter === 'tasks',
         includeProjects: activeFilter === 'all' || activeFilter === 'projects',
         includeReminders: activeFilter === 'all' || activeFilter === 'reminders',
+        calendarIds: selectedCalendarIds.join(','),
       });
 
       if (res.success && Array.isArray(res.data)) {
@@ -268,20 +454,67 @@ export const CalendarScreen: React.FC = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [queryDateRange, activeFilter]);
+  }, [queryDateRange, activeFilter, currentCompanyId, calendarsLoaded, selectedCalendarIds]);
 
   useEffect(() => {
+    if (!canReadCalendar) return;
+    fetchCompanies()
+      .then((compRes) => {
+        if (compRes?.success && Array.isArray((compRes as any).companies)) {
+          setCompanies((compRes as any).companies);
+        } else if (compRes?.success && Array.isArray((compRes as any).data)) {
+          setCompanies((compRes as any).data);
+        } else if (Array.isArray(compRes)) {
+          setCompanies(compRes as any);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!canReadCalendar) return;
     loadCalendars();
-  }, [loadCalendars]);
+    fetchTaskMetadataApi(currentCompanyId)
+      .then((res) => {
+        if (res.success && Array.isArray(res.data?.users)) {
+          setParticipantUsers(res.data.users);
+        }
+        const metaDepts = (res.data as any)?.departments;
+        if (Array.isArray(metaDepts) && metaDepts.length > 0) {
+          setDepartmentsList(metaDepts);
+        } else {
+          fetchDepartments(false, currentCompanyId)
+            .then((dRes) => {
+              if (dRes.success && Array.isArray(dRes.data)) {
+                setDepartmentsList(dRes.data);
+              }
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, [loadCalendars, currentCompanyId, canReadCalendar]);
 
   useEffect(() => {
+    if (!canReadCalendar) return;
     loadFeed();
-  }, [loadFeed]);
+  }, [loadFeed, canReadCalendar]);
 
   const onRefresh = () => {
     setRefreshing(true);
     loadCalendars();
     loadFeed();
+  };
+
+  const handleSelectCompany = async (comp: CompanyItem) => {
+    try {
+      setIsCompanyModalOpen(false);
+      await switchCompanyApi(comp.id).catch(() => null);
+      await storeSwitchCompany(comp.id).catch(() => null);
+      setCurrentCompanyId(comp.id);
+    } catch (err) {
+      console.error('Failed to switch workspace in calendar screen:', err);
+    }
   };
 
   // Month navigation
@@ -300,7 +533,170 @@ export const CalendarScreen: React.FC = () => {
   const handleGoToday = () => {
     const today = new Date();
     setCurrentDate(today);
-    setSelectedDateStr(toDateStr(today));
+    setSelectedDateStr(formatDateStrInTz(today, timezone));
+  };
+
+  const handleSelectTimezone = async (tz: string) => {
+    setTimezone(tz);
+    setIsTimezoneModalOpen(false);
+    await saveCalendarTimezone(tz);
+  };
+
+  const toggleCalendarSelection = (calId: number) => {
+    setSelectedCalendarIds((prev) =>
+      prev.includes(calId) ? prev.filter((id) => id !== calId) : [...prev, calId]
+    );
+  };
+
+  const ownedCalendars = useMemo(
+    () => calendars.filter((c) => !user?.id || Number(c.owner_id) === Number(user.id)),
+    [calendars, user?.id]
+  );
+
+  const sharedCalendars = useMemo(
+    () => calendars.filter((c) => Boolean(user?.id) && Number(c.owner_id) !== Number(user?.id)),
+    [calendars, user?.id]
+  );
+
+  const handleDeleteCalendar = (cal: CalendarItem) => {
+    Alert.alert(
+      'Delete Calendar',
+      `Delete calendar "${cal.name}"? Events inside it will also be removed.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const res = await deleteCalendar(cal.id);
+              if (res.success) {
+                setCalendars((prev) => prev.filter((item) => item.id !== cal.id));
+                setSelectedCalendarIds((prev) => prev.filter((id) => id !== cal.id));
+                Alert.alert('Deleted', 'Calendar deleted');
+              } else {
+                Alert.alert('Error', res.message || 'Failed to delete calendar');
+              }
+            } catch (err: any) {
+              Alert.alert('Error', err?.message || 'Failed to delete calendar');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleOpenShareModal = async (cal: CalendarItem) => {
+    setCalendarToShare(cal);
+    setShareTargetType('user');
+    setShareSelectedUserIds([]);
+    setShareDepartmentId('');
+    setSharePermissionLevel('free_busy_only');
+    setShareUserSearch('');
+    setIsShareModalOpen(true);
+    setLoadingShares(true);
+    try {
+      const res = await getCalendarShares(cal.id);
+      if (res.success && Array.isArray(res.data)) {
+        setCalendarShares(res.data);
+      } else {
+        setCalendarShares([]);
+      }
+    } catch {
+      setCalendarShares([]);
+      Alert.alert('Error', 'Failed to load calendar shares');
+    } finally {
+      setLoadingShares(false);
+    }
+  };
+
+  const handleAddCalendarShares = async () => {
+    if (!calendarToShare) return;
+    if (shareTargetType === 'user') {
+      if (shareSelectedUserIds.length === 0) {
+        Alert.alert('Required', 'Please select at least one colleague.');
+        return;
+      }
+      setSubmittingShare(true);
+      try {
+        await Promise.all(
+          shareSelectedUserIds.map((uid) =>
+            addCalendarShare(calendarToShare.id, {
+              sharedWithUserId: uid,
+              permissionLevel: sharePermissionLevel,
+            })
+          )
+        );
+        setShareSelectedUserIds([]);
+        const res = await getCalendarShares(calendarToShare.id);
+        setCalendarShares(res.success && Array.isArray(res.data) ? res.data : []);
+        Alert.alert(
+          'Shared',
+          shareSelectedUserIds.length === 1
+            ? 'Calendar shared with colleague!'
+            : `Calendar shared with ${shareSelectedUserIds.length} colleagues!`
+        );
+      } catch (err: any) {
+        Alert.alert('Error', err?.message || 'Failed to share calendar');
+      } finally {
+        setSubmittingShare(false);
+      }
+    } else {
+      if (!shareDepartmentId) {
+        Alert.alert('Required', 'Please select a department.');
+        return;
+      }
+      setSubmittingShare(true);
+      try {
+        await addCalendarShare(calendarToShare.id, {
+          sharedWithDepartmentId: Number(shareDepartmentId),
+          permissionLevel: sharePermissionLevel,
+        });
+        setShareDepartmentId('');
+        const res = await getCalendarShares(calendarToShare.id);
+        setCalendarShares(res.success && Array.isArray(res.data) ? res.data : []);
+        Alert.alert('Shared', 'Calendar shared with department!');
+      } catch (err: any) {
+        Alert.alert('Error', err?.message || 'Failed to share calendar');
+      } finally {
+        setSubmittingShare(false);
+      }
+    }
+  };
+
+  const handleChangeSharePermission = async (
+    share: CalendarShareItem,
+    nextPerm: 'free_busy_only' | 'view_details' | 'edit' | 'admin'
+  ) => {
+    if (!calendarToShare) return;
+    try {
+      const res = await addCalendarShare(calendarToShare.id, {
+        sharedWithUserId: share.shared_with_user_id || null,
+        sharedWithDepartmentId: share.shared_with_department_id || null,
+        permissionLevel: nextPerm,
+      });
+      if (res.success) {
+        setCalendarShares((prev) =>
+          prev.map((s) => (s.id === share.id ? { ...s, permission_level: nextPerm } : s))
+        );
+      }
+    } catch {
+      Alert.alert('Error', 'Failed to update permission');
+    }
+  };
+
+  const handleRevokeShare = async (shareId: number) => {
+    if (!calendarToShare) return;
+    try {
+      const res = await removeCalendarShare(calendarToShare.id, shareId);
+      if (res.success) {
+        setCalendarShares((prev) => prev.filter((s) => s.id !== shareId));
+      } else {
+        Alert.alert('Error', res.message || 'Failed to revoke share');
+      }
+    } catch {
+      Alert.alert('Error', 'Failed to revoke share');
+    }
   };
 
   // Month Grid Calculation
@@ -321,7 +717,7 @@ export const CalendarScreen: React.FC = () => {
       items: CalendarFeedItem[];
     }> = [];
 
-    const todayStr = toDateStr(new Date());
+    const todayStr = formatDateStrInTz(new Date(), timezone);
 
     // Previous month padding
     for (let i = firstDayIndex - 1; i >= 0; i--) {
@@ -334,7 +730,9 @@ export const CalendarScreen: React.FC = () => {
         isCurrentMonth: false,
         isToday: dStr === todayStr,
         isSelected: dStr === selectedDateStr,
-        items: feedItems.filter((item) => extractDateKey(item.startTime) === dStr),
+        items: feedItems.filter(
+          (item) => extractDateKey(item.startTime, timezone, item.isAllDay) === dStr
+        ),
       });
     }
 
@@ -348,7 +746,9 @@ export const CalendarScreen: React.FC = () => {
         isCurrentMonth: true,
         isToday: dStr === todayStr,
         isSelected: dStr === selectedDateStr,
-        items: feedItems.filter((item) => extractDateKey(item.startTime) === dStr),
+        items: feedItems.filter(
+          (item) => extractDateKey(item.startTime, timezone, item.isAllDay) === dStr
+        ),
       });
     }
 
@@ -363,17 +763,21 @@ export const CalendarScreen: React.FC = () => {
         isCurrentMonth: false,
         isToday: dStr === todayStr,
         isSelected: dStr === selectedDateStr,
-        items: feedItems.filter((item) => extractDateKey(item.startTime) === dStr),
+        items: feedItems.filter(
+          (item) => extractDateKey(item.startTime, timezone, item.isAllDay) === dStr
+        ),
       });
     }
 
     return cells;
-  }, [currentDate, selectedDateStr, feedItems]);
+  }, [currentDate, selectedDateStr, feedItems, timezone]);
 
   // Selected Day's Items
   const selectedDayItems = useMemo(() => {
-    return feedItems.filter((item) => extractDateKey(item.startTime) === selectedDateStr);
-  }, [feedItems, selectedDateStr]);
+    return feedItems.filter(
+      (item) => extractDateKey(item.startTime, timezone, item.isAllDay) === selectedDateStr
+    );
+  }, [feedItems, selectedDateStr, timezone]);
 
   // Agenda list (all items sorted by date)
   const agendaSortedItems = useMemo(() => {
@@ -406,10 +810,13 @@ export const CalendarScreen: React.FC = () => {
       const res = await createCalendar({
         name: inlineCalendarName.trim(),
         color: inlineCalendarColor,
+        timezone,
       });
       if (res.success && res.data) {
+        const newCalId = res.data.id;
+        setSelectedCalendarIds((prev) => (prev.includes(newCalId) ? prev : [...prev, newCalId]));
         await loadCalendars();
-        setEventCalendarId(res.data.id);
+        setEventCalendarId(newCalId);
         setInlineCalendarName('');
         setShowInlineAddCalendar(false);
         setIsCalendarDropdownOpen(false);
@@ -441,10 +848,27 @@ export const CalendarScreen: React.FC = () => {
     setEventCategory('general');
     setEventColor('#2878C7');
     setEventRecurrence('none');
-    setEventAttendees([]);
-    setAttendeeEmailInput('');
+    setReminderMinutesBefore('15');
+    setEventAttendees(
+      user?.id
+        ? [
+            {
+              user_id: user.id,
+              user_name: user.name || user.username || 'Organizer',
+              user_email: user.email || null,
+              guest_name: user.name || user.username || 'Organizer',
+              is_organizer: true,
+              rsvp_status: 'accepted',
+            },
+          ]
+        : []
+    );
+    setParticipantSearch('');
+    setParticipantDropdownOpen(false);
+    setAvailabilityResult(null);
     setIsCalendarDropdownOpen(false);
     setIsRecurrenceDropdownOpen(false);
+    setIsReminderDropdownOpen(false);
     setShowInlineAddCalendar(false);
     setInlineCalendarName('');
     if (calendars.length > 0) {
@@ -464,17 +888,22 @@ export const CalendarScreen: React.FC = () => {
     setHasMeeting(Boolean(item.meetingUrl));
     setEventIsAllDay(Boolean(item.isAllDay));
 
-    const sKey = extractDateKey(item.startTime) || selectedDateStr;
-    const eKey = extractDateKey(item.endTime) || sKey;
+    const sKey = extractDateKey(item.startTime, timezone, item.isAllDay) || selectedDateStr;
+    const eKey = extractDateKey(item.endTime, timezone, item.isAllDay) || sKey;
     setEventStartDate(sKey);
     setEventEndDate(eKey);
 
-    setEventStartTime(item.isAllDay ? '09:00' : formatTimeStr(item.startTime) || '09:00');
-    setEventEndTime(item.isAllDay ? '10:00' : formatTimeStr(item.endTime) || '10:00');
+    setEventStartTime(item.isAllDay ? '09:00' : formatTimeInputInTz(item.startTime, timezone) || '09:00');
+    setEventEndTime(item.isAllDay ? '10:00' : formatTimeInputInTz(item.endTime, timezone) || '10:00');
 
     setEventCategory(item.category || 'general');
     setEventColor(item.color || '#2878C7');
     setEventCalendarId(item.calendarId);
+
+    const remMins = item.metadata?.reminderMinutesBefore ?? (item as any).reminder_minutes_before;
+    setReminderMinutesBefore(
+      remMins === null || remMins === undefined ? '' : String(remMins)
+    );
 
     let freq: 'none' | 'DAILY' | 'WEEKLY' | 'MONTHLY' = 'none';
     const rawRule = (item as any).recurrence_rule || (item as any).recurrenceRule;
@@ -495,17 +924,46 @@ export const CalendarScreen: React.FC = () => {
     setEventRecurrence(freq);
 
     const atts = (item.attendees || []).map((a) => ({
-      guest_email: a.guest_email || '',
-      guest_name: a.guest_name || a.guest_email || '',
+      user_id: a.user_id,
+      user_name: a.user_name,
+      user_email: a.user_email,
+      guest_email: a.guest_email,
+      guest_name: a.guest_name || a.user_name || a.guest_email || '',
+      is_organizer: Boolean(a.is_organizer),
+      rsvp_status: a.rsvp_status || 'needs_action',
     }));
     setEventAttendees(atts);
+    setParticipantSearch('');
+    setParticipantDropdownOpen(false);
+    setAvailabilityResult(null);
 
     setIsCalendarDropdownOpen(false);
     setIsRecurrenceDropdownOpen(false);
+    setIsReminderDropdownOpen(false);
     setShowInlineAddCalendar(false);
 
     setSelectedDetailEvent(null);
     setIsEventEditorOpen(true);
+
+    if (item.sourceType === 'event' && item.sourceId && (!item.attendees || item.attendees.length === 0)) {
+      getEventById(item.sourceId)
+        .then((res) => {
+          if (res.success && res.data) {
+            const fullEvt: any = res.data;
+            if (Array.isArray(fullEvt.attendees)) {
+              setEventAttendees(fullEvt.attendees);
+            }
+            if (fullEvt.reminder_minutes_before !== undefined) {
+              setReminderMinutesBefore(
+                fullEvt.reminder_minutes_before === null
+                  ? ''
+                  : String(fullEvt.reminder_minutes_before)
+              );
+            }
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   // Save Event (Create or Update)
@@ -535,15 +993,14 @@ export const CalendarScreen: React.FC = () => {
         is_all_day: eventIsAllDay,
         start_time: startDateTimeStr,
         end_time: endDateTimeStr,
+        timezone,
         category: eventCategory,
         color_override: eventColor,
         is_recurring: eventRecurrence !== 'none',
         recurrence_rule: eventRecurrence !== 'none' ? JSON.stringify({ freq: eventRecurrence }) : undefined,
-        attendees: eventAttendees.map((a) => ({
-          guest_email: a.guest_email,
-          guest_name: a.guest_name,
-          rsvp_status: 'needs_action',
-        })),
+        reminder_minutes_before:
+          reminderMinutesBefore === '' ? null : Number(reminderMinutesBefore),
+        attendees: eventAttendees,
       };
 
       if (editingEvent && editingEvent.sourceType === 'event') {
@@ -629,8 +1086,13 @@ export const CalendarScreen: React.FC = () => {
         name: newCalendarName.trim(),
         color: newCalendarColor,
         type: 'personal',
+        timezone,
       });
       if (res.success) {
+        if (res.data?.id) {
+          const newId = res.data.id;
+          setSelectedCalendarIds((prev) => (prev.includes(newId) ? prev : [...prev, newId]));
+        }
         Alert.alert('Success', 'New calendar created!');
         setNewCalendarName('');
         setIsAddCalendarOpen(false);
@@ -645,17 +1107,135 @@ export const CalendarScreen: React.FC = () => {
     }
   };
 
-  // Add Attendee Pill
-  const handleAddAttendee = () => {
-    const val = attendeeEmailInput.trim();
-    if (!val) return;
-    setEventAttendees((prev) => [...prev, { guest_email: val, guest_name: val }]);
-    setAttendeeEmailInput('');
+  // Toggle Workspace Participant in Attendees & RSVP
+  const handleToggleParticipantUser = (u: TaskMetadata['users'][number]) => {
+    const uid = Number(u.id);
+    const isOrganizer = eventAttendees.some((a) => a.is_organizer && Number(a.user_id) === uid);
+    if (isOrganizer) return;
+
+    const exists = eventAttendees.some((a) => Number(a.user_id) === uid);
+    if (exists) {
+      setEventAttendees((prev) => prev.filter((a) => Number(a.user_id) !== uid));
+    } else {
+      setEventAttendees((prev) => [
+        ...prev,
+        {
+          user_id: uid,
+          user_name: u.name,
+          user_email: u.email,
+          guest_name: u.name,
+          guest_email: u.email,
+          is_organizer: false,
+          rsvp_status: 'needs_action',
+        },
+      ]);
+    }
+    setAvailabilityResult(null);
+  };
+
+  // Invite External Guest Email inside Attendees & RSVP
+  const handleAddExternalAttendee = () => {
+    const val = participantSearch.trim();
+    if (!EMAIL_REGEX.test(val)) return;
+    const lower = val.toLowerCase();
+    const alreadyAdded = eventAttendees.some(
+      (a) =>
+        (a.user_email || '').toLowerCase() === lower ||
+        (a.guest_email || '').toLowerCase() === lower
+    );
+    if (alreadyAdded) return;
+    setEventAttendees((prev) => [
+      ...prev,
+      {
+        user_id: null,
+        guest_email: val,
+        guest_name: val,
+        is_organizer: false,
+        rsvp_status: 'needs_action',
+      },
+    ]);
+    setParticipantSearch('');
+    setAvailabilityResult(null);
   };
 
   const handleRemoveAttendee = (index: number) => {
+    const target = eventAttendees[index];
+    if (target?.is_organizer) return;
     setEventAttendees((prev) => prev.filter((_, i) => i !== index));
+    setAvailabilityResult(null);
   };
+
+  // Check Live Availability & Scheduling Conflicts
+  const handleCheckConflicts = async () => {
+    const userIds = eventAttendees
+      .map((a) => (a.user_id ? Number(a.user_id) : null))
+      .filter((id): id is number => Boolean(id));
+
+    if (userIds.length === 0) {
+      Alert.alert(
+        'Check Conflicts',
+        'Select participants with workspace accounts to check live calendar conflicts.'
+      );
+      return;
+    }
+
+    const startISO = `${eventStartDate}T${eventIsAllDay ? '00:00' : eventStartTime}:00.000Z`;
+    const endISO = `${eventEndDate}T${eventIsAllDay ? '23:59' : eventEndTime}:00.000Z`;
+
+    try {
+      setCheckingAvailability(true);
+      const res = await checkCalendarAvailability({
+        attendeeUserIds: userIds,
+        startTime: startISO,
+        endTime: endISO,
+      });
+      if (res.success && res.data) {
+        setAvailabilityResult(res.data);
+      } else {
+        Alert.alert('Notice', res.message || 'Could not check participant availability.');
+      }
+    } catch {
+      Alert.alert('Error', 'Failed to check participant availability.');
+    } finally {
+      setCheckingAvailability(false);
+    }
+  };
+
+  const handleApplySuggestedSlot = (slot: AvailabilitySuggestedSlot) => {
+    const s = new Date(slot.startTime);
+    const e = new Date(slot.endTime);
+    if (!isNaN(s.getTime()) && !isNaN(e.getTime())) {
+      setEventStartDate(formatDateStrInTz(s, timezone));
+      setEventStartTime(formatTimeInputInTz(s, timezone));
+      setEventEndDate(formatDateStrInTz(e, timezone));
+      setEventEndTime(formatTimeInputInTz(e, timezone));
+      setAvailabilityResult(null);
+      Alert.alert('Slot Applied', `Updated time slot: ${slot.label}`);
+    }
+  };
+
+  const filteredParticipantUsers = useMemo(() => {
+    const q = participantSearch.trim().toLowerCase();
+    if (!q) return participantUsers;
+    return participantUsers.filter(
+      (u) =>
+        (u.name || '').toLowerCase().includes(q) ||
+        (u.username || '').toLowerCase().includes(q) ||
+        (u.email || '').toLowerCase().includes(q) ||
+        (u.role || '').toLowerCase().includes(q)
+    );
+  }, [participantUsers, participantSearch]);
+
+  const canInviteExternalEmail = useMemo(() => {
+    const q = participantSearch.trim();
+    if (!EMAIL_REGEX.test(q)) return false;
+    const lower = q.toLowerCase();
+    const matchesUser = participantUsers.some((u) => (u.email || '').toLowerCase() === lower);
+    const alreadyGuest = eventAttendees.some(
+      (a) => !a.user_id && (a.guest_email || '').toLowerCase() === lower
+    );
+    return !matchesUser && !alreadyGuest;
+  }, [participantSearch, participantUsers, eventAttendees]);
 
   // Month Display Name
   const monthDisplayTitle = currentDate.toLocaleString('default', {
@@ -679,6 +1259,16 @@ export const CalendarScreen: React.FC = () => {
     }
   };
 
+  if (!canReadCalendar) {
+    return (
+      <NoPermissionView
+        moduleName="Calendar & Schedule"
+        headerTitle="Calendar"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
+
   return (
     <ScreenWrapper
       dark={false}
@@ -689,11 +1279,43 @@ export const CalendarScreen: React.FC = () => {
           HEADER
       ──────────────────────────────────────────────────────── */}
       <AppHeader
-        title="Calendar & Schedule"
+        title="Calendar"
         showBack={true}
+        onBackPress={() => navigation.goBack()}
         backgroundColor={theme.colors.primary}
         curveRadius={65}
+        rightElement={
+          <TouchableOpacity
+            style={styles.headerAddBtn}
+            onPress={() => handleOpenCreateEvent()}
+            activeOpacity={0.8}
+            accessibilityLabel="Create New Event"
+          >
+            <Plus size={18} color="#FFFFFF" strokeWidth={2.5} />
+          </TouchableOpacity>
+        }
       />
+
+      {/* Active Workspace / Company Context Banner with Switcher */}
+      <TouchableOpacity
+        style={styles.workspaceBanner}
+        onPress={() => setIsCompanyModalOpen(true)}
+        activeOpacity={0.8}
+      >
+        <View style={styles.workspaceBannerLeft}>
+          <Building size={14} color="#2878C7" />
+          <Text style={styles.workspaceBannerText} numberOfLines={1}>
+            Active Workspace:{' '}
+            <Text style={styles.workspaceBannerHighlight}>
+              {currentCompanyObj?.name || 'Default Company'}
+            </Text>
+          </Text>
+        </View>
+        <View style={styles.switchCompanyPill}>
+          <Text style={styles.switchCompanyText}>Switch</Text>
+          <ChevronDown size={12} color="#2878C7" />
+        </View>
+      </TouchableOpacity>
 
       <ScrollView
         style={styles.mainContainer}
@@ -708,29 +1330,6 @@ export const CalendarScreen: React.FC = () => {
           />
         }
       >
-        {/* ────────────────────────────────────────────────────────
-            TOP ACTION BAR (+ SCHEDULE EVENT & + NEW EVENT)
-        ──────────────────────────────────────────────────────── */}
-        <View style={styles.topActionsRow}>
-          <TouchableOpacity
-            style={styles.scheduleEventBtn}
-            activeOpacity={0.8}
-            onPress={() => handleOpenCreateEvent()}
-          >
-            <Plus size={16} color="#FFFFFF" strokeWidth={2.5} />
-            <Text style={styles.scheduleEventBtnText}>Schedule Event</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.newCalendarBtn}
-            activeOpacity={0.8}
-            onPress={() => handleOpenCreateEvent()}
-          >
-            <CalendarIcon size={15} color="#17365D" />
-            <Text style={styles.newCalendarBtnText}>New Event</Text>
-          </TouchableOpacity>
-        </View>
-
         {/* ────────────────────────────────────────────────────────
             MODULE FILTERS BAR (ALL, EVENTS, MEETINGS, TASKS...)
         ──────────────────────────────────────────────────────── */}
@@ -767,6 +1366,187 @@ export const CalendarScreen: React.FC = () => {
             );
           })}
         </ScrollView>
+
+        {/* ────────────────────────────────────────────────────────
+            TIMEZONE DROPDOWN & MY CALENDARS (+)
+        ──────────────────────────────────────────────────────── */}
+        <TouchableOpacity
+          style={styles.timezoneBar}
+          activeOpacity={0.8}
+          onPress={() => setIsTimezoneModalOpen(true)}
+        >
+          <View style={styles.timezoneBarLeft}>
+            <Globe size={15} color="#2878C7" />
+            <Text style={styles.timezoneBarLabel}>Timezone:</Text>
+            <Text style={styles.timezoneBarValue} numberOfLines={1}>
+              {activeTimezoneLabel}
+            </Text>
+          </View>
+          <ChevronDown size={16} color="#64748B" />
+        </TouchableOpacity>
+
+        <View style={styles.myCalendarsCard}>
+          <View style={styles.myCalendarsHeader}>
+            <TouchableOpacity
+              style={styles.myCalendarsToggleBtn}
+              activeOpacity={0.75}
+              onPress={() => setMyCalendarsExpanded((prev) => !prev)}
+            >
+              <Text style={styles.myCalendarsTitle}>MY CALENDARS</Text>
+              <View style={styles.myCalendarsCountBadge}>
+                <Text style={styles.myCalendarsCountText}>{ownedCalendars.length}</Text>
+              </View>
+              {myCalendarsExpanded ? (
+                <ChevronUp size={15} color="#64748B" />
+              ) : (
+                <ChevronDown size={15} color="#64748B" />
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.myCalendarsAddBtn}
+              activeOpacity={0.75}
+              onPress={() => setIsAddCalendarOpen(true)}
+              accessibilityLabel="Add Calendar"
+            >
+              <Plus size={16} color="#17365D" strokeWidth={2.5} />
+            </TouchableOpacity>
+          </View>
+
+          {myCalendarsExpanded && (
+            <View style={styles.myCalendarsList}>
+              {ownedCalendars.length === 0 ? (
+                <Text style={styles.myCalendarsEmptyText}>
+                  No personal calendars yet. Tap + to create one.
+                </Text>
+              ) : (
+                ownedCalendars.map((c) => {
+                  const isChecked = selectedCalendarIds.includes(c.id);
+                  const canDelete = !c.is_default && Number(c.owner_id) === Number(user?.id);
+                  return (
+                    <View key={c.id} style={styles.myCalendarRow}>
+                      <TouchableOpacity
+                        style={styles.myCalendarRowLeft}
+                        activeOpacity={0.75}
+                        onPress={() => toggleCalendarSelection(c.id)}
+                      >
+                        <View
+                          style={[
+                            styles.calCheckbox,
+                            isChecked && styles.calCheckboxChecked,
+                          ]}
+                        >
+                          {isChecked && <Check size={11} color="#FFFFFF" strokeWidth={3} />}
+                        </View>
+                        <View
+                          style={[
+                            styles.calColorDot,
+                            { backgroundColor: c.color || '#2878C7' },
+                          ]}
+                        />
+                        <Text style={styles.calNameText} numberOfLines={1}>
+                          {c.name}
+                          {c.is_default ? ' (Default)' : ''}
+                        </Text>
+                      </TouchableOpacity>
+
+                      <View style={styles.myCalendarRowActions}>
+                        <TouchableOpacity
+                          style={styles.calRowActionBtn}
+                          onPress={() => handleOpenShareModal(c)}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                          accessibilityLabel={`Share ${c.name}`}
+                        >
+                          <Share2 size={14} color="#64748B" />
+                        </TouchableOpacity>
+                        {canDelete && (
+                          <TouchableOpacity
+                            style={styles.calRowActionBtn}
+                            onPress={() => handleDeleteCalendar(c)}
+                            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                            accessibilityLabel={`Delete ${c.name}`}
+                          >
+                            <Trash2 size={14} color="#EF4444" />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+
+              {sharedCalendars.length > 0 && (
+                <View style={styles.sharedCalSection}>
+                  <View style={styles.sharedCalHeaderRow}>
+                    <Text style={styles.myCalendarsTitle}>SHARED CALENDARS</Text>
+                    <Text style={styles.sharedCalCountText}>{sharedCalendars.length}</Text>
+                  </View>
+
+                  {sharedCalendars.map((c) => {
+                    const isChecked = selectedCalendarIds.includes(c.id);
+                    const permMeta =
+                      SHARE_PERMISSION_OPTIONS.find((p) => p.value === c.effective_permission) ||
+                      { shortLabel: 'Shared', bg: '#EFF6FF', text: '#1D4ED8' };
+                    return (
+                      <View key={c.id} style={styles.myCalendarRow}>
+                        <TouchableOpacity
+                          style={styles.myCalendarRowLeft}
+                          activeOpacity={0.75}
+                          onPress={() => toggleCalendarSelection(c.id)}
+                        >
+                          <View
+                            style={[
+                              styles.calCheckbox,
+                              isChecked && styles.calCheckboxChecked,
+                            ]}
+                          >
+                            {isChecked && <Check size={11} color="#FFFFFF" strokeWidth={3} />}
+                          </View>
+                          <View
+                            style={[
+                              styles.calColorDot,
+                              { backgroundColor: c.color || '#2878C7' },
+                            ]}
+                          />
+                          <View style={styles.sharedCalLabelWrap}>
+                            <Text style={styles.calNameText} numberOfLines={1}>
+                              {c.owner_name ? `${c.owner_name}'s (${c.name})` : c.name}
+                            </Text>
+                            <View
+                              style={[
+                                styles.sharedPermBadge,
+                                { backgroundColor: permMeta.bg },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.sharedPermBadgeText,
+                                  { color: permMeta.text },
+                                ]}
+                              >
+                                {permMeta.shortLabel}
+                              </Text>
+                            </View>
+                          </View>
+                        </TouchableOpacity>
+
+                        {c.effective_permission === 'admin' && (
+                          <TouchableOpacity
+                            style={styles.calRowActionBtn}
+                            onPress={() => handleOpenShareModal(c)}
+                            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                          >
+                            <Share2 size={14} color="#64748B" />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          )}
+        </View>
 
         {/* ────────────────────────────────────────────────────────
             DATE NAVIGATOR & VIEW MODE SELECTOR
@@ -858,52 +1638,58 @@ export const CalendarScreen: React.FC = () => {
               </View>
             ) : (
               <View style={styles.monthGridWrap}>
-                {monthGridData.map((cell, idx) => {
-                  const hasEvents = cell.items.length > 0;
-
+                {Array.from({ length: Math.ceil(monthGridData.length / 7) }, (_, rowIdx) => {
+                  const weekCells = monthGridData.slice(rowIdx * 7, rowIdx * 7 + 7);
                   return (
-                    <TouchableOpacity
-                      key={idx}
-                      style={[
-                        styles.gridCell,
-                        cell.isSelected && styles.gridCellSelected,
-                        cell.isToday && styles.gridCellToday,
-                      ]}
-                      activeOpacity={0.7}
-                      onPress={() => setSelectedDateStr(cell.dateStr)}
-                      onLongPress={() => handleOpenCreateEvent(cell.dateStr)}
-                    >
-                      <Text
-                        style={[
-                          styles.cellDayNumber,
-                          !cell.isCurrentMonth && styles.cellDayMuted,
-                          cell.isToday && styles.cellDayToday,
-                          cell.isSelected && styles.cellDaySelected,
-                        ]}
-                      >
-                        {cell.dayNumber}
-                      </Text>
-
-                      {/* Event Dots */}
-                      {hasEvents && (
-                        <View style={styles.cellDotsRow}>
-                          {cell.items.slice(0, 3).map((item, dIdx) => (
-                            <View
-                              key={dIdx}
+                    <View key={rowIdx} style={styles.weekRow}>
+                      {weekCells.map((cell, cIdx) => {
+                        const hasEvents = cell.items.length > 0;
+                        return (
+                          <TouchableOpacity
+                            key={cIdx}
+                            style={[
+                              styles.gridCell,
+                              cell.isToday && styles.gridCellToday,
+                              cell.isSelected && styles.gridCellSelected,
+                            ]}
+                            activeOpacity={0.7}
+                            onPress={() => setSelectedDateStr(cell.dateStr)}
+                            onLongPress={() => handleOpenCreateEvent(cell.dateStr)}
+                          >
+                            <Text
                               style={[
-                                styles.cellDot,
-                                { backgroundColor: item.color || '#2878C7' },
+                                styles.cellDayNumber,
+                                !cell.isCurrentMonth && styles.cellDayMuted,
+                                cell.isToday && styles.cellDayToday,
+                                cell.isSelected && styles.cellDaySelected,
                               ]}
-                            />
-                          ))}
-                          {cell.items.length > 3 && (
-                            <Text style={styles.cellMoreCount}>
-                              +{cell.items.length - 3}
+                            >
+                              {cell.dayNumber}
                             </Text>
-                          )}
-                        </View>
-                      )}
-                    </TouchableOpacity>
+
+                            {/* Event Dots */}
+                            {hasEvents && (
+                              <View style={styles.cellDotsRow}>
+                                {cell.items.slice(0, 3).map((item, dIdx) => (
+                                  <View
+                                    key={dIdx}
+                                    style={[
+                                      styles.cellDot,
+                                      { backgroundColor: item.color || '#2878C7' },
+                                    ]}
+                                  />
+                                ))}
+                                {cell.items.length > 3 && (
+                                  <Text style={styles.cellMoreCount}>
+                                    +{cell.items.length - 3}
+                                  </Text>
+                                )}
+                              </View>
+                            )}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
                   );
                 })}
               </View>
@@ -957,7 +1743,7 @@ export const CalendarScreen: React.FC = () => {
               const badge = getSourceBadge(item.sourceType);
               const timeDisplay = item.isAllDay
                 ? 'All Day'
-                : `${formatTimeStr(item.startTime)} - ${formatTimeStr(item.endTime)}`;
+                : `${formatTimeStr(item.startTime, timezone)} - ${formatTimeStr(item.endTime, timezone)}`;
 
               return (
                 <TouchableOpacity
@@ -1089,10 +1875,11 @@ export const CalendarScreen: React.FC = () => {
                     <CalendarIcon size={16} color="#17365D" />
                     <Text style={styles.modalDetailInfoText}>
                       {selectedDetailEvent.isAllDay
-                        ? `${extractDateKey(selectedDetailEvent.startTime)} (All Day)`
-                        : `${extractDateKey(selectedDetailEvent.startTime)} • ${formatTimeStr(
-                            selectedDetailEvent.startTime
-                          )} - ${formatTimeStr(selectedDetailEvent.endTime)}`}
+                        ? `${extractDateKey(selectedDetailEvent.startTime, timezone, true)} (All Day)`
+                        : `${extractDateKey(selectedDetailEvent.startTime, timezone, false)} • ${formatTimeStr(
+                            selectedDetailEvent.startTime,
+                            timezone
+                          )} - ${formatTimeStr(selectedDetailEvent.endTime, timezone)}`}
                     </Text>
                   </View>
 
@@ -1523,7 +2310,57 @@ export const CalendarScreen: React.FC = () => {
                 );
               })()}
 
-              {/* 6. LiveKit Video Meeting Integration */}
+              {/* 5b. Notify / Reminder Dropdown */}
+              <Text style={styles.fieldLabel}>Notify</Text>
+              <TouchableOpacity
+                style={styles.dropdownTrigger}
+                activeOpacity={0.8}
+                onPress={() => {
+                  setIsReminderDropdownOpen(!isReminderDropdownOpen);
+                  setIsRecurrenceDropdownOpen(false);
+                  setIsCalendarDropdownOpen(false);
+                  setParticipantDropdownOpen(false);
+                }}
+              >
+                <View style={styles.dropdownTriggerLeft}>
+                  <Bell size={16} color="#2563EB" />
+                  <Text style={styles.dropdownTriggerText}>
+                    {REMINDER_OPTIONS.find((r) => r.value === reminderMinutesBefore)?.label ||
+                      '15 mins before'}
+                  </Text>
+                </View>
+                <ChevronDown size={18} color="#64748B" />
+              </TouchableOpacity>
+
+              {isReminderDropdownOpen && (
+                <View style={styles.dropdownMenu}>
+                  {REMINDER_OPTIONS.map((opt) => {
+                    const isSelected = reminderMinutesBefore === opt.value;
+                    return (
+                      <TouchableOpacity
+                        key={opt.value || 'none'}
+                        style={[styles.dropdownItem, isSelected && styles.dropdownItemActive]}
+                        onPress={() => {
+                          setReminderMinutesBefore(opt.value);
+                          setIsReminderDropdownOpen(false);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.dropdownItemText,
+                            isSelected && styles.dropdownItemTextActive,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                        {isSelected && <Check size={16} color="#2563EB" strokeWidth={2.5} />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+
+              {/* 6. Video Meeting Integration */}
               <View style={styles.meetingToggleCard}>
                 <View style={styles.meetingToggleHeader}>
                   <View style={styles.meetingToggleLeft}>
@@ -1539,7 +2376,7 @@ export const CalendarScreen: React.FC = () => {
                 </View>
                 {hasMeeting && (
                   <Text style={styles.meetingToggleDesc}>
-                    A dedicated LiveKit room will be attached with 1-click video conferencing for all invitees.
+                    A dedicated Interlink Video Meeting room will be attached with 1-click video conferencing for all invitees.
                   </Text>
                 )}
               </View>
@@ -1578,38 +2415,225 @@ export const CalendarScreen: React.FC = () => {
                 multiline
               />
 
-              {/* 9. Attendees */}
-              <Text style={styles.fieldLabel}>Add Attendees</Text>
-              <View style={styles.addAttendeeRow}>
-                <TextInput
-                  style={[styles.fieldInput, styles.addAttendeeInput]}
-                  placeholder="Colleague email or username..."
-                  placeholderTextColor="#94A3B8"
-                  value={attendeeEmailInput}
-                  onChangeText={setAttendeeEmailInput}
-                />
-                <TouchableOpacity
-                  style={styles.addAttendeeBtn}
-                  onPress={handleAddAttendee}
-                >
-                  <Plus size={16} color="#FFFFFF" />
-                </TouchableOpacity>
-              </View>
-
-              {eventAttendees.length > 0 && (
-                <View style={styles.attendeesPillWrap}>
-                  {eventAttendees.map((att, idx) => (
-                    <View key={idx} style={styles.attendeePill}>
-                      <Text style={styles.attendeePillText}>
-                        {att.guest_name || att.guest_email}
-                      </Text>
-                      <TouchableOpacity onPress={() => handleRemoveAttendee(idx)}>
-                        <X size={12} color="#64748B" />
-                      </TouchableOpacity>
-                    </View>
-                  ))}
+              {/* 9. Attendees & RSVP + Live Conflict Detection */}
+              <View style={styles.rsvpCardContainer}>
+                <View style={styles.rsvpCardHeaderRow}>
+                  <View style={styles.rsvpCardTitleRow}>
+                    <Users size={15} color="#17365D" />
+                    <Text style={styles.rsvpCardTitle}>ATTENDEES &amp; RSVP</Text>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.checkConflictBtn}
+                    onPress={handleCheckConflicts}
+                    disabled={checkingAvailability}
+                    activeOpacity={0.8}
+                  >
+                    {checkingAvailability ? (
+                      <ActivityIndicator size="small" color="#4338CA" />
+                    ) : (
+                      <>
+                        <CheckCircle2 size={13} color="#4338CA" />
+                        <Text style={styles.checkConflictBtnText}>Check Conflicts</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
                 </View>
-              )}
+
+                {/* Participant Multi-Select Dropdown Trigger */}
+                <TouchableOpacity
+                  style={styles.dropdownTrigger}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    setParticipantDropdownOpen(!participantDropdownOpen);
+                    setIsCalendarDropdownOpen(false);
+                    setIsRecurrenceDropdownOpen(false);
+                    setIsReminderDropdownOpen(false);
+                  }}
+                >
+                  <View style={styles.dropdownTriggerLeft}>
+                    <Search size={15} color="#64748B" />
+                    <Text style={styles.dropdownTriggerText} numberOfLines={1}>
+                      {eventAttendees.length > 0
+                        ? `${eventAttendees.length} participant${eventAttendees.length > 1 ? 's' : ''} selected`
+                        : 'Search and add participants...'}
+                    </Text>
+                  </View>
+                  <ChevronDown size={18} color="#64748B" />
+                </TouchableOpacity>
+
+                {/* Expandable Searchable Participant Dropdown */}
+                {participantDropdownOpen && (
+                  <View style={styles.participantDropdownBox}>
+                    <View style={styles.participantSearchRow}>
+                      <Search size={14} color="#94A3B8" />
+                      <TextInput
+                        style={styles.participantSearchInput}
+                        placeholder="Search colleague or enter email..."
+                        placeholderTextColor="#94A3B8"
+                        value={participantSearch}
+                        onChangeText={setParticipantSearch}
+                        autoCapitalize="none"
+                      />
+                      {Boolean(participantSearch) && (
+                        <TouchableOpacity onPress={() => setParticipantSearch('')}>
+                          <X size={14} color="#94A3B8" />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+
+                    {canInviteExternalEmail && (
+                      <TouchableOpacity
+                        style={styles.externalInviteBtn}
+                        onPress={handleAddExternalAttendee}
+                      >
+                        <Plus size={14} color="#2563EB" />
+                        <Text style={styles.externalInviteText}>
+                          Invite external guest: {participantSearch.trim()}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <ScrollView
+                      style={styles.participantListScroll}
+                      nestedScrollEnabled
+                      keyboardShouldPersistTaps="handled"
+                    >
+                      {filteredParticipantUsers.length === 0 ? (
+                        <Text style={styles.participantEmptyText}>
+                          No matching colleagues found.
+                        </Text>
+                      ) : (
+                        filteredParticipantUsers.map((u) => {
+                          const uid = Number(u.id);
+                          const isSelected = eventAttendees.some(
+                            (a) => Number(a.user_id) === uid
+                          );
+                          const isOrganizer = eventAttendees.some(
+                            (a) => a.is_organizer && Number(a.user_id) === uid
+                          );
+                          return (
+                            <TouchableOpacity
+                              key={uid}
+                              style={[
+                                styles.participantOptionRow,
+                                isSelected && styles.participantOptionRowSelected,
+                              ]}
+                              onPress={() => handleToggleParticipantUser(u)}
+                              activeOpacity={0.75}
+                            >
+                              <View style={{ flex: 1 }}>
+                                <Text style={styles.participantOptionName} numberOfLines={1}>
+                                  {u.name || u.username}
+                                </Text>
+                                <Text style={styles.participantOptionMeta} numberOfLines={1}>
+                                  {[u.role, u.email].filter(Boolean).join(' • ')}
+                                </Text>
+                              </View>
+                              {isOrganizer ? (
+                                <View style={styles.organizerBadge}>
+                                  <Text style={styles.organizerBadgeText}>Organizer</Text>
+                                </View>
+                              ) : isSelected ? (
+                                <Check size={16} color="#2563EB" strokeWidth={2.5} />
+                              ) : null}
+                            </TouchableOpacity>
+                          );
+                        })
+                      )}
+                    </ScrollView>
+                  </View>
+                )}
+
+                {/* Selected Participants & RSVP Status Pills */}
+                {eventAttendees.length > 0 && (
+                  <View style={styles.attendeesPillWrap}>
+                    {eventAttendees.map((att, idx) => {
+                      const rsvpMeta =
+                        RSVP_STATUS_LABEL[att.rsvp_status || 'needs_action'] ||
+                        RSVP_STATUS_LABEL.needs_action;
+                      return (
+                        <View
+                          key={`${att.user_id || att.guest_email || idx}`}
+                          style={styles.attendeePill}
+                        >
+                          <Text style={styles.attendeePillText} numberOfLines={1}>
+                            {att.user_name || att.guest_name || att.guest_email}
+                          </Text>
+                          {att.is_organizer ? (
+                            <View style={styles.organizerBadge}>
+                              <Text style={styles.organizerBadgeText}>Org</Text>
+                            </View>
+                          ) : (
+                            <View style={[styles.rsvpMiniTag, { backgroundColor: rsvpMeta.bg }]}>
+                              <Text style={[styles.rsvpMiniTagText, { color: rsvpMeta.text }]}>
+                                {rsvpMeta.label}
+                              </Text>
+                            </View>
+                          )}
+                          {!att.is_organizer && (
+                            <TouchableOpacity onPress={() => handleRemoveAttendee(idx)}>
+                              <X size={12} color="#64748B" />
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+
+                {/* Conflict Detection Results Banner */}
+                {availabilityResult && (
+                  <View
+                    style={[
+                      styles.conflictBanner,
+                      availabilityResult.hasConflict
+                        ? styles.conflictBannerError
+                        : styles.conflictBannerSuccess,
+                    ]}
+                  >
+                    {availabilityResult.hasConflict ? (
+                      <>
+                        <View style={styles.conflictBannerHeader}>
+                          <TriangleExclamationPoint size={14} color="#BE123C" />
+                          <Text style={styles.conflictBannerErrorTitle}>
+                            Conflict detected for:
+                          </Text>
+                        </View>
+                        {availabilityResult.conflictingAttendees.map((c, idx) => (
+                          <Text key={idx} style={styles.conflictBulletText}>
+                            • {c.name} is busy with "{c.conflictingWith}"
+                          </Text>
+                        ))}
+                        {Boolean(availabilityResult.suggestedSlots?.length) && (
+                          <View style={styles.suggestedSlotsWrap}>
+                            <Text style={styles.suggestedSlotsHeading}>
+                              Suggested Free Slots:
+                            </Text>
+                            <View style={styles.suggestedSlotsRow}>
+                              {availabilityResult.suggestedSlots!.map((s, idx) => (
+                                <TouchableOpacity
+                                  key={idx}
+                                  style={styles.suggestedSlotChip}
+                                  onPress={() => handleApplySuggestedSlot(s)}
+                                >
+                                  <Text style={styles.suggestedSlotText}>{s.label}</Text>
+                                </TouchableOpacity>
+                              ))}
+                            </View>
+                          </View>
+                        )}
+                      </>
+                    ) : (
+                      <View style={styles.conflictBannerHeader}>
+                        <CheckCircle2 size={14} color="#15803D" />
+                        <Text style={styles.conflictBannerSuccessTitle}>
+                          All invitees are available during this slot!
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                )}
+              </View>
             </ScrollView>
 
             {/* Modal Bottom Action Footer with Safe Area (Elevated above Gesture Handle) */}
@@ -1716,6 +2740,472 @@ export const CalendarScreen: React.FC = () => {
           </View>
         </TouchableOpacity>
       </Modal>
+
+      {/* ────────────────────────────────────────────────────────
+          MODAL 4: SELECT WORKSPACE / COMPANY
+      ──────────────────────────────────────────────────────── */}
+      <Modal
+        visible={isCompanyModalOpen}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setIsCompanyModalOpen(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setIsCompanyModalOpen(false)}
+        >
+          <View
+            style={[
+              styles.workspaceModalBox,
+              {
+                paddingBottom:
+                  Math.max(insets.bottom, Platform.OS === 'android' ? 28 : 20) + 16,
+              },
+            ]}
+            onStartShouldSetResponder={() => true}
+          >
+            <View style={styles.workspaceModalHeader}>
+              <View>
+                <Text style={styles.workspaceModalTitle}>Select Workspace / Company</Text>
+                <Text style={styles.workspaceModalSubtitle}>
+                  Choose which company calendar to view
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsCompanyModalOpen(false)}
+                style={styles.workspaceModalCloseBtn}
+              >
+                <X size={18} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.workspaceScrollBox}>
+              {(companies.length > 0 ? companies : user?.companies || []).map((comp: any) => {
+                const isSelected = comp.id === currentCompanyId;
+                return (
+                  <TouchableOpacity
+                    key={comp.id}
+                    style={[
+                      styles.companySelectOption,
+                      isSelected && styles.companySelectOptionActive,
+                    ]}
+                    onPress={() => handleSelectCompany(comp)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.companySelectLeft}>
+                      <View
+                        style={[
+                          styles.companyIconCircle,
+                          isSelected && styles.companyIconCircleActive,
+                        ]}
+                      >
+                        <Building size={15} color={isSelected ? '#FFFFFF' : '#2878C7'} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[
+                            styles.companyOptionName,
+                            isSelected && styles.companyOptionNameActive,
+                          ]}
+                        >
+                          {comp.name}
+                        </Text>
+                        {comp.code ? (
+                          <Text style={styles.companyOptionSub}>{comp.code}</Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    {isSelected && (
+                      <View style={styles.activeCheckPill}>
+                        <Check size={14} color="#2878C7" />
+                        <Text style={styles.activeCheckText}>Active</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ────────────────────────────────────────────────────────
+          MODAL 5: SELECT CALENDAR TIMEZONE
+      ──────────────────────────────────────────────────────── */}
+      <Modal
+        visible={isTimezoneModalOpen}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setIsTimezoneModalOpen(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setIsTimezoneModalOpen(false)}
+        >
+          <View
+            style={[
+              styles.workspaceModalBox,
+              {
+                paddingBottom:
+                  Math.max(insets.bottom, Platform.OS === 'android' ? 28 : 20) + 16,
+              },
+            ]}
+            onStartShouldSetResponder={() => true}
+          >
+            <View style={styles.workspaceModalHeader}>
+              <View>
+                <Text style={styles.workspaceModalTitle}>Calendar Timezone</Text>
+                <Text style={styles.workspaceModalSubtitle}>
+                  Select display & scheduling timezone (UTC, IST, EST, PST, GMT...)
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsTimezoneModalOpen(false)}
+                style={styles.workspaceModalCloseBtn}
+              >
+                <X size={18} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.workspaceScrollBox}>
+              {timezoneOptions.map((opt) => {
+                const isSelected = opt.value === timezone;
+                return (
+                  <TouchableOpacity
+                    key={opt.value}
+                    style={[
+                      styles.companySelectOption,
+                      isSelected && styles.companySelectOptionActive,
+                    ]}
+                    onPress={() => handleSelectTimezone(opt.value)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.companySelectLeft}>
+                      <View
+                        style={[
+                          styles.companyIconCircle,
+                          isSelected && styles.companyIconCircleActive,
+                        ]}
+                      >
+                        <Globe size={15} color={isSelected ? '#FFFFFF' : '#2878C7'} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[
+                            styles.companyOptionName,
+                            isSelected && styles.companyOptionNameActive,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                        <Text style={styles.companyOptionSub}>{opt.value}</Text>
+                      </View>
+                    </View>
+                    {isSelected && (
+                      <View style={styles.activeCheckPill}>
+                        <Check size={14} color="#2878C7" />
+                        <Text style={styles.activeCheckText}>Active</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ────────────────────────────────────────────────────────
+          MODAL 6: SHARE CALENDAR
+      ──────────────────────────────────────────────────────── */}
+      <Modal
+        visible={isShareModalOpen}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setIsShareModalOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => setIsShareModalOpen(false)}
+          />
+          <View
+            style={[
+              styles.modalSheet,
+              styles.shareModalSheet,
+              {
+                paddingBottom:
+                  Math.max(insets.bottom, Platform.OS === 'android' ? 28 : 20) + 16,
+              },
+            ]}
+            onStartShouldSetResponder={() => true}
+          >
+            <View style={styles.modalSheetHeader}>
+              <View style={styles.modalSheetHeaderLeft}>
+                <Share2 size={17} color="#2878C7" />
+                <Text style={styles.editorModalTitle} numberOfLines={1}>
+                  Share: {calendarToShare?.name || 'Calendar'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsShareModalOpen(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {departmentsList.length > 0 && (
+                <View style={styles.shareTargetTabs}>
+                  <TouchableOpacity
+                    style={[
+                      styles.shareTargetTab,
+                      shareTargetType === 'user' && styles.shareTargetTabActive,
+                    ]}
+                    onPress={() => setShareTargetType('user')}
+                  >
+                    <Text
+                      style={[
+                        styles.shareTargetTabText,
+                        shareTargetType === 'user' && styles.shareTargetTabTextActive,
+                      ]}
+                    >
+                      Colleagues
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.shareTargetTab,
+                      shareTargetType === 'department' && styles.shareTargetTabActive,
+                    ]}
+                    onPress={() => setShareTargetType('department')}
+                  >
+                    <Text
+                      style={[
+                        styles.shareTargetTabText,
+                        shareTargetType === 'department' && styles.shareTargetTabTextActive,
+                      ]}
+                    >
+                      Department
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {shareTargetType === 'user' ? (
+                <>
+                  <Text style={styles.fieldLabel}>Invite Colleagues</Text>
+                  <TextInput
+                    style={styles.fieldInput}
+                    placeholder="Search colleague by name or email..."
+                    placeholderTextColor="#94A3B8"
+                    value={shareUserSearch}
+                    onChangeText={setShareUserSearch}
+                  />
+                  <View style={styles.shareSelectableList}>
+                    {participantUsers
+                      .filter((u) => {
+                        const uid = Number(u.id);
+                        if (calendarToShare?.owner_id && uid === Number(calendarToShare.owner_id)) {
+                          return false;
+                        }
+                        if (calendarShares.some((s) => Number(s.shared_with_user_id) === uid)) {
+                          return false;
+                        }
+                        const q = shareUserSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          (u.name || '').toLowerCase().includes(q) ||
+                          (u.email || '').toLowerCase().includes(q) ||
+                          (u.username || '').toLowerCase().includes(q)
+                        );
+                      })
+                      .slice(0, 15)
+                      .map((u) => {
+                        const uid = Number(u.id);
+                        const selected = shareSelectedUserIds.includes(uid);
+                        return (
+                          <TouchableOpacity
+                            key={uid}
+                            style={[
+                              styles.shareUserItem,
+                              selected && styles.shareUserItemSelected,
+                            ]}
+                            onPress={() =>
+                              setShareSelectedUserIds((prev) =>
+                                prev.includes(uid)
+                                  ? prev.filter((id) => id !== uid)
+                                  : [...prev, uid]
+                              )
+                            }
+                          >
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.shareUserName}>{u.name || u.username}</Text>
+                              {u.email ? (
+                                <Text style={styles.shareUserSub}>{u.email}</Text>
+                              ) : null}
+                            </View>
+                            <View
+                              style={[
+                                styles.calCheckbox,
+                                selected && styles.calCheckboxChecked,
+                              ]}
+                            >
+                              {selected && <Check size={11} color="#FFFFFF" strokeWidth={3} />}
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
+                  </View>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.fieldLabel}>Select Department</Text>
+                  <View style={styles.shareSelectableList}>
+                    {departmentsList
+                      .filter(
+                        (d) =>
+                          !calendarShares.some(
+                            (s) => Number(s.shared_with_department_id) === Number(d.id)
+                          )
+                      )
+                      .map((d) => {
+                        const selected = Number(shareDepartmentId) === Number(d.id);
+                        return (
+                          <TouchableOpacity
+                            key={d.id}
+                            style={[
+                              styles.shareUserItem,
+                              selected && styles.shareUserItemSelected,
+                            ]}
+                            onPress={() => setShareDepartmentId(d.id)}
+                          >
+                            <Text style={styles.shareUserName}>
+                              {(d as any).department_name || (d as any).name}
+                            </Text>
+                            {selected && <Check size={16} color="#2878C7" />}
+                          </TouchableOpacity>
+                        );
+                      })}
+                  </View>
+                </>
+              )}
+
+              <Text style={styles.fieldLabel}>Permission Level</Text>
+              <View style={styles.sharePermChipsRow}>
+                {SHARE_PERMISSION_OPTIONS.map((opt) => {
+                  const active = sharePermissionLevel === opt.value;
+                  return (
+                    <TouchableOpacity
+                      key={opt.value}
+                      style={[
+                        styles.sharePermChip,
+                        active && styles.sharePermChipActive,
+                      ]}
+                      onPress={() => setSharePermissionLevel(opt.value)}
+                    >
+                      <Text
+                        style={[
+                          styles.sharePermChipText,
+                          active && styles.sharePermChipTextActive,
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <TouchableOpacity
+                style={[
+                  styles.saveEventBtn,
+                  { marginTop: 12 },
+                  submittingShare && styles.btnDisabled,
+                ]}
+                onPress={handleAddCalendarShares}
+                disabled={submittingShare}
+              >
+                {submittingShare ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.saveEventBtnText}>Share Calendar</Text>
+                )}
+              </TouchableOpacity>
+
+              <Text style={[styles.fieldLabel, { marginTop: 18 }]}>
+                Shared With ({calendarShares.length})
+              </Text>
+              {loadingShares ? (
+                <ActivityIndicator size="small" color="#17365D" style={{ marginVertical: 12 }} />
+              ) : calendarShares.length === 0 ? (
+                <Text style={styles.myCalendarsEmptyText}>
+                  Not shared with anyone yet. This calendar is private.
+                </Text>
+              ) : (
+                calendarShares.map((s) => {
+                  const isDept = Boolean(s.shared_with_department_id && !s.shared_with_user_id);
+                  const displayName = isDept
+                    ? s.department_name || `Department #${s.shared_with_department_id}`
+                    : s.user_name || `User #${s.shared_with_user_id}`;
+                  return (
+                    <View key={s.id} style={styles.existingShareRow}>
+                      <View style={{ flex: 1, paddingRight: 8 }}>
+                        <Text style={styles.shareUserName} numberOfLines={1}>
+                          {displayName}
+                        </Text>
+                        <Text style={styles.shareUserSub} numberOfLines={1}>
+                          {isDept ? 'Department' : s.user_email || s.user_role || 'Colleague'}
+                        </Text>
+                        <View style={styles.existingSharePermRow}>
+                          {SHARE_PERMISSION_OPTIONS.map((opt) => {
+                            const active = s.permission_level === opt.value;
+                            return (
+                              <TouchableOpacity
+                                key={opt.value}
+                                style={[
+                                  styles.existingSharePermPill,
+                                  active && styles.existingSharePermPillActive,
+                                ]}
+                                onPress={() => handleChangeSharePermission(s, opt.value)}
+                              >
+                                <Text
+                                  style={[
+                                    styles.existingSharePermText,
+                                    active && styles.existingSharePermTextActive,
+                                  ]}
+                                >
+                                  {opt.shortLabel}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.revokeShareBtn}
+                        onPress={() => handleRevokeShare(s.id)}
+                      >
+                        <Text style={styles.revokeShareText}>Revoke</Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </ScreenWrapper>
   );
 };
@@ -1731,47 +3221,147 @@ const styles = StyleSheet.create({
     paddingBottom: 60,
   },
 
-  /* Top Actions Row */
-  topActionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 12,
-  },
-  scheduleEventBtn: {
-    flex: 1,
-    flexDirection: 'row',
+  /* Header & Workspace Banner */
+  headerAddBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.22)',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#17365D',
-    paddingVertical: 12,
-    borderRadius: 14,
-    shadowColor: '#17365D',
-    shadowOpacity: 0.2,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
-    elevation: 2,
   },
-  scheduleEventBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
+  workspaceBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#DBEAFE',
   },
-  newCalendarBtn: {
+  workspaceBannerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flex: 1,
+  },
+  workspaceBannerText: {
+    fontSize: 12,
+    color: '#475569',
+    flex: 1,
+  },
+  workspaceBannerHighlight: {
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
+  switchCompanyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#DBEAFE',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  switchCompanyText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
+  workspaceModalBox: {
     backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: '75%',
+    width: '100%',
+  },
+  workspaceModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  workspaceModalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  workspaceModalSubtitle: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  workspaceModalCloseBtn: {
+    padding: 6,
+  },
+  workspaceScrollBox: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+  },
+  companySelectOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    marginVertical: 4,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 14,
   },
-  newCalendarBtnText: {
-    color: '#17365D',
+  companySelectOptionActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#2878C7',
+  },
+  companySelectLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  companyIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#DBEAFE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  companyIconCircleActive: {
+    backgroundColor: '#2878C7',
+  },
+  companyOptionName: {
     fontSize: 13,
     fontWeight: '600',
+    color: '#1E293B',
+  },
+  companyOptionNameActive: {
+    color: '#2878C7',
+    fontWeight: '700',
+  },
+  companyOptionSub: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  activeCheckPill: {
+    backgroundColor: '#DBEAFE',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  activeCheckText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1D4ED8',
   },
 
   /* Module Filters */
@@ -1928,16 +3518,20 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   monthGridWrap: {
+    gap: 4,
+  },
+  weekRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'stretch',
+    gap: 2,
   },
   gridCell: {
-    width: '14.28%',
-    aspectRatio: 1.05,
+    flex: 1,
+    height: 60,
     alignItems: 'center',
     justifyContent: 'flex-start',
-    paddingTop: 6,
-    borderRadius: 8,
+    paddingTop: 10,
+    borderRadius: 10,
   },
   gridCellSelected: {
     backgroundColor: '#EFF6FF',
@@ -1948,8 +3542,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   cellDayNumber: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '700',
     color: '#0F172A',
   },
   cellDayMuted: {
@@ -1966,16 +3560,16 @@ const styles = StyleSheet.create({
   cellDotsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    marginTop: 3,
+    gap: 3,
+    marginTop: 5,
   },
   cellDot: {
-    width: 4.5,
-    height: 4.5,
-    borderRadius: 2.5,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   cellMoreCount: {
-    fontSize: 7,
+    fontSize: 8.5,
     fontWeight: '700',
     color: '#64748B',
   },
@@ -2461,42 +4055,223 @@ const styles = StyleSheet.create({
   dateTimeCol: {
     flex: 1,
   },
-  addAttendeeRow: {
+  rsvpCardContainer: {
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    gap: 10,
+  },
+  rsvpCardHeaderRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
   },
-  addAttendeeInput: {
-    flex: 1,
-  },
-  addAttendeeBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    backgroundColor: '#17365D',
+  rsvpCardTitleRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 6,
+  },
+  rsvpCardTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+    letterSpacing: 0.4,
+  },
+  checkConflictBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#EEF2FF',
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  checkConflictBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4338CA',
+  },
+  participantDropdownBox: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  participantSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+  },
+  participantSearchInput: {
+    flex: 1,
+    fontSize: 12.5,
+    color: '#0F172A',
+    paddingVertical: 0,
+  },
+  externalInviteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    backgroundColor: '#EFF6FF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#DBEAFE',
+  },
+  externalInviteText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#2563EB',
+  },
+  participantListScroll: {
+    maxHeight: 175,
+  },
+  participantEmptyText: {
+    fontSize: 12,
+    color: '#64748B',
+    textAlign: 'center',
+    paddingVertical: 14,
+  },
+  participantOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  participantOptionRowSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  participantOptionName: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#1E293B',
+  },
+  participantOptionMeta: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  organizerBadge: {
+    backgroundColor: '#DBEAFE',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  organizerBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
+  rsvpMiniTag: {
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+  },
+  rsvpMiniTagText: {
+    fontSize: 9.5,
+    fontWeight: '700',
   },
   attendeesPillWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
-    marginTop: 8,
   },
   attendeePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#EFF6FF',
+    gap: 5,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#BFDBFE',
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     paddingVertical: 5,
     borderRadius: 8,
+    maxWidth: '100%',
   },
   attendeePillText: {
     fontSize: 11,
-    color: '#2563EB',
+    color: '#1E293B',
     fontWeight: '600',
+    maxWidth: 140,
+  },
+  conflictBanner: {
+    borderRadius: 8,
+    borderWidth: 1,
+    padding: 10,
+    gap: 5,
+  },
+  conflictBannerError: {
+    backgroundColor: '#FFF1F2',
+    borderColor: '#FECDD3',
+  },
+  conflictBannerSuccess: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#BBF7D0',
+  },
+  conflictBannerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  conflictBannerErrorTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#9F1239',
+  },
+  conflictBannerSuccessTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+  conflictBulletText: {
+    fontSize: 11.5,
+    color: '#9F1239',
+  },
+  suggestedSlotsWrap: {
+    marginTop: 4,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: '#FECDD3',
+    gap: 6,
+  },
+  suggestedSlotsHeading: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#881337',
+  },
+  suggestedSlotsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  suggestedSlotChip: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FDA4AF',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  suggestedSlotText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#BE123C',
   },
   saveEventBtn: {
     backgroundColor: '#17365D',
@@ -2764,5 +4539,317 @@ const styles = StyleSheet.create({
     color: '#15803D',
     marginTop: 6,
     lineHeight: 16,
+  },
+
+  /* Timezone Selector Bar */
+  timezoneBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  timezoneBarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  timezoneBarLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  timezoneBarValue: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#17365D',
+    flex: 1,
+  },
+
+  /* My Calendars & Shared Calendars Card */
+  myCalendarsCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+  },
+  myCalendarsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  myCalendarsToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    paddingVertical: 2,
+  },
+  myCalendarsTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.6,
+  },
+  myCalendarsCountBadge: {
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+    borderRadius: 10,
+  },
+  myCalendarsCountText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
+  myCalendarsAddBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  myCalendarsList: {
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    gap: 6,
+  },
+  myCalendarsEmptyText: {
+    fontSize: 12,
+    color: '#94A3B8',
+    fontStyle: 'italic',
+    paddingVertical: 4,
+  },
+  myCalendarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 5,
+    paddingHorizontal: 4,
+  },
+  myCalendarRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    flex: 1,
+    minWidth: 0,
+  },
+  calCheckbox: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calCheckboxChecked: {
+    backgroundColor: '#2563EB',
+    borderColor: '#2563EB',
+  },
+  calColorDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  calNameText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#1E293B',
+    flexShrink: 1,
+  },
+  myCalendarRowActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginLeft: 8,
+  },
+  calRowActionBtn: {
+    padding: 5,
+    borderRadius: 6,
+    backgroundColor: '#F8FAFC',
+  },
+  sharedCalSection: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    gap: 6,
+  },
+  sharedCalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
+  sharedCalCountText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#94A3B8',
+  },
+  sharedCalLabelWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    flex: 1,
+  },
+  sharedPermBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
+  },
+  sharedPermBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+
+  /* Share Calendar Modal */
+  shareModalSheet: {
+    maxHeight: '85%',
+  },
+  shareTargetTabs: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 10,
+    padding: 3,
+    marginBottom: 10,
+  },
+  shareTargetTab: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  shareTargetTabActive: {
+    backgroundColor: '#FFFFFF',
+  },
+  shareTargetTabText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  shareTargetTabTextActive: {
+    color: '#17365D',
+  },
+  shareSelectableList: {
+    maxHeight: 160,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    marginTop: 6,
+    marginBottom: 8,
+    overflow: 'hidden',
+  },
+  shareUserItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    backgroundColor: '#FFFFFF',
+  },
+  shareUserItemSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  shareUserName: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#1E293B',
+  },
+  shareUserSub: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+  sharePermChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  sharePermChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  sharePermChipActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#2563EB',
+  },
+  sharePermChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  sharePermChipTextActive: {
+    color: '#1D4ED8',
+    fontWeight: '700',
+  },
+  existingShareRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 6,
+  },
+  existingSharePermRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+    marginTop: 6,
+  },
+  existingSharePermPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  existingSharePermPillActive: {
+    backgroundColor: '#17365D',
+    borderColor: '#17365D',
+  },
+  existingSharePermText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  existingSharePermTextActive: {
+    color: '#FFFFFF',
+  },
+  revokeShareBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#FFE4E6',
+  },
+  revokeShareText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#BE123C',
   },
 });

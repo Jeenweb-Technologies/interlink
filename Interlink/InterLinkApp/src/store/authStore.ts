@@ -23,6 +23,7 @@ interface AuthState {
   error: string | null;
   activeCompanyId: number | null;
   activeCompany: UserCompany | null;
+  didSignOut: boolean;
 
   // Actions
   initializeAuth: () => Promise<void>;
@@ -42,6 +43,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   error: null,
   activeCompanyId: null,
   activeCompany: null,
+  didSignOut: false,
 
   initializeAuth: async () => {
     set({ isInitializing: true });
@@ -122,6 +124,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isLoading: false,
         activeCompanyId,
         activeCompany,
+        didSignOut: false,
         error: null,
       });
 
@@ -158,6 +161,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isLoading: false,
       activeCompanyId: null,
       activeCompany: null,
+      didSignOut: true,
       error: null,
     });
   },

@@ -9,8 +9,9 @@ import {
   Modal,
   Clipboard,
   Alert,
+  Image,
 } from 'react-native';
-import Svg, { Path, Rect, Circle } from 'react-native-svg';
+import Svg, { G, Path, Rect, Circle, Line, Polygon } from 'react-native-svg';
 import {
   X,
   Calendar,
@@ -25,6 +26,7 @@ import {
   Layers,
 } from 'lucide-react-native';
 import { getMeetingSummary, MeetingSummaryData } from '../../api/meetingApi';
+import { BASE_URL } from '../../api/apiClient';
 import { theme } from '../../constants/theme';
 
 interface MeetingSummaryModalProps {
@@ -43,6 +45,7 @@ export const MeetingSummaryModal: React.FC<MeetingSummaryModalProps> = ({
   const [loading, setLoading] = useState(true);
   const [summaryData, setSummaryData] = useState<MeetingSummaryData | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'notes' | 'whiteboard'>('overview');
+  const [previewDims, setPreviewDims] = useState({ width: 320, height: 260 });
 
   useEffect(() => {
     if (visible && meetingId) {
@@ -325,57 +328,221 @@ export const MeetingSummaryModal: React.FC<MeetingSummaryModalProps> = ({
                         )}
                       </View>
 
-                      {/* SVG Viewer Frame */}
-                      <View style={styles.whiteboardSvgFrame}>
-                        <Svg style={StyleSheet.absoluteFill}>
-                          {parsedWhiteboardElements.map((item: any, i: number) => {
-                            if (item.type === 'path' && item.d) {
-                              return (
-                                <Path
-                                  key={`wb-p-${i}`}
-                                  d={item.d}
-                                  stroke={item.color || '#2563EB'}
-                                  strokeWidth={item.strokeWidth || 3}
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  fill="none"
-                                  opacity={item.opacity || 1}
-                                />
-                              );
+                      {/* Scaled SVG + Overlay Viewer Frame (supports Web & Mobile elements) */}
+                      <View
+                        style={styles.whiteboardSvgFrame}
+                        onLayout={(e) => {
+                          const { width, height } = e.nativeEvent.layout;
+                          if (width > 0 && height > 0) {
+                            setPreviewDims({ width, height });
+                          }
+                        }}
+                      >
+                        {(() => {
+                          let minX = Infinity;
+                          let minY = Infinity;
+                          let maxX = -Infinity;
+                          let maxY = -Infinity;
+                          const expand = (x: number, y: number) => {
+                            if (x < minX) minX = x;
+                            if (y < minY) minY = y;
+                            if (x > maxX) maxX = x;
+                            if (y > maxY) maxY = y;
+                          };
+                          parsedWhiteboardElements.forEach((item: any) => {
+                            if (Array.isArray(item.points)) {
+                              for (let idx = 0; idx < item.points.length; idx += 2) {
+                                expand(Number(item.points[idx]) || 0, Number(item.points[idx + 1]) || 0);
+                              }
+                            } else if (item.type === 'path' && item.d) {
+                              const nums = String(item.d).match(/-?\d+(?:\.\d+)?/g);
+                              if (nums) {
+                                for (let idx = 0; idx < nums.length - 1; idx += 2) {
+                                  expand(Number(nums[idx]) || 0, Number(nums[idx + 1]) || 0);
+                                }
+                              }
+                            } else if (item.type === 'circle') {
+                              const cx = Number(item.x) || 0;
+                              const cy = Number(item.y) || 0;
+                              const r = Number(item.radius ?? item.width ?? 20) || 20;
+                              expand(cx - r, cy - r);
+                              expand(cx + r, cy + r);
+                            } else {
+                              const x = Number(item.x) || 0;
+                              const y = Number(item.y) || 0;
+                              const w = Number(item.width) || (item.type === 'sticky' ? 160 : item.type === 'text' ? 160 : 80);
+                              const h = Number(item.height) || (item.type === 'sticky' ? 130 : item.type === 'text' ? 36 : 80);
+                              expand(x, y);
+                              expand(x + w, y + h);
                             }
-                            if (item.type === 'rect') {
-                              return (
-                                <Rect
-                                  key={`wb-r-${i}`}
-                                  x={item.x}
-                                  y={item.y}
-                                  width={item.width}
-                                  height={item.height}
-                                  stroke={item.color || '#2563EB'}
-                                  strokeWidth={item.strokeWidth || 2}
-                                  fill={item.color || '#2563EB'}
-                                  fillOpacity={0.08}
-                                  rx={6}
-                                />
-                              );
-                            }
-                            if (item.type === 'circle') {
-                              return (
-                                <Circle
-                                  key={`wb-c-${i}`}
-                                  cx={item.x}
-                                  cy={item.y}
-                                  r={item.width || 20}
-                                  stroke={item.color || '#2563EB'}
-                                  strokeWidth={item.strokeWidth || 2}
-                                  fill={item.color || '#2563EB'}
-                                  fillOpacity={0.08}
-                                />
-                              );
-                            }
-                            return null;
-                          })}
-                        </Svg>
+                          });
+                          if (!isFinite(minX) || !isFinite(minY)) {
+                            minX = 0;
+                            minY = 0;
+                            maxX = 320;
+                            maxY = 240;
+                          }
+                          const pad = 20;
+                          const contentW = Math.max(120, maxX - minX + pad * 2);
+                          const contentH = Math.max(90, maxY - minY + pad * 2);
+                          const previewW = previewDims.width;
+                          const previewH = previewDims.height;
+                          const fitScale = Math.min(previewW / contentW, previewH / contentH, 1);
+                          const offsetX = (previewW - contentW * fitScale) / 2 - (minX - pad) * fitScale;
+                          const offsetY = (previewH - contentH * fitScale) / 2 - (minY - pad) * fitScale;
+                          const backendOrigin = BASE_URL.replace(/\/api\/?$/, '');
+
+                          return (
+                            <>
+                              <Svg style={StyleSheet.absoluteFill}>
+                                <G x={offsetX} y={offsetY} scale={fitScale}>
+                                  {parsedWhiteboardElements.map((item: any, i: number) => {
+                                    const strokeColor = item.stroke || item.color || '#2563EB';
+                                    const sw = Number(item.strokeWidth) || 3;
+                                    const op = item.opacity ?? 1;
+                                    if (item.type === 'line' || item.type === 'path') {
+                                      let dPath = item.d;
+                                      if (!dPath && Array.isArray(item.points) && item.points.length >= 2) {
+                                        const pts: string[] = [];
+                                        for (let idx = 0; idx < item.points.length; idx += 2) {
+                                          pts.push(`${idx === 0 ? 'M' : 'L'}${item.points[idx]},${item.points[idx + 1]}`);
+                                        }
+                                        dPath = pts.join(' ');
+                                      }
+                                      if (!dPath) return null;
+                                      return (
+                                        <Path
+                                          key={`wb-p-${i}`}
+                                          d={dPath}
+                                          stroke={strokeColor}
+                                          strokeWidth={sw}
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round"
+                                          fill="none"
+                                          opacity={op}
+                                        />
+                                      );
+                                    }
+                                    if (item.type === 'arrow') {
+                                      const x1 = item.points?.[0] ?? item.x ?? 0;
+                                      const y1 = item.points?.[1] ?? item.y ?? 0;
+                                      const x2 = item.points?.[2] ?? item.x2 ?? x1;
+                                      const y2 = item.points?.[3] ?? item.y2 ?? y1;
+                                      const ang = Math.atan2(y2 - y1, x2 - x1);
+                                      const hl = Math.max(10, sw * 2.5);
+                                      return (
+                                        <G key={`wb-a-${i}`}>
+                                          <Line x1={x1} y1={y1} x2={x2} y2={y2} stroke={strokeColor} strokeWidth={sw} />
+                                          <Polygon
+                                            points={`${x2},${y2} ${x2 - hl * Math.cos(ang - Math.PI / 6)},${y2 - hl * Math.sin(ang - Math.PI / 6)} ${x2 - hl * Math.cos(ang + Math.PI / 6)},${y2 - hl * Math.sin(ang + Math.PI / 6)}`}
+                                            fill={strokeColor}
+                                          />
+                                        </G>
+                                      );
+                                    }
+                                    if (item.type === 'rect') {
+                                      return (
+                                        <Rect
+                                          key={`wb-r-${i}`}
+                                          x={item.x ?? 0}
+                                          y={item.y ?? 0}
+                                          width={item.width ?? 0}
+                                          height={item.height ?? 0}
+                                          stroke={strokeColor}
+                                          strokeWidth={sw}
+                                          fill={item.fill && item.fill !== 'transparent' ? item.fill : 'none'}
+                                          rx={4}
+                                        />
+                                      );
+                                    }
+                                    if (item.type === 'circle') {
+                                      return (
+                                        <Circle
+                                          key={`wb-c-${i}`}
+                                          cx={item.x ?? 0}
+                                          cy={item.y ?? 0}
+                                          r={item.radius ?? item.width ?? 20}
+                                          stroke={strokeColor}
+                                          strokeWidth={sw}
+                                          fill={item.fill && item.fill !== 'transparent' ? item.fill : 'none'}
+                                        />
+                                      );
+                                    }
+                                    return null;
+                                  })}
+                                </G>
+                              </Svg>
+
+                              {parsedWhiteboardElements.map((item: any, i: number) => {
+                                const left = (Number(item.x) || 0) * fitScale + offsetX;
+                                const top = (Number(item.y) || 0) * fitScale + offsetY;
+                                if (item.type === 'sticky') {
+                                  return (
+                                    <View
+                                      key={`wb-s-${i}`}
+                                      style={{
+                                        position: 'absolute',
+                                        left,
+                                        top,
+                                        width: Math.max(40, (item.width || 160) * fitScale),
+                                        minHeight: Math.max(32, (item.height || 130) * fitScale),
+                                        backgroundColor: item.fill || item.bgColor || '#FEF08A',
+                                        borderRadius: 4,
+                                        padding: 4,
+                                      }}
+                                    >
+                                      <Text
+                                        style={{ fontSize: Math.max(8, 12 * fitScale), color: '#1E293B' }}
+                                        numberOfLines={4}
+                                      >
+                                        {item.text || 'Sticky Note'}
+                                      </Text>
+                                    </View>
+                                  );
+                                }
+                                if (item.type === 'text') {
+                                  return (
+                                    <Text
+                                      key={`wb-t-${i}`}
+                                      style={{
+                                        position: 'absolute',
+                                        left,
+                                        top,
+                                        color: item.fill || item.color || '#FFFFFF',
+                                        fontSize: Math.max(9, (item.fontSize || 16) * fitScale),
+                                        fontWeight: '600',
+                                      }}
+                                    >
+                                      {item.text}
+                                    </Text>
+                                  );
+                                }
+                                if (item.type === 'image' && item.src) {
+                                  const uri =
+                                    item.src.startsWith('http') || item.src.startsWith('data:')
+                                      ? item.src
+                                      : `${backendOrigin}${item.src.startsWith('/') ? '' : '/'}${item.src}`;
+                                  return (
+                                    <Image
+                                      key={`wb-i-${i}`}
+                                      source={{ uri }}
+                                      style={{
+                                        position: 'absolute',
+                                        left,
+                                        top,
+                                        width: Math.max(24, (item.width || 240) * fitScale),
+                                        height: Math.max(24, (item.height || 180) * fitScale),
+                                        borderRadius: 4,
+                                      }}
+                                      resizeMode="cover"
+                                    />
+                                  );
+                                }
+                                return null;
+                              })}
+                            </>
+                          );
+                        })()}
                       </View>
                     </View>
                   ) : (
@@ -697,7 +864,9 @@ const styles = StyleSheet.create({
   whiteboardSvgFrame: {
     width: '100%',
     height: 260,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#0D1527',
+    overflow: 'hidden',
+    position: 'relative',
   },
   loadingBox: {
     flex: 1,

@@ -28,6 +28,7 @@ import {
   FolderKanban,
   Clock,
   Sparkles,
+  Coins,
 } from 'lucide-react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { theme } from '../../constants/theme';
@@ -91,9 +92,16 @@ export const PERMISSION_SECTIONS: PermissionSection[] = [
     masters: [
       { key: 'projects', label: 'Projects & Portfolio' },
       { key: 'tasks', label: 'Task Management' },
+      { key: 'tickets', label: 'Support Tickets' },
       { key: 'notes', label: 'Notes & Scratchpad' },
       { key: 'chat', label: 'Chat & Communication' },
       { key: 'meetings', label: 'Meetings & Whiteboard' },
+      { key: 'knowledge_base', label: 'Knowledge Base Center' },
+      { key: 'documents', label: 'Enterprise Documents' },
+      { key: 'document_policies', label: 'Document Classification & Policies' },
+      { key: 'document_approvals', label: 'Document Approvals' },
+      { key: 'document_retention', label: 'Document Retention & Legal Hold' },
+      { key: 'document_audit', label: 'Document Audit, DLP & Reports' },
     ],
   },
   {
@@ -102,6 +110,21 @@ export const PERMISSION_SECTIONS: PermissionSection[] = [
     masters: [
       { key: 'attendance', label: 'Attendance & Shifts' },
       { key: 'timesheets', label: 'Timesheets' },
+      { key: 'performance', label: 'Performance & OKRs' },
+      { key: 'performance_reviews', label: 'Team Performance Reviews' },
+      { key: 'performance_admin', label: 'Performance Cycle & KPI Admin' },
+      { key: 'performance_reports', label: 'Performance Reports' },
+    ],
+  },
+  {
+    title: 'Finance & Expenses',
+    icon: 'finance',
+    masters: [
+      { key: 'expenses', label: 'Expenses & Claims' },
+      { key: 'expense_approvals', label: 'Expense Approvals' },
+      { key: 'expense_finance', label: 'Expense Finance & Payouts' },
+      { key: 'expense_settings', label: 'Allowance & Expense Settings' },
+      { key: 'expense_reports', label: 'Expense Reports' },
     ],
   },
 ];
@@ -180,15 +203,6 @@ export const UserTypeMasterScreen: React.FC<Props> = ({ navigation }) => {
     user?.role === 'super admin' ||
     hasPermission('user_type', 'read');
 
-  if (!canReadUserType) {
-    return (
-      <NoPermissionView
-        moduleName="UserType Master"
-        headerTitle="UserType Master"
-        onBackPress={() => navigation.goBack()}
-      />
-    );
-  }
   const [userTypes, setUserTypes] = useState<UserTypeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -221,8 +235,9 @@ export const UserTypeMasterScreen: React.FC<Props> = ({ navigation }) => {
   }, []);
 
   useEffect(() => {
+    if (!canReadUserType) return;
     loadUserTypes();
-  }, [loadUserTypes]);
+  }, [canReadUserType, loadUserTypes]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -443,6 +458,16 @@ export const UserTypeMasterScreen: React.FC<Props> = ({ navigation }) => {
   const writeCount = getColCheckedCount('canWrite');
   const updateCount = getColCheckedCount('canUpdate');
   const deleteCount = getColCheckedCount('canDelete');
+
+  if (!canReadUserType) {
+    return (
+      <NoPermissionView
+        moduleName="UserType Master"
+        headerTitle="UserType Master"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
 
   return (
     <ScreenWrapper
@@ -963,6 +988,8 @@ export const UserTypeMasterScreen: React.FC<Props> = ({ navigation }) => {
                               <Users size={13} color="#0056CF" />
                             ) : section.icon === 'workspace' ? (
                               <FolderKanban size={13} color="#0056CF" />
+                            ) : section.icon === 'finance' ? (
+                              <Coins size={13} color="#0056CF" />
                             ) : (
                               <Clock size={13} color="#0056CF" />
                             )}

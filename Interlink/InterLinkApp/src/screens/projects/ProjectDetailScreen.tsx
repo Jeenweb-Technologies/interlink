@@ -32,10 +32,19 @@ import {
   FolderTree,
   FolderPlus,
   ArrowRight,
+  Mail,
+  Video,
+  Camera,
+  Pencil,
+  Trash2,
+  UserPlus,
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppHeader } from '../../components/common/AppHeader';
 import { theme } from '../../constants/theme';
+import { useAuthStore } from '../../store/authStore';
+import { usePermissionStore, isAdminOrSuperRole } from '../../store/permissionStore';
+import { NoPermissionView } from '../../components/common/NoPermissionView';
 import {
   fetchProjectById,
   fetchProjectSubprojects,
@@ -44,6 +53,7 @@ import {
   fetchProjectDocuments,
   fetchProjectReport,
   createProjectApi,
+  createProjectBaselineApi,
   CreateProjectPayload,
   ProjectDetailData,
   ProjectItem,
@@ -53,10 +63,27 @@ import {
   ProjectReportData,
 } from '../../api/projectApi';
 import {
+  createInstantMeeting,
+  getMeetings,
+  MeetingItem,
+} from '../../api/meetingApi';
+import {
   fetchTasks,
   TaskItem,
 } from '../../api/taskApi';
 import { TaskCreateModal } from '../../components/tasks/TaskCreateModal';
+import { TaskLabelChips } from '../../components/tasks/TaskLabelChips';
+import { ProjectDeleteModal } from '../../components/projects/ProjectPortfolioHeader';
+import { ProjectMilestonesRisksPanel } from '../../components/projects/ProjectMilestonesRisksPanel';
+import {
+  ProjectDocumentsPanel,
+  ProjectEmailTeamModal,
+  ProjectExecutiveReportPanel,
+  ProjectGanttPanel,
+  ProjectMeetingsPanel,
+  ProjectMembersModal,
+  WorkspaceProjectEditModal,
+} from '../../components/projects/ProjectWorkspaceModalsAndPanels';
 import { RootStackParamList } from '../../navigation/types';
 
 type ProjectDetailRouteProp = RouteProp<RootStackParamList, 'ProjectDetailScreen'>;
@@ -69,6 +96,7 @@ type WorkspaceTab =
   | 'milestones_risks'
   | 'workload'
   | 'documents'
+  | 'meetings'
   | 'report';
 
 const formatDate = (dateStr?: string): string => {
@@ -131,16 +159,49 @@ const getPriorityBadge = (priority?: string) => {
 export const ProjectDetailScreen: React.FC = () => {
   const route = useRoute<ProjectDetailRouteProp>();
   const navigation = useNavigation<any>();
+  const { user, activeCompanyId } = useAuthStore();
+  const { hasPermission, hasModule, isAdmin: isPermAdmin } = usePermissionStore();
   const { projectId, initialTab } = (route.params || {}) as any;
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialTab || 'tasks');
+  const isAdmin = Boolean(
+    hasModule('projects') && (isPermAdmin || isAdminOrSuperRole(user?.role))
+  );
+  const canReadProjects = hasPermission('projects', 'read');
+  const canUpdateProject = hasPermission('projects', 'update');
+  const canWriteProject = hasPermission('projects', 'write');
+  const canDeletePerm = hasPermission('projects', 'delete');
+
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(
+    (initialTab as WorkspaceTab) || 'overview'
+  );
   const [project, setProject] = useState<ProjectDetailData | null>(null);
+  const canDeleteProject = Boolean(
+    project &&
+      (isAdmin ||
+        Number(project.owner_id) === Number(user?.id) ||
+        Number(project.sponsor_id) === Number(user?.id))
+  );
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [subprojects, setSubprojects] = useState<ProjectItem[]>([]);
   const [risks, setRisks] = useState<ProjectRisk[]>([]);
   const [workload, setWorkload] = useState<ProjectWorkloadMember[]>([]);
+  const [unassignedWorkload, setUnassignedWorkload] = useState<{
+    assigned_tasks?: number;
+    total_estimated_hours?: number;
+  } | null>(null);
   const [documents, setDocuments] = useState<ProjectDocument[]>([]);
+  const [projectMeetings, setProjectMeetings] = useState<MeetingItem[]>([]);
   const [report, setReport] = useState<ProjectReportData | null>(null);
+
+  // Header & Workspace Modals / Signals
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [membersModalOpen, setMembersModalOpen] = useState(false);
+  const [startingMeeting, setStartingMeeting] = useState(false);
+  const [freezingBaseline, setFreezingBaseline] = useState(false);
+  const [ganttRefreshKey, setGanttRefreshKey] = useState(0);
+  const [openMilestoneSignal, setOpenMilestoneSignal] = useState(0);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -206,6 +267,7 @@ export const ProjectDetailScreen: React.FC = () => {
           if (res.success && res.data) {
             const list = Array.isArray(res.data) ? res.data : (res.data as any).workload || [];
             setWorkload(list);
+            setUnassignedWorkload((res as any).unassigned || null);
           }
         })
         .catch(() => {});
@@ -213,6 +275,12 @@ export const ProjectDetailScreen: React.FC = () => {
       fetchProjectDocuments(projectId)
         .then((res) => {
           if (res.success && Array.isArray(res.data)) setDocuments(res.data);
+        })
+        .catch(() => {});
+
+      getMeetings({ project_id: projectId })
+        .then((res) => {
+          if (res.success) setProjectMeetings(res.meetings || []);
         })
         .catch(() => {});
 
@@ -230,8 +298,9 @@ export const ProjectDetailScreen: React.FC = () => {
   }, [projectId]);
 
   useEffect(() => {
+    if (!canReadProjects) return;
     loadProjectData();
-  }, [loadProjectData]);
+  }, [loadProjectData, canReadProjects]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -318,6 +387,54 @@ export const ProjectDetailScreen: React.FC = () => {
   const statusBadge = getStatusBadge(project?.status);
   const priorityBadge = getPriorityBadge(project?.priority);
 
+  const handleStartProjectMeeting = async () => {
+    if (!project || startingMeeting) return;
+    setStartingMeeting(true);
+    try {
+      const res = await createInstantMeeting({
+        title: `${project.name} - Project Sync`,
+        project_id: project.id,
+        is_private: true,
+        invite_project_members: true,
+      });
+      const mtg = (res as any).meeting || res.data?.meeting;
+      if (res.success && mtg) {
+        loadProjectData();
+        navigation.navigate('MeetingsScreen', {
+          projectId: project.id,
+          joinRoomCode: mtg.room_code,
+        });
+      } else {
+        Alert.alert('Notice', res.message || 'Failed to start meeting.');
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to start project sync.');
+    } finally {
+      setStartingMeeting(false);
+    }
+  };
+
+  const handleFreezeBaseline = async () => {
+    if (!project || freezingBaseline) return;
+    setFreezingBaseline(true);
+    try {
+      const res = await createProjectBaselineApi(project.id, {
+        name: `Approved Baseline (${new Date().toLocaleDateString()})`,
+      });
+      if (res.success) {
+        Alert.alert('Baseline Frozen', res.message || 'Schedule baseline saved.');
+        setGanttRefreshKey((k) => k + 1);
+        loadProjectData();
+      } else {
+        Alert.alert('Error', res.message || 'Could not freeze baseline.');
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to freeze baseline.');
+    } finally {
+      setFreezingBaseline(false);
+    }
+  };
+
   const tabsConfig: { id: WorkspaceTab; label: string }[] = [
     { id: 'overview', label: 'Overview' },
     { id: 'tasks', label: `Tasks (${tasks.length})` },
@@ -332,8 +449,19 @@ export const ProjectDetailScreen: React.FC = () => {
       id: 'documents',
       label: `Files (${project?.metrics?.total_documents || documents.length})`,
     },
+    { id: 'meetings', label: `Meetings (${projectMeetings.length})` },
     { id: 'report', label: 'Status Report' },
   ];
+
+  if (!canReadProjects) {
+    return (
+      <NoPermissionView
+        moduleName="Projects & Portfolio"
+        headerTitle="Project Details"
+        onBackPress={handleBack}
+      />
+    );
+  }
 
   return (
     <ScreenWrapper
@@ -528,6 +656,80 @@ export const ProjectDetailScreen: React.FC = () => {
                   </Text>
                 </View>
               </View>
+
+              {/* Header Quick Actions Bar (mirrors web ProjectHeader.jsx) */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingTop: 4 }}
+              >
+                {(canUpdateProject || canWriteProject) ? (
+                  <TouchableOpacity
+                    onPress={() => setEmailModalOpen(true)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#F0F9FF', borderColor: '#BAE6FD', borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 9 }}
+                  >
+                    <Mail size={13} color="#0284C7" />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#0369A1' }}>Email Team</Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                <TouchableOpacity
+                  disabled={startingMeeting}
+                  onPress={handleStartProjectMeeting}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 9 }}
+                >
+                  <Video size={13} color="#059669" />
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>
+                    {startingMeeting ? 'Starting...' : 'Start Sync'}
+                  </Text>
+                </TouchableOpacity>
+
+                {canUpdateProject ? (
+                  <TouchableOpacity
+                    disabled={freezingBaseline}
+                    onPress={handleFreezeBaseline}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#F1F5F9', borderColor: '#CBD5E1', borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 9 }}
+                  >
+                    <Camera size={13} color="#475569" />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155' }}>
+                      {freezingBaseline ? 'Freezing...' : 'Freeze Baseline'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                {(canUpdateProject || canWriteProject) ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setActiveTab('milestones_risks');
+                      setOpenMilestoneSignal((s) => s + 1);
+                    }}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#EFF6FF', borderColor: '#BFDBFE', borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 9 }}
+                  >
+                    <Flag size={13} color="#2878C7" />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#17365D' }}>+ Milestone</Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                {canUpdateProject ? (
+                  <TouchableOpacity
+                    onPress={() => setEditModalOpen(true)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#F8FAFC', borderColor: '#CBD5E1', borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 9 }}
+                  >
+                    <Pencil size={13} color="#475569" />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155' }}>Edit</Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                {canDeleteProject ? (
+                  <TouchableOpacity
+                    onPress={() => setDeleteModalOpen(true)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 9 }}
+                  >
+                    <Trash2 size={13} color="#DC2626" />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#B91C1C' }}>Delete</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </ScrollView>
             </View>
 
             {/* ────────────────────────────────────────────────────────
@@ -909,10 +1111,32 @@ export const ProjectDetailScreen: React.FC = () => {
                   <Text style={styles.sectionHeading}>
                     Initiative Overview & Scope
                   </Text>
+                  {project?.parent_project_id && project?.parent_project_name ? (
+                    <TouchableOpacity
+                      onPress={() =>
+                        navigation.push('ProjectDetailScreen', {
+                          projectId: project.parent_project_id,
+                          projectName: project.parent_project_name,
+                        })
+                      }
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#EFF6FF', padding: 8, borderRadius: 9, marginBottom: 8 }}
+                    >
+                      <FolderTree size={14} color="#2878C7" />
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#17365D' }}>
+                        Parent Project: {project.parent_project_name} ({project.parent_project_code})
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
                   <Text style={styles.scopeBodyText}>
                     {project?.description ||
                       'No detailed charter provided. This project establishes key operational milestones, team allocations and task execution.'}
                   </Text>
+                  {project?.notes ? (
+                    <View style={{ backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 10, padding: 10, marginTop: 8 }}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: '#17365D', marginBottom: 4 }}>PROJECT NOTES & SCOPE DETAILS</Text>
+                      <Text style={{ fontSize: 12, color: '#475569', lineHeight: 18 }}>{project.notes}</Text>
+                    </View>
+                  ) : null}
 
                   <View style={styles.overviewStatsRow}>
                     <View style={styles.overviewStatItem}>
@@ -938,9 +1162,20 @@ export const ProjectDetailScreen: React.FC = () => {
 
                 {/* Project Members List */}
                 <View style={styles.sectionCard}>
-                  <Text style={styles.sectionHeading}>
-                    Project Team & Governance ({project?.members?.length || 0})
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <Text style={[styles.sectionHeading, { marginBottom: 0 }]}>
+                      Project Team & Governance ({project?.members?.length || 0})
+                    </Text>
+                    {(canUpdateProject || canWriteProject) ? (
+                      <TouchableOpacity
+                        onPress={() => setMembersModalOpen(true)}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EFF6FF', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}
+                      >
+                        <UserPlus size={12} color="#17365D" />
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#17365D' }}>Manage</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
                   <View style={styles.membersList}>
                     {project?.members && project.members.length > 0 ? (
                       project.members.map((m) => (
@@ -1105,149 +1340,26 @@ export const ProjectDetailScreen: React.FC = () => {
             {/* TAB 4: GANTT & TIMELINE */}
             {activeTab === 'gantt' && (
               <View style={styles.tabContentBlock}>
-                <View style={styles.sectionCard}>
-                  <Text style={styles.sectionHeading}>
-                    Gantt Schedule & Milestones
-                  </Text>
-                  {tasks.length === 0 ? (
-                    <View style={styles.emptyTabInner}>
-                      <Clock size={24} color="#94A3B8" />
-                      <Text style={styles.emptyTitle}>No timeline data</Text>
-                    </View>
-                  ) : (
-                    <View style={styles.ganttList}>
-                      {tasks.map((task) => {
-                        const isDone = task.status === 'done' || task.status === 'completed';
-                        const isInProgress = task.status === 'in_progress';
-                        const isBlocked = Boolean(task.is_blocked || task.status === 'blocked');
-                        const isCritical = isBlocked || task.priority === 'urgent';
-
-                        // Frontend-matching Gantt progress bar colors (from TaskGanttView.jsx)
-                        const barColor = isDone
-                          ? '#10B981'
-                          : isBlocked || isCritical
-                          ? '#EF4444'
-                          : isInProgress
-                          ? '#2563EB'
-                          : '#2878C7';
-
-                        const pct = isDone
-                          ? 100
-                          : task.checklist_total && Number(task.checklist_total) > 0
-                          ? Math.round(
-                              (Number(task.checklist_completed || 0) /
-                                Number(task.checklist_total)) *
-                                100
-                            )
-                          : isInProgress
-                          ? 60
-                          : isBlocked
-                          ? 35
-                          : 20;
-
-                        return (
-                          <View key={task.id} style={styles.ganttItemCard}>
-                            <View style={styles.ganttItemTop}>
-                              <Text style={styles.ganttTaskTitle} numberOfLines={1}>
-                                {task.task_code || `#TSK-${task.id}`} {task.title}
-                              </Text>
-                              <Text style={[styles.ganttPct, { color: barColor }]}>{pct}%</Text>
-                            </View>
-                            <View style={styles.ganttTrack}>
-                              <View
-                                style={[
-                                  styles.ganttFill,
-                                  { width: `${pct}%`, backgroundColor: barColor },
-                                ]}
-                              />
-                            </View>
-                            <View style={styles.ganttDateRow}>
-                              <Text style={styles.ganttDateText}>
-                                Start: {formatDate(task.start_date || task.created_at)}
-                              </Text>
-                              <Text style={styles.ganttDateText}>
-                                Due: {formatDate(task.due_date)}
-                              </Text>
-                            </View>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  )}
-                </View>
+                <ProjectGanttPanel
+                  projectId={projectId}
+                  canFreezeBaseline={canUpdateProject}
+                  refreshSignal={ganttRefreshKey}
+                  onUpdated={loadProjectData}
+                />
               </View>
             )}
 
             {/* TAB 5: MILESTONES & RISKS */}
             {activeTab === 'milestones_risks' && (
               <View style={styles.tabContentBlock}>
-                {/* Milestones Card */}
-                <View style={styles.sectionCard}>
-                  <Text style={styles.sectionHeading}>
-                    Target Milestones ({project?.milestones?.length || 0})
-                  </Text>
-                  {project?.milestones && project.milestones.length > 0 ? (
-                    <View style={styles.milestonesList}>
-                      {project.milestones.map((m) => (
-                        <View key={m.id} style={styles.milestoneRowItem}>
-                          <View style={styles.milestoneIconWrap}>
-                            <Flag size={14} color="#D97706" />
-                          </View>
-                          <View style={styles.milestoneInfo}>
-                            <Text style={styles.milestoneName}>{m.name}</Text>
-                            <Text style={styles.milestoneDue}>
-                              Due: {formatDate(m.due_date)} {m.phase_name ? `• ${m.phase_name}` : ''}
-                            </Text>
-                          </View>
-                          <View style={styles.milestoneStatusPill}>
-                            <Text style={styles.milestoneStatusText}>
-                              {m.status || 'Pending'}
-                            </Text>
-                          </View>
-                        </View>
-                      ))}
-                    </View>
-                  ) : (
-                    <Text style={styles.emptySubtext}>
-                      No milestones recorded for this project.
-                    </Text>
-                  )}
-                </View>
-
-                {/* Risks Card */}
-                <View style={styles.sectionCard}>
-                  <Text style={styles.sectionHeading}>
-                    Monitored Risks ({risks.length})
-                  </Text>
-                  {risks.length > 0 ? (
-                    <View style={styles.risksList}>
-                      {risks.map((r) => (
-                        <View key={r.id} style={styles.riskCard}>
-                          <View style={styles.riskHeader}>
-                            <View style={styles.riskTitleRow}>
-                              <Shield size={14} color="#EF4444" />
-                              <Text style={styles.riskTitle}>{r.title}</Text>
-                            </View>
-                            <View style={styles.riskSeverityBadge}>
-                              <Text style={styles.riskSeverityText}>
-                                Score: {r.severity_score || 'N/A'}
-                              </Text>
-                            </View>
-                          </View>
-                          {Boolean(r.mitigation_strategy) && (
-                            <Text style={styles.riskMitigationText}>
-                              Mitigation: {r.mitigation_strategy}
-                            </Text>
-                          )}
-                        </View>
-                      ))}
-                    </View>
-                  ) : (
-                    <Text style={styles.emptySubtext}>
-                      No active risks registered.
-                    </Text>
-                  )}
-                </View>
+                <ProjectMilestonesRisksPanel
+                  projectId={projectId}
+                  project={project}
+                  canEdit={canUpdateProject || canWriteProject}
+                  canDelete={canDeletePerm || canUpdateProject}
+                  openMilestoneSignal={openMilestoneSignal}
+                  onUpdated={loadProjectData}
+                />
               </View>
             )}
 
@@ -1278,6 +1390,15 @@ export const ProjectDetailScreen: React.FC = () => {
                         <AlertTriangle size={15} color="#B91C1C" />
                         <Text style={styles.overAllocatedBannerText}>
                           {overAllocatedCount} Member(s) Over-Allocated (&gt;100% Capacity)
+                        </Text>
+                      </View>
+                    )}
+
+                    {unassignedWorkload && Number(unassignedWorkload.assigned_tasks || 0) > 0 && (
+                      <View style={[styles.overAllocatedBanner, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
+                        <AlertTriangle size={15} color="#D97706" />
+                        <Text style={[styles.overAllocatedBannerText, { color: '#92400E', flex: 1 }]}>
+                          {unassignedWorkload.assigned_tasks} unassigned active task(s) ({unassignedWorkload.total_estimated_hours || 0}h est.). Assign owners to include in capacity.
                         </Text>
                       </View>
                     )}
@@ -1392,70 +1513,40 @@ export const ProjectDetailScreen: React.FC = () => {
             {/* TAB 7: FILES / DOCUMENTS */}
             {activeTab === 'documents' && (
               <View style={styles.tabContentBlock}>
-                <View style={styles.sectionCard}>
-                  <Text style={styles.sectionHeading}>
-                    Project Files & Attachments ({documents.length})
-                  </Text>
-                  {documents.length > 0 ? (
-                    <View style={styles.docsList}>
-                      {documents.map((doc) => (
-                        <View key={doc.id} style={styles.docItemRow}>
-                          <View style={styles.docIconWrap}>
-                            <Paperclip size={15} color="#2878C7" />
-                          </View>
-                          <View style={styles.docInfoCol}>
-                            <Text style={styles.docTitle} numberOfLines={1}>
-                              {doc.title || doc.file_name}
-                            </Text>
-                            <Text style={styles.docSubtext}>
-                              {formatDate(doc.created_at)} • {doc.category || 'Attachment'}
-                            </Text>
-                          </View>
-                          <TouchableOpacity style={styles.docActionBtn}>
-                            <ExternalLink size={14} color="#64748B" />
-                          </TouchableOpacity>
-                        </View>
-                      ))}
-                    </View>
-                  ) : (
-                    <View style={styles.emptyTabInner}>
-                      <FileText size={24} color="#94A3B8" />
-                      <Text style={styles.emptyTitle}>No files uploaded</Text>
-                    </View>
-                  )}
-                </View>
+                <ProjectDocumentsPanel
+                  projectId={projectId}
+                  onUpdated={loadProjectData}
+                />
               </View>
             )}
 
-            {/* TAB 8: STATUS REPORT */}
+            {/* TAB 8: PROJECT MEETINGS */}
+            {activeTab === 'meetings' && (
+              <View style={styles.tabContentBlock}>
+                <ProjectMeetingsPanel
+                  meetings={projectMeetings}
+                  starting={startingMeeting}
+                  onStartMeeting={handleStartProjectMeeting}
+                  onOpenStudio={() =>
+                    navigation.navigate('MeetingsScreen', { projectId: Number(projectId) })
+                  }
+                  onJoinMeeting={(roomCode) =>
+                    navigation.navigate('MeetingsScreen', {
+                      projectId: Number(projectId),
+                      joinRoomCode: roomCode,
+                    })
+                  }
+                />
+              </View>
+            )}
+
+            {/* TAB 9: STATUS REPORT */}
             {activeTab === 'report' && (
               <View style={styles.tabContentBlock}>
-                <View style={styles.sectionCard}>
-                  <Text style={styles.sectionHeading}>
-                    Executive Project Status Report
-                  </Text>
-                  <View style={styles.reportSummaryBox}>
-                    <TrendingUp size={18} color="#10B981" />
-                    <Text style={styles.reportSummaryText}>
-                      {report?.summary ||
-                        `Project ${project?.code} is currently ${project?.status} with ${progress}% completion across scheduled milestones.`}
-                    </Text>
-                  </View>
-                  <View style={styles.reportDetailsRow}>
-                    <View style={styles.reportDetailCol}>
-                      <Text style={styles.reportLabel}>Schedule Variance</Text>
-                      <Text style={styles.reportValue}>
-                        {report?.schedule_status || 'On Track'}
-                      </Text>
-                    </View>
-                    <View style={styles.reportDetailCol}>
-                      <Text style={styles.reportLabel}>Budget Variance</Text>
-                      <Text style={styles.reportValue}>
-                        {isOverBudget ? 'Over Budget' : 'Within Budget'}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
+                <ProjectExecutiveReportPanel
+                  project={project}
+                  report={report}
+                />
               </View>
             )}
           </>
@@ -1515,6 +1606,14 @@ export const ProjectDetailScreen: React.FC = () => {
                     {selectedTaskForDetail?.estimated_hours || 0}h
                   </Text>
                 </View>
+                {selectedTaskForDetail?.labels && selectedTaskForDetail.labels.length > 0 && (
+                  <View style={[styles.detailRow, { alignItems: 'flex-start', paddingTop: 2 }]}>
+                    <Text style={styles.detailLabel}>Labels:</Text>
+                    <View style={{ flex: 1 }}>
+                      <TaskLabelChips labels={selectedTaskForDetail.labels} />
+                    </View>
+                  </View>
+                )}
               </View>
             </ScrollView>
 
@@ -1537,6 +1636,7 @@ export const ProjectDetailScreen: React.FC = () => {
         onCreated={loadProjectData}
         defaultProjectId={projectId ? Number(projectId) : null}
         existingTasks={tasks}
+        companyId={activeCompanyId || user?.company_id || undefined}
       />
 
       {/* ────────────────────────────────────────────────────────
@@ -1687,6 +1787,34 @@ export const ProjectDetailScreen: React.FC = () => {
           </View>
         </View>
       </Modal>
+
+      <ProjectEmailTeamModal
+        visible={emailModalOpen}
+        project={project}
+        onClose={() => setEmailModalOpen(false)}
+      />
+
+      <ProjectMembersModal
+        visible={membersModalOpen}
+        projectId={projectId}
+        members={project?.members || []}
+        onClose={() => setMembersModalOpen(false)}
+        onUpdated={loadProjectData}
+      />
+
+      <WorkspaceProjectEditModal
+        visible={editModalOpen}
+        project={project}
+        onClose={() => setEditModalOpen(false)}
+        onUpdated={loadProjectData}
+      />
+
+      <ProjectDeleteModal
+        visible={deleteModalOpen}
+        project={project}
+        onClose={() => setDeleteModalOpen(false)}
+        onDeleted={handleBack}
+      />
     </ScreenWrapper>
   );
 };

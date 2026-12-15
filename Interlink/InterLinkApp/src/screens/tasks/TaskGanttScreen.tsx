@@ -15,7 +15,9 @@ import {
   Folder,
 } from 'lucide-react-native';
 import { AppHeader } from '../../components/common/AppHeader';
+import { NoPermissionView } from '../../components/common/NoPermissionView';
 import { theme } from '../../constants/theme';
+import { usePermissionStore } from '../../store/permissionStore';
 import { fetchTasks, TaskItem } from '../../api/taskApi';
 
 // Helper to safely extract YYYY-MM-DD for date display
@@ -38,6 +40,8 @@ const extractDateLabel = (dateStr?: string): string => {
 
 export const TaskGanttScreen: React.FC = () => {
   const navigation = useNavigation<any>();
+  const { hasPermission } = usePermissionStore();
+  const canReadTasks = hasPermission('tasks', 'read');
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -68,13 +72,24 @@ export const TaskGanttScreen: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!canReadTasks) return;
     loadTasks();
-  }, [loadTasks]);
+  }, [loadTasks, canReadTasks]);
 
   const onRefresh = () => {
     setRefreshing(true);
     loadTasks();
   };
+
+  if (!canReadTasks) {
+    return (
+      <NoPermissionView
+        moduleName="Task Management"
+        headerTitle="Task Gantt"
+        onBackPress={handleBack}
+      />
+    );
+  }
 
   return (
     <View style={styles.container}>

@@ -17,7 +17,6 @@ import {
   X,
   Check,
   ChevronDown,
-  Calendar,
   Clock,
   Trash2,
   Folder,
@@ -25,6 +24,7 @@ import {
   User,
   Tag,
 } from 'lucide-react-native';
+import { DateTimePickerField } from '../common/DateTimePickerField';
 import {
   createTaskApi,
   fetchTaskMetadataApi,
@@ -39,6 +39,7 @@ export interface TaskCreateModalProps {
   onCreated?: () => void;
   defaultProjectId?: number | null;
   existingTasks?: TaskItem[];
+  companyId?: number;
 }
 
 const getColorStyle = (color?: string) => (color ? { color } : undefined);
@@ -55,6 +56,7 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
   onCreated,
   defaultProjectId = null,
   existingTasks: passedExistingTasks,
+  companyId,
 }) => {
   // Form State
   const [title, setTitle] = useState('');
@@ -94,15 +96,25 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
   const loadMetadataAndTasks = useCallback(async () => {
     try {
       setLoadingMetadata(true);
-      const metaRes = await fetchTaskMetadataApi();
+      const metaRes = await fetchTaskMetadataApi(companyId);
       if (metaRes.success && metaRes.data) {
-        setMetadata(metaRes.data);
+        setMetadata({
+          projects: Array.isArray(metaRes.data.projects) ? metaRes.data.projects : [],
+          users: Array.isArray(metaRes.data.users) ? metaRes.data.users : [],
+          labels: Array.isArray(metaRes.data.labels) ? metaRes.data.labels : [],
+          statuses: Array.isArray(metaRes.data.statuses)
+            ? metaRes.data.statuses
+            : ['todo', 'in_progress', 'backlog'],
+          priorities: Array.isArray(metaRes.data.priorities)
+            ? metaRes.data.priorities
+            : ['low', 'medium', 'high', 'urgent'],
+        });
       }
 
       if (passedExistingTasks && passedExistingTasks.length > 0) {
         setAvailableTasks(passedExistingTasks);
       } else {
-        const tasksRes = await fetchTasks();
+        const tasksRes = await fetchTasks(undefined, companyId);
         if (tasksRes.success && Array.isArray(tasksRes.data)) {
           setAvailableTasks(tasksRes.data);
         }
@@ -112,7 +124,7 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
     } finally {
       setLoadingMetadata(false);
     }
-  }, [passedExistingTasks]);
+  }, [passedExistingTasks, companyId]);
 
   useEffect(() => {
     if (isOpen) {
@@ -220,7 +232,7 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
         blocked_by_ids: blockedByIds,
       };
 
-      const res = await createTaskApi(payload);
+      const res = await createTaskApi(payload, companyId);
       if (res.success) {
         setIsDirty(false);
         Alert.alert(
@@ -412,37 +424,35 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
                 {/* Start Date & Due Date in Row */}
                 <View style={styles.rowTwoCols}>
                   <View style={styles.colHalf}>
-                    <Text style={styles.fieldLabel}>START DATE</Text>
-                    <View style={styles.inputWithIcon}>
-                      <Calendar size={14} color="#64748B" />
-                      <TextInput
-                        style={styles.dateTextInput}
-                        placeholder="YYYY-MM-DD"
-                        placeholderTextColor="#94A3B8"
-                        value={startDate}
-                        onChangeText={(val) => {
-                          setStartDate(val);
-                          setIsDirty(true);
-                        }}
-                      />
-                    </View>
+                    <DateTimePickerField
+                      label="START DATE"
+                      labelStyle={styles.fieldLabel}
+                      mode="date"
+                      value={startDate}
+                      onChange={(val) => {
+                        setStartDate(val);
+                        setIsDirty(true);
+                      }}
+                      placeholder="YYYY-MM-DD"
+                      containerStyle={styles.datePickerContainer}
+                      inputStyle={styles.datePickerInput}
+                    />
                   </View>
 
                   <View style={styles.colHalf}>
-                    <Text style={styles.fieldLabel}>DUE DATE</Text>
-                    <View style={styles.inputWithIcon}>
-                      <Calendar size={14} color="#64748B" />
-                      <TextInput
-                        style={styles.dateTextInput}
-                        placeholder="YYYY-MM-DD"
-                        placeholderTextColor="#94A3B8"
-                        value={dueDate}
-                        onChangeText={(val) => {
-                          setDueDate(val);
-                          setIsDirty(true);
-                        }}
-                      />
-                    </View>
+                    <DateTimePickerField
+                      label="DUE DATE"
+                      labelStyle={styles.fieldLabel}
+                      mode="date"
+                      value={dueDate}
+                      onChange={(val) => {
+                        setDueDate(val);
+                        setIsDirty(true);
+                      }}
+                      placeholder="YYYY-MM-DD"
+                      containerStyle={styles.datePickerContainer}
+                      inputStyle={styles.datePickerInput}
+                    />
                   </View>
                 </View>
 
@@ -599,7 +609,7 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
                     No existing tasks available to link as blockers.
                   </Text>
                 ) : (
-                  <View style={styles.dependenciesList}>
+                  <ScrollView style={styles.dependenciesList} nestedScrollEnabled>
                     {availableTasks.slice(0, 15).map((t) => {
                       const isBlocked = blockedByIds.includes(t.id);
                       return (
@@ -634,7 +644,7 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
                         </TouchableOpacity>
                       );
                     })}
-                  </View>
+                  </ScrollView>
                 )}
               </View>
 
@@ -1076,6 +1086,15 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 10,
     gap: 8,
+  },
+  datePickerContainer: {
+    marginBottom: 0,
+  },
+  datePickerInput: {
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    height: 40,
   },
   dateTextInput: {
     flex: 1,

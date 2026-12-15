@@ -18,9 +18,12 @@ import {
   Linking,
   Keyboard,
   StatusBar,
+  AppState,
+  BackHandler,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { Socket } from 'socket.io-client';
 import {
   MessageSquare,
   Search,
@@ -50,7 +53,9 @@ import { NoPermissionView } from '../../components/common/NoPermissionView';
 import { theme } from '../../constants/theme';
 import { useAuthStore } from '../../store/authStore';
 import { usePermissionStore } from '../../store/permissionStore';
-import { apiRequest, getApiBaseUrl, DEFAULT_API_BASE_URL } from '../../api/apiClient';
+import { useChatStore } from '../../store/chatStore';
+import { apiRequest, getApiBaseUrl, BASE_URL } from '../../api/apiClient';
+import { getDeviceId } from '../../utils/device';
 import {
   getConversations,
   getMessages,
@@ -65,6 +70,7 @@ import {
   ChatDirectoryUser,
 } from '../../api/chatApi';
 import { fetchDepartments, fetchAdminUsers, AdminUserItem, DepartmentItem } from '../../api/masterApi';
+import { createChatSocket } from '../../utils/chatSocket';
 
 type FilterCategory = 'ALL' | 'DIRECT' | 'GROUP' | 'BROADCAST' | 'UNREAD';
 
@@ -77,31 +83,90 @@ interface SelectedAttachment {
 
 const EMOJI_TRAY = ['👍', '❤️', '🔥', '🎉', '👏', '🙌', '✅', '🚀', '💡'];
 
+interface ChatImageThumbProps {
+  uri: string;
+  headers?: Record<string, string>;
+  style: any;
+}
+
+const ChatImageThumb: React.FC<ChatImageThumbProps> = ({ uri, headers, style }) => {
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setLoading(true);
+    setFailed(false);
+  }, [uri]);
+
+  if (!uri || failed) {
+    return (
+      <View style={[style, styles.imagePlaceholderBox]}>
+        <ImageIcon size={24} color="#64748B" />
+        <Text style={styles.imagePlaceholderText}>Image unavailable</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={[style, styles.imageThumbWrap]}>
+      <Image
+        source={headers ? { uri, headers } : { uri }}
+        style={style}
+        resizeMode="cover"
+        onLoadStart={() => setLoading(true)}
+        onLoadEnd={() => setLoading(false)}
+        onError={() => {
+          setLoading(false);
+          setFailed(true);
+        }}
+      />
+      {loading && (
+        <View style={[StyleSheet.absoluteFill, styles.imageLoadingOverlay]}>
+          <ActivityIndicator size="small" color="#2563EB" />
+        </View>
+      )}
+    </View>
+  );
+};
+
+const normalizeReactions = (raw: any): Array<{ emoji: string; count: number }> => {
+  if (!raw) return [];
+  let parsed = raw;
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return [];
+    }
+  }
+  if (Array.isArray(parsed)) {
+    return parsed
+      .filter((r) => r && r.emoji)
+      .map((r) => ({
+        emoji: String(r.emoji),
+        count: Number(r.count || (Array.isArray(r.users) ? r.users.length : 1)) || 1,
+      }));
+  }
+  if (typeof parsed === 'object') {
+    return Object.entries(parsed)
+      .filter(([, users]) => !Array.isArray(users) || users.length > 0)
+      .map(([emoji, users]) => ({
+        emoji,
+        count: Array.isArray(users) ? users.length : Number(users) || 1,
+      }));
+  }
+  return [];
+};
+
 export const ChatScreen: React.FC = () => {
-  const { user } = useAuthStore();
+  const { user, token, activeCompanyId } = useAuthStore();
   const { hasPermission, isAdmin: isPermAdmin } = usePermissionStore();
   const isAdmin = user?.role === 'admin' || user?.role === 'super admin' || isPermAdmin;
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
 
-  const canReadChat = isAdmin || hasPermission('chat', 'read');
-
-  if (!canReadChat) {
-    return (
-      <NoPermissionView
-        moduleName="Chat & Communication"
-        headerTitle="Chat"
-        onBackPress={() => {
-          if (navigation.canGoBack()) {
-            navigation.goBack();
-          } else {
-            navigation.navigate('HomeTab');
-          }
-        }}
-      />
-    );
-  }
+  const canReadChat = hasPermission('chat', 'read');
 
   // Status bar aware safe top padding to prevent header from being cut off by status bar, notches or punch-hole cameras
   const statusBarHeight = Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0;
@@ -116,6 +181,32 @@ export const ChatScreen: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterCategory, setFilterCategory] = useState<FilterCategory>('ALL');
+  const [socketConnected, setSocketConnected] = useState(false);
+
+  const socketRef = useRef<Socket | null>(null);
+  const selectedConvIdRef = useRef<number | null>(null);
+  const conversationsRef = useRef<ChatConversation[]>([]);
+  const hasLoadedConversationsRef = useRef(false);
+
+  useEffect(() => {
+    selectedConvIdRef.current = selectedConvId;
+    useChatStore.getState().setActiveConversationId(selectedConvId);
+    return () => {
+      useChatStore.getState().setActiveConversationId(null);
+    };
+  }, [selectedConvId]);
+
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
+
+  const openConversation = useCallback((convId: number) => {
+    const normalizedId = Number(convId);
+    if (Number(selectedConvIdRef.current) !== normalizedId) {
+      setMessages([]);
+    }
+    setSelectedConvId(normalizedId);
+  }, []);
 
   // Hide bottom tab bar when inside a conversation thread
   useEffect(() => {
@@ -126,6 +217,37 @@ export const ChatScreen: React.FC = () => {
       navigation.setOptions({ tabBarStyle: undefined });
     };
   }, [selectedConvId, navigation]);
+
+  // Always show Conversations List when tapping the Chat tab or returning from another tab
+  useEffect(() => {
+    const resetToChatList = () => {
+      setSelectedPreviewImage(null);
+      setSelectedPreviewDoc(null);
+      setSelectedConvId(null);
+    };
+    const unsubTabPress = navigation.addListener('tabPress', resetToChatList);
+    const unsubBlur = navigation.addListener('blur', resetToChatList);
+    return () => {
+      unsubTabPress();
+      unsubBlur();
+    };
+  }, [navigation]);
+
+  // On Android hardware Back inside a thread, return to Conversations List instead of leaving Chat tab
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (selectedConvIdRef.current !== null) {
+          setSelectedPreviewImage(null);
+          setSelectedPreviewDoc(null);
+          setSelectedConvId(null);
+          return true;
+        }
+        return false;
+      });
+      return () => sub.remove();
+    }, [])
+  );
 
   // Track keyboard show/hide to elevate composer cleanly
   useEffect(() => {
@@ -169,17 +291,39 @@ export const ChatScreen: React.FC = () => {
   const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
   const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
   const [isAttachmentModalOpen, setIsAttachmentModalOpen] = useState(false);
-  const [selectedPreviewImage, setSelectedPreviewImage] = useState<{ url: string; name?: string } | null>(null);
+  const [selectedPreviewImage, setSelectedPreviewImage] = useState<{
+    url: string;
+    name?: string;
+    headers?: Record<string, string>;
+  } | null>(null);
   const [selectedPreviewDoc, setSelectedPreviewDoc] = useState<ChatMessage | null>(null);
 
-  // API base url for resolving static uploaded files (uploads/...)
-  const [apiBaseUrl, setApiBaseUrl] = useState<string>(DEFAULT_API_BASE_URL);
+  // API base url and auth headers for protected chat attachments
+  const [apiBaseUrl, setApiBaseUrl] = useState<string>(BASE_URL);
+  const [deviceId, setDeviceId] = useState<string>('');
 
   useEffect(() => {
     getApiBaseUrl().then((url) => {
       if (url) setApiBaseUrl(url);
     });
+    getDeviceId().then((id) => {
+      if (id) setDeviceId(id);
+    });
   }, []);
+
+  const attachmentHeaders = useMemo(() => {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (deviceId) {
+      headers['x-device-id'] = deviceId;
+      headers['device-id'] = deviceId;
+    }
+    if (activeCompanyId) {
+      headers['x-company-id'] = String(activeCompanyId);
+      headers['company-id'] = String(activeCompanyId);
+    }
+    return headers;
+  }, [token, deviceId, activeCompanyId]);
 
   // Directory users & depts
   const [directoryUsers, setDirectoryUsers] = useState<ChatDirectoryUser[]>([]);
@@ -214,18 +358,23 @@ export const ChatScreen: React.FC = () => {
   };
 
   // 1. Load Conversations
-  const loadConversations = useCallback(async () => {
+  const loadConversations = useCallback(async (options?: { silent?: boolean }) => {
     try {
-      setLoadingConversations(true);
+      if (!options?.silent) {
+        setLoadingConversations(true);
+      }
       const res = await getConversations();
       if (res.success) {
         const list = extractList<ChatConversation>(res, 'conversations');
+        hasLoadedConversationsRef.current = true;
         setConversations(list);
       }
     } catch (err) {
       console.error('Error loading conversations:', err);
     } finally {
-      setLoadingConversations(false);
+      if (!options?.silent) {
+        setLoadingConversations(false);
+      }
       setRefreshing(false);
     }
   }, []);
@@ -300,36 +449,258 @@ export const ChatScreen: React.FC = () => {
   }, [user?.id]);
 
   useEffect(() => {
+    setSelectedConvId(null);
+    setMessages([]);
     loadConversations();
     loadDirectory();
-  }, [loadConversations, loadDirectory]);
+  }, [loadConversations, loadDirectory, activeCompanyId]);
 
   // 3. Load Messages when active conversation changes
-  const loadMessages = useCallback(async (convId: number) => {
+  const loadMessages = useCallback(async (convId: number, options?: { silent?: boolean }) => {
     try {
-      setLoadingMessages(true);
+      if (!options?.silent) {
+        setLoadingMessages(true);
+      }
       const res = await getMessages(convId, 100);
-      if (res.success) {
+      if (res.success && Number(selectedConvIdRef.current) === Number(convId)) {
         const msgList = extractList<ChatMessage>(res, 'messages');
         setMessages(msgList);
+        if (!options?.silent) {
+          setTimeout(() => {
+            flatListRef.current?.scrollToEnd({ animated: false });
+          }, 60);
+        }
       }
       // Mark as read
       await markConversationRead(convId).catch(() => {});
       setConversations((prev) =>
-        prev.map((c) => (c.id === convId ? { ...c, unread_count: 0 } : c))
+        prev.map((c) => (Number(c.id) === Number(convId) ? { ...c, unread_count: 0 } : c))
       );
     } catch (err) {
       console.error('Error loading messages:', err);
     } finally {
-      setLoadingMessages(false);
+      if (!options?.silent && Number(selectedConvIdRef.current) === Number(convId)) {
+        setLoadingMessages(false);
+      }
+      setRefreshing(false);
     }
   }, []);
 
+  // Connect Socket.IO for live messages, reactions, edits & read receipts
   useEffect(() => {
-    if (selectedConvId) {
-      loadMessages(selectedConvId);
+    if (!user?.id || !canReadChat) return;
+    let isMounted = true;
+    let activeSocket: Socket | null = null;
+
+    const connectSocket = async () => {
+      try {
+        const socket = await createChatSocket();
+        if (!isMounted) {
+          socket.disconnect();
+          return;
+        }
+        activeSocket = socket;
+        socketRef.current = socket;
+
+        socket.on('connect', () => {
+          setSocketConnected(true);
+          if (selectedConvIdRef.current) {
+            socket.emit('join_conversation', selectedConvIdRef.current);
+          }
+        });
+
+        socket.on('disconnect', () => {
+          setSocketConnected(false);
+        });
+
+        socket.on('new_message', (newMsg: ChatMessage) => {
+          if (!newMsg || !newMsg.conversation_id) return;
+          const activeId = selectedConvIdRef.current;
+          const isCurrentActive =
+            activeId != null && Number(newMsg.conversation_id) === Number(activeId);
+          const isFromMe = Number(newMsg.sender_id) === Number(user?.id);
+
+          if (isCurrentActive) {
+            setMessages((prev) => {
+              if (prev.some((m) => String(m.id) === String(newMsg.id))) return prev;
+              return [...prev, newMsg];
+            });
+            setTimeout(() => {
+              flatListRef.current?.scrollToEnd({ animated: true });
+            }, 80);
+            if (!isFromMe) {
+              markConversationRead(Number(newMsg.conversation_id)).catch(() => {});
+            }
+          }
+
+          const exists = conversationsRef.current.some(
+            (c) => Number(c.id) === Number(newMsg.conversation_id)
+          );
+          if (!exists) {
+            loadConversations({ silent: true });
+            return;
+          }
+
+          setConversations((prev) => {
+            const updated = prev.map((c) => {
+              if (Number(c.id) === Number(newMsg.conversation_id)) {
+                return {
+                  ...c,
+                  last_message_id: newMsg.id,
+                  last_message_text:
+                    newMsg.message_text ||
+                    (newMsg.file_name ? `📎 ${newMsg.file_name}` : 'Attachment'),
+                  last_message_type: newMsg.message_type,
+                  last_message_time: newMsg.created_at || new Date().toISOString(),
+                  last_message_sender_name: newMsg.sender_name,
+                  unread_count:
+                    isCurrentActive || isFromMe ? 0 : (Number(c.unread_count) || 0) + 1,
+                };
+              }
+              return c;
+            });
+
+            return [...updated].sort((a, b) => {
+              if (Boolean(a.is_pinned) !== Boolean(b.is_pinned)) {
+                return b.is_pinned ? 1 : -1;
+              }
+              if (Number(a.id) === Number(newMsg.conversation_id)) return -1;
+              if (Number(b.id) === Number(newMsg.conversation_id)) return 1;
+              const timeA = a.last_message_time ? new Date(a.last_message_time).getTime() : 0;
+              const timeB = b.last_message_time ? new Date(b.last_message_time).getTime() : 0;
+              return timeB - timeA;
+            });
+          });
+        });
+
+        socket.on('reaction_updated', ({ messageId, reactions }: any) => {
+          setMessages((prev) =>
+            prev.map((m) => (String(m.id) === String(messageId) ? { ...m, reactions } : m))
+          );
+        });
+
+        socket.on('message_edited', ({ messageId, messageText, isEdited }: any) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              String(m.id) === String(messageId)
+                ? { ...m, message_text: messageText, is_edited: Boolean(isEdited ?? true) }
+                : m
+            )
+          );
+        });
+
+        socket.on('message_deleted', ({ messageId }: any) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              String(m.id) === String(messageId)
+                ? {
+                    ...m,
+                    is_deleted: true,
+                    message_text: 'This message was deleted',
+                    file_url: undefined,
+                    file_name: undefined,
+                  }
+                : m
+            )
+          );
+        });
+
+        socket.on('message_pin_toggled', ({ messageId, isPinned }: any) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              String(m.id) === String(messageId) ? { ...m, is_pinned: Boolean(isPinned) } : m
+            )
+          );
+        });
+
+        socket.on('conversation_read', ({ conversationId, userId: readerId }: any) => {
+          if (Number(readerId) === Number(user?.id)) {
+            setConversations((prev) =>
+              prev.map((c) =>
+                Number(c.id) === Number(conversationId) ? { ...c, unread_count: 0 } : c
+              )
+            );
+          }
+        });
+      } catch (err) {
+        console.warn('Chat Socket.IO connection error:', err);
+      }
+    };
+
+    connectSocket();
+
+    return () => {
+      isMounted = false;
+      setSocketConnected(false);
+      if (activeSocket) {
+        activeSocket.disconnect();
+      }
+      if (socketRef.current === activeSocket) {
+        socketRef.current = null;
+      }
+    };
+  }, [user?.id, activeCompanyId, canReadChat, loadConversations]);
+
+  useEffect(() => {
+    if (!selectedConvId) {
+      setMessages([]);
+      setLoadingMessages(false);
+      return;
     }
+
+    if (socketRef.current?.connected) {
+      socketRef.current.emit('join_conversation', selectedConvId);
+    }
+
+    loadMessages(selectedConvId);
+
+    return () => {
+      if (socketRef.current) {
+        socketRef.current.emit('leave_conversation', selectedConvId);
+      }
+    };
   }, [selectedConvId, loadMessages]);
+
+  // Fallback silent sync if socket is disconnected while user is inside a thread
+  useEffect(() => {
+    if (!selectedConvId || socketConnected) return;
+    const interval = setInterval(() => {
+      if (selectedConvIdRef.current) {
+        loadMessages(selectedConvIdRef.current, { silent: true });
+      }
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [selectedConvId, socketConnected, loadMessages]);
+
+  // Refresh conversations and active thread messages whenever tab regains focus
+  useFocusEffect(
+    useCallback(() => {
+      if (!canReadChat) return;
+      loadConversations({ silent: conversationsRef.current.length > 0 });
+      if (selectedConvIdRef.current) {
+        if (socketRef.current?.connected) {
+          socketRef.current.emit('join_conversation', selectedConvIdRef.current);
+        }
+        loadMessages(selectedConvIdRef.current, { silent: true });
+      }
+    }, [canReadChat, loadConversations, loadMessages])
+  );
+
+  // Refresh active thread when app returns to foreground
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        if (socketRef.current && !socketRef.current.connected) {
+          socketRef.current.connect();
+        }
+        loadConversations({ silent: conversationsRef.current.length > 0 });
+        if (selectedConvIdRef.current) {
+          loadMessages(selectedConvIdRef.current, { silent: true });
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [loadConversations, loadMessages]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -343,7 +714,8 @@ export const ChatScreen: React.FC = () => {
 
   // Active conversation details
   const activeConversation = useMemo(() => {
-    return conversations.find((c) => c.id === selectedConvId) || null;
+    if (!selectedConvId) return null;
+    return conversations.find((c) => Number(c.id) === Number(selectedConvId)) || null;
   }, [conversations, selectedConvId]);
 
   // Meta info for conversation item
@@ -405,6 +777,12 @@ export const ChatScreen: React.FC = () => {
     return conversations.reduce((acc, c) => acc + (Number(c.unread_count) || 0), 0);
   }, [conversations]);
 
+  useEffect(() => {
+    if (hasLoadedConversationsRef.current) {
+      useChatStore.getState().setUnreadCount(totalUnreadCount);
+    }
+  }, [totalUnreadCount]);
+
   // Mention candidates
   const mentionCandidates = useMemo(() => {
     if (!mentionQuery) return directoryUsers.slice(0, 6);
@@ -419,16 +797,38 @@ export const ChatScreen: React.FC = () => {
       .slice(0, 6);
   }, [directoryUsers, mentionQuery]);
 
-  // Helper to resolve full URL for uploaded files
+  // Helper to resolve full URL for uploaded and protected chat files
   const getFullFileUrl = useCallback(
-    (url?: string | null): string => {
-      if (!url) return '';
-      if (url.startsWith('http://') || url.startsWith('https://')) return url;
+    (
+      url?: string | null,
+      messageId?: number | string | null,
+      mode: 'preview' | 'download' = 'preview'
+    ): string => {
+      if (!url) {
+        return messageId ? `${apiBaseUrl}/chat/attachments/${messageId}?mode=${mode}` : '';
+      }
+      if (
+        url.startsWith('http://') ||
+        url.startsWith('https://') ||
+        url.startsWith('file://') ||
+        url.startsWith('content://') ||
+        url.startsWith('data:')
+      ) {
+        return url;
+      }
+      if (url.startsWith('private://')) {
+        return messageId ? `${apiBaseUrl}/chat/attachments/${messageId}?mode=${mode}` : '';
+      }
       const host = apiBaseUrl.replace(/\/api\/?$/, '');
       return `${host}${url.startsWith('/') ? '' : '/'}${url}`;
     },
     [apiBaseUrl]
   );
+
+  const isProtectedAttachmentUrl = useCallback((url?: string | null): boolean => {
+    if (!url) return false;
+    return url.startsWith('private://') || url.includes('/chat/attachments/');
+  }, []);
 
   // Helper to check if file is an image
   const isImageFile = (fileName?: string, mime?: string): boolean => {
@@ -589,9 +989,15 @@ export const ChatScreen: React.FC = () => {
             message_text: text,
             created_at: new Date().toISOString(),
             file_name: selectedFile?.name,
+            file_url: selectedFile?.uri,
+            file_mime: selectedFile?.type,
           };
 
-        setMessages((prev) => [...prev, returnedMsg]);
+        setMessages((prev) =>
+          prev.some((m) => String(m.id) === String(returnedMsg.id))
+            ? prev
+            : [...prev, returnedMsg]
+        );
         setMessageText('');
         setSelectedFile(null);
         setIsAnnouncementMode(false);
@@ -603,7 +1009,7 @@ export const ChatScreen: React.FC = () => {
         // Update last message preview in conversations list
         setConversations((prev) =>
           prev.map((c) =>
-            c.id === selectedConvId
+            Number(c.id) === Number(selectedConvId)
               ? {
                   ...c,
                   last_message_text: text || selectedFile?.name || 'Attachment',
@@ -640,7 +1046,7 @@ export const ChatScreen: React.FC = () => {
         const convId = (res as any).conversationId || (res.data as any)?.conversationId;
         await loadConversations();
         if (convId) {
-          setSelectedConvId(convId);
+          openConversation(Number(convId));
         }
       } else {
         Alert.alert('Notice', res.message || 'Could not start chat');
@@ -673,7 +1079,7 @@ export const ChatScreen: React.FC = () => {
         setGroupDescription('');
         setGroupSelectedMembers([]);
         await loadConversations();
-        if (convId) setSelectedConvId(convId);
+        if (convId) openConversation(Number(convId));
       } else {
         Alert.alert('Notice', res.message || 'Group created.');
         setIsGroupModalOpen(false);
@@ -708,7 +1114,7 @@ export const ChatScreen: React.FC = () => {
         setBroadcastTitle('');
         setBroadcastDescription('');
         await loadConversations();
-        if (convId) setSelectedConvId(convId);
+        if (convId) openConversation(Number(convId));
       } else {
         Alert.alert('Notice', res.message || 'Broadcast channel created.');
         setIsBroadcastModalOpen(false);
@@ -775,6 +1181,22 @@ export const ChatScreen: React.FC = () => {
     );
   }, [directoryUsers, userSearchQuery]);
 
+  if (!canReadChat) {
+    return (
+      <NoPermissionView
+        moduleName="Chat & Communication"
+        headerTitle="Chat"
+        onBackPress={() => {
+          if (navigation.canGoBack()) {
+            navigation.goBack();
+          } else {
+            navigation.navigate('HomeTab');
+          }
+        }}
+      />
+    );
+  }
+
   return (
     <ScreenWrapper
       dark={false}
@@ -789,7 +1211,7 @@ export const ChatScreen: React.FC = () => {
         <KeyboardAvoidingView
           style={styles.threadContainer}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+          keyboardVerticalOffset={0}
         >
           {/* Thread Header */}
           <View style={[styles.threadHeader, { paddingTop: safeThreadTop }]}>
@@ -830,22 +1252,27 @@ export const ChatScreen: React.FC = () => {
           </View>
 
           {/* Messages FlatList */}
-          {loadingMessages ? (
-            <View style={styles.centerLoading}>
-              <ActivityIndicator size="small" color="#17365D" />
-              <Text style={styles.loadingText}>Loading messages...</Text>
-            </View>
-          ) : (
-            <FlatList
-              ref={flatListRef}
-              data={messages}
-              keyExtractor={(item) => String(item.id)}
-              contentContainerStyle={styles.messagesListContent}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
+          <View style={styles.threadMessagesArea}>
+            {loadingMessages ? (
+              <View style={[styles.centerLoading, styles.threadCenterLoading]}>
+                <ActivityIndicator size="small" color="#17365D" />
+                <Text style={styles.loadingText}>Loading messages...</Text>
+              </View>
+            ) : (
+              <FlatList
+                ref={flatListRef}
+                style={styles.messagesFlatList}
+                data={messages}
+                keyExtractor={(item) => String(item.id)}
+                contentContainerStyle={[
+                  styles.messagesListContent,
+                  messages.length === 0 && styles.messagesListEmptyContent,
+                ]}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
               renderItem={({ item }) => {
-                const isMe = item.sender_id === user?.id;
+                const isMe = Number(item.sender_id) === Number(user?.id);
                 const isBroadcast = item.is_announcement || activeConversation.type === 'BROADCAST';
                 const isImg = Boolean(item.file_name || item.file_url) && isImageFile(item.file_name, item.file_mime);
                 const isDoc = Boolean(item.file_name || item.file_url) && !isImg;
@@ -882,24 +1309,32 @@ export const ChatScreen: React.FC = () => {
                       )}
 
                       {/* 1. If Image Attachment */}
-                      {Boolean(item.file_name || item.file_url) && isImageFile(item.file_name, item.file_mime) && (
-                        <TouchableOpacity
-                          activeOpacity={0.9}
-                          style={styles.messageImageCard}
-                          onPress={() =>
-                            setSelectedPreviewImage({
-                              url: getFullFileUrl(item.file_url),
-                              name: item.file_name || 'Image Preview',
-                            })
-                          }
-                        >
-                          <Image
-                            source={{ uri: getFullFileUrl(item.file_url) }}
-                            style={styles.messageImageThumb}
-                            resizeMode="cover"
-                          />
-                        </TouchableOpacity>
-                      )}
+                      {Boolean(item.file_name || item.file_url) && isImageFile(item.file_name, item.file_mime) && (() => {
+                        const resolvedImageUrl = getFullFileUrl(item.file_url, item.id, 'preview');
+                        const needsAuthHeaders =
+                          isProtectedAttachmentUrl(item.file_url) ||
+                          isProtectedAttachmentUrl(resolvedImageUrl);
+                        const imageHeaders = needsAuthHeaders ? attachmentHeaders : undefined;
+                        return (
+                          <TouchableOpacity
+                            activeOpacity={0.9}
+                            style={styles.messageImageCard}
+                            onPress={() =>
+                              setSelectedPreviewImage({
+                                url: resolvedImageUrl,
+                                name: item.file_name || 'Image Preview',
+                                headers: imageHeaders,
+                              })
+                            }
+                          >
+                            <ChatImageThumb
+                              uri={resolvedImageUrl}
+                              headers={imageHeaders}
+                              style={styles.messageImageThumb}
+                            />
+                          </TouchableOpacity>
+                        );
+                      })()}
 
                       {/* 2. If Document Attachment */}
                       {isDoc && (
@@ -989,35 +1424,40 @@ export const ChatScreen: React.FC = () => {
                       </View>
 
                       {/* Reactions Pill Row */}
-                      {item.reactions && item.reactions.length > 0 && (
-                        <View style={styles.reactionsRow}>
-                          {item.reactions.map((r: any, rIdx: number) => (
-                            <TouchableOpacity
-                              key={rIdx}
-                              style={styles.reactionPill}
-                              onPress={() => handleReaction(item.id, r.emoji)}
-                            >
-                              <Text style={styles.reactionEmojiText}>{r.emoji}</Text>
-                              <Text style={styles.reactionCountText}>{r.count || r.users?.length || 1}</Text>
-                            </TouchableOpacity>
-                          ))}
-                        </View>
-                      )}
+                      {(() => {
+                        const reactionList = normalizeReactions(item.reactions);
+                        if (reactionList.length === 0) return null;
+                        return (
+                          <View style={styles.reactionsRow}>
+                            {reactionList.map((r, rIdx) => (
+                              <TouchableOpacity
+                                key={`${r.emoji}-${rIdx}`}
+                                style={styles.reactionPill}
+                                onPress={() => handleReaction(item.id, r.emoji)}
+                              >
+                                <Text style={styles.reactionEmojiText}>{r.emoji}</Text>
+                                <Text style={styles.reactionCountText}>{r.count}</Text>
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                        );
+                      })()}
                     </View>
                   </View>
                 );
               }}
-              ListEmptyComponent={
-                <View style={styles.emptyMessagesBox}>
-                  <MessageSquare size={32} color="#CBD5E1" />
-                  <Text style={styles.emptyMessagesTitle}>Start the discussion</Text>
-                  <Text style={styles.emptyMessagesSubtitle}>
-                    Send a message to kick off this communication thread.
-                  </Text>
-                </View>
-              }
-            />
-          )}
+                ListEmptyComponent={
+                  <View style={styles.emptyMessagesBox}>
+                    <MessageSquare size={32} color="#CBD5E1" />
+                    <Text style={styles.emptyMessagesTitle}>Start the discussion</Text>
+                    <Text style={styles.emptyMessagesSubtitle}>
+                      Send a message to kick off this communication thread.
+                    </Text>
+                  </View>
+                }
+              />
+            )}
+          </View>
 
           {/* Announcement Mode Form Fields (Title & Expiry Date) */}
           {isAnnouncementMode && (
@@ -1073,26 +1513,48 @@ export const ChatScreen: React.FC = () => {
           {/* Mention Candidates Dropdown Popover */}
           {showMentionDropdown && mentionCandidates.length > 0 && (
             <View style={styles.mentionDropdown}>
-              <Text style={styles.mentionHeaderTitle}>Tag Colleague (@)</Text>
-              {mentionCandidates.map((c) => (
+              <View style={styles.mentionHeaderRow}>
+                <Text style={styles.mentionHeaderTitle}>Tag Colleague (@)</Text>
                 <TouchableOpacity
-                  key={c.id}
-                  style={styles.mentionItemRow}
-                  onPress={() => handleSelectMention(c)}
+                  style={styles.mentionCloseBtn}
+                  onPress={() => setShowMentionDropdown(false)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                  <View style={styles.mentionAvatar}>
-                    <Text style={styles.mentionAvatarText}>
-                      {(c.name || 'U')[0].toUpperCase()}
-                    </Text>
-                  </View>
-                  <View style={styles.mentionCol}>
-                    <Text style={styles.mentionName}>{c.name}</Text>
-                    <Text style={styles.mentionSub}>
-                      {c.department_name || c.role || 'Member'}
-                    </Text>
-                  </View>
+                  <X size={14} color="#64748B" />
                 </TouchableOpacity>
-              ))}
+              </View>
+              <ScrollView
+                style={styles.mentionScrollList}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled={true}
+                showsVerticalScrollIndicator={true}
+              >
+                {mentionCandidates.map((c, idx) => (
+                  <TouchableOpacity
+                    key={c.id}
+                    style={[
+                      styles.mentionItemRow,
+                      idx === mentionCandidates.length - 1 && styles.mentionItemRowLast,
+                    ]}
+                    onPress={() => handleSelectMention(c)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.mentionAvatar}>
+                      <Text style={styles.mentionAvatarText}>
+                        {(c.name || 'U')[0].toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={styles.mentionCol}>
+                      <Text style={styles.mentionName} numberOfLines={1}>
+                        {c.name}
+                      </Text>
+                      <Text style={styles.mentionSub} numberOfLines={1}>
+                        {c.department_name || c.role || 'Member'}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
             </View>
           )}
           {/* Emoji Tray Popover */}
@@ -1153,15 +1615,25 @@ export const ChatScreen: React.FC = () => {
 
               {/* @Mention Tag Button */}
               <TouchableOpacity
-                style={styles.composerActionBtn}
+                style={[
+                  styles.composerActionBtn,
+                  showMentionDropdown && styles.composerActionBtnActive,
+                ]}
                 onPress={() => {
+                  if (showMentionDropdown) {
+                    setShowMentionDropdown(false);
+                    return;
+                  }
+                  if (directoryUsers.length === 0) {
+                    loadDirectory();
+                  }
                   setMessageText((prev) => (prev.endsWith(' ') || !prev ? prev + '@' : prev + ' @'));
                   setShowMentionDropdown(true);
                   setMentionQuery('');
                 }}
                 accessibilityLabel="Tag Colleague"
               >
-                <AtSign size={18} color="#64748B" />
+                <AtSign size={18} color={showMentionDropdown ? '#2563EB' : '#64748B'} />
               </TouchableOpacity>
 
               {/* Emoji Picker Button */}
@@ -1320,7 +1792,7 @@ export const ChatScreen: React.FC = () => {
                 return (
                   <TouchableOpacity
                     style={[styles.convItemCard, hasUnread && styles.convItemUnread]}
-                    onPress={() => setSelectedConvId(item.id)}
+                    onPress={() => openConversation(item.id)}
                     activeOpacity={0.7}
                   >
                     {/* Avatar */}
@@ -1878,11 +2350,12 @@ export const ChatScreen: React.FC = () => {
       <Modal
         visible={Boolean(selectedPreviewImage)}
         transparent={true}
+        statusBarTranslucent={true}
         animationType="fade"
         onRequestClose={() => setSelectedPreviewImage(null)}
       >
         <View style={styles.imageModalBackdrop}>
-          <View style={styles.imageModalHeader}>
+          <View style={[styles.imageModalHeader, { paddingTop: safeThreadTop }]}>
             <Text style={styles.imageModalFileName} numberOfLines={1}>
               {selectedPreviewImage?.name || 'Image Preview'}
             </Text>
@@ -1895,10 +2368,19 @@ export const ChatScreen: React.FC = () => {
             </TouchableOpacity>
           </View>
 
-          <View style={styles.imageModalImageContainer}>
+          <View
+            style={[
+              styles.imageModalImageContainer,
+              { paddingBottom: Math.max(insets.bottom, 16) },
+            ]}
+          >
             {Boolean(selectedPreviewImage?.url) && (
               <Image
-                source={{ uri: selectedPreviewImage?.url }}
+                source={
+                  selectedPreviewImage?.headers
+                    ? { uri: selectedPreviewImage.url, headers: selectedPreviewImage.headers }
+                    : { uri: selectedPreviewImage?.url }
+                }
                 style={styles.imageModalBigImage}
                 resizeMode="contain"
               />
@@ -1972,7 +2454,11 @@ export const ChatScreen: React.FC = () => {
                 style={styles.docViewActionBtn}
                 activeOpacity={0.8}
                 onPress={() => {
-                  const url = getFullFileUrl(selectedPreviewDoc?.file_url);
+                  const url = getFullFileUrl(
+                    selectedPreviewDoc?.file_url,
+                    selectedPreviewDoc?.id,
+                    'preview'
+                  );
                   handleViewDocument(url);
                 }}
               >
@@ -1985,7 +2471,11 @@ export const ChatScreen: React.FC = () => {
                 style={styles.docDownloadActionBtn}
                 activeOpacity={0.8}
                 onPress={() => {
-                  const url = getFullFileUrl(selectedPreviewDoc?.file_url);
+                  const url = getFullFileUrl(
+                    selectedPreviewDoc?.file_url,
+                    selectedPreviewDoc?.id,
+                    'download'
+                  );
                   handleDownloadDocument(url, selectedPreviewDoc?.file_name);
                 }}
               >
@@ -2046,9 +2536,16 @@ const styles = StyleSheet.create({
   threadInfoBtn: {
     padding: 6,
   },
+  messagesFlatList: {
+    flex: 1,
+  },
   messagesListContent: {
     paddingHorizontal: 16,
     paddingVertical: 12,
+  },
+  messagesListEmptyContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
   },
   messageRow: {
     flexDirection: 'row',
@@ -2274,9 +2771,8 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     borderRadius: 14,
     marginHorizontal: 12,
-    marginBottom: 6,
-    padding: 8,
-    maxHeight: 160,
+    marginBottom: 8,
+    overflow: 'hidden',
     ...Platform.select({
       ios: {
         shadowColor: '#000000',
@@ -2289,43 +2785,67 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  mentionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    backgroundColor: '#F8FAFC',
+  },
   mentionHeaderTitle: {
     fontSize: 10,
     fontWeight: 'bold',
     color: '#64748B',
-    marginBottom: 6,
     textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  mentionCloseBtn: {
+    padding: 2,
+  },
+  mentionScrollList: {
+    maxHeight: 190,
   },
   mentionItemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 4,
-    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#F1F5F9',
+  },
+  mentionItemRowLast: {
+    borderBottomWidth: 0,
   },
   mentionAvatar: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: '#EFF6FF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   mentionAvatarText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: 'bold',
     color: '#2563EB',
   },
   mentionCol: {
     flex: 1,
+    justifyContent: 'center',
   },
   mentionName: {
-    fontSize: 12,
-    fontWeight: 'bold',
+    fontSize: 13,
+    fontWeight: '600',
     color: '#0F172A',
   },
   mentionSub: {
-    fontSize: 10,
+    fontSize: 11,
     color: '#64748B',
+    marginTop: 1,
   },
   emojiTray: {
     flexDirection: 'row',
@@ -2358,7 +2878,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   composerActionBtn: {
-    padding: 6,
+    width: 34,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   composerActionBtnActive: {
     backgroundColor: '#FEF3C7',
@@ -2369,10 +2892,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
     borderRadius: 20,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: Platform.OS === 'ios' ? 9 : 8,
+    minHeight: 38,
+    maxHeight: 100,
     fontSize: 13,
     color: '#0F172A',
-    maxHeight: 100,
+    textAlignVertical: 'center',
   },
   sendBtn: {
     width: 36,
@@ -2611,6 +3136,12 @@ const styles = StyleSheet.create({
     paddingVertical: 40,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  threadMessagesArea: {
+    flex: 1,
+  },
+  threadCenterLoading: {
+    flex: 1,
   },
   loadingText: {
     fontSize: 12,
@@ -2920,7 +3451,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     overflow: 'hidden',
     marginBottom: 6,
-    backgroundColor: '#00000008',
+    backgroundColor: '#E2E8F0',
     borderWidth: 1,
     borderColor: 'rgba(0,0,0,0.08)',
   },
@@ -2928,6 +3459,26 @@ const styles = StyleSheet.create({
     width: 220,
     height: 160,
     borderRadius: 12,
+  },
+  imageThumbWrap: {
+    backgroundColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  imageLoadingOverlay: {
+    backgroundColor: 'rgba(241, 245, 249, 0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  imagePlaceholderBox: {
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  imagePlaceholderText: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '500',
   },
 
   // Message Document Card

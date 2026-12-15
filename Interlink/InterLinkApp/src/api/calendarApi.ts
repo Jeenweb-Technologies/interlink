@@ -5,6 +5,8 @@ export interface CalendarItem {
   organization_id?: number;
   company_id?: number;
   owner_id?: number;
+  owner_name?: string;
+  effective_permission?: 'free_busy_only' | 'view_details' | 'edit' | 'admin' | string;
   name: string;
   description?: string;
   color: string;
@@ -19,11 +21,47 @@ export interface CalendarItem {
 }
 
 export interface AttendeeItem {
-  user_id?: number;
-  guest_email?: string;
+  user_id?: number | null;
+  user_name?: string;
+  user_email?: string | null;
+  guest_email?: string | null;
   guest_name?: string;
   is_organizer?: boolean;
   rsvp_status?: 'accepted' | 'declined' | 'tentative' | 'needs_action';
+}
+
+export interface AvailabilityConflictItem {
+  userId: number;
+  name: string;
+  email?: string;
+  conflictingWith: string;
+  start?: string;
+  end?: string;
+}
+
+export interface AvailabilitySuggestedSlot {
+  startTime: string;
+  endTime: string;
+  label: string;
+}
+
+export interface CalendarShareItem {
+  id: number;
+  calendar_id: number;
+  shared_with_user_id?: number | null;
+  shared_with_department_id?: number | null;
+  permission_level: 'free_busy_only' | 'view_details' | 'edit' | 'admin' | string;
+  user_name?: string;
+  user_email?: string;
+  user_role?: string;
+  department_name?: string;
+  created_at?: string;
+}
+
+export interface AvailabilityResult {
+  hasConflict: boolean;
+  conflictingAttendees: AvailabilityConflictItem[];
+  suggestedSlots?: AvailabilitySuggestedSlot[];
 }
 
 export interface CalendarFeedItem {
@@ -78,6 +116,7 @@ export interface CreateEventPayload {
   linked_meeting_id?: number;
   linked_task_id?: number;
   linked_project_id?: number;
+  reminder_minutes_before?: number | null;
   attendees?: AttendeeItem[];
 }
 
@@ -104,7 +143,7 @@ export const getCalendarFeed = async (
   if (params.includeTasks !== undefined) query.append('includeTasks', String(params.includeTasks));
   if (params.includeProjects !== undefined) query.append('includeProjects', String(params.includeProjects));
   if (params.includeReminders !== undefined) query.append('includeReminders', String(params.includeReminders));
-  if (params.calendarIds) query.append('calendarIds', params.calendarIds);
+  if (params.calendarIds !== undefined) query.append('calendarIds', params.calendarIds);
 
   return apiRequest<CalendarFeedItem[]>(`/calendar/feed?${query.toString()}`, {
     method: 'GET',
@@ -150,6 +189,46 @@ export const updateCalendar = async (
  */
 export const deleteCalendar = async (id: number): Promise<ApiResponse<null>> => {
   return apiRequest<null>(`/calendar/calendars/${id}`, {
+    method: 'DELETE',
+  });
+};
+
+/**
+ * Fetch shares configured on a calendar
+ */
+export const getCalendarShares = async (
+  calendarId: number
+): Promise<ApiResponse<CalendarShareItem[]>> => {
+  return apiRequest<CalendarShareItem[]>(`/calendar/calendars/${calendarId}/shares`, {
+    method: 'GET',
+  });
+};
+
+/**
+ * Add or update a calendar share (user or department)
+ */
+export const addCalendarShare = async (
+  calendarId: number,
+  data: {
+    sharedWithUserId?: number | null;
+    sharedWithDepartmentId?: number | null;
+    permissionLevel: string;
+  }
+): Promise<ApiResponse<{ shareId?: number }>> => {
+  return apiRequest(`/calendar/calendars/${calendarId}/shares`, {
+    method: 'POST',
+    body: data,
+  });
+};
+
+/**
+ * Revoke a calendar share permission
+ */
+export const removeCalendarShare = async (
+  calendarId: number,
+  shareId: number
+): Promise<ApiResponse<null>> => {
+  return apiRequest<null>(`/calendar/calendars/${calendarId}/shares/${shareId}`, {
     method: 'DELETE',
   });
 };
@@ -207,5 +286,19 @@ export const respondRSVP = async (
   return apiRequest<null>(`/calendar/events/${id}/rsvp`, {
     method: 'POST',
     body: { status },
+  });
+};
+
+/**
+ * Check participant availability / scheduling conflicts
+ */
+export const checkCalendarAvailability = async (payload: {
+  attendeeUserIds: number[];
+  startTime: string;
+  endTime: string;
+}): Promise<ApiResponse<AvailabilityResult>> => {
+  return apiRequest<AvailabilityResult>('/calendar/availability', {
+    method: 'POST',
+    body: payload,
   });
 };

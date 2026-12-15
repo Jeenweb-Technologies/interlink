@@ -1,15 +1,39 @@
 import { apiRequest, ApiResponse } from './apiClient';
 
+export interface AdminUserDepartment {
+  id: number;
+  name: string;
+  department_name?: string;
+}
+
+export interface AdminUserCompany {
+  id: number;
+  name?: string;
+}
+
 export interface AdminUserItem {
   id: number;
   name: string;
   username: string;
   email: string;
   role: string;
-  mob_no?: string;
+  mob_no?: string | null;
   active: number | boolean;
-  type_name?: string;
-  user_type_name?: string;
+  type_name?: string | null;
+  user_type_name?: string | null;
+  user_type_id?: number | null;
+  designation?: string | null;
+  employee_code?: string | null;
+  manager_id?: number | null;
+  manager_name?: string | null;
+  department_id?: number | null;
+  department_name?: string | null;
+  department_ids?: number[];
+  department_names?: string | null;
+  departments?: AdminUserDepartment[];
+  allowed_companies?: AdminUserCompany[];
+  company_name?: string | null;
+  date_of_join?: string | null;
   device_status?: 'approved' | 'pending' | string | null;
   device_id?: string | null;
   device_verification_required?: number | boolean;
@@ -24,6 +48,7 @@ export interface CompanyItem {
   email?: string;
   phone?: string;
   address?: string;
+  default_currency?: string;
   organization_id?: number;
   created_at?: string;
 }
@@ -82,9 +107,18 @@ export interface DeviceHistoryItem {
 /**
  * Fetch all users from admin directory
  */
-export const fetchAdminUsers = async (includeInactive = true): Promise<ApiResponse<AdminUserItem[]>> => {
+export const fetchAdminUsers = async (
+  includeInactive = true,
+  companyIdOverride?: number | string | null
+): Promise<ApiResponse<AdminUserItem[]>> => {
   return apiRequest(`/admin/users${includeInactive ? '?includeInactive=true' : ''}`, {
     method: 'GET',
+    headers: companyIdOverride
+      ? {
+          'x-company-id': String(companyIdOverride),
+          'company-id': String(companyIdOverride),
+        }
+      : undefined,
   });
 };
 
@@ -146,14 +180,20 @@ export const createUserByAdmin = async (data: {
   email: string;
   password?: string;
   role?: string;
-  userTypeId?: string | number;
-  mobNo?: string;
-  mob_no?: string;
-  dateOfJoin?: string;
+  userTypeId?: string | number | null;
+  designation?: string | null;
+  employeeCode?: string | null;
+  managerId?: number | string | null;
+  departmentId?: number | string | null;
+  departmentIds?: number[];
+  mobNo?: string | null;
+  mob_no?: string | null;
+  dateOfJoin?: string | null;
   deviceVerificationRequired?: boolean;
   companyId?: string | number;
+  companyIds?: number[];
   type_name?: string;
-}): Promise<ApiResponse> => {
+}): Promise<ApiResponse<{ userId?: number }>> => {
   return apiRequest('/admin/create-user', {
     method: 'POST',
     body: data,
@@ -161,10 +201,43 @@ export const createUserByAdmin = async (data: {
 };
 
 /**
+ * Update an existing user by Admin
+ */
+export const updateUserByAdmin = async (
+  id: number,
+  data: {
+    name?: string;
+    username?: string;
+    email?: string;
+    password?: string;
+    role?: string;
+    userTypeId?: string | number | null;
+    designation?: string | null;
+    employeeCode?: string | null;
+    managerId?: number | string | null;
+    departmentId?: number | string | null;
+    departmentIds?: number[];
+    mobNo?: string | null;
+    dateOfJoin?: string | null;
+    deviceVerificationRequired?: boolean;
+    active?: boolean;
+    companyIds?: number[];
+  }
+): Promise<ApiResponse<{ user?: AdminUserItem }>> => {
+  return apiRequest(`/admin/user/${id}`, {
+    method: 'PUT',
+    body: data,
+  });
+};
+
+/**
  * Fetch all companies
  */
-export const fetchCompanies = async (): Promise<ApiResponse<CompanyItem[]>> => {
-  return apiRequest('/companies', {
+export const fetchCompanies = async (
+  scope?: 'all'
+): Promise<ApiResponse<CompanyItem[]>> => {
+  const qs = scope ? `?scope=${scope}` : '';
+  return apiRequest(`/companies${qs}`, {
     method: 'GET',
   });
 };
@@ -176,6 +249,7 @@ export const createCompany = async (data: {
   name: string;
   email?: string | null;
   phone?: string | null;
+  default_currency?: string;
 }): Promise<ApiResponse<{ company: CompanyItem }>> => {
   return apiRequest('/companies', {
     method: 'POST',
@@ -192,6 +266,7 @@ export const updateCompany = async (
     name: string;
     email?: string | null;
     phone?: string | null;
+    default_currency?: string;
   }
 ): Promise<ApiResponse<{ company: CompanyItem }>> => {
   return apiRequest(`/companies/${id}`, {
@@ -284,6 +359,10 @@ export interface DepartmentItem {
   department_name: string;
   description?: string | null;
   head_of_department?: string | null;
+  head_user_id?: number | null;
+  head_user_name?: string | null;
+  head_user_email?: string | null;
+  cost_center_code?: string | null;
   status: 'ACTIVE' | 'INACTIVE';
   created_at?: string;
   updated_at?: string;
@@ -310,10 +389,13 @@ export const fetchDepartments = async (
   includeInactive = true,
   companyId?: number | string | null
 ): Promise<ApiResponse<DepartmentItem[]>> => {
-  const params = new URLSearchParams();
-  if (includeInactive) params.append('includeInactive', 'true');
-  if (companyId) params.append('companyId', String(companyId));
-  const qs = params.toString() ? `?${params.toString()}` : '';
+  const queryParts: string[] = [
+    `includeInactive=${includeInactive ? 'true' : 'false'}`,
+  ];
+  if (companyId !== undefined && companyId !== null && String(companyId).trim() !== '') {
+    queryParts.push(`companyId=${encodeURIComponent(String(companyId))}`);
+  }
+  const qs = `?${queryParts.join('&')}`;
   return apiRequest(`/departments${qs}`, {
     method: 'GET',
   });
@@ -336,6 +418,8 @@ export const fetchDepartmentById = async (
 export const createDepartmentApi = async (data: {
   department_name: string;
   head_of_department?: string | null;
+  head_user_id?: number | null;
+  cost_center_code?: string | null;
   description?: string | null;
   status?: 'ACTIVE' | 'INACTIVE';
   company_id?: number | null;
@@ -354,6 +438,8 @@ export const updateDepartmentApi = async (
   data: {
     department_name: string;
     head_of_department?: string | null;
+    head_user_id?: number | null;
+    cost_center_code?: string | null;
     description?: string | null;
     status?: 'ACTIVE' | 'INACTIVE';
     company_id?: number | null;

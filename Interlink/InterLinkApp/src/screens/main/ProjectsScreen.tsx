@@ -13,6 +13,7 @@ import {
   Platform,
   RefreshControl,
   TextInput,
+  Switch,
 } from 'react-native';
 import {
   FolderKanban,
@@ -28,14 +29,21 @@ import {
   TriangleExclamationPoint,
   Calendar,
   User,
+  Users,
+  FileText,
+  Coins,
   ArrowUpDown,
   Check,
   ChevronRight,
   Building,
   ChevronDown,
   Pencil,
+  Trash2,
+  Layers,
+  ClipboardCheck,
 } from 'lucide-react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../../constants/theme';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { NoPermissionView } from '../../components/common/NoPermissionView';
@@ -43,13 +51,48 @@ import { usePermissionStore } from '../../store/permissionStore';
 import { AppHeader } from '../../components/common/AppHeader';
 import { DateTimePickerField } from '../../components/common/DateTimePickerField';
 import {
+  fetchPortfolioMetrics,
+  fetchProjectMetadata,
+  fetchProjectTemplates,
   fetchProjects,
   createProjectApi,
-  updateProjectApi,
+  PortfolioMetricsData,
   ProjectItem,
+  ProjectMetadataUser,
+  ProjectTemplateItem,
 } from '../../api/projectApi';
+import {
+  PortfolioOverviewCards,
+  ProjectDeleteModal,
+  ProjectTemplateModal,
+} from '../../components/projects/ProjectPortfolioHeader';
+import { WorkspaceProjectEditModal } from '../../components/projects/ProjectWorkspaceModalsAndPanels';
 import { useAuthStore } from '../../store/authStore';
 import { fetchCompanies, switchCompanyApi, CompanyItem } from '../../api/masterApi';
+
+type CreateTab = 'basic' | 'finance' | 'notes_details';
+type CreateDropdownKey = 'priority' | 'visibility' | 'owner' | 'sponsor' | 'currency' | null;
+
+const PRIORITY_OPTIONS: { value: 'low' | 'medium' | 'high' | 'urgent'; label: string }[] = [
+  { value: 'low', label: 'Low Priority' },
+  { value: 'medium', label: 'Medium Priority' },
+  { value: 'high', label: 'High Priority' },
+  { value: 'urgent', label: 'Urgent' },
+];
+
+const VISIBILITY_OPTIONS: { value: 'public' | 'private'; label: string }[] = [
+  { value: 'public', label: 'Public (All Org Users)' },
+  { value: 'private', label: 'Private (Members Only)' },
+];
+
+const CURRENCY_OPTIONS: { value: string; label: string; symbol: string }[] = [
+  { value: 'INR', label: 'INR (₹)', symbol: '₹' },
+  { value: 'USD', label: 'USD ($)', symbol: '$' },
+  { value: 'EUR', label: 'EUR (€)', symbol: '€' },
+  { value: 'GBP', label: 'GBP (£)', symbol: '£' },
+  { value: 'CAD', label: 'CAD ($)', symbol: '$' },
+  { value: 'AUD', label: 'AUD ($)', symbol: '$' },
+];
 
 type SortBy = 'none' | 'status' | 'priority';
 
@@ -104,26 +147,17 @@ const formatDate = (dateStr?: string): string => {
 export const ProjectsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
+  const insets = useSafeAreaInsets();
   const { activeCompanyId, activeCompany, user, switchCompany: storeSwitchCompany } = useAuthStore();
   const { hasPermission, isAdmin } = usePermissionStore();
 
-  const canReadProjects =
-    isAdmin ||
-    user?.role === 'admin' ||
-    user?.role === 'super admin' ||
-    hasPermission('projects', 'read');
-
-  if (!canReadProjects) {
-    return (
-      <NoPermissionView
-        moduleName="Projects & Portfolio"
-        headerTitle="Projects"
-        onBackPress={() => navigation.goBack()}
-      />
-    );
-  }
+  const canReadProjects = hasPermission('projects', 'read');
 
   const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [portfolioMetrics, setPortfolioMetrics] = useState<PortfolioMetricsData | null>(null);
+  const [templates, setTemplates] = useState<ProjectTemplateItem[]>([]);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [projectToDelete, setProjectToDelete] = useState<ProjectItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
@@ -142,22 +176,13 @@ export const ProjectsScreen: React.FC = () => {
 
   // Create Project Modal State
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [createTab, setCreateTab] = useState<CreateTab>('basic');
+  const [openCreateDropdown, setOpenCreateDropdown] = useState<CreateDropdownKey>(null);
+  const [metadataUsers, setMetadataUsers] = useState<ProjectMetadataUser[]>([]);
 
   // Edit Project Modal State
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<ProjectItem | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editCode, setEditCode] = useState('');
-  const [editDescription, setEditDescription] = useState('');
-  const [editStatus, setEditStatus] = useState<string>('planning');
-  const [editPriority, setEditPriority] = useState<'low' | 'medium' | 'high' | 'urgent'>('medium');
-  const [editVisibility, setEditVisibility] = useState<'public' | 'private'>('public');
-  const [editProgress, setEditProgress] = useState('0');
-  const [editEstimatedBudget, setEditEstimatedBudget] = useState('');
-  const [editApprovedBudget, setEditApprovedBudget] = useState('');
-  const [editStartDate, setEditStartDate] = useState('');
-  const [editEndDate, setEditEndDate] = useState('');
-  const [editSubmitting, setEditSubmitting] = useState(false);
 
   // Sync currentCompanyId when activeCompanyId changes externally
   useEffect(() => {
@@ -186,20 +211,48 @@ export const ProjectsScreen: React.FC = () => {
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<'low' | 'medium' | 'high' | 'urgent'>('medium');
   const [visibility, setVisibility] = useState<'public' | 'private'>('public');
+  const [ownerId, setOwnerId] = useState<number | null>(null);
+  const [sponsorId, setSponsorId] = useState<number | null>(null);
+  const [currency, setCurrency] = useState<string>('INR');
   const [estimatedBudget, setEstimatedBudget] = useState('');
   const [approvedBudget, setApprovedBudget] = useState('');
+  const [isBudgetApproved, setIsBudgetApproved] = useState(false);
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [endDate, setEndDate] = useState('');
+  const [selectedMemberIds, setSelectedMemberIds] = useState<number[]>([]);
+  const [memberSearch, setMemberSearch] = useState('');
+  const [notes, setNotes] = useState('');
+  const [keyDeliverables, setKeyDeliverables] = useState('');
+  const [risksConstraints, setRisksConstraints] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const loadData = useCallback(async (targetCompanyId?: number) => {
     const compId = targetCompanyId || currentCompanyId || activeCompanyId || user?.company_id || 1;
     try {
       setLoading(true);
-      const [projectsRes, compRes] = await Promise.all([
+      const [projectsRes, portfolioRes, compRes, metaRes, tplRes] = await Promise.all([
         fetchProjects(undefined, compId).catch(() => null),
+        fetchPortfolioMetrics(compId).catch(() => null),
         fetchCompanies().catch(() => null),
+        fetchProjectMetadata(compId).catch(() => null),
+        fetchProjectTemplates(compId).catch(() => null),
       ]);
+
+      if (portfolioRes?.success && portfolioRes.data) {
+        setPortfolioMetrics(portfolioRes.data);
+      } else {
+        setPortfolioMetrics(null);
+      }
+
+      if (tplRes?.success && Array.isArray(tplRes.data)) {
+        setTemplates(tplRes.data);
+      }
+
+      if (metaRes?.success && Array.isArray(metaRes.data?.users)) {
+        setMetadataUsers(metaRes.data.users);
+      } else {
+        setMetadataUsers([]);
+      }
 
       if (compRes?.success && Array.isArray((compRes as any).companies)) {
         setCompanies((compRes as any).companies);
@@ -273,9 +326,51 @@ export const ProjectsScreen: React.FC = () => {
     }
   };
 
+  const resetCreateForm = () => {
+    setCreateTab('basic');
+    setOpenCreateDropdown(null);
+    setName('');
+    setCode('');
+    setDescription('');
+    setPriority('medium');
+    setVisibility('public');
+    setOwnerId(null);
+    setSponsorId(null);
+    setCurrency('INR');
+    setEstimatedBudget('');
+    setApprovedBudget('');
+    setIsBudgetApproved(false);
+    setStartDate(new Date().toISOString().slice(0, 10));
+    setEndDate('');
+    setSelectedMemberIds([]);
+    setMemberSearch('');
+    setNotes('');
+    setKeyDeliverables('');
+    setRisksConstraints('');
+  };
+
+  const toggleCreateMember = (uid: number) => {
+    setSelectedMemberIds((prev) =>
+      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
+    );
+  };
+
+  const filteredCreateMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return metadataUsers;
+    return metadataUsers.filter(
+      (u) =>
+        (u.name || '').toLowerCase().includes(q) ||
+        (u.username || '').toLowerCase().includes(q) ||
+        (u.email || '').toLowerCase().includes(q) ||
+        (u.role || '').toLowerCase().includes(q)
+    );
+  }, [metadataUsers, memberSearch]);
+
   // Handle Create Project
   const handleCreateProject = async () => {
     if (!name.trim()) {
+      setCreateTab('basic');
       Alert.alert('Required Field', 'Project name is required.');
       return;
     }
@@ -283,20 +378,37 @@ export const ProjectsScreen: React.FC = () => {
     try {
       setSubmitting(true);
       const est = Number(estimatedBudget) || 0;
-      const app = Number(approvedBudget) || est;
+      const app = isBudgetApproved
+        ? Number(approvedBudget) || est
+        : Number(approvedBudget) || 0;
+
+      const noteSections: string[] = [];
+      if (notes.trim()) noteSections.push(notes.trim());
+      if (keyDeliverables.trim()) {
+        noteSections.push(`Key Deliverables:\n${keyDeliverables.trim()}`);
+      }
+      if (risksConstraints.trim()) {
+        noteSections.push(`Risks & Constraints:\n${risksConstraints.trim()}`);
+      }
+      const combinedNotes = noteSections.join('\n\n') || undefined;
+
       const res = await createProjectApi(
         {
           name: name.trim(),
           code: code.trim() || undefined,
           description: description.trim() || undefined,
+          notes: combinedNotes,
           priority,
           visibility,
+          owner_id: ownerId,
+          sponsor_id: sponsorId,
           start_date: startDate.trim() || null,
           end_date: endDate.trim() || null,
-          currency: 'USD',
+          currency,
           estimated_budget: est,
           approved_budget: app,
-          is_budget_approved: app > 0,
+          is_budget_approved: isBudgetApproved,
+          members: selectedMemberIds,
         },
         currentCompanyId
       );
@@ -304,17 +416,7 @@ export const ProjectsScreen: React.FC = () => {
       if (res.success) {
         Alert.alert('Success', 'Project created successfully!');
         setCreateModalOpen(false);
-        // Reset form
-        setName('');
-        setCode('');
-        setDescription('');
-        setPriority('medium');
-        setVisibility('public');
-        setEstimatedBudget('');
-        setApprovedBudget('');
-        setStartDate(new Date().toISOString().slice(0, 10));
-        setEndDate('');
-        // Reload
+        resetCreateForm();
         loadData(currentCompanyId);
       } else {
         Alert.alert('Error', res.message || 'Failed to create project.');
@@ -330,72 +432,7 @@ export const ProjectsScreen: React.FC = () => {
   // Open Edit Modal with Project Data
   const handleOpenEditModal = (p: ProjectItem) => {
     setEditingProject(p);
-    setEditName(p.name || '');
-    setEditCode(p.code || '');
-    setEditDescription(p.description || '');
-    setEditStatus(p.status || 'planning');
-    setEditPriority((p.priority?.toLowerCase() as any) || 'medium');
-    setEditVisibility((p.visibility?.toLowerCase() as any) || 'public');
-    setEditProgress(String(p.progress_percentage || 0));
-    setEditEstimatedBudget(
-      p.approved_budget
-        ? String(p.approved_budget)
-        : (p as any).estimated_budget
-        ? String((p as any).estimated_budget)
-        : ''
-    );
-    setEditApprovedBudget(p.approved_budget ? String(p.approved_budget) : '');
-    setEditStartDate(p.start_date ? p.start_date.slice(0, 10) : '');
-    setEditEndDate(p.end_date ? p.end_date.slice(0, 10) : '');
     setEditModalOpen(true);
-  };
-
-  // Handle Save Edited Project
-  const handleSaveEditProject = async () => {
-    if (!editingProject) return;
-    if (!editName.trim()) {
-      Alert.alert('Required Field', 'Project name is required.');
-      return;
-    }
-
-    try {
-      setEditSubmitting(true);
-      const est = Number(editEstimatedBudget) || 0;
-      const app = Number(editApprovedBudget) || est;
-      const prog = Math.min(100, Math.max(0, Number(editProgress) || 0));
-      const res = await updateProjectApi(
-        editingProject.id,
-        {
-          name: editName.trim(),
-          code: editCode.trim() || undefined,
-          description: editDescription.trim() || undefined,
-          status: editStatus,
-          priority: editPriority,
-          visibility: editVisibility,
-          progress_percentage: prog,
-          estimated_budget: est,
-          approved_budget: app,
-          is_budget_approved: app > 0,
-          start_date: editStartDate.trim() || null,
-          end_date: editEndDate.trim() || null,
-        },
-        currentCompanyId
-      );
-
-      if (res.success) {
-        Alert.alert('Success', 'Project updated successfully!');
-        setEditModalOpen(false);
-        setEditingProject(null);
-        loadData(currentCompanyId);
-      } else {
-        Alert.alert('Error', res.message || 'Failed to update project.');
-      }
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to update project.';
-      Alert.alert('Error', message);
-    } finally {
-      setEditSubmitting(false);
-    }
   };
 
   // Filtered & Sorted Projects
@@ -511,6 +548,12 @@ export const ProjectsScreen: React.FC = () => {
           {item.name}
         </Text>
 
+        {item.parent_project_name ? (
+          <Text style={{ fontSize: 11, color: '#2878C7', fontWeight: '600', marginBottom: 4 }} numberOfLines={1}>
+            Sub-project of: {item.parent_project_name}{item.parent_project_code ? ` (${item.parent_project_code})` : ''}
+          </Text>
+        ) : null}
+
         {/* Project Description */}
         <Text style={styles.projectDescription} numberOfLines={2}>
           {item.description || 'No description provided.'}
@@ -594,17 +637,31 @@ export const ProjectsScreen: React.FC = () => {
           </View>
         </View>
 
-        {/* Card Actions Row: Edit & View More */}
+        {/* Card Actions Row: Edit, Delete (Admin/Owner) & View More */}
         <View style={styles.cardActionsRow}>
-          <TouchableOpacity
-            style={styles.cardEditBtn}
-            onPress={() => handleOpenEditModal(item)}
-            activeOpacity={0.8}
-            accessibilityLabel="Edit Project"
-          >
-            <Pencil size={13} color="#2878C7" strokeWidth={2.2} />
-            <Text style={styles.cardEditBtnText}>Edit</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <TouchableOpacity
+              style={styles.cardEditBtn}
+              onPress={() => handleOpenEditModal(item)}
+              activeOpacity={0.8}
+              accessibilityLabel="Edit Project"
+            >
+              <Pencil size={13} color="#2878C7" strokeWidth={2.2} />
+              <Text style={styles.cardEditBtnText}>Edit</Text>
+            </TouchableOpacity>
+            {(isAdmin ||
+              Number(item.owner_id) === Number(user?.id) ||
+              Number(item.sponsor_id) === Number(user?.id)) ? (
+              <TouchableOpacity
+                style={[styles.cardEditBtn, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}
+                onPress={() => setProjectToDelete(item)}
+                activeOpacity={0.8}
+                accessibilityLabel="Delete Project"
+              >
+                <Trash2 size={13} color="#DC2626" strokeWidth={2.2} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
 
           <TouchableOpacity
             style={styles.viewMoreBtn}
@@ -618,6 +675,16 @@ export const ProjectsScreen: React.FC = () => {
       </TouchableOpacity>
     );
   };
+
+  if (!canReadProjects) {
+    return (
+      <NoPermissionView
+        moduleName="Projects & Portfolio"
+        headerTitle="Projects"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
 
   return (
     <ScreenWrapper
@@ -698,6 +765,17 @@ export const ProjectsScreen: React.FC = () => {
                 : 'Priority'}
             </Text>
           </TouchableOpacity>
+
+          {templates.length > 0 ? (
+            <TouchableOpacity
+              style={styles.sortButton}
+              onPress={() => setTemplateModalOpen(true)}
+              activeOpacity={0.7}
+            >
+              <Layers size={14} color="#17365D" />
+              <Text style={styles.sortButtonText}>Template</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         {/* Main Content List */}
@@ -713,6 +791,18 @@ export const ProjectsScreen: React.FC = () => {
             renderItem={renderProjectCard}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={true}
+            ListHeaderComponent={
+              <PortfolioOverviewCards
+                metrics={portfolioMetrics}
+                onPressMilestone={(m) =>
+                  navigation.navigate('ProjectDetailScreen', {
+                    projectId: m.project_id,
+                    projectName: m.project_name,
+                    initialTab: 'milestones_risks',
+                  })
+                }
+              />
+            }
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
@@ -1000,7 +1090,10 @@ export const ProjectsScreen: React.FC = () => {
         visible={createModalOpen}
         transparent
         animationType="slide"
-        onRequestClose={() => setCreateModalOpen(false)}
+        onRequestClose={() => {
+          setOpenCreateDropdown(null);
+          setCreateModalOpen(false);
+        }}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -1011,193 +1104,738 @@ export const ProjectsScreen: React.FC = () => {
               <View style={styles.createHeaderIconWrap}>
                 <FolderKanban size={18} color="#17365D" />
               </View>
-              <Text style={styles.createModalTitle}>Create New Project</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.createModalTitle}>Create New Project</Text>
+                <Text style={styles.createModalSubtitle}>
+                  Define scope, governance, budget & team
+                </Text>
+              </View>
               <TouchableOpacity
                 style={styles.modalCloseBtn}
-                onPress={() => setCreateModalOpen(false)}
+                onPress={() => {
+                  setOpenCreateDropdown(null);
+                  setCreateModalOpen(false);
+                }}
               >
                 <X size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
 
+            {/* 3-Tab Step Strip */}
+            <View style={styles.createTabBar}>
+              {(
+                [
+                  { key: 'basic', label: '1. Basic Info' },
+                  { key: 'finance', label: '2. Governance' },
+                  { key: 'notes_details', label: '3. Details' },
+                ] as { key: CreateTab; label: string }[]
+              ).map((tab) => {
+                const isActive = createTab === tab.key;
+                return (
+                  <TouchableOpacity
+                    key={tab.key}
+                    style={[styles.createTabItem, isActive && styles.createTabItemActive]}
+                    onPress={() => {
+                      setOpenCreateDropdown(null);
+                      setCreateTab(tab.key);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={[
+                        styles.createTabText,
+                        isActive && styles.createTabTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {tab.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
             <ScrollView
-              style={styles.createModalScroll}
-              contentContainerStyle={styles.createModalScrollContent}
-              showsVerticalScrollIndicator={false}
+              style={[styles.createModalScroll, { flexShrink: 1 }]}
+              contentContainerStyle={[styles.createModalScrollContent, { paddingBottom: 24 }]}
+              showsVerticalScrollIndicator={true}
               keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
             >
-              {/* Project Name */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>
-                  Project Name <Text style={styles.requiredAsterisk}>*</Text>
-                </Text>
-                <TextInput
-                  style={styles.formInput}
-                  placeholder="e.g. NextGen Web Portal"
-                  placeholderTextColor="#94A3B8"
-                  value={name}
-                  onChangeText={handleNameChange}
-                />
-              </View>
+              {createTab === 'basic' && (
+                <>
+                  {/* Project Name */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>
+                      Project Name <Text style={styles.requiredAsterisk}>*</Text>
+                    </Text>
+                    <TextInput
+                      style={styles.formInput}
+                      placeholder="e.g. NextGen Web Portal"
+                      placeholderTextColor="#94A3B8"
+                      value={name}
+                      onChangeText={handleNameChange}
+                    />
+                  </View>
 
-              {/* Project Code */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Project Code</Text>
-                <TextInput
-                  style={styles.formInput}
-                  placeholder="e.g. PRJ-NEXT"
-                  placeholderTextColor="#94A3B8"
-                  value={code}
-                  onChangeText={setCode}
-                  autoCapitalize="characters"
-                />
-              </View>
+                  {/* Project Code */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Project Code</Text>
+                    <TextInput
+                      style={styles.formInput}
+                      placeholder="e.g. PRJ-NEXT"
+                      placeholderTextColor="#94A3B8"
+                      value={code}
+                      onChangeText={setCode}
+                      autoCapitalize="characters"
+                    />
+                  </View>
 
-              {/* Description */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Description</Text>
-                <TextInput
-                  style={[styles.formInput, styles.formTextarea]}
-                  placeholder="Project goals, deliverable scope, and objectives..."
-                  placeholderTextColor="#94A3B8"
-                  value={description}
-                  onChangeText={setDescription}
-                  multiline
-                  numberOfLines={3}
-                />
-              </View>
+                  {/* Description */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Description</Text>
+                    <TextInput
+                      style={[styles.formInput, styles.formTextarea]}
+                      placeholder="Project goals, deliverable scope, and objectives..."
+                      placeholderTextColor="#94A3B8"
+                      value={description}
+                      onChangeText={setDescription}
+                      multiline
+                      numberOfLines={3}
+                    />
+                  </View>
 
-              {/* Priority Selector */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Priority</Text>
-                <View style={styles.selectorRow}>
-                  {(['low', 'medium', 'high', 'urgent'] as const).map((p) => {
-                    const isSelected = priority === p;
-                    return (
-                      <TouchableOpacity
-                        key={p}
-                        style={[
-                          styles.selectorPill,
-                          isSelected && styles.selectorPillActive,
-                        ]}
-                        onPress={() => setPriority(p)}
-                      >
+                  {/* Priority Level Dropdown */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Priority Level</Text>
+                    <TouchableOpacity
+                      style={[
+                        styles.dropdownTrigger,
+                        openCreateDropdown === 'priority' && styles.dropdownTriggerActive,
+                      ]}
+                      onPress={() =>
+                        setOpenCreateDropdown(
+                          openCreateDropdown === 'priority' ? null : 'priority'
+                        )
+                      }
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.dropdownTriggerText}>
+                        {PRIORITY_OPTIONS.find((opt) => opt.value === priority)?.label ||
+                          'Medium Priority'}
+                      </Text>
+                      <ChevronDown size={16} color="#64748B" />
+                    </TouchableOpacity>
+                    {openCreateDropdown === 'priority' && (
+                      <View style={styles.dropdownMenu}>
+                        {PRIORITY_OPTIONS.map((opt) => {
+                          const selected = priority === opt.value;
+                          return (
+                            <TouchableOpacity
+                              key={opt.value}
+                              style={[
+                                styles.dropdownOption,
+                                selected && styles.dropdownOptionSelected,
+                              ]}
+                              onPress={() => {
+                                setPriority(opt.value);
+                                setOpenCreateDropdown(null);
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  styles.dropdownOptionText,
+                                  selected && styles.dropdownOptionTextSelected,
+                                ]}
+                              >
+                                {opt.label}
+                              </Text>
+                              {selected && <Check size={15} color="#17365D" />}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Visibility Dropdown */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Visibility</Text>
+                    <TouchableOpacity
+                      style={[
+                        styles.dropdownTrigger,
+                        openCreateDropdown === 'visibility' && styles.dropdownTriggerActive,
+                      ]}
+                      onPress={() =>
+                        setOpenCreateDropdown(
+                          openCreateDropdown === 'visibility' ? null : 'visibility'
+                        )
+                      }
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.dropdownTriggerText}>
+                        {VISIBILITY_OPTIONS.find((opt) => opt.value === visibility)?.label ||
+                          'Public (All Org Users)'}
+                      </Text>
+                      <ChevronDown size={16} color="#64748B" />
+                    </TouchableOpacity>
+                    {openCreateDropdown === 'visibility' && (
+                      <View style={styles.dropdownMenu}>
+                        {VISIBILITY_OPTIONS.map((opt) => {
+                          const selected = visibility === opt.value;
+                          return (
+                            <TouchableOpacity
+                              key={opt.value}
+                              style={[
+                                styles.dropdownOption,
+                                selected && styles.dropdownOptionSelected,
+                              ]}
+                              onPress={() => {
+                                setVisibility(opt.value);
+                                setOpenCreateDropdown(null);
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  styles.dropdownOptionText,
+                                  selected && styles.dropdownOptionTextSelected,
+                                ]}
+                              >
+                                {opt.label}
+                              </Text>
+                              {selected && <Check size={15} color="#17365D" />}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Dates */}
+                  <View style={styles.formRow}>
+                    <View style={[styles.formGroup, styles.formHalf]}>
+                      <DateTimePickerField
+                        label="Start Date"
+                        labelStyle={styles.formLabel}
+                        mode="date"
+                        value={startDate}
+                        onChange={setStartDate}
+                        placeholder="YYYY-MM-DD"
+                        containerStyle={{ marginBottom: 0 }}
+                      />
+                    </View>
+                    <View style={[styles.formGroup, styles.formHalf]}>
+                      <DateTimePickerField
+                        label="End Date"
+                        labelStyle={styles.formLabel}
+                        mode="date"
+                        value={endDate}
+                        onChange={setEndDate}
+                        placeholder="YYYY-MM-DD"
+                        containerStyle={{ marginBottom: 0 }}
+                      />
+                    </View>
+                  </View>
+                </>
+              )}
+
+              {createTab === 'finance' && (
+                <>
+                  {/* Project Manager / Owner Dropdown */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Project Manager (Owner)</Text>
+                    <TouchableOpacity
+                      style={[
+                        styles.dropdownTrigger,
+                        openCreateDropdown === 'owner' && styles.dropdownTriggerActive,
+                      ]}
+                      onPress={() =>
+                        setOpenCreateDropdown(openCreateDropdown === 'owner' ? null : 'owner')
+                      }
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.dropdownTriggerText} numberOfLines={1}>
+                        {ownerId
+                          ? metadataUsers.find((u) => u.id === ownerId)?.name ||
+                            `User #${ownerId}`
+                          : 'Unassigned'}
+                      </Text>
+                      <ChevronDown size={16} color="#64748B" />
+                    </TouchableOpacity>
+                    {openCreateDropdown === 'owner' && (
+                      <View style={styles.dropdownMenu}>
+                        <ScrollView
+                          style={styles.dropdownScroll}
+                          nestedScrollEnabled
+                          keyboardShouldPersistTaps="handled"
+                        >
+                          <TouchableOpacity
+                            style={[
+                              styles.dropdownOption,
+                              ownerId === null && styles.dropdownOptionSelected,
+                            ]}
+                            onPress={() => {
+                              setOwnerId(null);
+                              setOpenCreateDropdown(null);
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.dropdownOptionText,
+                                ownerId === null && styles.dropdownOptionTextSelected,
+                              ]}
+                            >
+                              Unassigned
+                            </Text>
+                            {ownerId === null && <Check size={15} color="#17365D" />}
+                          </TouchableOpacity>
+                          {metadataUsers.map((u) => {
+                            const selected = ownerId === u.id;
+                            return (
+                              <TouchableOpacity
+                                key={u.id}
+                                style={[
+                                  styles.dropdownOption,
+                                  selected && styles.dropdownOptionSelected,
+                                ]}
+                                onPress={() => {
+                                  setOwnerId(u.id);
+                                  setOpenCreateDropdown(null);
+                                }}
+                              >
+                                <View style={{ flex: 1 }}>
+                                  <Text
+                                    style={[
+                                      styles.dropdownOptionText,
+                                      selected && styles.dropdownOptionTextSelected,
+                                    ]}
+                                  >
+                                    {u.name || u.username}
+                                  </Text>
+                                  {Boolean(u.role) && (
+                                    <Text style={styles.dropdownOptionSub}>{u.role}</Text>
+                                  )}
+                                </View>
+                                {selected && <Check size={15} color="#17365D" />}
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </ScrollView>
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Executive Sponsor Dropdown */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Executive Sponsor</Text>
+                    <TouchableOpacity
+                      style={[
+                        styles.dropdownTrigger,
+                        openCreateDropdown === 'sponsor' && styles.dropdownTriggerActive,
+                      ]}
+                      onPress={() =>
+                        setOpenCreateDropdown(
+                          openCreateDropdown === 'sponsor' ? null : 'sponsor'
+                        )
+                      }
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.dropdownTriggerText} numberOfLines={1}>
+                        {sponsorId
+                          ? metadataUsers.find((u) => u.id === sponsorId)?.name ||
+                            `User #${sponsorId}`
+                          : 'None'}
+                      </Text>
+                      <ChevronDown size={16} color="#64748B" />
+                    </TouchableOpacity>
+                    {openCreateDropdown === 'sponsor' && (
+                      <View style={styles.dropdownMenu}>
+                        <ScrollView
+                          style={styles.dropdownScroll}
+                          nestedScrollEnabled
+                          keyboardShouldPersistTaps="handled"
+                        >
+                          <TouchableOpacity
+                            style={[
+                              styles.dropdownOption,
+                              sponsorId === null && styles.dropdownOptionSelected,
+                            ]}
+                            onPress={() => {
+                              setSponsorId(null);
+                              setOpenCreateDropdown(null);
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.dropdownOptionText,
+                                sponsorId === null && styles.dropdownOptionTextSelected,
+                              ]}
+                            >
+                              None
+                            </Text>
+                            {sponsorId === null && <Check size={15} color="#17365D" />}
+                          </TouchableOpacity>
+                          {metadataUsers.map((u) => {
+                            const selected = sponsorId === u.id;
+                            return (
+                              <TouchableOpacity
+                                key={u.id}
+                                style={[
+                                  styles.dropdownOption,
+                                  selected && styles.dropdownOptionSelected,
+                                ]}
+                                onPress={() => {
+                                  setSponsorId(u.id);
+                                  setOpenCreateDropdown(null);
+                                }}
+                              >
+                                <View style={{ flex: 1 }}>
+                                  <Text
+                                    style={[
+                                      styles.dropdownOptionText,
+                                      selected && styles.dropdownOptionTextSelected,
+                                    ]}
+                                  >
+                                    {u.name || u.username}
+                                  </Text>
+                                  {Boolean(u.role) && (
+                                    <Text style={styles.dropdownOptionSub}>{u.role}</Text>
+                                  )}
+                                </View>
+                                {selected && <Check size={15} color="#17365D" />}
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </ScrollView>
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Currency Dropdown */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Currency</Text>
+                    <TouchableOpacity
+                      style={[
+                        styles.dropdownTrigger,
+                        openCreateDropdown === 'currency' && styles.dropdownTriggerActive,
+                      ]}
+                      onPress={() =>
+                        setOpenCreateDropdown(
+                          openCreateDropdown === 'currency' ? null : 'currency'
+                        )
+                      }
+                      activeOpacity={0.8}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Coins size={14} color="#64748B" />
+                        <Text style={styles.dropdownTriggerText}>
+                          {CURRENCY_OPTIONS.find((c) => c.value === currency)?.label ||
+                            'INR (₹)'}
+                        </Text>
+                      </View>
+                      <ChevronDown size={16} color="#64748B" />
+                    </TouchableOpacity>
+                    {openCreateDropdown === 'currency' && (
+                      <View style={styles.dropdownMenu}>
+                        {CURRENCY_OPTIONS.map((c) => {
+                          const selected = currency === c.value;
+                          return (
+                            <TouchableOpacity
+                              key={c.value}
+                              style={[
+                                styles.dropdownOption,
+                                selected && styles.dropdownOptionSelected,
+                              ]}
+                              onPress={() => {
+                                setCurrency(c.value);
+                                setOpenCreateDropdown(null);
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  styles.dropdownOptionText,
+                                  selected && styles.dropdownOptionTextSelected,
+                                ]}
+                              >
+                                {c.label}
+                              </Text>
+                              {selected && <Check size={15} color="#17365D" />}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Budget Inputs */}
+                  <View style={styles.formRow}>
+                    <View style={[styles.formGroup, styles.formHalf]}>
+                      <Text style={styles.formLabel}>
+                        Estimated Budget (
+                        {CURRENCY_OPTIONS.find((c) => c.value === currency)?.symbol || '₹'})
+                      </Text>
+                      <TextInput
+                        style={styles.formInput}
+                        placeholder="e.g. 50000"
+                        placeholderTextColor="#94A3B8"
+                        value={estimatedBudget}
+                        onChangeText={setEstimatedBudget}
+                        keyboardType="numeric"
+                      />
+                    </View>
+                    <View style={[styles.formGroup, styles.formHalf]}>
+                      <Text style={styles.formLabel}>
+                        Approved Budget (
+                        {CURRENCY_OPTIONS.find((c) => c.value === currency)?.symbol || '₹'})
+                      </Text>
+                      <TextInput
+                        style={styles.formInput}
+                        placeholder="e.g. 50000"
+                        placeholderTextColor="#94A3B8"
+                        value={approvedBudget}
+                        onChangeText={setApprovedBudget}
+                        keyboardType="numeric"
+                      />
+                    </View>
+                  </View>
+
+                  {/* Budget Approved Toggle */}
+                  <View style={styles.budgetApprovalRow}>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={styles.budgetApprovalTitle}>Budget Approved</Text>
+                      <Text style={styles.budgetApprovalSub}>
+                        Mark budget as officially approved
+                      </Text>
+                    </View>
+                    <Switch
+                      value={isBudgetApproved}
+                      onValueChange={setIsBudgetApproved}
+                      trackColor={{ false: '#CBD5E1', true: '#93C5FD' }}
+                      thumbColor={isBudgetApproved ? '#17365D' : '#F8FAFC'}
+                    />
+                  </View>
+
+                  {/* Included Team Members Multi-Select */}
+                  <View style={styles.formGroup}>
+                    <View style={styles.memberHeaderRow}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Users size={14} color="#334155" />
+                        <Text style={[styles.formLabel, { marginBottom: 0 }]}>
+                          Included Team Members
+                        </Text>
+                      </View>
+                      <Text style={styles.memberCountBadge}>
+                        {selectedMemberIds.length} selected
+                      </Text>
+                    </View>
+
+                    <TextInput
+                      style={[styles.formInput, { marginTop: 6, marginBottom: 8 }]}
+                      placeholder="Search team members..."
+                      placeholderTextColor="#94A3B8"
+                      value={memberSearch}
+                      onChangeText={setMemberSearch}
+                    />
+
+                    <View style={styles.memberListBox}>
+                      {filteredCreateMembers.length === 0 ? (
+                        <Text style={styles.memberEmptyText}>
+                          {metadataUsers.length === 0
+                            ? 'No workspace users loaded.'
+                            : 'No matching team members.'}
+                        </Text>
+                      ) : (
+                        <ScrollView
+                          style={styles.memberListScroll}
+                          nestedScrollEnabled
+                          keyboardShouldPersistTaps="handled"
+                        >
+                          {filteredCreateMembers.map((u) => {
+                            const checked = selectedMemberIds.includes(u.id);
+                            return (
+                              <TouchableOpacity
+                                key={u.id}
+                                style={[
+                                  styles.memberRowItem,
+                                  checked && styles.memberRowItemSelected,
+                                ]}
+                                onPress={() => toggleCreateMember(u.id)}
+                                activeOpacity={0.75}
+                              >
+                                <View
+                                  style={[
+                                    styles.memberCheckbox,
+                                    checked && styles.memberCheckboxChecked,
+                                  ]}
+                                >
+                                  {checked && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+                                </View>
+                                <View style={{ flex: 1 }}>
+                                  <Text style={styles.memberRowName} numberOfLines={1}>
+                                    {u.name || u.username}
+                                  </Text>
+                                  <Text style={styles.memberRowMeta} numberOfLines={1}>
+                                    {[u.role, u.email].filter(Boolean).join(' • ')}
+                                  </Text>
+                                </View>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </ScrollView>
+                      )}
+                    </View>
+                  </View>
+                </>
+              )}
+
+              {createTab === 'notes_details' && (
+                <>
+                  {/* Project Notes & Operating Guidelines */}
+                  <View style={styles.formGroup}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                      <FileText size={13} color="#334155" />
+                      <Text style={[styles.formLabel, { marginBottom: 0 }]}>
+                        Project Notes & Operating Guidelines
+                      </Text>
+                    </View>
+                    <TextInput
+                      style={[styles.formInput, styles.formTextarea]}
+                      placeholder="Add context, general guidelines, operational instructions, or handover notes for the project team..."
+                      placeholderTextColor="#94A3B8"
+                      value={notes}
+                      onChangeText={setNotes}
+                      multiline
+                      numberOfLines={3}
+                    />
+                  </View>
+
+                  {/* Key Deliverables & Specific Scope Details */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>
+                      Key Deliverables & Specific Scope Details
+                    </Text>
+                    <TextInput
+                      style={[styles.formInput, styles.formTextarea]}
+                      placeholder="Enumerate concrete milestones, deliverables, expected business outputs, and acceptance criteria..."
+                      placeholderTextColor="#94A3B8"
+                      value={keyDeliverables}
+                      onChangeText={setKeyDeliverables}
+                      multiline
+                      numberOfLines={3}
+                    />
+                  </View>
+
+                  {/* Known Risks, Assumptions & Dependencies */}
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>
+                      Known Risks, Assumptions & Dependencies
+                    </Text>
+                    <TextInput
+                      style={[styles.formInput, styles.formTextarea]}
+                      placeholder="Note down critical risks, external vendor dependencies, budget constraints, or regulatory assumptions..."
+                      placeholderTextColor="#94A3B8"
+                      value={risksConstraints}
+                      onChangeText={setRisksConstraints}
+                      multiline
+                      numberOfLines={3}
+                    />
+                  </View>
+
+                  {/* Initiative Summary Preview (matches frontend ProjectCreateModal.jsx) */}
+                  <View style={styles.summaryPreviewCard}>
+                    <View style={styles.summaryPreviewHeader}>
+                      <ClipboardCheck size={14} color="#2878C7" />
+                      <Text style={styles.summaryPreviewTitle}>
+                        INITIATIVE SUMMARY PREVIEW
+                      </Text>
+                    </View>
+                    <View style={styles.summaryPreviewGrid}>
+                      <View style={styles.summaryPreviewTile}>
+                        <Text style={styles.summaryPreviewLabel}>CODE</Text>
+                        <Text style={styles.summaryPreviewValue} numberOfLines={1}>
+                          {code.trim() || 'Auto'}
+                        </Text>
+                      </View>
+                      <View style={styles.summaryPreviewTile}>
+                        <Text style={styles.summaryPreviewLabel}>PRIORITY</Text>
                         <Text
                           style={[
-                            styles.selectorPillText,
-                            isSelected && styles.selectorPillTextActive,
+                            styles.summaryPreviewValue,
+                            { textTransform: 'capitalize' },
                           ]}
+                          numberOfLines={1}
                         >
-                          {p.charAt(0).toUpperCase() + p.slice(1)}
+                          {priority}
                         </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Visibility Selector */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Visibility</Text>
-                <View style={styles.selectorRow}>
-                  {(['public', 'private'] as const).map((v) => {
-                    const isSelected = visibility === v;
-                    return (
-                      <TouchableOpacity
-                        key={v}
-                        style={[
-                          styles.selectorPill,
-                          isSelected && styles.selectorPillActive,
-                        ]}
-                        onPress={() => setVisibility(v)}
-                      >
-                        <Text
-                          style={[
-                            styles.selectorPillText,
-                            isSelected && styles.selectorPillTextActive,
-                          ]}
-                        >
-                          {v.charAt(0).toUpperCase() + v.slice(1)}
+                      </View>
+                      <View style={styles.summaryPreviewTile}>
+                        <Text style={styles.summaryPreviewLabel}>EST. BUDGET</Text>
+                        <Text style={styles.summaryPreviewValue} numberOfLines={1}>
+                          {currency} {Number(estimatedBudget || 0).toLocaleString()}
                         </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Budget */}
-              <View style={styles.formRow}>
-                <View style={[styles.formGroup, styles.formHalf]}>
-                  <Text style={styles.formLabel}>Estimated Budget ($)</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="e.g. 50000"
-                    placeholderTextColor="#94A3B8"
-                    value={estimatedBudget}
-                    onChangeText={setEstimatedBudget}
-                    keyboardType="numeric"
-                  />
-                </View>
-                <View style={[styles.formGroup, styles.formHalf]}>
-                  <Text style={styles.formLabel}>Approved Budget ($)</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="e.g. 50000"
-                    placeholderTextColor="#94A3B8"
-                    value={approvedBudget}
-                    onChangeText={setApprovedBudget}
-                    keyboardType="numeric"
-                  />
-                </View>
-              </View>
-
-              {/* Dates */}
-              <View style={styles.formRow}>
-                <View style={[styles.formGroup, styles.formHalf]}>
-                  <DateTimePickerField
-                    label="Start Date"
-                    labelStyle={styles.formLabel}
-                    mode="date"
-                    value={startDate}
-                    onChange={setStartDate}
-                    placeholder="YYYY-MM-DD"
-                    containerStyle={{ marginBottom: 0 }}
-                  />
-                </View>
-                <View style={[styles.formGroup, styles.formHalf]}>
-                  <DateTimePickerField
-                    label="End Date"
-                    labelStyle={styles.formLabel}
-                    mode="date"
-                    value={endDate}
-                    onChange={setEndDate}
-                    placeholder="YYYY-MM-DD"
-                    containerStyle={{ marginBottom: 0 }}
-                  />
-                </View>
-              </View>
+                      </View>
+                      <View style={styles.summaryPreviewTile}>
+                        <Text style={styles.summaryPreviewLabel}>MEMBERS</Text>
+                        <Text style={styles.summaryPreviewValue} numberOfLines={1}>
+                          {selectedMemberIds.length} Assigned
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+                </>
+              )}
             </ScrollView>
 
             {/* Action Buttons */}
-            <View style={styles.createModalActions}>
-              <TouchableOpacity
-                style={styles.cancelBtn}
-                onPress={() => setCreateModalOpen(false)}
-                disabled={submitting}
-              >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.submitBtn}
-                onPress={handleCreateProject}
-                disabled={submitting}
-              >
-                {submitting ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.submitBtnText}>Create Project</Text>
-                )}
-              </TouchableOpacity>
+            <View style={[styles.createModalActions, { paddingBottom: Math.max(insets.bottom, 24) }]}>
+              {createTab === 'basic' ? (
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  onPress={() => {
+                    setOpenCreateDropdown(null);
+                    setCreateModalOpen(false);
+                  }}
+                  disabled={submitting}
+                >
+                  <Text style={styles.cancelBtnText}>Cancel</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  onPress={() => {
+                    setOpenCreateDropdown(null);
+                    setCreateTab(createTab === 'notes_details' ? 'finance' : 'basic');
+                  }}
+                  disabled={submitting}
+                >
+                  <Text style={styles.cancelBtnText}>Back</Text>
+                </TouchableOpacity>
+              )}
+
+              {createTab !== 'notes_details' ? (
+                <TouchableOpacity
+                  style={styles.submitBtn}
+                  onPress={() => {
+                    setOpenCreateDropdown(null);
+                    setCreateTab(createTab === 'basic' ? 'finance' : 'notes_details');
+                  }}
+                  disabled={submitting}
+                >
+                  <Text style={styles.submitBtnText}>Next Step →</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  style={styles.submitBtn}
+                  onPress={handleCreateProject}
+                  disabled={submitting}
+                >
+                  {submitting ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.submitBtnText}>Create Project</Text>
+                  )}
+                </TouchableOpacity>
+              )}
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -1206,261 +1844,16 @@ export const ProjectsScreen: React.FC = () => {
       {/* ────────────────────────────────────────────────────────
           EDIT PROJECT MODAL
       ──────────────────────────────────────────────────────── */}
-      <Modal
+      <WorkspaceProjectEditModal
         visible={editModalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setEditModalOpen(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <View style={styles.createModalSheet}>
-            <View style={styles.createModalHeader}>
-              <View style={styles.editHeaderIconWrap}>
-                <Pencil size={18} color="#2878C7" />
-              </View>
-              <View style={styles.editHeaderTitleCol}>
-                <Text style={styles.createModalTitle}>Edit Project Specifications</Text>
-                <Text style={styles.editModalSubtitle}>{editingProject?.code || ''}</Text>
-              </View>
-              <TouchableOpacity
-                style={styles.modalCloseBtn}
-                onPress={() => setEditModalOpen(false)}
-              >
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              style={styles.createModalScroll}
-              contentContainerStyle={styles.createModalScrollContent}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              {/* Project Name */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>
-                  Project Name <Text style={styles.requiredAsterisk}>*</Text>
-                </Text>
-                <TextInput
-                  style={styles.formInput}
-                  placeholder="e.g. NextGen Web Portal"
-                  placeholderTextColor="#94A3B8"
-                  value={editName}
-                  onChangeText={setEditName}
-                />
-              </View>
-
-              {/* Project Code */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Project Code</Text>
-                <TextInput
-                  style={styles.formInput}
-                  placeholder="e.g. PRJ-NEXT"
-                  placeholderTextColor="#94A3B8"
-                  value={editCode}
-                  onChangeText={setEditCode}
-                  autoCapitalize="characters"
-                />
-              </View>
-
-              {/* Description */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Description</Text>
-                <TextInput
-                  style={[styles.formInput, styles.formTextarea]}
-                  placeholder="Project goals, deliverable scope, and objectives..."
-                  placeholderTextColor="#94A3B8"
-                  value={editDescription}
-                  onChangeText={setEditDescription}
-                  multiline
-                  numberOfLines={3}
-                />
-              </View>
-
-              {/* Status Selector */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Status</Text>
-                <View style={styles.selectorRow}>
-                  {(['planning', 'active', 'on_hold', 'completed', 'archived'] as const).map((s) => {
-                    const isSelected = editStatus === s;
-                    const label = s === 'on_hold' ? 'On Hold' : s.charAt(0).toUpperCase() + s.slice(1);
-                    return (
-                      <TouchableOpacity
-                        key={s}
-                        style={[
-                          styles.selectorPill,
-                          isSelected && styles.selectorPillActive,
-                        ]}
-                        onPress={() => setEditStatus(s)}
-                      >
-                        <Text
-                          style={[
-                            styles.selectorPillText,
-                            isSelected && styles.selectorPillTextActive,
-                          ]}
-                        >
-                          {label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Priority Selector */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Priority</Text>
-                <View style={styles.selectorRow}>
-                  {(['low', 'medium', 'high', 'urgent'] as const).map((p) => {
-                    const isSelected = editPriority === p;
-                    return (
-                      <TouchableOpacity
-                        key={p}
-                        style={[
-                          styles.selectorPill,
-                          isSelected && styles.selectorPillActive,
-                        ]}
-                        onPress={() => setEditPriority(p)}
-                      >
-                        <Text
-                          style={[
-                            styles.selectorPillText,
-                            isSelected && styles.selectorPillTextActive,
-                          ]}
-                        >
-                          {p.charAt(0).toUpperCase() + p.slice(1)}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Visibility Selector */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Visibility</Text>
-                <View style={styles.selectorRow}>
-                  {(['public', 'private'] as const).map((v) => {
-                    const isSelected = editVisibility === v;
-                    return (
-                      <TouchableOpacity
-                        key={v}
-                        style={[
-                          styles.selectorPill,
-                          isSelected && styles.selectorPillActive,
-                        ]}
-                        onPress={() => setEditVisibility(v)}
-                      >
-                        <Text
-                          style={[
-                            styles.selectorPillText,
-                            isSelected && styles.selectorPillTextActive,
-                          ]}
-                        >
-                          {v.charAt(0).toUpperCase() + v.slice(1)}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Progress Percentage */}
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Progress Percentage (0 - 100%)</Text>
-                <TextInput
-                  style={styles.formInput}
-                  placeholder="e.g. 45"
-                  placeholderTextColor="#94A3B8"
-                  value={editProgress}
-                  onChangeText={(val) => {
-                    const cleaned = val.replace(/[^0-9]/g, '');
-                    setEditProgress(cleaned);
-                  }}
-                  keyboardType="numeric"
-                />
-              </View>
-
-              {/* Budget */}
-              <View style={styles.formRow}>
-                <View style={[styles.formGroup, styles.formHalf]}>
-                  <Text style={styles.formLabel}>Estimated Budget ($)</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="e.g. 50000"
-                    placeholderTextColor="#94A3B8"
-                    value={editEstimatedBudget}
-                    onChangeText={setEditEstimatedBudget}
-                    keyboardType="numeric"
-                  />
-                </View>
-                <View style={[styles.formGroup, styles.formHalf]}>
-                  <Text style={styles.formLabel}>Approved Budget ($)</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="e.g. 50000"
-                    placeholderTextColor="#94A3B8"
-                    value={editApprovedBudget}
-                    onChangeText={setEditApprovedBudget}
-                    keyboardType="numeric"
-                  />
-                </View>
-              </View>
-
-              {/* Dates */}
-              <View style={styles.formRow}>
-                <View style={[styles.formGroup, styles.formHalf]}>
-                  <DateTimePickerField
-                    label="Start Date"
-                    labelStyle={styles.formLabel}
-                    mode="date"
-                    value={editStartDate}
-                    onChange={setEditStartDate}
-                    placeholder="YYYY-MM-DD"
-                    containerStyle={{ marginBottom: 0 }}
-                  />
-                </View>
-                <View style={[styles.formGroup, styles.formHalf]}>
-                  <DateTimePickerField
-                    label="End Date"
-                    labelStyle={styles.formLabel}
-                    mode="date"
-                    value={editEndDate}
-                    onChange={setEditEndDate}
-                    placeholder="YYYY-MM-DD"
-                    containerStyle={{ marginBottom: 0 }}
-                  />
-                </View>
-              </View>
-            </ScrollView>
-
-            {/* Action Buttons */}
-            <View style={styles.createModalActions}>
-              <TouchableOpacity
-                style={styles.cancelBtn}
-                onPress={() => setEditModalOpen(false)}
-                disabled={editSubmitting}
-              >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.submitBtn}
-                onPress={handleSaveEditProject}
-                disabled={editSubmitting}
-              >
-                {editSubmitting ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.submitBtnText}>Save Changes</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        project={editingProject}
+        companyId={currentCompanyId}
+        onClose={() => {
+          setEditModalOpen(false);
+          setEditingProject(null);
+        }}
+        onUpdated={() => loadData(currentCompanyId)}
+      />
 
       {/* ────────────────────────────────────────────────────────
           COMPANY / WORKSPACE SELECTOR MODAL
@@ -1476,9 +1869,15 @@ export const ProjectsScreen: React.FC = () => {
           activeOpacity={1}
           onPress={() => setIsCompanyModalOpen(false)}
         >
-          <View style={styles.dropdownModalBox}>
+          <View
+            style={[
+              styles.dropdownModalBox,
+              { paddingBottom: Math.max(insets.bottom + 12, 32) },
+            ]}
+            onStartShouldSetResponder={() => true}
+          >
             <View style={styles.dropdownModalHeader}>
-              <View>
+              <View style={{ flex: 1, paddingRight: 8 }}>
                 <Text style={styles.dropdownModalTitle}>Select Workspace / Company</Text>
                 <Text style={styles.dropdownModalSubtitle}>
                   Choose which company projects to view and manage
@@ -1492,7 +1891,12 @@ export const ProjectsScreen: React.FC = () => {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.dropdownScrollBox}>
+            <ScrollView
+              style={styles.dropdownScrollBox}
+              contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) }}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator
+            >
               {(companies.length > 0 ? companies : (user?.companies || [])).map((c: any) => {
                 const isSelected = c.id === currentCompanyId;
                 return (
@@ -1544,6 +1948,23 @@ export const ProjectsScreen: React.FC = () => {
           </View>
         </TouchableOpacity>
       </Modal>
+
+      <ProjectTemplateModal
+        visible={templateModalOpen}
+        templates={templates}
+        users={metadataUsers}
+        companyId={currentCompanyId}
+        onClose={() => setTemplateModalOpen(false)}
+        onCreated={() => loadData(currentCompanyId)}
+      />
+
+      <ProjectDeleteModal
+        visible={projectToDelete !== null}
+        project={projectToDelete}
+        companyId={currentCompanyId}
+        onClose={() => setProjectToDelete(null)}
+        onDeleted={() => loadData(currentCompanyId)}
+      />
     </ScreenWrapper>
   );
 };
@@ -2233,8 +2654,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    maxHeight: '90%',
-    paddingBottom: 20,
+    maxHeight: '88%',
+    width: '100%',
+    overflow: 'hidden',
   },
   createModalHeader: {
     flexDirection: 'row',
@@ -2256,7 +2678,40 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: '#17212F',
+  },
+  createModalSubtitle: {
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  createTabBar: {
+    flexDirection: 'row',
+    backgroundColor: '#F8FAFC',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    gap: 6,
+  },
+  createTabItem: {
     flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+    alignItems: 'center',
+  },
+  createTabItemActive: {
+    borderBottomColor: '#17365D',
+  },
+  createTabText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  createTabTextActive: {
+    color: '#17365D',
+    fontWeight: '700',
   },
   createModalScroll: {
     paddingHorizontal: 16,
@@ -2356,6 +2811,203 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  dropdownTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  dropdownTriggerActive: {
+    borderColor: '#17365D',
+    backgroundColor: '#F8FAFC',
+  },
+  dropdownTriggerText: {
+    fontSize: 13,
+    color: '#17212F',
+    fontWeight: '500',
+    flex: 1,
+    marginRight: 8,
+  },
+  dropdownMenu: {
+    marginTop: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  dropdownScroll: {
+    maxHeight: 185,
+  },
+  dropdownOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  dropdownOptionSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  dropdownOptionText: {
+    fontSize: 13,
+    color: '#1E293B',
+  },
+  dropdownOptionTextSelected: {
+    color: '#17365D',
+    fontWeight: '700',
+  },
+  dropdownOptionSub: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  budgetApprovalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 14,
+  },
+  budgetApprovalTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  budgetApprovalSub: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  memberHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  memberCountBadge: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#17365D',
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  memberListBox: {
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    overflow: 'hidden',
+  },
+  memberListScroll: {
+    maxHeight: 175,
+  },
+  memberEmptyText: {
+    fontSize: 12,
+    color: '#64748B',
+    textAlign: 'center',
+    paddingVertical: 16,
+  },
+  memberRowItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+  },
+  memberRowItemSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  memberCheckbox: {
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: '#94A3B8',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  memberCheckboxChecked: {
+    backgroundColor: '#17365D',
+    borderColor: '#17365D',
+  },
+  memberRowName: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#1E293B',
+  },
+  memberRowMeta: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  summaryPreviewCard: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 8,
+    gap: 8,
+  },
+  summaryPreviewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  summaryPreviewTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#17365D',
+    letterSpacing: 0.4,
+  },
+  summaryPreviewGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  summaryPreviewTile: {
+    width: '48.5%',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 8,
+    padding: 9,
+  },
+  summaryPreviewRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  summaryPreviewLabel: {
+    fontSize: 10,
+    color: '#94A3B8',
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  summaryPreviewValue: {
+    fontSize: 12,
+    color: '#17212F',
+    fontWeight: '700',
   },
   workspaceBanner: {
     flexDirection: 'row',
@@ -2533,24 +3185,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#2878C7',
-  },
-  editHeaderIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: '#EFF6FF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
-  editHeaderTitleCol: {
-    flex: 1,
-  },
-  editModalSubtitle: {
-    fontSize: 11,
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontWeight: '700',
-    color: '#2878C7',
-    marginTop: 1,
   },
 });

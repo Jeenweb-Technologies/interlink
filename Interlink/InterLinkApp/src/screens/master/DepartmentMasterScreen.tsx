@@ -26,6 +26,9 @@ import {
   X,
   Power,
   FileText,
+  ChevronDown,
+  Check,
+  UserCheck,
 } from 'lucide-react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { theme } from '../../constants/theme';
@@ -43,8 +46,13 @@ import {
   deleteDepartmentApi,
   toggleDepartmentStatusApi,
   fetchDepartmentMembers,
+  fetchAdminUsers,
+  fetchCompanies,
+  switchCompanyApi,
   DepartmentItem,
   DepartmentMemberItem,
+  AdminUserItem,
+  CompanyItem,
 } from '../../api/masterApi';
 import { useAuthStore } from '../../store/authStore';
 import { MasterStackParamList } from '../../navigation/types';
@@ -54,6 +62,8 @@ type Props = NativeStackScreenProps<MasterStackParamList, 'DepartmentMaster'>;
 interface FormData {
   department_name: string;
   head_of_department: string;
+  head_user_id: string;
+  cost_center_code: string;
   description: string;
   status: 'ACTIVE' | 'INACTIVE';
 }
@@ -69,37 +79,45 @@ const formatDate = (dateStr?: string): string => {
 };
 
 export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
-  const { activeCompanyId, user } = useAuthStore();
+  const { activeCompanyId, activeCompany, switchCompany: storeSwitchCompany, user } = useAuthStore();
   const { hasPermission, isAdmin } = usePermissionStore();
 
   const canReadDepartment =
     isAdmin ||
     user?.role === 'admin' ||
     user?.role === 'super admin' ||
+    user?.role === 'super_admin' ||
+    user?.role === 'developer' ||
     hasPermission('department_master', 'read');
 
-  if (!canReadDepartment) {
-    return (
-      <NoPermissionView
-        moduleName="Department Master"
-        headerTitle="Department Master"
-        onBackPress={() => navigation.goBack()}
-      />
-    );
-  }
+  const resolvedCompanyId = activeCompanyId || user?.company_id || 1;
 
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
+  const [usersList, setUsersList] = useState<AdminUserItem[]>([]);
+  const [companies, setCompanies] = useState<CompanyItem[]>([]);
+  const [isCompanyModalOpen, setIsCompanyModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [showInactive, setShowInactive] = useState(true);
+
+  const activeCompanyName =
+    companies.find((c) => Number(c.id) === Number(resolvedCompanyId))?.name ||
+    user?.companies?.find((c) => Number(c.id) === Number(resolvedCompanyId))?.name ||
+    activeCompany?.name ||
+    `Company #${resolvedCompanyId}`;
 
   // Form Modal State (Create / Edit)
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
   const [selectedDept, setSelectedDept] = useState<DepartmentItem | null>(null);
+  const [headUserDropdownOpen, setHeadUserDropdownOpen] = useState(false);
   const [formData, setFormData] = useState<FormData>({
     department_name: '',
     head_of_department: '',
+    head_user_id: '',
+    cost_center_code: '',
     description: '',
     status: 'ACTIVE',
   });
@@ -112,53 +130,102 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
   const [loadingMembers, setLoadingMembers] = useState(false);
 
   const loadDepartments = useCallback(async () => {
+    setLoadError(null);
     try {
-      const companyId = activeCompanyId || user?.company_id || null;
-      let res = await fetchDepartments(true, companyId);
-      let list = (res.success && Array.isArray(res.data))
+      const companyId = resolvedCompanyId || null;
+      const res = await fetchDepartments(showInactive, companyId);
+
+      if (!res.success && !Array.isArray(res)) {
+        setLoadError(res.message || 'Failed to load departments');
+        setDepartments([]);
+        return;
+      }
+
+      const list = (res.success && Array.isArray(res.data))
         ? res.data
-        : (res.success && Array.isArray(res.departments))
-        ? res.departments
+        : (res.success && Array.isArray((res as any).departments))
+        ? (res as any).departments
         : Array.isArray(res)
         ? res
         : [];
 
-      // If active company has no departments, fallback to default company (1) where the core departments exist
-      if (list.length === 0 && companyId && Number(companyId) !== 1) {
-        const fallbackRes = await fetchDepartments(true, 1);
-        if (fallbackRes.success && Array.isArray(fallbackRes.data) && fallbackRes.data.length > 0) {
-          list = fallbackRes.data;
-        } else if (fallbackRes.success && Array.isArray(fallbackRes.departments) && fallbackRes.departments.length > 0) {
-          list = fallbackRes.departments;
-        }
-      }
-
       setDepartments(list);
-    } catch (error) {
-      console.error('Failed to load departments:', error);
+    } catch (error: any) {
+      console.warn('Failed to load departments:', error?.message || error);
+      setLoadError(error?.message || 'Failed to load departments');
       setDepartments([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [activeCompanyId, user?.company_id]);
+  }, [resolvedCompanyId, showInactive]);
+
+  const loadCompanies = useCallback(async () => {
+    try {
+      const res = await fetchCompanies();
+      const list = Array.isArray((res as any).companies)
+        ? (res as any).companies
+        : Array.isArray(res.data)
+        ? res.data
+        : [];
+      if (res.success || list.length > 0) {
+        setCompanies(list);
+      }
+    } catch {
+      // Keep user companies fallback
+    }
+  }, []);
+
+  const loadUsersList = useCallback(async () => {
+    try {
+      const res = await fetchAdminUsers(false, resolvedCompanyId);
+      const list = Array.isArray(res.data)
+        ? res.data
+        : Array.isArray((res as any).users)
+        ? (res as any).users
+        : [];
+      if (res.success || list.length > 0) {
+        setUsersList(list);
+      }
+    } catch {
+      // Keep empty if no user read permission
+    }
+  }, [resolvedCompanyId]);
 
   useEffect(() => {
     loadDepartments();
-  }, [loadDepartments]);
+    loadUsersList();
+    loadCompanies();
+  }, [loadDepartments, loadUsersList, loadCompanies]);
 
   const onRefresh = () => {
     setRefreshing(true);
     loadDepartments();
+    loadUsersList();
+    loadCompanies();
+  };
+
+  const handleSelectCompany = async (comp: CompanyItem) => {
+    setIsCompanyModalOpen(false);
+    setLoading(true);
+    try {
+      await switchCompanyApi(comp.id).catch(() => null);
+      await storeSwitchCompany(comp.id);
+    } catch {
+      setLoading(false);
+    }
   };
 
   // Open Create Modal
   const openCreateModal = () => {
     setModalMode('create');
     setSelectedDept(null);
+    setHeadUserDropdownOpen(false);
     setFormData({
       department_name: '',
       head_of_department: '',
+      head_user_id: '',
+      cost_center_code: '',
       description: '',
       status: 'ACTIVE',
     });
@@ -169,9 +236,12 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
   const openEditModal = (dept: DepartmentItem) => {
     setModalMode('edit');
     setSelectedDept(dept);
+    setHeadUserDropdownOpen(false);
     setFormData({
       department_name: dept.department_name || '',
       head_of_department: dept.head_of_department || '',
+      head_user_id: dept.head_user_id ? String(dept.head_user_id) : '',
+      cost_center_code: dept.cost_center_code || '',
       description: dept.description || '',
       status: dept.status || 'ACTIVE',
     });
@@ -210,10 +280,15 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
 
     setSaving(true);
     try {
+      const parsedHeadUserId = formData.head_user_id ? parseInt(formData.head_user_id, 10) : null;
+      const trimmedCostCenter = formData.cost_center_code.trim() || null;
+
       if (modalMode === 'create') {
         const res = await createDepartmentApi({
           department_name: trimmedName,
           head_of_department: formData.head_of_department.trim() || null,
+          head_user_id: parsedHeadUserId,
+          cost_center_code: trimmedCostCenter,
           description: formData.description.trim() || null,
           status: formData.status,
           company_id: activeCompanyId ? Number(activeCompanyId) : (user?.company_id || 1),
@@ -230,6 +305,8 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
         const res = await updateDepartmentApi(selectedDept.id, {
           department_name: trimmedName,
           head_of_department: formData.head_of_department.trim() || null,
+          head_user_id: parsedHeadUserId,
+          cost_center_code: trimmedCostCenter,
           description: formData.description.trim() || null,
           status: formData.status,
           company_id: selectedDept.company_id,
@@ -302,10 +379,26 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
       (d) =>
         (d.department_name && d.department_name.toLowerCase().includes(q)) ||
         (d.head_of_department && d.head_of_department.toLowerCase().includes(q)) ||
+        (d.head_user_name && d.head_user_name.toLowerCase().includes(q)) ||
+        (d.cost_center_code && d.cost_center_code.toLowerCase().includes(q)) ||
         (d.description && d.description.toLowerCase().includes(q)) ||
         (d.company_name && d.company_name.toLowerCase().includes(q))
     );
   }, [departments, searchQuery]);
+
+  const selectedHeadUser = usersList.find(
+    (u) => String(u.id) === String(formData.head_user_id)
+  );
+
+  if (!canReadDepartment) {
+    return (
+      <NoPermissionView
+        moduleName="Department Master"
+        headerTitle="Department Master"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
 
   return (
     <ScreenWrapper
@@ -333,9 +426,27 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
       />
 
       <View style={styles.container}>
+        {/* Active Company Context Banner with Switcher */}
+        <TouchableOpacity
+          style={styles.companyContextBar}
+          onPress={() => setIsCompanyModalOpen(true)}
+          activeOpacity={0.75}
+        >
+          <View style={styles.companyContextLeft}>
+            <Building2 size={14} color={theme.colors.accent} />
+            <Text style={styles.companyContextLabel} numberOfLines={1}>
+              {activeCompanyName}
+            </Text>
+          </View>
+          <View style={styles.companySwitchPill}>
+            <Text style={styles.companySwitchText}>Switch</Text>
+            <ChevronDown size={12} color={theme.colors.accent} />
+          </View>
+        </TouchableOpacity>
+
         {/* Search Input Bar */}
         <Input
-          placeholder="Search by department, HOD, or description..."
+          placeholder="Search by department, HOD, cost center, description..."
           value={searchQuery}
           onChangeText={setSearchQuery}
           leftIcon={<Search size={16} color={theme.colors.textMuted} />}
@@ -343,11 +454,44 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
           containerStyle={styles.searchContainer}
         />
 
+        {/* Include Inactive Toggle & Count */}
+        <View style={styles.subFilterRow}>
+          <TouchableOpacity
+            style={styles.toggleRow}
+            onPress={() => setShowInactive((prev) => !prev)}
+            activeOpacity={0.75}
+          >
+            <View style={[styles.toggleSwitch, showInactive && styles.toggleSwitchActive]}>
+              <View style={[styles.toggleThumb, showInactive && styles.toggleThumbActive]} />
+            </View>
+            <Text style={styles.toggleLabel}>Include Inactive Departments</Text>
+          </TouchableOpacity>
+          <Text style={styles.countSummary}>
+            {filteredDepartments.length} {filteredDepartments.length === 1 ? 'dept' : 'depts'}
+          </Text>
+        </View>
+
         {/* Department Cards List */}
         {loading ? (
           <View style={styles.centerBox}>
             <ActivityIndicator size="large" color={theme.colors.accent} />
             <Text style={styles.loadingText}>Loading departments...</Text>
+          </View>
+        ) : loadError && filteredDepartments.length === 0 ? (
+          <View style={styles.centerBox}>
+            <Network size={44} color="#EF4444" />
+            <Text style={styles.emptyTitle}>Could not load departments</Text>
+            <Text style={styles.emptySubtitle}>{loadError}</Text>
+            <TouchableOpacity
+              style={styles.retryBtn}
+              onPress={() => {
+                setLoading(true);
+                loadDepartments();
+              }}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.retryBtnText}>Retry</Text>
+            </TouchableOpacity>
           </View>
         ) : filteredDepartments.length === 0 ? (
           <View style={styles.centerBox}>
@@ -384,9 +528,14 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
                         <Network size={20} color="#0D9488" strokeWidth={2.2} />
                       </View>
                       <View style={styles.deptTitleWrap}>
-                        <Text style={styles.deptName} numberOfLines={1}>
-                          {item.department_name}
-                        </Text>
+                        <View style={styles.deptNameRow}>
+                          <Text style={styles.deptName} numberOfLines={1}>
+                            {item.department_name}
+                          </Text>
+                          <View style={styles.deptIdPill}>
+                            <Text style={styles.deptIdText}>#{item.id}</Text>
+                          </View>
+                        </View>
                         {item.company_name ? (
                           <View style={styles.companyRow}>
                             <Building2 size={11} color="#64748B" />
@@ -405,15 +554,23 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
                     />
                   </View>
 
-                  {/* Body Info: HOD & Description */}
+                  {/* Body Info: HOD, Cost Center & Description */}
                   <View style={styles.cardBody}>
-                    {item.head_of_department ? (
+                    {(item.head_user_name || item.head_of_department) ? (
                       <View style={styles.infoRow}>
                         <User size={13} color="#0D9488" />
                         <Text style={styles.infoLabel}>HOD:</Text>
                         <Text style={styles.infoValue} numberOfLines={1}>
-                          {item.head_of_department}
+                          {item.head_user_name || item.head_of_department}
                         </Text>
+                      </View>
+                    ) : null}
+
+                    {item.cost_center_code ? (
+                      <View style={styles.infoRow}>
+                        <View style={styles.ccBadge}>
+                          <Text style={styles.ccBadgeText}>CC: {item.cost_center_code}</Text>
+                        </View>
                       </View>
                     ) : null}
 
@@ -537,11 +694,12 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
             <ScrollView
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.modalScrollBody}
+              keyboardShouldPersistTaps="handled"
             >
               {/* Department Name */}
               <Text style={styles.fieldLabel}>Department Name *</Text>
               <Input
-                placeholder="E.g., Engineering, Human Resources, Finance"
+                placeholder="e.g. Engineering, Sales, Human Resources"
                 value={formData.department_name}
                 onChangeText={(text) =>
                   setFormData((prev) => ({ ...prev, department_name: text }))
@@ -550,10 +708,91 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
                 containerStyle={styles.fieldInput}
               />
 
-              {/* Head of Department (HOD) */}
-              <Text style={styles.fieldLabel}>Head of Department (HOD)</Text>
+              {/* Department Head User (Approver) Dropdown */}
+              <Text style={styles.fieldLabel}>Department Head User (Approver)</Text>
+              <TouchableOpacity
+                style={styles.dropdownTrigger}
+                onPress={() => setHeadUserDropdownOpen((prev) => !prev)}
+                activeOpacity={0.75}
+              >
+                <View style={styles.dropdownTriggerLeft}>
+                  <UserCheck size={15} color={theme.colors.textMuted} />
+                  <Text
+                    style={[
+                      styles.dropdownTriggerText,
+                      !formData.head_user_id && styles.dropdownPlaceholder,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {selectedHeadUser
+                      ? `${selectedHeadUser.name}${
+                          selectedHeadUser.designation ? ` (${selectedHeadUser.designation})` : ''
+                        }`
+                      : 'Select Department Head User'}
+                  </Text>
+                </View>
+                <ChevronDown size={18} color={theme.colors.textSecondary} />
+              </TouchableOpacity>
+
+              {headUserDropdownOpen && (
+                <View style={styles.dropdownMenu}>
+                  <ScrollView nestedScrollEnabled style={styles.dropdownScroll}>
+                    <TouchableOpacity
+                      style={[
+                        styles.dropdownItem,
+                        !formData.head_user_id && styles.dropdownItemActive,
+                      ]}
+                      onPress={() => {
+                        setFormData((prev) => ({ ...prev, head_user_id: '' }));
+                        setHeadUserDropdownOpen(false);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.dropdownItemText,
+                          !formData.head_user_id && styles.dropdownItemTextActive,
+                        ]}
+                      >
+                        Select Department Head User
+                      </Text>
+                      {!formData.head_user_id && <Check size={16} color={theme.colors.accent} />}
+                    </TouchableOpacity>
+                    {usersList.map((u) => {
+                      const isSelected = String(formData.head_user_id) === String(u.id);
+                      return (
+                        <TouchableOpacity
+                          key={u.id}
+                          style={[styles.dropdownItem, isSelected && styles.dropdownItemActive]}
+                          onPress={() => {
+                            setFormData((prev) => ({
+                              ...prev,
+                              head_user_id: String(u.id),
+                              head_of_department: u.name || prev.head_of_department,
+                            }));
+                            setHeadUserDropdownOpen(false);
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.dropdownItemText,
+                              isSelected && styles.dropdownItemTextActive,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {u.name} {u.designation ? `(${u.designation})` : ''}
+                          </Text>
+                          {isSelected && <Check size={16} color={theme.colors.accent} />}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              )}
+
+              {/* HOD Title / Display Name */}
+              <Text style={styles.fieldLabel}>HOD Title / Display Name</Text>
               <Input
-                placeholder="E.g., Chief Technology Officer, VP Operations"
+                placeholder="e.g. Chief Technology Officer"
                 value={formData.head_of_department}
                 onChangeText={(text) =>
                   setFormData((prev) => ({ ...prev, head_of_department: text }))
@@ -562,10 +801,23 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
                 containerStyle={styles.fieldInput}
               />
 
-              {/* Description */}
-              <Text style={styles.fieldLabel}>Description</Text>
+              {/* Cost Center Code */}
+              <Text style={styles.fieldLabel}>Cost Center Code</Text>
               <Input
-                placeholder="Roles, responsibilities, operational scope..."
+                placeholder="e.g. CC-ENG-01"
+                value={formData.cost_center_code}
+                onChangeText={(text) =>
+                  setFormData((prev) => ({ ...prev, cost_center_code: text }))
+                }
+                autoCapitalize="characters"
+                dark={false}
+                containerStyle={styles.fieldInput}
+              />
+
+              {/* Scope & Description */}
+              <Text style={styles.fieldLabel}>Scope & Description</Text>
+              <Input
+                placeholder="Brief outline of this department's function, goals, or operational mandate..."
                 value={formData.description}
                 onChangeText={(text) =>
                   setFormData((prev) => ({ ...prev, description: text }))
@@ -576,8 +828,8 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
                 containerStyle={styles.fieldInput}
               />
 
-              {/* Status Picker */}
-              <Text style={styles.fieldLabel}>Status</Text>
+              {/* Operational Status */}
+              <Text style={styles.fieldLabel}>Operational Status</Text>
               <View style={styles.statusPickerRow}>
                 {(['ACTIVE', 'INACTIVE'] as const).map((st) => {
                   const isSelected = formData.status === st;
@@ -597,7 +849,7 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
                           isSelected && (st === 'ACTIVE' ? styles.statusTextActive : styles.statusTextInactive),
                         ]}
                       >
-                        {st}
+                        {st === 'ACTIVE' ? 'Active' : 'Inactive'}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -707,6 +959,70 @@ export const DepartmentMasterScreen: React.FC<Props> = ({ navigation }) => {
             </View>
           </View>
         </View>
+      </Modal>
+
+      {/* Active Company Selector Modal */}
+      <Modal
+        visible={isCompanyModalOpen}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => setIsCompanyModalOpen(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setIsCompanyModalOpen(false)}
+        >
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>Select Company Workspace</Text>
+                <Text style={styles.modalSubtitle}>
+                  View and manage departments for a specific company
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsCompanyModalOpen(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.membersListScroll} showsVerticalScrollIndicator={false}>
+              {(companies.length > 0 ? companies : user?.companies || []).map((comp) => {
+                const isSelected = Number(comp.id) === Number(resolvedCompanyId);
+                return (
+                  <TouchableOpacity
+                    key={comp.id}
+                    style={[
+                      styles.companySelectItem,
+                      isSelected && styles.companySelectItemActive,
+                    ]}
+                    onPress={() => handleSelectCompany(comp as CompanyItem)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.companySelectLeft}>
+                      <Building2
+                        size={16}
+                        color={isSelected ? theme.colors.accent : '#64748B'}
+                      />
+                      <Text
+                        style={[
+                          styles.companySelectText,
+                          isSelected && styles.companySelectTextActive,
+                        ]}
+                      >
+                        {comp.name}
+                      </Text>
+                    </View>
+                    {isSelected && <Check size={16} color={theme.colors.accent} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </TouchableOpacity>
       </Modal>
     </ScreenWrapper>
   );
@@ -1106,5 +1422,226 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#475569',
     textTransform: 'uppercase',
+  },
+  subFilterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  toggleSwitch: {
+    width: 36,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#E2E8F0',
+    padding: 2,
+    justifyContent: 'center',
+  },
+  toggleSwitchActive: {
+    backgroundColor: theme.colors.accent,
+  },
+  toggleThumb: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    ...theme.shadows.sm,
+  },
+  toggleThumbActive: {
+    transform: [{ translateX: 16 }],
+  },
+  toggleLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  countSummary: {
+    fontSize: 12,
+    color: '#94A3B8',
+    fontWeight: '600',
+  },
+  deptNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  deptIdPill: {
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 4,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  deptIdText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748B',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  ccBadge: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 5,
+  },
+  ccBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#475569',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  dropdownTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    backgroundColor: theme.colors.canvas,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radii.md,
+    marginBottom: 4,
+  },
+  dropdownTriggerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    marginRight: 8,
+  },
+  dropdownTriggerText: {
+    fontSize: 14,
+    color: theme.colors.textPrimary,
+    fontWeight: theme.typography.weights.medium,
+    flex: 1,
+  },
+  dropdownPlaceholder: {
+    color: theme.colors.textMuted,
+  },
+  dropdownMenu: {
+    marginTop: 2,
+    marginBottom: 6,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radii.md,
+    ...theme.shadows.md,
+    overflow: 'hidden',
+  },
+  dropdownScroll: {
+    maxHeight: 170,
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.borderSubtle,
+  },
+  dropdownItemActive: {
+    backgroundColor: 'rgba(40, 120, 199, 0.08)',
+  },
+  dropdownItemText: {
+    fontSize: 13,
+    color: theme.colors.textPrimary,
+    flex: 1,
+  },
+  dropdownItemTextActive: {
+    fontWeight: theme.typography.weights.bold,
+    color: theme.colors.accent,
+  },
+  retryBtn: {
+    marginTop: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: theme.colors.primary,
+  },
+  retryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  companyContextBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 10,
+  },
+  companyContextLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    marginRight: 8,
+  },
+  companyContextLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  companySwitchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  companySwitchText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: theme.colors.accent,
+  },
+  companySelectItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    marginBottom: 8,
+  },
+  companySelectItemActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#93C5FD',
+  },
+  companySelectLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  companySelectText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  companySelectTextActive: {
+    color: theme.colors.accent,
+    fontWeight: '700',
   },
 });

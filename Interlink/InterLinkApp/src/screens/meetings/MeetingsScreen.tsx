@@ -12,8 +12,10 @@ import {
   Clipboard,
   Platform,
   RefreshControl,
+  Switch,
+  KeyboardAvoidingView,
 } from 'react-native';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useNavigation, useFocusEffect, useRoute } from '@react-navigation/native';
 import {
   Video,
   VideoOff,
@@ -29,6 +31,7 @@ import {
   Trash2,
   Save,
   X,
+  Check,
   CheckCircle2,
   Layers,
   Sparkles,
@@ -37,13 +40,18 @@ import {
   Folder,
   SlidersHorizontal,
   ChevronDown,
+  Lock,
+  Bell,
+  Megaphone,
 } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '../../components/common/AppHeader';
 import { NoPermissionView } from '../../components/common/NoPermissionView';
 import { DateTimePickerField } from '../../components/common/DateTimePickerField';
 import { usePermissionStore } from '../../store/permissionStore';
 import {
   getMeetings,
+  getMeetingDetails,
   getMeetingToken,
   createInstantMeeting,
   scheduleMeeting,
@@ -51,7 +59,9 @@ import {
   endMeeting,
   MeetingItem,
 } from '../../api/meetingApi';
+import { getAvailableUsersForChat, ChatDirectoryUser } from '../../api/chatApi';
 import { fetchProjects, ProjectItem } from '../../api/projectApi';
+import { fetchTasks, TaskItem } from '../../api/taskApi';
 import { useAuthStore } from '../../store/authStore';
 import { WhiteboardCanvas } from './WhiteboardCanvas';
 import { MeetingRoomModal } from './MeetingRoomModal';
@@ -60,39 +70,40 @@ import { theme } from '../../constants/theme';
 
 export const MeetingsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  const insets = useSafeAreaInsets();
   const { user } = useAuthStore();
   const { hasPermission, isAdmin } = usePermissionStore();
 
-  const canReadMeetings =
-    isAdmin ||
-    user?.role === 'admin' ||
-    user?.role === 'super admin' ||
-    hasPermission('meetings', 'read');
-
-  if (!canReadMeetings) {
-    return (
-      <NoPermissionView
-        moduleName="Meetings & Whiteboard"
-        headerTitle="Meetings"
-        onBackPress={() => navigation.goBack()}
-      />
-    );
-  }
+  const canReadMeetings = hasPermission('meetings', 'read');
 
   // Meeting State
   const [meetings, setMeetings] = useState<MeetingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Filters
+  // Filters (default to "my" matching web MeetingsPage)
   const [filterTab, setFilterTab] = useState<'all' | 'live' | 'scheduled' | 'ended' | 'whiteboard'>('all');
-  const [scope, setScope] = useState<'all' | 'my'>('all');
-  const [selectedProjectId, setSelectedProjectId] = useState<number | 'all'>('all');
+  const [scope, setScope] = useState<'all' | 'my'>('my');
+  const [selectedProjectId, setSelectedProjectId] = useState<number | 'all'>(
+    route.params?.projectId ? Number(route.params.projectId) : 'all'
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [projectsList, setProjectsList] = useState<ProjectItem[]>([]);
+  const [tasksList, setTasksList] = useState<TaskItem[]>([]);
+  const [directoryUsers, setDirectoryUsers] = useState<ChatDirectoryUser[]>([]);
 
   // Modals & Active Session State
   const [isInstantCreating, setIsInstantCreating] = useState(false);
+  const [isInstantModalOpen, setIsInstantModalOpen] = useState(false);
+  const [instantTitle, setInstantTitle] = useState('');
+  const [instantIsPrivate, setInstantIsPrivate] = useState(true);
+  const [instantLobbyEnabled, setInstantLobbyEnabled] = useState(true);
+  const [instantProjectId, setInstantProjectId] = useState<number | undefined>(undefined);
+  const [instantProjectDropdown, setInstantProjectDropdown] = useState(false);
+  const [instantSelectedIds, setInstantSelectedIds] = useState<number[]>([]);
+  const [instantUserSearch, setInstantUserSearch] = useState('');
+
   const [isSchedulerOpen, setIsSchedulerOpen] = useState(false);
   const [activeMeetingRoom, setActiveMeetingRoom] = useState<MeetingItem | null>(null);
   const [summaryMeetingId, setSummaryMeetingId] = useState<number | null>(null);
@@ -112,7 +123,16 @@ export const MeetingsScreen: React.FC = () => {
   const [scheduleTime, setScheduleTime] = useState('10:00');
   const [scheduleDuration, setScheduleDuration] = useState(30);
   const [schedulerProjectId, setSchedulerProjectId] = useState<number | undefined>(undefined);
+  const [schedulerTaskId, setSchedulerTaskId] = useState<number | undefined>(undefined);
+  const [schedulerDropdown, setSchedulerDropdown] = useState<'duration' | 'project' | 'task' | null>(null);
   const [isLobbyEnabled, setIsLobbyEnabled] = useState(true);
+  const [isGuestAllowed, setIsGuestAllowed] = useState(false);
+  const [scheduleIsPrivate, setScheduleIsPrivate] = useState(true);
+  const [scheduleSelectedIds, setScheduleSelectedIds] = useState<number[]>([]);
+  const [scheduleUserSearch, setScheduleUserSearch] = useState('');
+  const [isRecordingAllowed, setIsRecordingAllowed] = useState(false);
+  const [requiresPasscode, setRequiresPasscode] = useState(false);
+  const [passcode, setPasscode] = useState('');
   const [submittingSchedule, setSubmittingSchedule] = useState(false);
 
   // Fetch Meetings (fetches full company dataset so counters & tabs stay reactive)
@@ -147,6 +167,30 @@ export const MeetingsScreen: React.FC = () => {
     fetchMeetingsList();
   }, [fetchMeetingsList]);
 
+  useEffect(() => {
+    if (route.params?.projectId) {
+      setSelectedProjectId(Number(route.params.projectId));
+    }
+    const joinCode = route.params?.joinRoomCode;
+    if (joinCode) {
+      const target = meetings.find((m) => m.room_code === joinCode);
+      if (target) {
+        setActiveMeetingRoom(target);
+        navigation.setParams({ joinRoomCode: undefined });
+      } else {
+        getMeetingDetails(joinCode)
+          .then((res) => {
+            const fetched = (res as any).meeting || res.data?.meeting;
+            if (res.success && fetched) {
+              setActiveMeetingRoom(fetched);
+              navigation.setParams({ joinRoomCode: undefined });
+            }
+          })
+          .catch(() => {});
+      }
+    }
+  }, [route.params?.projectId, route.params?.joinRoomCode, meetings, navigation]);
+
   // Re-fetch every time screen is focused (returning from background, other tab, or meeting room)
   useFocusEffect(
     useCallback(() => {
@@ -154,7 +198,7 @@ export const MeetingsScreen: React.FC = () => {
     }, [fetchMeetingsList])
   );
 
-  // Load Projects for linkage filter
+  // Load Projects & Tasks for linkage
   useEffect(() => {
     fetchProjects()
       .then((res: any) => {
@@ -163,29 +207,35 @@ export const MeetingsScreen: React.FC = () => {
         }
       })
       .catch(() => {});
-  }, []);
 
-  // Filtered by Scope ("My Meetings" vs "All Company") and Active Tab
-  const filteredMeetings = useMemo(() => {
+    fetchTasks()
+      .then((res: any) => {
+        const list = Array.isArray(res?.data)
+          ? res.data
+          : res?.tasks || res?.data?.tasks || [];
+        setTasksList(list);
+      })
+      .catch(() => {});
+
+    getAvailableUsersForChat()
+      .then((res: any) => {
+        const usersList = res?.users || res?.data?.users || [];
+        if (Array.isArray(usersList)) {
+          setDirectoryUsers(usersList.filter((u: ChatDirectoryUser) => Number(u.id) !== Number(user?.id)));
+        }
+      })
+      .catch(() => {});
+  }, [user?.id]);
+
+  // Scoped meetings (Scope + Project + Search), matching web MeetingsPage
+  const scopedMeetings = useMemo(() => {
     return meetings.filter((m) => {
       if (scope === 'my') {
         const isHost =
-          (user?.id && m.host_id === user.id) ||
+          (user?.id && Number(m.host_id) === Number(user.id)) ||
           (user?.email && m.host_email === user.email);
-        if (!isHost) return false;
-      }
-
-      if (filterTab === 'live') {
-        const isLive =
-          m.status === 'live' ||
-          (m.meeting_type === 'instant' && m.status !== 'ended' && m.status !== 'cancelled');
-        if (!isLive) return false;
-      }
-      if (filterTab === 'scheduled') {
-        if (m.status !== 'scheduled' || m.meeting_type === 'instant') return false;
-      }
-      if (filterTab === 'ended') {
-        if (m.status !== 'ended' && m.status !== 'cancelled') return false;
+        const isParticipant = Boolean((m as any).is_invited_or_participant);
+        if (!isHost && !isParticipant) return false;
       }
 
       if (selectedProjectId !== 'all' && String(m.project_id) !== String(selectedProjectId)) {
@@ -202,42 +252,78 @@ export const MeetingsScreen: React.FC = () => {
 
       return true;
     });
-  }, [meetings, scope, filterTab, selectedProjectId, searchQuery, user]);
+  }, [meetings, scope, selectedProjectId, searchQuery, user]);
 
-  // Meeting Stats (Real-Time Badge Counters)
+  // Tab-filtered list from scopedMeetings
+  const filteredMeetings = useMemo(() => {
+    return scopedMeetings.filter((m) => {
+      if (filterTab === 'live') return m.status === 'live';
+      if (filterTab === 'scheduled') return m.status === 'scheduled';
+      if (filterTab === 'ended') return m.status === 'ended';
+      return true;
+    });
+  }, [scopedMeetings, filterTab]);
+
+  // Meeting Stats (Scoped Badge Counters matching web)
   const liveCount = useMemo(
-    () =>
-      meetings.filter(
-        (m) =>
-          m.status === 'live' ||
-          (m.meeting_type === 'instant' && m.status !== 'ended' && m.status !== 'cancelled')
-      ).length,
-    [meetings]
+    () => scopedMeetings.filter((m) => m.status === 'live').length,
+    [scopedMeetings]
   );
   const scheduledCount = useMemo(
-    () => meetings.filter((m) => m.status === 'scheduled' && m.meeting_type !== 'instant').length,
-    [meetings]
+    () => scopedMeetings.filter((m) => m.status === 'scheduled').length,
+    [scopedMeetings]
   );
   const endedCount = useMemo(
-    () => meetings.filter((m) => m.status === 'ended' || m.status === 'cancelled').length,
-    [meetings]
+    () => scopedMeetings.filter((m) => m.status === 'ended').length,
+    [scopedMeetings]
   );
 
-  // Start Instant Meeting
-  const handleStartInstant = async () => {
+  // Open Instant Meeting Modal (matching web InstantMeetingModal)
+  const handleStartInstant = () => {
+    setInstantTitle(`${user?.name || user?.username || 'User'}'s Instant Meeting`);
+    setInstantIsPrivate(true);
+    setInstantLobbyEnabled(true);
+    setInstantProjectId(selectedProjectId !== 'all' ? Number(selectedProjectId) : undefined);
+    setInstantProjectDropdown(false);
+    setInstantSelectedIds([]);
+    setInstantUserSearch('');
+    setIsInstantModalOpen(true);
+  };
+
+  // Submit Instant Meeting & Ring Selected Participants
+  const handleLaunchInstant = async () => {
+    const cleanTitle = instantTitle.trim();
+    if (!cleanTitle) {
+      Alert.alert('Required', 'Please enter a meeting title.');
+      return;
+    }
+
     try {
       setIsInstantCreating(true);
+      const invitedAttendees = directoryUsers
+        .filter((u) => instantSelectedIds.includes(Number(u.id)))
+        .map((u) => ({
+          user_id: u.id,
+          user_name: u.name,
+          user_email: u.email || null,
+          guest_name: u.name,
+          rsvp_status: 'pending',
+        }));
+
       const res = await createInstantMeeting({
-        title: `${user?.name || user?.username || 'User'}'s Instant Meeting`,
-        is_lobby_enabled: true,
+        title: cleanTitle,
+        project_id: instantProjectId ?? null,
+        is_lobby_enabled: instantIsPrivate ? true : instantLobbyEnabled,
+        is_private: instantIsPrivate,
+        participant_ids: instantSelectedIds,
+        participants: invitedAttendees,
       });
 
       const newMeeting = (res as any).meeting || res.data?.meeting;
       if (res.success && newMeeting) {
-        // Request token to transition meeting status to 'live' on backend
+        setIsInstantModalOpen(false);
         getMeetingToken(newMeeting.room_code).catch(() => {});
         fetchMeetingsList(true);
-        // Immediately launch meeting room
         setActiveMeetingRoom({ ...newMeeting, status: 'live' });
       } else {
         Alert.alert('Notice', res.message || 'Failed to start instant meeting');
@@ -256,23 +342,58 @@ export const MeetingsScreen: React.FC = () => {
       return;
     }
 
+    if (requiresPasscode && passcode.trim().length < 4) {
+      Alert.alert('Passcode Required', 'Please enter a 4–8 digit room passcode.');
+      return;
+    }
+
     try {
       setSubmittingSchedule(true);
       const scheduledStart = new Date(`${scheduleDate}T${scheduleTime}:00`);
+      const scheduledEnd = new Date(scheduledStart.getTime() + scheduleDuration * 60000);
+      const invitedAttendees = directoryUsers
+        .filter((u) => scheduleSelectedIds.includes(Number(u.id)))
+        .map((u) => ({
+          user_id: u.id,
+          user_name: u.name,
+          user_email: u.email || null,
+          guest_name: u.name,
+          rsvp_status: 'pending',
+        }));
+
       const res = await scheduleMeeting({
         title: scheduleTitle.trim(),
-        description: scheduleDesc.trim() || undefined,
+        description: scheduleDesc.trim() || null,
         scheduled_start: scheduledStart.toISOString(),
+        scheduled_end: scheduledEnd.toISOString(),
         duration_minutes: scheduleDuration,
-        project_id: schedulerProjectId,
+        project_id: schedulerProjectId ?? null,
+        task_id: schedulerTaskId ?? null,
         is_lobby_enabled: isLobbyEnabled,
+        is_recording_allowed: isRecordingAllowed,
+        is_guest_allowed: scheduleIsPrivate ? false : isGuestAllowed,
+        is_private: scheduleIsPrivate,
+        passcode: requiresPasscode && passcode.trim() ? passcode.trim() : null,
+        participant_ids: scheduleSelectedIds,
+        participants: invitedAttendees,
       });
 
       if (res.success) {
         Alert.alert('Success', 'Meeting scheduled successfully!');
         setIsSchedulerOpen(false);
+        setSchedulerDropdown(null);
         setScheduleTitle('');
         setScheduleDesc('');
+        setSchedulerProjectId(undefined);
+        setSchedulerTaskId(undefined);
+        setIsLobbyEnabled(true);
+        setIsGuestAllowed(false);
+        setScheduleIsPrivate(true);
+        setScheduleSelectedIds([]);
+        setScheduleUserSearch('');
+        setIsRecordingAllowed(false);
+        setRequiresPasscode(false);
+        setPasscode('');
         fetchMeetingsList();
       } else {
         Alert.alert('Notice', res.message || 'Failed to schedule meeting');
@@ -314,10 +435,20 @@ export const MeetingsScreen: React.FC = () => {
     setFilterTab('whiteboard');
   };
 
+  if (!canReadMeetings) {
+    return (
+      <NoPermissionView
+        moduleName="Meetings & Whiteboard"
+        headerTitle="Meetings"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
+
   return (
     <View style={styles.screen}>
       <AppHeader
-        title="Meetings & Whiteboard"
+        title="Meetings"
         onBackPress={() => navigation.goBack()}
         showBack
         rightElement={
@@ -382,23 +513,23 @@ export const MeetingsScreen: React.FC = () => {
 
       {/* ─── SCOPE FILTER ROW & LIVE STATS ───────────────────────────────── */}
       <View style={styles.scopeStatsRow}>
-        {/* Scope Selector: All vs My */}
+        {/* Scope Selector: My Meetings (default) vs All Company / Open Town Halls */}
         <View style={styles.scopeButtonGroup}>
-          <TouchableOpacity
-            style={[styles.scopeBtn, scope === 'all' && styles.scopeBtnActive]}
-            onPress={() => setScope('all')}
-          >
-            <Text style={[styles.scopeBtnText, scope === 'all' && styles.scopeBtnTextActive]}>
-              All Company
-            </Text>
-          </TouchableOpacity>
-
           <TouchableOpacity
             style={[styles.scopeBtn, scope === 'my' && styles.scopeBtnActive]}
             onPress={() => setScope('my')}
           >
             <Text style={[styles.scopeBtnText, scope === 'my' && styles.scopeBtnTextActive]}>
               My Meetings
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.scopeBtn, scope === 'all' && styles.scopeBtnActive]}
+            onPress={() => setScope('all')}
+          >
+            <Text style={[styles.scopeBtnText, scope === 'all' && styles.scopeBtnTextActive]}>
+              {isAdmin ? 'All Company' : 'My + Open Town Halls'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -425,7 +556,7 @@ export const MeetingsScreen: React.FC = () => {
           >
             <Layers size={13} color={filterTab === 'all' ? '#FFFFFF' : '#64748B'} />
             <Text style={[styles.tabPillText, filterTab === 'all' && styles.tabPillTextActive]}>
-              All ({filteredMeetings.length})
+              All ({scopedMeetings.length})
             </Text>
           </TouchableOpacity>
 
@@ -551,6 +682,8 @@ export const MeetingsScreen: React.FC = () => {
           <WhiteboardCanvas
             meetingId={studioMeetingId}
             meetingTitle={studioTitle}
+            projectId={meetings.find((m) => m.id === studioMeetingId)?.project_id ?? null}
+            currentUserName={user?.name || user?.username}
             showHeader
             onSaveSuccess={() => fetchMeetingsList(true)}
           />
@@ -660,7 +793,7 @@ export const MeetingsScreen: React.FC = () => {
               const isScheduled = m.status === 'scheduled';
               const isEnded = m.status === 'ended';
               const isHostOfMeeting =
-                (user?.id && m.host_id === user.id) ||
+                (user?.id && Number(m.host_id) === Number(user.id)) ||
                 (user?.email && m.host_email === user.email);
 
               return (
@@ -842,26 +975,40 @@ export const MeetingsScreen: React.FC = () => {
         visible={isSchedulerOpen}
         transparent
         animationType="slide"
-        onRequestClose={() => setIsSchedulerOpen(false)}
+        onRequestClose={() => {
+          setSchedulerDropdown(null);
+          setIsSchedulerOpen(false);
+        }}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalOverlay}
+        >
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <View>
-                <Text style={styles.modalHeaderTitle}>Schedule Meeting</Text>
+                <Text style={styles.modalHeaderTitle}>Schedule Enterprise Meeting</Text>
                 <Text style={styles.modalHeaderSubtitle}>
-                  Set date, duration & project linkage
+                  Configure room security, project & task linkage, & schedule
                 </Text>
               </View>
               <TouchableOpacity
-                onPress={() => setIsSchedulerOpen(false)}
+                onPress={() => {
+                  setSchedulerDropdown(null);
+                  setIsSchedulerOpen(false);
+                }}
                 style={styles.modalCloseBtn}
               >
                 <X size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.modalForm} contentContainerStyle={styles.modalFormContent}>
+            <ScrollView
+              style={styles.modalForm}
+              contentContainerStyle={styles.modalFormContent}
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+            >
               <Text style={styles.formLabel}>
                 Meeting Title <Text style={styles.requiredAsterisk}>*</Text>
               </Text>
@@ -873,10 +1020,10 @@ export const MeetingsScreen: React.FC = () => {
                 onChangeText={setScheduleTitle}
               />
 
-              <Text style={styles.formLabel}>Agenda & Description</Text>
+              <Text style={styles.formLabel}>Agenda & Context</Text>
               <TextInput
                 style={[styles.formInput, styles.formTextArea]}
-                placeholder="Key topics, review points..."
+                placeholder="Briefly state key topics and desired meeting outcomes..."
                 placeholderTextColor="#94A3B8"
                 multiline
                 numberOfLines={3}
@@ -898,7 +1045,7 @@ export const MeetingsScreen: React.FC = () => {
                 </View>
                 <View style={styles.formCol}>
                   <DateTimePickerField
-                    label="Time"
+                    label="Start Time"
                     labelStyle={styles.formLabel}
                     mode="time"
                     value={scheduleTime}
@@ -909,90 +1056,418 @@ export const MeetingsScreen: React.FC = () => {
                 </View>
               </View>
 
-              <Text style={styles.formLabel}>Duration (Minutes)</Text>
-              <View style={styles.durationRow}>
-                {[15, 30, 45, 60, 90, 120].map((d) => (
-                  <TouchableOpacity
-                    key={d}
-                    style={[
-                      styles.durationPill,
-                      scheduleDuration === d && styles.durationPillActive,
-                    ]}
-                    onPress={() => setScheduleDuration(d)}
-                  >
-                    <Text
-                      style={[
-                        styles.durationPillText,
-                        scheduleDuration === d && styles.durationPillTextActive,
-                      ]}
-                    >
-                      {d}m
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <Text style={styles.formLabel}>Link Project</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.projectPickRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.projectPickChip,
-                    schedulerProjectId === undefined && styles.projectPickChipActive,
-                  ]}
-                  onPress={() => setSchedulerProjectId(undefined)}
-                >
-                  <Text
-                    style={[
-                      styles.projectPickText,
-                      schedulerProjectId === undefined && styles.projectPickTextActive,
-                    ]}
-                  >
-                    None
-                  </Text>
-                </TouchableOpacity>
-                {projectsList.map((p) => (
-                  <TouchableOpacity
-                    key={p.id}
-                    style={[
-                      styles.projectPickChip,
-                      schedulerProjectId === p.id && styles.projectPickChipActive,
-                    ]}
-                    onPress={() => setSchedulerProjectId(p.id)}
-                  >
-                    <Text
-                      style={[
-                        styles.projectPickText,
-                        schedulerProjectId === p.id && styles.projectPickTextActive,
-                      ]}
-                    >
-                      {p.name}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-
-              {/* Lobby Toggle */}
+              {/* Duration Dropdown */}
+              <Text style={styles.formLabel}>Duration</Text>
               <TouchableOpacity
-                style={styles.toggleRow}
-                onPress={() => setIsLobbyEnabled(!isLobbyEnabled)}
+                style={styles.dropdownTrigger}
+                onPress={() =>
+                  setSchedulerDropdown(schedulerDropdown === 'duration' ? null : 'duration')
+                }
                 activeOpacity={0.8}
               >
-                <View style={styles.toggleTextGroup}>
-                  <Text style={styles.toggleTitle}>Enable Waiting Room / Lobby</Text>
-                  <Text style={styles.toggleSubtitle}>
-                    Host admits participants individually
-                  </Text>
-                </View>
-                <View style={[styles.toggleSwitch, isLobbyEnabled && styles.toggleSwitchActive]}>
-                  <View style={[styles.toggleThumb, isLobbyEnabled && styles.toggleThumbActive]} />
-                </View>
+                <Text style={styles.dropdownTriggerText}>
+                  {scheduleDuration === 60
+                    ? '1 hour'
+                    : scheduleDuration === 90
+                      ? '1.5 hours'
+                      : scheduleDuration === 120
+                        ? '2 hours'
+                        : `${scheduleDuration} minutes`}
+                </Text>
+                <ChevronDown size={16} color="#64748B" />
               </TouchableOpacity>
+              {schedulerDropdown === 'duration' && (
+                <View style={styles.dropdownMenu}>
+                  {[
+                    { value: 15, label: '15 minutes' },
+                    { value: 30, label: '30 minutes' },
+                    { value: 45, label: '45 minutes' },
+                    { value: 60, label: '1 hour' },
+                    { value: 90, label: '1.5 hours' },
+                    { value: 120, label: '2 hours' },
+                  ].map((opt) => {
+                    const selected = scheduleDuration === opt.value;
+                    return (
+                      <TouchableOpacity
+                        key={opt.value}
+                        style={[
+                          styles.dropdownOption,
+                          selected && styles.dropdownOptionSelected,
+                        ]}
+                        onPress={() => {
+                          setScheduleDuration(opt.value);
+                          setSchedulerDropdown(null);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.dropdownOptionText,
+                            selected && styles.dropdownOptionTextSelected,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                        {selected && <Check size={15} color="#2563EB" />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+
+              {/* Link to Project Dropdown */}
+              <Text style={styles.formLabel}>Link to Project (Optional)</Text>
+              <TouchableOpacity
+                style={styles.dropdownTrigger}
+                onPress={() =>
+                  setSchedulerDropdown(schedulerDropdown === 'project' ? null : 'project')
+                }
+                activeOpacity={0.8}
+              >
+                <Text style={styles.dropdownTriggerText} numberOfLines={1}>
+                  {schedulerProjectId
+                    ? (() => {
+                        const p = projectsList.find((item) => item.id === schedulerProjectId);
+                        return p
+                          ? `${p.code ? `[${p.code}] ` : ''}${p.name}`
+                          : `Project #${schedulerProjectId}`;
+                      })()
+                    : '-- No linked project --'}
+                </Text>
+                <ChevronDown size={16} color="#64748B" />
+              </TouchableOpacity>
+              {schedulerDropdown === 'project' && (
+                <View style={styles.dropdownMenu}>
+                  <ScrollView
+                    style={styles.dropdownScroll}
+                    nestedScrollEnabled
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    <TouchableOpacity
+                      style={[
+                        styles.dropdownOption,
+                        schedulerProjectId === undefined && styles.dropdownOptionSelected,
+                      ]}
+                      onPress={() => {
+                        setSchedulerProjectId(undefined);
+                        setSchedulerDropdown(null);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.dropdownOptionText,
+                          schedulerProjectId === undefined && styles.dropdownOptionTextSelected,
+                        ]}
+                      >
+                        -- No linked project --
+                      </Text>
+                      {schedulerProjectId === undefined && <Check size={15} color="#2563EB" />}
+                    </TouchableOpacity>
+                    {projectsList.map((p) => {
+                      const selected = schedulerProjectId === p.id;
+                      return (
+                        <TouchableOpacity
+                          key={p.id}
+                          style={[
+                            styles.dropdownOption,
+                            selected && styles.dropdownOptionSelected,
+                          ]}
+                          onPress={() => {
+                            setSchedulerProjectId(p.id);
+                            setSchedulerDropdown(null);
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.dropdownOptionText,
+                              selected && styles.dropdownOptionTextSelected,
+                            ]}
+                          >
+                            {p.code ? `[${p.code}] ` : ''}
+                            {p.name}
+                          </Text>
+                          {selected && <Check size={15} color="#2563EB" />}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              )}
+
+              {/* Link to Task Dropdown */}
+              <Text style={styles.formLabel}>Link to Task (Optional)</Text>
+              <TouchableOpacity
+                style={styles.dropdownTrigger}
+                onPress={() =>
+                  setSchedulerDropdown(schedulerDropdown === 'task' ? null : 'task')
+                }
+                activeOpacity={0.8}
+              >
+                <Text style={styles.dropdownTriggerText} numberOfLines={1}>
+                  {schedulerTaskId
+                    ? (() => {
+                        const t = tasksList.find((item) => item.id === schedulerTaskId);
+                        return t
+                          ? `${t.task_code ? `[${t.task_code}] ` : ''}${t.title}`
+                          : `Task #${schedulerTaskId}`;
+                      })()
+                    : '-- No linked task --'}
+                </Text>
+                <ChevronDown size={16} color="#64748B" />
+              </TouchableOpacity>
+              {schedulerDropdown === 'task' && (
+                <View style={styles.dropdownMenu}>
+                  <ScrollView
+                    style={styles.dropdownScroll}
+                    nestedScrollEnabled
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    <TouchableOpacity
+                      style={[
+                        styles.dropdownOption,
+                        schedulerTaskId === undefined && styles.dropdownOptionSelected,
+                      ]}
+                      onPress={() => {
+                        setSchedulerTaskId(undefined);
+                        setSchedulerDropdown(null);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.dropdownOptionText,
+                          schedulerTaskId === undefined && styles.dropdownOptionTextSelected,
+                        ]}
+                      >
+                        -- No linked task --
+                      </Text>
+                      {schedulerTaskId === undefined && <Check size={15} color="#2563EB" />}
+                    </TouchableOpacity>
+                    {tasksList.map((t) => {
+                      const selected = schedulerTaskId === t.id;
+                      return (
+                        <TouchableOpacity
+                          key={t.id}
+                          style={[
+                            styles.dropdownOption,
+                            selected && styles.dropdownOptionSelected,
+                          ]}
+                          onPress={() => {
+                            setSchedulerTaskId(t.id);
+                            setSchedulerDropdown(null);
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.dropdownOptionText,
+                              selected && styles.dropdownOptionTextSelected,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {t.task_code ? `[${t.task_code}] ` : ''}
+                            {t.title}
+                          </Text>
+                          {selected && <Check size={15} color="#2563EB" />}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              )}
+
+              {/* Meeting Visibility (Private vs Company-Wide) */}
+              <Text style={styles.formLabel}>Meeting Visibility</Text>
+              <View style={styles.visibilityRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.visibilityCard,
+                    scheduleIsPrivate && styles.visibilityCardPrivateActive,
+                  ]}
+                  onPress={() => setScheduleIsPrivate(true)}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.visibilityCardHead}>
+                    <Lock size={13} color={scheduleIsPrivate ? '#D97706' : '#94A3B8'} />
+                    <Text style={styles.visibilityCardTitle}>Private</Text>
+                  </View>
+                  <Text style={styles.visibilityCardSub}>Invite-only & Admins</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.visibilityCard,
+                    !scheduleIsPrivate && styles.visibilityCardPublicActive,
+                  ]}
+                  onPress={() => setScheduleIsPrivate(false)}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.visibilityCardHead}>
+                    <Megaphone size={13} color={!scheduleIsPrivate ? '#059669' : '#94A3B8'} />
+                    <Text style={styles.visibilityCardTitle}>Company-Wide</Text>
+                  </View>
+                  <Text style={styles.visibilityCardSub}>Open across company</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Invite Participants */}
+              <Text style={styles.formLabel}>
+                Invite Participants ({scheduleSelectedIds.length} selected)
+              </Text>
+              <View style={styles.participantPickerBox}>
+                <TextInput
+                  style={styles.participantSearchInput}
+                  placeholder="Search team members..."
+                  placeholderTextColor="#94A3B8"
+                  value={scheduleUserSearch}
+                  onChangeText={setScheduleUserSearch}
+                />
+                <ScrollView style={styles.participantListScroll} nestedScrollEnabled>
+                  {directoryUsers
+                    .filter((u) => {
+                      const q = scheduleUserSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        (u.name || '').toLowerCase().includes(q) ||
+                        (u.email || '').toLowerCase().includes(q) ||
+                        (u.department_name || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .slice(0, 25)
+                    .map((u) => {
+                      const uid = Number(u.id);
+                      const checked = scheduleSelectedIds.includes(uid);
+                      return (
+                        <TouchableOpacity
+                          key={uid}
+                          style={[
+                            styles.participantOptionRow,
+                            checked && styles.participantOptionRowActive,
+                          ]}
+                          onPress={() =>
+                            setScheduleSelectedIds((prev) =>
+                              prev.includes(uid)
+                                ? prev.filter((id) => id !== uid)
+                                : [...prev, uid]
+                            )
+                          }
+                        >
+                          <View style={styles.participantAvatarSmall}>
+                            <Text style={styles.participantAvatarSmallText}>
+                              {(u.name || 'U').charAt(0).toUpperCase()}
+                            </Text>
+                          </View>
+                          <View style={styles.participantInfoCol}>
+                            <Text style={styles.participantNameText} numberOfLines={1}>
+                              {u.name}
+                            </Text>
+                            <Text style={styles.participantSubText} numberOfLines={1}>
+                              {u.department_name || u.email || 'Member'}
+                            </Text>
+                          </View>
+                          {checked && <Check size={15} color="#2563EB" />}
+                        </TouchableOpacity>
+                      );
+                    })}
+                </ScrollView>
+              </View>
+
+              {/* Security & Room Governance Section */}
+              <View style={styles.governanceCard}>
+                <View style={styles.governanceHeader}>
+                  <Lock size={14} color="#2563EB" />
+                  <Text style={styles.governanceTitle}>Security & Room Governance</Text>
+                </View>
+
+                <View style={styles.governanceRow}>
+                  <View style={styles.toggleTextGroup}>
+                    <Text style={styles.toggleTitle}>Enable Waiting Room (Lobby)</Text>
+                    <Text style={styles.toggleSubtitle}>
+                      Host admits participants individually
+                    </Text>
+                  </View>
+                  <Switch
+                    value={isLobbyEnabled}
+                    onValueChange={setIsLobbyEnabled}
+                    trackColor={{ false: '#CBD5E1', true: '#93C5FD' }}
+                    thumbColor={isLobbyEnabled ? '#2563EB' : '#F8FAFC'}
+                  />
+                </View>
+
+                <View style={styles.governanceRow}>
+                  <View style={styles.toggleTextGroup}>
+                    <Text style={styles.toggleTitle}>Allow External Guests</Text>
+                    <Text style={styles.toggleSubtitle}>
+                      Permit guest links without org account
+                    </Text>
+                  </View>
+                  <Switch
+                    value={isGuestAllowed}
+                    onValueChange={setIsGuestAllowed}
+                    trackColor={{ false: '#CBD5E1', true: '#93C5FD' }}
+                    thumbColor={isGuestAllowed ? '#2563EB' : '#F8FAFC'}
+                  />
+                </View>
+
+                <View style={styles.governanceRow}>
+                  <View style={styles.toggleTextGroup}>
+                    <Text style={styles.toggleTitle}>Allow In-Room Recording</Text>
+                    <Text style={styles.toggleSubtitle}>
+                      Enable recording capture inside meeting room
+                    </Text>
+                  </View>
+                  <Switch
+                    value={isRecordingAllowed}
+                    onValueChange={setIsRecordingAllowed}
+                    trackColor={{ false: '#CBD5E1', true: '#93C5FD' }}
+                    thumbColor={isRecordingAllowed ? '#2563EB' : '#F8FAFC'}
+                  />
+                </View>
+
+                <View style={[styles.governanceRow, !requiresPasscode && { borderBottomWidth: 0, paddingBottom: 0 }]}>
+                  <View style={styles.toggleTextGroup}>
+                    <Text style={styles.toggleTitle}>Require Passcode</Text>
+                    <Text style={styles.toggleSubtitle}>
+                      Require room passcode before joining
+                    </Text>
+                  </View>
+                  <Switch
+                    value={requiresPasscode}
+                    onValueChange={(val) => {
+                      setRequiresPasscode(val);
+                      if (!val) setPasscode('');
+                    }}
+                    trackColor={{ false: '#CBD5E1', true: '#93C5FD' }}
+                    thumbColor={requiresPasscode ? '#2563EB' : '#F8FAFC'}
+                  />
+                </View>
+
+                {requiresPasscode && (
+                  <View style={styles.passcodeBox}>
+                    <Text style={styles.passcodeLabel}>Set 4–8 Digit Room Passcode</Text>
+                    <TextInput
+                      style={styles.passcodeInput}
+                      placeholder="e.g. 7482"
+                      placeholderTextColor="#94A3B8"
+                      value={passcode}
+                      onChangeText={setPasscode}
+                      maxLength={8}
+                      keyboardType="number-pad"
+                    />
+                  </View>
+                )}
+              </View>
             </ScrollView>
 
-            <View style={styles.modalFooter}>
+            <View
+              style={[
+                styles.modalFooter,
+                { paddingBottom: Math.max(insets.bottom, 14) + 6 },
+              ]}
+            >
               <TouchableOpacity
                 style={styles.modalCancelBtn}
-                onPress={() => setIsSchedulerOpen(false)}
+                onPress={() => {
+                  setSchedulerDropdown(null);
+                  setIsSchedulerOpen(false);
+                }}
               >
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
@@ -1010,7 +1485,258 @@ export const MeetingsScreen: React.FC = () => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ─── START INSTANT MEETING MODAL (CALL & INVITE TEAMMATES) ────────── */}
+      <Modal
+        visible={isInstantModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIsInstantModalOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalOverlay}
+        >
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalHeaderTitle}>Start Instant Meeting</Text>
+                <Text style={styles.modalHeaderSubtitle}>
+                  Ring colleagues directly and launch your room
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsInstantModalOpen(false)}
+                style={styles.modalCloseBtn}
+              >
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              style={styles.modalForm}
+              contentContainerStyle={styles.modalFormContent}
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+            >
+              <Text style={styles.formLabel}>
+                Meeting Title <Text style={styles.requiredAsterisk}>*</Text>
+              </Text>
+              <TextInput
+                style={styles.formInput}
+                placeholder="e.g. Design Sync, Quick Standup..."
+                placeholderTextColor="#94A3B8"
+                value={instantTitle}
+                onChangeText={setInstantTitle}
+              />
+
+              <Text style={styles.formLabel}>Meeting Visibility</Text>
+              <View style={styles.visibilityRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.visibilityCard,
+                    instantIsPrivate && styles.visibilityCardPrivateActive,
+                  ]}
+                  onPress={() => setInstantIsPrivate(true)}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.visibilityCardHead}>
+                    <Lock size={13} color={instantIsPrivate ? '#D97706' : '#94A3B8'} />
+                    <Text style={styles.visibilityCardTitle}>Private</Text>
+                  </View>
+                  <Text style={styles.visibilityCardSub}>Invite-only & Admins</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.visibilityCard,
+                    !instantIsPrivate && styles.visibilityCardPublicActive,
+                  ]}
+                  onPress={() => setInstantIsPrivate(false)}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.visibilityCardHead}>
+                    <Megaphone size={13} color={!instantIsPrivate ? '#059669' : '#94A3B8'} />
+                    <Text style={styles.visibilityCardTitle}>Company-Wide</Text>
+                  </View>
+                  <Text style={styles.visibilityCardSub}>Open across company</Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.formLabel}>
+                Select Participants to Call ({instantSelectedIds.length} selected)
+              </Text>
+              <View style={styles.participantPickerBox}>
+                <TextInput
+                  style={styles.participantSearchInput}
+                  placeholder="Search team members by name or dept..."
+                  placeholderTextColor="#94A3B8"
+                  value={instantUserSearch}
+                  onChangeText={setInstantUserSearch}
+                />
+                <ScrollView style={styles.participantListScroll} nestedScrollEnabled>
+                  {directoryUsers
+                    .filter((u) => {
+                      const q = instantUserSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        (u.name || '').toLowerCase().includes(q) ||
+                        (u.email || '').toLowerCase().includes(q) ||
+                        (u.department_name || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .slice(0, 25)
+                    .map((u) => {
+                      const uid = Number(u.id);
+                      const checked = instantSelectedIds.includes(uid);
+                      return (
+                        <TouchableOpacity
+                          key={uid}
+                          style={[
+                            styles.participantOptionRow,
+                            checked && styles.participantOptionRowActive,
+                          ]}
+                          onPress={() =>
+                            setInstantSelectedIds((prev) =>
+                              prev.includes(uid)
+                                ? prev.filter((id) => id !== uid)
+                                : [...prev, uid]
+                            )
+                          }
+                        >
+                          <View style={styles.participantAvatarSmall}>
+                            <Text style={styles.participantAvatarSmallText}>
+                              {(u.name || 'U').charAt(0).toUpperCase()}
+                            </Text>
+                          </View>
+                          <View style={styles.participantInfoCol}>
+                            <Text style={styles.participantNameText} numberOfLines={1}>
+                              {u.name}
+                            </Text>
+                            <Text style={styles.participantSubText} numberOfLines={1}>
+                              {u.department_name || u.email || 'Member'}
+                            </Text>
+                          </View>
+                          {checked && <Check size={15} color="#059669" />}
+                        </TouchableOpacity>
+                      );
+                    })}
+                </ScrollView>
+              </View>
+
+              {instantSelectedIds.length > 0 && (
+                <View style={styles.instantNotifyBanner}>
+                  <Bell size={14} color="#059669" />
+                  <Text style={styles.instantNotifyText}>
+                    {instantSelectedIds.length} colleague{instantSelectedIds.length > 1 ? 's' : ''} will receive a ringing call notification.
+                  </Text>
+                </View>
+              )}
+
+              <Text style={styles.formLabel}>Link to Project (Optional)</Text>
+              <TouchableOpacity
+                style={styles.dropdownTrigger}
+                onPress={() => setInstantProjectDropdown(!instantProjectDropdown)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.dropdownTriggerText} numberOfLines={1}>
+                  {instantProjectId
+                    ? projectsList.find((p) => p.id === instantProjectId)?.name ||
+                      `Project #${instantProjectId}`
+                    : '-- No linked project --'}
+                </Text>
+                <ChevronDown size={16} color="#64748B" />
+              </TouchableOpacity>
+              {instantProjectDropdown && (
+                <View style={styles.dropdownMenu}>
+                  <ScrollView style={styles.dropdownScroll} nestedScrollEnabled>
+                    <TouchableOpacity
+                      style={[
+                        styles.dropdownOption,
+                        instantProjectId === undefined && styles.dropdownOptionSelected,
+                      ]}
+                      onPress={() => {
+                        setInstantProjectId(undefined);
+                        setInstantProjectDropdown(false);
+                      }}
+                    >
+                      <Text style={styles.dropdownOptionText}>-- No linked project --</Text>
+                    </TouchableOpacity>
+                    {projectsList.map((p) => (
+                      <TouchableOpacity
+                        key={p.id}
+                        style={[
+                          styles.dropdownOption,
+                          instantProjectId === p.id && styles.dropdownOptionSelected,
+                        ]}
+                        onPress={() => {
+                          setInstantProjectId(p.id);
+                          setInstantProjectDropdown(false);
+                        }}
+                      >
+                        <Text style={styles.dropdownOptionText} numberOfLines={1}>
+                          {p.name}
+                        </Text>
+                        {instantProjectId === p.id && <Check size={15} color="#2563EB" />}
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </View>
+              )}
+
+              {!instantIsPrivate && (
+                <View style={[styles.governanceCard, { marginTop: 14 }]}>
+                  <View style={[styles.governanceRow, { borderBottomWidth: 0, paddingVertical: 4 }]}>
+                    <View style={styles.toggleTextGroup}>
+                      <Text style={styles.toggleTitle}>Enable Waiting Room (Lobby)</Text>
+                      <Text style={styles.toggleSubtitle}>Host admits participants individually</Text>
+                    </View>
+                    <Switch
+                      value={instantLobbyEnabled}
+                      onValueChange={setInstantLobbyEnabled}
+                      trackColor={{ false: '#CBD5E1', true: '#93C5FD' }}
+                      thumbColor={instantLobbyEnabled ? '#2563EB' : '#F8FAFC'}
+                    />
+                  </View>
+                </View>
+              )}
+            </ScrollView>
+
+            <View
+              style={[
+                styles.modalFooter,
+                { paddingBottom: Math.max(insets.bottom, 14) + 6 },
+              ]}
+            >
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setIsInstantModalOpen(false)}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.modalSubmitBtn,
+                  { backgroundColor: '#059669' },
+                  isInstantCreating && styles.btnDisabled,
+                ]}
+                onPress={handleLaunchInstant}
+                disabled={isInstantCreating}
+              >
+                {isInstantCreating ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalSubmitText}>
+                    {instantSelectedIds.length > 0 ? 'Start & Call' : 'Launch Meeting'}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -1774,5 +2500,218 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: theme.typography.weights.bold,
     color: '#FFFFFF',
+  },
+  dropdownTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  dropdownTriggerText: {
+    fontSize: 13,
+    color: '#0F172A',
+    fontWeight: theme.typography.weights.medium,
+    flex: 1,
+    marginRight: 8,
+  },
+  dropdownMenu: {
+    marginTop: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  dropdownScroll: {
+    maxHeight: 175,
+  },
+  dropdownOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  dropdownOptionSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  dropdownOptionText: {
+    fontSize: 13,
+    color: '#1E293B',
+    flex: 1,
+    marginRight: 8,
+  },
+  dropdownOptionTextSelected: {
+    color: '#2563EB',
+    fontWeight: theme.typography.weights.bold,
+  },
+  governanceCard: {
+    marginTop: 14,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 14,
+    padding: 13,
+  },
+  governanceHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  governanceTitle: {
+    fontSize: 12,
+    fontWeight: theme.typography.weights.bold,
+    color: '#334155',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  governanceRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  passcodeBox: {
+    marginTop: 10,
+    paddingTop: 4,
+  },
+  passcodeLabel: {
+    fontSize: 12,
+    fontWeight: theme.typography.weights.semibold,
+    color: '#475569',
+    marginBottom: 6,
+  },
+  passcodeInput: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 14,
+    fontWeight: theme.typography.weights.bold,
+    color: '#0F172A',
+    letterSpacing: 3,
+    width: 170,
+  },
+  visibilityRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 4,
+  },
+  visibilityCard: {
+    flex: 1,
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+  },
+  visibilityCardPrivateActive: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#F59E0B',
+  },
+  visibilityCardPublicActive: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#10B981',
+  },
+  visibilityCardHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  visibilityCardTitle: {
+    fontSize: 12,
+    fontWeight: theme.typography.weights.bold,
+    color: '#0F172A',
+  },
+  visibilityCardSub: {
+    fontSize: 10,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  participantPickerBox: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  participantSearchInput: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 12,
+    color: '#0F172A',
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  participantListScroll: {
+    maxHeight: 150,
+  },
+  participantOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E2E8F0',
+  },
+  participantOptionRowActive: {
+    backgroundColor: '#EFF6FF',
+  },
+  participantAvatarSmall: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#DBEAFE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  participantAvatarSmallText: {
+    fontSize: 11,
+    fontWeight: theme.typography.weights.bold,
+    color: '#1D4ED8',
+  },
+  participantInfoCol: {
+    flex: 1,
+  },
+  participantNameText: {
+    fontSize: 12,
+    fontWeight: theme.typography.weights.semibold,
+    color: '#0F172A',
+  },
+  participantSubText: {
+    fontSize: 10,
+    color: '#64748B',
+  },
+  instantNotifyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  instantNotifyText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: theme.typography.weights.semibold,
+    color: '#065F46',
   },
 });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,21 +11,40 @@ import {
   Platform,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { User, Mail, Smartphone, Shield, Check } from 'lucide-react-native';
+import { User, AtSign, Users, Mail, Smartphone, Shield, Check } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppHeader } from '../../components/common/AppHeader';
 import { theme } from '../../constants/theme';
 import { useAuthStore } from '../../store/authStore';
-import { updateUserProfileApi } from '../../api/authApi';
+import { getMyProfileApi, updateUserProfileApi } from '../../api/authApi';
 
 export const EditProfileScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const { user, updateUserProfile } = useAuthStore();
 
+  const [username] = useState(user?.username || '');
+  const [managerName, setManagerName] = useState(user?.manager_name || 'Not Assigned');
   const [name, setName] = useState(user?.name || user?.username || '');
   const [email, setEmail] = useState(user?.email || '');
-  const [mobNo, setMobNo] = useState(user?.mob_no || '');
+  const [mobNo, setMobNo] = useState(String(user?.mob_no || '').replace(/\D/g, '').slice(0, 10));
+  const [mobileError, setMobileError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    getMyProfileApi()
+      .then((res) => {
+        const p = res.profile || (res.data as any)?.profile;
+        if (res.success && p) {
+          if (p.name) setName(p.name);
+          if (p.email) setEmail(p.email);
+          if (p.mob_no !== undefined) {
+            setMobNo(String(p.mob_no || '').replace(/\D/g, '').slice(0, 10));
+          }
+          setManagerName(p.manager_name || 'Not Assigned');
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async () => {
     if (!name.trim()) {
@@ -36,20 +55,29 @@ export const EditProfileScreen: React.FC = () => {
       Alert.alert('Validation Error', 'Email Address is required.');
       return;
     }
+    const cleanMobile = mobNo.trim();
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      const msg = 'Mobile number must be exactly 10 digits';
+      setMobileError(msg);
+      Alert.alert('Validation Error', msg);
+      return;
+    }
+    setMobileError('');
 
     try {
       setIsSubmitting(true);
       const res = await updateUserProfileApi({
         name: name.trim(),
         email: email.trim(),
-        mob_no: mobNo.trim() || 'N/A',
+        mob_no: cleanMobile,
       });
 
       if (res.success) {
+        const updated = res.user || (res.data as any)?.user || {};
         await updateUserProfile({
-          name: name.trim(),
-          email: email.trim(),
-          mob_no: mobNo.trim(),
+          name: updated.name ?? name.trim(),
+          email: updated.email ?? email.trim(),
+          mob_no: updated.mob_no ?? cleanMobile,
         });
 
         Alert.alert('Success', 'Profile updated successfully!', [
@@ -59,33 +87,10 @@ export const EditProfileScreen: React.FC = () => {
           },
         ]);
       } else {
-        // Even if backend fails (e.g. offline/mock), update locally for seamless experience
-        await updateUserProfile({
-          name: name.trim(),
-          email: email.trim(),
-          mob_no: mobNo.trim(),
-        });
-
-        Alert.alert('Profile Saved', 'Your personal information was updated.', [
-          {
-            text: 'OK',
-            onPress: () => navigation.goBack(),
-          },
-        ]);
+        Alert.alert('Error', res.message || 'Failed to update profile.');
       }
-    } catch {
-      await updateUserProfile({
-        name: name.trim(),
-        email: email.trim(),
-        mob_no: mobNo.trim(),
-      });
-
-      Alert.alert('Profile Saved', 'Your personal information was updated.', [
-        {
-          text: 'OK',
-          onPress: () => navigation.goBack(),
-        },
-      ]);
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to update profile.');
     } finally {
       setIsSubmitting(false);
     }
@@ -117,6 +122,31 @@ export const EditProfileScreen: React.FC = () => {
           <Text style={styles.cardHeaderSubtitle}>
             Update your account details and contact information.
           </Text>
+
+          {/* Username & Reporting Manager (Read Only, matching web Profile.jsx) */}
+          <View style={styles.formGroup}>
+            <Text style={styles.fieldLabel}>Username</Text>
+            <View style={[styles.inputWrapper, styles.readOnlyNeutral]}>
+              <AtSign size={18} color="#64748B" style={styles.fieldIcon} />
+              <TextInput
+                style={[styles.textInput, { color: '#64748B' }]}
+                value={username || '—'}
+                editable={false}
+              />
+            </View>
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.fieldLabel}>Reporting Manager</Text>
+            <View style={[styles.inputWrapper, styles.readOnlyNeutral]}>
+              <Users size={18} color="#64748B" style={styles.fieldIcon} />
+              <TextInput
+                style={[styles.textInput, { color: '#64748B' }]}
+                value={managerName}
+                editable={false}
+              />
+            </View>
+          </View>
 
           {/* Full Name */}
           <View style={styles.formGroup}>
@@ -178,18 +208,32 @@ export const EditProfileScreen: React.FC = () => {
 
           {/* Mobile Number */}
           <View style={styles.formGroup}>
-            <Text style={styles.fieldLabel}>Mobile Number</Text>
-            <View style={styles.inputWrapper}>
+            <Text style={styles.fieldLabel}>
+              Mobile Number <Text style={styles.requiredStar}>*</Text>
+            </Text>
+            <View style={[styles.inputWrapper, mobileError ? styles.inputWrapperError : null]}>
               <Smartphone size={18} color="#64748B" style={styles.fieldIcon} />
               <TextInput
                 style={styles.textInput}
-                placeholder="e.g. +1 555-0199"
+                placeholder="Enter 10-digit mobile number"
                 placeholderTextColor="#94A3B8"
-                keyboardType="phone-pad"
+                keyboardType="number-pad"
+                maxLength={10}
                 value={mobNo}
-                onChangeText={setMobNo}
+                onChangeText={(txt) => {
+                  const digitsOnly = txt.replace(/\D/g, '').slice(0, 10);
+                  setMobNo(digitsOnly);
+                  if (mobileError && /^\d{10}$/.test(digitsOnly)) {
+                    setMobileError('');
+                  }
+                }}
               />
             </View>
+            {mobileError ? (
+              <Text style={styles.errorHint}>{mobileError}</Text>
+            ) : (
+              <Text style={styles.fieldHint}>Digits only, exactly 10 digits.</Text>
+            )}
           </View>
 
           {/* Actions */}
@@ -289,6 +333,20 @@ const styles = StyleSheet.create({
   readOnlyWrapper: {
     backgroundColor: '#EFF6FF',
     borderColor: '#BFDBFE',
+  },
+  readOnlyNeutral: {
+    backgroundColor: '#F1F5F9',
+    borderColor: '#E2E8F0',
+  },
+  inputWrapperError: {
+    borderColor: '#F43F5E',
+    backgroundColor: '#FFF1F2',
+  },
+  errorHint: {
+    fontSize: 11,
+    color: '#E11D48',
+    fontWeight: '600',
+    marginTop: 4,
   },
   fieldIcon: {
     marginRight: 10,

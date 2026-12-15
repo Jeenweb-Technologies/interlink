@@ -12,6 +12,7 @@ import {
   Shield,
   Network,
   MessageSquare,
+  SlidersHorizontal,
 } from 'lucide-react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { theme } from '../../constants/theme';
@@ -20,7 +21,8 @@ import { Card } from '../../components/common/Card';
 import { AppHeader } from '../../components/common/AppHeader';
 import { NoPermissionView } from '../../components/common/NoPermissionView';
 import { MasterStackParamList } from '../../navigation/types';
-import { usePermissionStore } from '../../store/permissionStore';
+import { useAuthStore } from '../../store/authStore';
+import { usePermissionStore, isAdminOrSuperRole } from '../../store/permissionStore';
 
 type MasterScreenNavigationProp = NativeStackNavigationProp<MasterStackParamList, 'MasterHome'>;
 
@@ -29,7 +31,9 @@ interface MasterScreenProps {
 }
 
 export const MasterScreen: React.FC<MasterScreenProps> = ({ navigation }) => {
-  const { hasPermission, isAdmin } = usePermissionStore();
+  const { user } = useAuthStore();
+  const { hasPermission, hasModule, isAdmin: isPermAdmin } = usePermissionStore();
+  const isAdmin = isPermAdmin || isAdminOrSuperRole(user?.role);
 
   const masterModules = [
     {
@@ -78,7 +82,16 @@ export const MasterScreen: React.FC<MasterScreenProps> = ({ navigation }) => {
       iconBg: 'rgba(124, 58, 237, 0.1)',
       route: 'UserTypeMaster' as const,
     },
-  
+    {
+      id: 'approval_rules',
+      title: 'Approval Rules',
+      description: 'Configure multi-step approval workflows, SLA escalation, templates & spending limits.',
+      icon: SlidersHorizontal,
+      iconColor: '#17365D',
+      iconBg: 'rgba(23, 54, 93, 0.1)',
+      route: 'ApprovalRulesMaster' as const,
+    },
+
   ];
 
   const handleBack = () => {
@@ -90,9 +103,11 @@ export const MasterScreen: React.FC<MasterScreenProps> = ({ navigation }) => {
     }
   };
 
-  // Filter master modules based on permissions
+  // Filter master modules based on role, enabled tenant modules, and permissions
   const allowedMasterModules = masterModules.filter((item) => {
-    if (isAdmin) return true;
+    if (item.id === 'approval_rules') {
+      return isAdmin && hasModule('workflows');
+    }
     const permKey = item.id === 'usertype_master' ? 'user_type' : item.id;
     return hasPermission(permKey, 'read');
   });

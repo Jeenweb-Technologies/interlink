@@ -1,20 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform } from 'react-native';
 import { getDeviceId } from '../utils/device';
 
-// Default development API host (10.0.2.2 for Android emulator, localhost for iOS simulator)
-export const DEFAULT_API_BASE_URL = Platform.select({
-  // android: 'http://10.0.2.2:5001/api',
-  android: 'http://192.168.1.10:5001/api',
-  // ios: 'http://192.168.1.10:5001/api',
-  ios: 'http://localhost:5001/api',
-  default: 'http://localhost:5001/api',
-});
-//export const DEFAULT_API_BASE_URL = 'https://interlink.jeenhost.in/api';
+export const BASE_URL = 'http://myinterlink.in/api';
 
 const TOKEN_KEY = '@interlink_token';
 const COMPANY_ID_KEY = '@interlink_active_company_id';
-const BASE_URL_KEY = '@interlink_custom_api_url';
 
 export interface ApiResponse<T = any> {
   success: boolean;
@@ -27,25 +17,7 @@ export interface ApiResponse<T = any> {
 /**
  * Retrieves the currently active base API URL
  */
-export const getApiBaseUrl = async (): Promise<string> => {
-  try {
-    const custom = await AsyncStorage.getItem(BASE_URL_KEY);
-    return custom || DEFAULT_API_BASE_URL;
-  } catch {
-    return DEFAULT_API_BASE_URL;
-  }
-};
-
-/**
- * Configures a custom base API URL (e.g. your physical machine's LAN IP)
- */
-export const setApiBaseUrl = async (url: string): Promise<void> => {
-  try {
-    await AsyncStorage.setItem(BASE_URL_KEY, url);
-  } catch (error) {
-    console.error('Error saving custom API URL:', error);
-  }
-};
+export const getApiBaseUrl = async (): Promise<string> => BASE_URL;
 
 /**
  * Universal API Request Wrapper supporting auto-injected headers (Token, Device ID, Company ID)
@@ -62,7 +34,11 @@ export async function apiRequest<T = any>(
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
 
   // Add cache buster to GET requests to prevent iOS/browser from returning stale cached responses
-  const isGet = !options.method || options.method === 'GET';
+  const rawMethod = (options.method || 'GET').toUpperCase();
+  const isGet = rawMethod === 'GET';
+  const shouldTunnelMethod =
+    rawMethod === 'PUT' || rawMethod === 'DELETE' || rawMethod === 'PATCH';
+  const fetchMethod = shouldTunnelMethod ? 'POST' : rawMethod;
   const hasQuery = cleanEndpoint.includes('?');
   const finalEndpoint = isGet
     ? `${cleanEndpoint}${hasQuery ? '&' : '?'}_t=${Date.now()}`
@@ -110,6 +86,10 @@ export async function apiRequest<T = any>(
     reqHeaders['device-id'] = deviceId;
   }
 
+  if (shouldTunnelMethod) {
+    reqHeaders['X-HTTP-Method-Override'] = rawMethod;
+  }
+
   if (options.headers?.['x-company-id']) {
     reqHeaders['x-company-id'] = options.headers['x-company-id'];
     reqHeaders['company-id'] = options.headers['x-company-id'];
@@ -118,16 +98,29 @@ export async function apiRequest<T = any>(
     reqHeaders['company-id'] = activeCompanyId;
   }
 
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutMs = isFormData ? 60000 : 15000;
+  const timeoutId = controller
+    ? setTimeout(() => {
+      try {
+        controller.abort();
+      } catch { }
+    }, timeoutMs)
+    : null;
+
   try {
     const response = await fetch(url, {
-      method: options.method || 'GET',
+      method: fetchMethod,
       headers: reqHeaders,
       body: isFormData
         ? options.body
         : options.body
           ? JSON.stringify(options.body)
           : undefined,
+      ...(controller ? { signal: controller.signal } : {}),
     });
+
+    if (timeoutId) clearTimeout(timeoutId);
 
     const responseData = await response.json().catch(() => ({
       success: response.ok,
@@ -146,11 +139,16 @@ export async function apiRequest<T = any>(
 
     return responseData;
   } catch (networkError: any) {
-    console.error(`API Request to ${url} failed:`, networkError);
+    if (timeoutId) clearTimeout(timeoutId);
+    const isAbort = networkError?.name === 'AbortError';
+
+    console.warn(`API Request to ${url} failed:`, networkError?.message || networkError);
     return {
       success: false,
-      message: networkError.message || 'Cannot connect to server. Check network or backend status.',
-      status: 'NETWORK_ERROR',
+      message: isAbort
+        ? 'Request timed out. Check network or backend server connection.'
+        : networkError.message || 'Cannot connect to server. Check network or backend status.',
+      status: isAbort ? 'TIMEOUT' : 'NETWORK_ERROR',
     };
   }
 }

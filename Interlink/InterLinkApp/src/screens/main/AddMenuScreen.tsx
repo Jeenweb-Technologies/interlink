@@ -20,6 +20,14 @@ import {
   Calendar,
   CalendarDays,
   Bell,
+  Ticket,
+  BookOpen,
+  FolderOpen,
+  Megaphone,
+  BarChart3,
+  Receipt,
+  TrendingUp,
+  CheckCheck,
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppHeader } from '../../components/common/AppHeader';
@@ -68,8 +76,20 @@ const ACTION_ITEMS: ActionItem[] = [
     badgeColor: '#065F46',
   },
   {
+    id: 'tickets',
+    title: 'Support Tickets',
+    subtitle: 'Raise internal IT, HR, Finance tickets & track SLA queues',
+    badge: 'HELPDESK',
+    screenName: 'SupportTicketsScreen',
+    icon: Ticket,
+    iconColor: '#2563EB',
+    iconBg: '#EFF6FF',
+    badgeBg: '#DBEAFE',
+    badgeColor: '#1D4ED8',
+  },
+  {
     id: 'notes',
-    title: 'Notes & Scratchpad',
+    title: 'Notes',
     subtitle: 'Personal sticky notes, ideas, checklists, and scratchpad',
     badge: 'WORKSPACE',
     screenName: 'NotesScratchpadScreen',
@@ -79,8 +99,31 @@ const ACTION_ITEMS: ActionItem[] = [
     badgeBg: '#FEF3C7',
     badgeColor: '#92400E',
   },
-    
-  {
+  // {
+  //   id: 'knowledge_base',
+  //   title: 'Knowledge Base',
+  //   subtitle: 'Browse SOPs, guides, FAQs, collections & review workflows',
+  //   badge: 'KNOWLEDGE',
+  //   screenName: 'KnowledgeBaseScreen',
+  //   icon: BookOpen,
+  //   iconColor: '#0284C7',
+  //   iconBg: '#F0F9FF',
+  //   badgeBg: '#E0F2FE',
+  //   badgeColor: '#0369A1',
+  // },
+  // {
+  //   id: 'documents',
+  //   title: 'Document Center',
+  //   subtitle: 'Encrypted vault spaces, folders, versions, sharing & approvals',
+  //   badge: 'VAULT',
+  //   screenName: 'DocumentCenterScreen',
+  //   icon: FolderOpen,
+  //   iconColor: '#17365D',
+  //   iconBg: '#EFF6FF',
+  //   badgeBg: '#DBEAFE',
+  //   badgeColor: '#17365D',
+  // },
+   {
     id: 'meetings',
     title: 'Meeting & Whiteboard',
     subtitle: 'Start instant video sync, room scheduling, and live whiteboard',
@@ -94,7 +137,7 @@ const ACTION_ITEMS: ActionItem[] = [
   },
   {
     id: 'calendar',
-    title: 'Calendar & Schedule',
+    title: 'Calendar',
     subtitle: 'Unified workspace calendar, schedule events, and meetings',
     badge: 'SCHEDULE',
     screenName: 'CalendarScreen',
@@ -104,47 +147,109 @@ const ACTION_ITEMS: ActionItem[] = [
     badgeBg: '#E0E7FF',
     badgeColor: '#4338CA',
   },
+  //  {
+  //   id: 'reminders',
+  //   title: 'Reminder Center',
+  //   subtitle: 'Centralized alerting, snooze workflows, and escalation rules',
+  //   badge: 'ALERTS',
+  //   screenName: 'ReminderCenterScreen',
+  //   icon: Bell,
+  //   iconColor: '#F43F5E',
+  //   iconBg: '#FFF1F2',
+  //   badgeBg: '#FFE4E6',
+  //   badgeColor: '#BE123C',
+  // },
+  // {
+  //   id: 'announcements',
+  //   title: 'Announcements & News',
+  //   subtitle: 'Company bulletins, policy releases, acknowledgements & Q&A',
+  //   badge: 'UPDATES',
+  //   screenName: 'AnnouncementsScreen',
+  //   icon: Megaphone,
+  //   iconColor: '#0056CF',
+  //   iconBg: '#EFF6FF',
+  //   badgeBg: '#DBEAFE',
+  //   badgeColor: '#0056CF',
+  // },
+  // {
+  //   id: 'polls',
+  //   title: 'Polls & Surveys',
+  //   subtitle: 'Team feedback, pulse checks, anonymous voting & live results',
+  //   badge: 'FEEDBACK',
+  //   screenName: 'PollsSurveysScreen',
+  //   icon: BarChart3,
+  //   iconColor: '#0D9488',
+  //   iconBg: '#F0FDFA',
+  //   badgeBg: '#CCFBF1',
+  //   badgeColor: '#0F766E',
+  // },
+  // {
+  //   id: 'attendance',
+  //   title: 'Attendance & Shifts',
+  //   subtitle: 'Digital punch in/out, shift timelines, and monthly logs',
+  //   badge: 'OPERATIONS',
+  //   screenName: 'AttendanceScreen',
+  //   icon: Clock,
+  //   iconColor: '#0284C7',
+  //   iconBg: '#F0F9FF',
+  //   badgeBg: '#E0F2FE',
+  //   badgeColor: '#075985',
+  // },
+  // {
+  //   id: 'timesheets',
+  //   title: 'Timesheets',
+  //   subtitle: 'Weekly hours logging, billable tracking, and team approvals',
+  //   badge: 'TRACKING',
+  //   screenName: 'TimesheetsScreen',
+  //   icon: Calendar,
+  //   iconColor: '#E11D48',
+  //   iconBg: '#FFF1F2',
+  //   badgeBg: '#FFE4E6',
+  //   badgeColor: '#9F1239',
+  // },
+  // {
+  //   id: 'performance',
+  //   title: 'Performance & OKRs',
+  //   subtitle: 'Goals, KPIs, 360° feedback, appraisals, skills & team reviews',
+  //   badge: 'GROWTH',
+  //   screenName: 'PerformanceScreen',
+  //   icon: TrendingUp,
+  //   iconColor: '#17365D',
+  //   iconBg: '#EFF6FF',
+  //   badgeBg: '#DBEAFE',
+  //   badgeColor: '#17365D',
+  // },
   {
-    id: 'reminders',
-    title: 'Reminder Center',
-    subtitle: 'Centralized alerting, snooze workflows, and escalation rules',
-    badge: 'ALERTS',
-    screenName: 'ReminderCenterScreen',
-    icon: Bell,
-    iconColor: '#F43F5E',
-    iconBg: '#FFF1F2',
-    badgeBg: '#FFE4E6',
-    badgeColor: '#BE123C',
-  },
-  {
-    id: 'attendance',
-    title: 'Attendance & Shifts',
-    subtitle: 'Digital punch in/out, shift timelines, and monthly logs',
-    badge: 'OPERATIONS',
-    screenName: 'AttendanceScreen',
-    icon: Clock,
+    id: 'expenses',
+    title: 'Expenses',
+    subtitle: 'Submit claims, upload receipts, approvals, payouts & reports',
+    badge: 'FINANCE',
+    screenName: 'ExpensesScreen',
+    icon: Receipt,
     iconColor: '#0284C7',
     iconBg: '#F0F9FF',
     badgeBg: '#E0F2FE',
-    badgeColor: '#075985',
+    badgeColor: '#0369A1',
   },
-  {
-    id: 'timesheets',
-    title: 'Timesheets',
-    subtitle: 'Weekly hours logging, billable tracking, and team approvals',
-    badge: 'TRACKING',
-    screenName: 'TimesheetsScreen',
-    icon: Calendar,
-    iconColor: '#E11D48',
-    iconBg: '#FFF1F2',
-    badgeBg: '#FFE4E6',
-    badgeColor: '#9F1239',
-  },
+  // {
+  //   id: 'workflows',
+  //   title: 'Approvals',
+  //   subtitle: 'Pending decisions, team backup, templates & approval rules',
+  //   badge: 'HUB',
+  //   screenName: 'ApprovalsScreen',
+  //   icon: CheckCheck,
+  //   iconColor: '#17365D',
+  //   iconBg: '#EFF6FF',
+  //   badgeBg: '#DBEAFE',
+  //   badgeColor: '#17365D',
+  // },
+  
+  
 ];
 
 export const AddMenuScreen: React.FC = () => {
   const navigation = useNavigation<any>();
-  const { hasPermission, isAdmin } = usePermissionStore();
+  const { hasPermission, isAdmin, permissions } = usePermissionStore();
 
   const handleBackToHome = () => {
     navigation.navigate('Main', { screen: 'HomeTab' });
@@ -164,20 +269,13 @@ export const AddMenuScreen: React.FC = () => {
     return () => subscription.remove();
   }, [navigation]);
 
-  // Filter modules based on user permissions
+  // Filter modules strictly by role, enabled tenant modules, and user permissions
   const allowedActionItems = ACTION_ITEMS.filter((item) => {
-    if (isAdmin) return true;
-    if (item.id === 'calendar' || item.id === 'reminders') return true;
     return hasPermission(item.id, 'read');
   });
 
   const handleNavigate = (item: ActionItem) => {
-    if (
-      !isAdmin &&
-      item.id !== 'calendar' &&
-      item.id !== 'reminders' &&
-      !hasPermission(item.id, 'read')
-    ) {
+    if (!hasPermission(item.id, 'read')) {
       return;
     }
     navigation.navigate(item.screenName);

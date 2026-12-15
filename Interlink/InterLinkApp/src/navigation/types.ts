@@ -22,6 +22,7 @@ export type MasterStackParamList = {
   UserTypeMaster: undefined;
   DepartmentMaster: undefined;
   ChatSettingsMaster: undefined;
+  ApprovalRulesMaster: undefined;
 };
 
 export type MainTabParamList = {
@@ -44,13 +45,21 @@ export type RootStackParamList = {
   TaskManagementListScreen: undefined;
   ProjectDurationLogScreen: undefined;
   TeamWorkloadScreen: undefined;
-  ProjectDetailScreen: { projectId: number; projectName?: string };
+  ProjectDetailScreen: { projectId: number; projectName?: string; initialTab?: string };
   EditProfileScreen: undefined;
   AddMenuScreen: undefined;
-  MeetingsScreen: undefined;
+  MeetingsScreen?: { joinRoomCode?: string; projectId?: number };
   AttendanceScreen: undefined;
   TimesheetsScreen: undefined;
   CalendarScreen?: { openCreateEvent?: boolean; initialDate?: string };
   ReminderCenterScreen?: { openCreate?: boolean };
+  SupportTicketsScreen?: { openCreate?: boolean };
+  KnowledgeBaseScreen?: { openCreate?: boolean };
+  DocumentCenterScreen?: { openUpload?: boolean };
+  AnnouncementsScreen?: { openCreate?: boolean };
+  PollsSurveysScreen?: { openCreate?: boolean };
+  ExpensesScreen?: { openCreate?: boolean };
+  PerformanceScreen?: { initialTab?: string };
+  ApprovalsScreen?: { initialTab?: string; initialRequestId?: number };
   SuperAdminScreen: undefined;
 };

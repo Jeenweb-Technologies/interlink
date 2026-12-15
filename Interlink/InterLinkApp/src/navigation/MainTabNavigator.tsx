@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
-import { StyleSheet, View, TouchableOpacity, Platform } from 'react-native';
+import React, { useMemo, useEffect } from 'react';
+import { StyleSheet, View, Text, TouchableOpacity, Platform, AppState } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { Socket } from 'socket.io-client';
 import {
   Home,
   MessageSquare,
@@ -16,6 +17,10 @@ import { ProfileScreen } from '../screens/main/ProfileScreen';
 import { MasterNavigator } from './MasterNavigator';
 import { MainTabParamList } from './types';
 import { theme } from '../constants/theme';
+import { useAuthStore } from '../store/authStore';
+import { usePermissionStore } from '../store/permissionStore';
+import { useChatStore } from '../store/chatStore';
+import { createChatSocket } from '../utils/chatSocket';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
@@ -53,10 +58,28 @@ const renderHomeIcon = ({ color, size, focused }: { color: string; size: number;
   </View>
 );
 
+const ChatTabIcon: React.FC<{ color: string; size: number; focused: boolean }> = ({
+  color,
+  size,
+  focused,
+}) => {
+  const unreadCount = useChatStore((s) => s.unreadCount);
+  const badgeLabel = unreadCount > 99 ? '99+' : String(unreadCount);
+
+  return (
+    <View style={[styles.chatIconContainer, focused && styles.activeIconWrap]}>
+      <MessageSquare size={size} color={color} />
+      {unreadCount > 0 && (
+        <View style={[styles.chatBadge, unreadCount > 9 && styles.chatBadgeWide]}>
+          <Text style={styles.chatBadgeText}>{badgeLabel}</Text>
+        </View>
+      )}
+    </View>
+  );
+};
+
 const renderChatIcon = ({ color, size, focused }: { color: string; size: number; focused: boolean }) => (
-  <View style={focused ? styles.activeIconWrap : undefined}>
-    <MessageSquare size={size} color={color} />
-  </View>
+  <ChatTabIcon color={color} size={size} focused={focused} />
 );
 
 const renderMasterIcon = ({ color, size, focused }: { color: string; size: number; focused: boolean }) => (
@@ -73,6 +96,78 @@ const renderProfileIcon = ({ color, size, focused }: { color: string; size: numb
 
 export const MainTabNavigator: React.FC = () => {
   const insets = useSafeAreaInsets();
+  const { user, activeCompanyId, isAuthenticated } = useAuthStore();
+  const { hasPermission, isAdmin: isPermAdmin } = usePermissionStore();
+  const refreshUnreadCount = useChatStore((s) => s.refreshUnreadCount);
+  const resetUnreadCount = useChatStore((s) => s.resetUnreadCount);
+
+  const isAdmin =
+    user?.role === 'admin' ||
+    user?.role === 'super admin' ||
+    user?.role === 'super_admin' ||
+    user?.role === 'developer' ||
+    isPermAdmin;
+  const canReadChat = Boolean(isAuthenticated && user?.id && hasPermission('chat', 'read'));
+
+  useEffect(() => {
+    if (!canReadChat) {
+      resetUnreadCount();
+      return;
+    }
+
+    refreshUnreadCount();
+
+    let isMounted = true;
+    let activeSocket: Socket | null = null;
+
+    const connectBadgeSocket = async () => {
+      try {
+        const socket = await createChatSocket();
+        if (!isMounted) {
+          socket.disconnect();
+          return;
+        }
+        activeSocket = socket;
+
+        socket.on('new_message', (msg: any) => {
+          if (!msg) return;
+          const isFromMe = Number(msg.sender_id) === Number(user?.id);
+          const openConvId = useChatStore.getState().activeConversationId;
+          const isOpenThread =
+            openConvId != null && Number(msg.conversation_id) === Number(openConvId);
+
+          if (!isFromMe && !isOpenThread) {
+            refreshUnreadCount();
+          }
+        });
+
+        socket.on('conversation_read', ({ userId: readerId }: any) => {
+          if (Number(readerId) === Number(user?.id)) {
+            refreshUnreadCount();
+          }
+        });
+      } catch {
+        // quiet fallback
+      }
+    };
+
+    connectBadgeSocket();
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        refreshUnreadCount();
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      appStateSub.remove();
+      if (activeSocket) {
+        activeSocket.disconnect();
+      }
+    };
+  }, [canReadChat, user?.id, activeCompanyId, refreshUnreadCount, resetUnreadCount]);
+
   // Safe bottom inset to ensure the bottom tab bar and gesture bar/buttons never overlap
   const safeBottom = Math.max(insets.bottom, Platform.OS === 'android' ? 14 : 8);
 
@@ -178,6 +273,37 @@ const styles = StyleSheet.create({
   },
   activeIconWrap: {
     transform: [{ scale: 1.05 }],
+  },
+  chatIconContainer: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -10,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: theme.colors.danger || '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: theme.colors.surface || '#FFFFFF',
+  },
+  chatBadgeWide: {
+    minWidth: 20,
+    right: -13,
+    paddingHorizontal: 4,
+  },
+  chatBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '700',
+    lineHeight: 11,
+    includeFontPadding: false,
   },
   centerButtonSlot: {
     flex: 1,

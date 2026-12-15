@@ -14,7 +14,10 @@ export const getMeetingSocket = async (): Promise<Socket> => {
   const baseUrl = await getApiBaseUrl();
   const token = await AsyncStorage.getItem(TOKEN_KEY);
   const socketUrl = baseUrl.replace(/\/api\/?$/, '');
-  const socketPath = socketUrl.includes('jeenhost.in') ? '/api/socket.io' : '/socket.io';
+  const socketPath =
+    socketUrl.includes('jeenhost.in') || socketUrl.includes('myinterlink.in')
+      ? '/api/socket.io'
+      : '/socket.io';
 
   const socket = io(socketUrl, {
     path: socketPath,

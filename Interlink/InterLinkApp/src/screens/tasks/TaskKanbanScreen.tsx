@@ -33,6 +33,7 @@ import { useAuthStore } from '../../store/authStore';
 import { usePermissionStore } from '../../store/permissionStore';
 import { theme } from '../../constants/theme';
 import { fetchTasks, updateTaskApi, TaskItem } from '../../api/taskApi';
+import { TaskLabelChips } from '../../components/tasks/TaskLabelChips';
 
 interface KanbanColumn {
   key: string;
@@ -70,21 +71,7 @@ export const TaskKanbanScreen: React.FC = () => {
   const { user } = useAuthStore();
   const { hasPermission, isAdmin } = usePermissionStore();
 
-  const canReadTasks =
-    isAdmin ||
-    user?.role === 'admin' ||
-    user?.role === 'super admin' ||
-    hasPermission('tasks', 'read');
-
-  if (!canReadTasks) {
-    return (
-      <NoPermissionView
-        moduleName="Task Kanban"
-        headerTitle="Kanban Board"
-        onBackPress={() => navigation.goBack()}
-      />
-    );
-  }
+  const canReadTasks = hasPermission('tasks', 'read');
 
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -124,8 +111,9 @@ export const TaskKanbanScreen: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!canReadTasks) return;
     loadTasks();
-  }, [loadTasks]);
+  }, [canReadTasks, loadTasks]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -342,6 +330,14 @@ export const TaskKanbanScreen: React.FC = () => {
           </Text>
         ) : null}
 
+        {task.labels && task.labels.length > 0 ? (
+          <TaskLabelChips
+            labels={task.labels}
+            maxVisible={2}
+            style={{ marginBottom: 8 }}
+          />
+        ) : null}
+
         <View style={styles.cardFooter}>
           {task.due_date ? (
             <View style={styles.metaRow}>
@@ -368,6 +364,16 @@ export const TaskKanbanScreen: React.FC = () => {
       </View>
     );
   };
+
+  if (!canReadTasks) {
+    return (
+      <NoPermissionView
+        moduleName="Task Kanban"
+        headerTitle="Kanban Board"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -606,6 +612,14 @@ export const TaskKanbanScreen: React.FC = () => {
                     <Text style={styles.infoValue}>
                       {new Date(selectedTask.due_date).toLocaleDateString()}
                     </Text>
+                  </View>
+                ) : null}
+                {selectedTask?.labels && selectedTask.labels.length > 0 ? (
+                  <View style={[styles.infoRow, { alignItems: 'flex-start', paddingTop: 2 }]}>
+                    <Text style={styles.infoLabel}>Labels:</Text>
+                    <View style={{ flex: 1 }}>
+                      <TaskLabelChips labels={selectedTask.labels} />
+                    </View>
                   </View>
                 ) : null}
               </View>

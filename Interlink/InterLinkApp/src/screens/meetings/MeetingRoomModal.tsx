@@ -42,6 +42,7 @@ import {
   Clock,
   RefreshCw,
   AlertCircle,
+  UserPlus,
 } from 'lucide-react-native';
 import {
   MeetingItem,
@@ -52,9 +53,11 @@ import {
   cancelMeeting,
   admitParticipant,
   denyParticipant,
+  inviteMeetingParticipants,
   getMeetingNotes,
   saveMeetingNotes,
 } from '../../api/meetingApi';
+import { getAvailableUsersForChat, ChatDirectoryUser } from '../../api/chatApi';
 import { getMeetingSocket, closeMeetingSocket } from '../../utils/meetingSocket';
 import { WhiteboardCanvas } from './WhiteboardCanvas';
 import { useAuthStore } from '../../store/authStore';
@@ -92,15 +95,9 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
     ? Math.max(insets.bottom, 16) + 48
     : Math.max(insets.bottom, 16) + 10;
 
-  // Safe WebRTC Module accessor supporting both @livekit/react-native-webrtc and react-native-webrtc
+  // Safe WebRTC Module accessor using react-native-webrtc
   const getWebRTCModule = useCallback(() => {
     const g = globalThis as any;
-    try {
-      const mod = require('@livekit/react-native-webrtc');
-      if (mod && (mod.RTCPeerConnection || mod.RTCView || mod.mediaDevices)) {
-        return mod;
-      }
-    } catch {}
     try {
       const mod = require('react-native-webrtc');
       if (mod && (mod.RTCPeerConnection || mod.RTCView || mod.mediaDevices)) {
@@ -118,10 +115,6 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
   }, []);
 
   const getRTCViewComponent = useCallback(() => {
-    try {
-      const mod = require('@livekit/react-native-webrtc');
-      if (mod?.RTCView) return mod.RTCView;
-    } catch {}
     try {
       const mod = require('react-native-webrtc');
       if (mod?.RTCView) return mod.RTCView;
@@ -167,6 +160,9 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
   // Remote WebRTC streams: { [socketId: string]: MediaStream }
   const [remoteStreams, setRemoteStreams] = useState<{ [socketId: string]: any }>({});
   const [remoteParticipants, setRemoteParticipants] = useState<any[]>([]);
+  const [peerMediaStates, setPeerMediaStates] = useState<{
+    [key: string]: { micMuted?: boolean; camOff?: boolean; isScreenSharing?: boolean };
+  }>({});
   const [selectedPeerSocketId, setSelectedPeerSocketId] = useState<string | null>(null);
 
   // Teams Picture-in-Picture layout toggle (swap main stage with PiP)
@@ -178,6 +174,18 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
   // Mode: 'conference' (Video/Speaker grid) vs 'whiteboard' (In-Call Interactive Whiteboard)
   const [viewMode, setViewMode] = useState<'conference' | 'whiteboard'>('conference');
   const [whiteboardSplit, setWhiteboardSplit] = useState(true);
+  const [canEditWhiteboard, setCanEditWhiteboard] = useState(true);
+  const [hasWhiteboardActivity, setHasWhiteboardActivity] = useState(false);
+  const viewModeRef = useRef(viewMode);
+  const wbActivityListenerRef = useRef<(() => void) | null>(null);
+  const hostControlListenerRef = useRef<((data: any) => void) | null>(null);
+
+  useEffect(() => {
+    viewModeRef.current = viewMode;
+    if (viewMode === 'whiteboard') {
+      setHasWhiteboardActivity(false);
+    }
+  }, [viewMode]);
 
   // Meeting Timer
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -185,14 +193,28 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
   // Media toggles
   const [isMicMuted, setIsMicMuted] = useState(false);
   const [isCamOff, setIsCamOff] = useState(false);
+  const isMicMutedRef = useRef(false);
+  const isCamOffRef = useRef(false);
+
+  useEffect(() => {
+    isMicMutedRef.current = isMicMuted;
+  }, [isMicMuted]);
+
+  useEffect(() => {
+    isCamOffRef.current = isCamOff;
+  }, [isCamOff]);
   const [isHandRaised, setIsHandRaised] = useState(false);
 
   // In-Meeting Drawers / Sheets
   const [activeDrawer, setActiveDrawer] = useState<'none' | 'chat' | 'notes' | 'participants'>('none');
 
-  // Participants list from backend DB
+  // Participants list from backend DB + in-room invite state
   const [participants, setParticipants] = useState<MeetingParticipant[]>([]);
   const [loadingDetails, setLoadingDetails] = useState(false);
+  const [inviteDirectory, setInviteDirectory] = useState<ChatDirectoryUser[]>([]);
+  const [inviteSearch, setInviteSearch] = useState('');
+  const [selectedInviteIds, setSelectedInviteIds] = useState<number[]>([]);
+  const [invitingPeers, setInvitingPeers] = useState(false);
 
   // In-Meeting Chat
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -302,6 +324,47 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
       setLocalStream(stream);
       streamRef.current = stream;
       setIsCamOff(false);
+      isCamOffRef.current = false;
+
+      // If peer connections already exist (e.g. host connected or camera started late), attach tracks & renegotiate
+      const tracks = typeof stream.getTracks === 'function' ? stream.getTracks() : [];
+      if (tracks.length > 0) {
+        Object.entries(peersRef.current).forEach(async ([peerSocketId, pc]: [string, any]) => {
+          if (!pc || pc.signalingState === 'closed') return;
+          try {
+            const senders = typeof pc.getSenders === 'function' ? pc.getSenders() : [];
+            let modified = false;
+            tracks.forEach((track: any) => {
+              const matchingSender = senders.find(
+                (s: any) => s.track && s.track.kind === track.kind
+              );
+              if (matchingSender && typeof matchingSender.replaceTrack === 'function') {
+                matchingSender.replaceTrack(track).catch(() => {});
+              } else {
+                const emptySender = senders.find(
+                  (s: any) => !s.track && s.dtmf !== undefined === (track.kind === 'audio')
+                );
+                if (emptySender && typeof emptySender.replaceTrack === 'function') {
+                  emptySender.replaceTrack(track).catch(() => {});
+                } else {
+                  pc.addTrack(track, stream);
+                  modified = true;
+                }
+              }
+            });
+            if (modified && socketRef.current && pc.signalingState === 'stable') {
+              const offer = await pc.createOffer();
+              await pc.setLocalDescription(offer);
+              socketRef.current.emit('webrtc_signal', {
+                to: peerSocketId,
+                signal: { type: 'offer', sdp: offer },
+              });
+            }
+          } catch (renegErr) {
+            console.warn('Error attaching local stream to peer:', renegErr);
+          }
+        });
+      }
     } catch (err: any) {
       console.warn('getUserMedia error:', err);
       setCameraError(err.message || 'Could not start camera feed');
@@ -334,6 +397,7 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
   const handleToggleCam = () => {
     const nextState = !isCamOff;
     setIsCamOff(nextState);
+    isCamOffRef.current = nextState;
 
     if (localStream) {
       try {
@@ -347,12 +411,21 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
     } else if (!nextState) {
       startLocalCamera();
     }
+
+    if (socketRef.current && meeting?.room_code) {
+      socketRef.current.emit('participant_media_state', {
+        roomCode: meeting.room_code,
+        micMuted: isMicMutedRef.current,
+        camOff: nextState,
+      });
+    }
   };
 
   // Toggle Mic Mute
   const handleToggleMic = () => {
     const nextState = !isMicMuted;
     setIsMicMuted(nextState);
+    isMicMutedRef.current = nextState;
 
     if (localStream) {
       try {
@@ -364,27 +437,25 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
         console.warn('Error toggling audio track:', e);
       }
     }
+
+    if (socketRef.current && meeting?.room_code) {
+      socketRef.current.emit('participant_media_state', {
+        roomCode: meeting.room_code,
+        micMuted: nextState,
+        camOff: isCamOffRef.current,
+      });
+    }
   };
 
   // Initialize Room & Timer
   useEffect(() => {
     let timer: any;
+    let cancelled = false;
     if (visible && meeting) {
       setElapsedSeconds(0);
       timer = setInterval(() => {
         setElapsedSeconds((prev) => prev + 1);
       }, 1000);
-
-      // Start camera preview immediately
-      startLocalCamera();
-
-      // If user is host, enter live directly; non-host starts in prejoin
-      if (isHost) {
-        setRoomPhase('live');
-        enterLiveMeetingRoom(meeting.room_code);
-      } else {
-        setRoomPhase('prejoin');
-      }
 
       loadMeetingRoomData(meeting.room_code, meeting.id);
 
@@ -397,11 +468,23 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
           text: `Welcome to ${meeting.title}! Room Code is ${meeting.room_code}.`,
         },
       ]);
+
+      // Start camera first so local tracks exist before WebRTC offer/answer handshake
+      startLocalCamera().finally(() => {
+        if (cancelled) return;
+        if (isHost) {
+          setRoomPhase('live');
+          enterLiveMeetingRoom(meeting.room_code);
+        } else {
+          setRoomPhase('prejoin');
+        }
+      });
     } else {
       cleanupAllConnections();
     }
 
     return () => {
+      cancelled = true;
       if (timer) clearInterval(timer);
       cleanupAllConnections();
     };
@@ -419,10 +502,10 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
           roomCode: meeting.room_code,
           participantId: user?.id ? `user_${user.id}` : undefined,
         });
-        socketRef.current.disconnect();
       } catch (e) {}
       socketRef.current = null;
     }
+    closeMeetingSocket();
     Object.values(peersRef.current).forEach((pc: any) => {
       try {
         pc.close();
@@ -431,9 +514,13 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
     peersRef.current = {};
     setRemoteStreams({});
     setRemoteParticipants([]);
+    setPeerMediaStates({});
+    setSelectedPeerSocketId(null);
     setWaitingParticipants([]);
     setRoomPhase('prejoin');
     setViewMode('conference');
+    setCanEditWhiteboard(true);
+    setHasWhiteboardActivity(false);
     setActiveDrawer('none');
     setIsHandRaised(false);
     stopLocalCamera();
@@ -486,12 +573,23 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
         ],
       };
 
+      if (peersRef.current[targetSocketId]) {
+        try {
+          peersRef.current[targetSocketId].close();
+        } catch {}
+      }
+
       const pc = new PeerConnectionClass(configuration);
       peersRef.current[targetSocketId] = pc;
       (pc as any)._pendingCandidates = [];
 
       // Add local tracks to peer connection
       const curStream = streamRef.current;
+      const hasAudio =
+        typeof curStream?.getAudioTracks === 'function' && curStream.getAudioTracks().length > 0;
+      const hasVideo =
+        typeof curStream?.getVideoTracks === 'function' && curStream.getVideoTracks().length > 0;
+
       if (curStream) {
         try {
           if (typeof curStream.getTracks === 'function') {
@@ -504,13 +602,17 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
         }
       }
 
-      // Ensure audio and video transceivers exist so SDP always has m-lines
-      try {
-        pc.addTransceiver('audio', { direction: 'sendrecv' });
-      } catch (e) {}
-      try {
-        pc.addTransceiver('video', { direction: 'sendrecv' });
-      } catch (e) {}
+      // Only add missing transceivers so we never duplicate audio/video m-lines
+      if (!hasAudio) {
+        try {
+          pc.addTransceiver('audio', { direction: 'sendrecv' });
+        } catch (e) {}
+      }
+      if (!hasVideo) {
+        try {
+          pc.addTransceiver('video', { direction: 'sendrecv' });
+        } catch (e) {}
+      }
 
       // Handle ICE Candidates
       pc.onicecandidate = (event: any) => {
@@ -525,22 +627,42 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
         }
       };
 
-      // Handle Remote Track
+      const storeRemoteStream = (incomingStream: any) => {
+        if (!incomingStream) return;
+        setRemoteStreams((prev) => {
+          const next = { ...prev, [targetSocketId]: incomingStream };
+          if (targetParticipant?.id) next[targetParticipant.id] = incomingStream;
+          if (targetParticipant?.socketId) next[targetParticipant.socketId] = incomingStream;
+          if (targetParticipant?.user_id) next[`user_${targetParticipant.user_id}`] = incomingStream;
+          return next;
+        });
+      };
+
+      // Handle Remote Track (combine audio + video into a single stream without overwriting)
       pc.ontrack = (event: any) => {
         const MediaStreamClass = webrtc?.MediaStream || (globalThis as any)?.MediaStream;
-        const stream =
-          event.streams && event.streams[0]
-            ? event.streams[0]
-            : MediaStreamClass
-            ? new MediaStreamClass([event.track])
-            : null;
+        const eventStream = event.streams && event.streams[0];
 
-        if (stream) {
-          setRemoteStreams((prev) => ({
-            ...prev,
-            [targetSocketId]: stream,
-          }));
-        }
+        setRemoteStreams((prev) => {
+          let stream = eventStream || prev[targetSocketId];
+          if (!stream && MediaStreamClass) {
+            stream = new MediaStreamClass([event.track]);
+          } else if (
+            stream &&
+            event.track &&
+            typeof stream.getTracks === 'function' &&
+            !stream.getTracks().some((t: any) => t.id === event.track.id) &&
+            typeof stream.addTrack === 'function'
+          ) {
+            stream.addTrack(event.track);
+          }
+          if (!stream) return prev;
+          const next = { ...prev, [targetSocketId]: stream };
+          if (targetParticipant?.id) next[targetParticipant.id] = stream;
+          if (targetParticipant?.socketId) next[targetParticipant.socketId] = stream;
+          if (targetParticipant?.user_id) next[`user_${targetParticipant.user_id}`] = stream;
+          return next;
+        });
 
         if (targetParticipant) {
           setRemoteParticipants((prev) => {
@@ -548,6 +670,13 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
             if (exists) return prev;
             return [...prev, { ...targetParticipant, socketId: targetSocketId }];
           });
+        }
+      };
+
+      // Fallback for older React Native WebRTC events
+      (pc as any).onaddstream = (event: any) => {
+        if (event?.stream) {
+          storeRemoteStream(event.stream);
         }
       };
 
@@ -617,7 +746,37 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
           name: myDisplayName,
           role: isHost ? 'host' : 'participant',
         },
+        mediaState: {
+          micMuted: isMicMutedRef.current,
+          camOff: isCamOffRef.current,
+          isScreenSharing: false,
+        },
       });
+
+      const isSelfParticipant = (p: any) => {
+        if (!p) return false;
+        if (p.socketId && p.socketId === socket.id) return true;
+        if (p.id && String(p.id) === String(myIdentity)) return true;
+        const pUid =
+          p.user_id ||
+          (typeof p.id === 'string' && p.id.startsWith('user_')
+            ? p.id.replace('user_', '')
+            : null);
+        return Boolean(user?.id && pUid && Number(pUid) === Number(user.id));
+      };
+
+      const mergeRemoteParticipant = (prev: any[], nextPart: any) => {
+        if (!nextPart || isSelfParticipant(nextPart)) return prev;
+        const filtered = prev.filter((p) => {
+          if (p.socketId && nextPart.socketId && p.socketId === nextPart.socketId) return false;
+          if (p.id && nextPart.id && String(p.id) === String(nextPart.id)) return false;
+          if (p.user_id && nextPart.user_id && Number(p.user_id) === Number(nextPart.user_id)) {
+            return false;
+          }
+          return true;
+        });
+        return [...filtered, nextPart];
+      };
 
       // Existing peers in the room -> Initiate WebRTC connection
       socket.off('existing_meeting_peers');
@@ -625,11 +784,16 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
         if (!peers || !Array.isArray(peers)) return;
 
         peers.forEach(({ socketId, participant }: any) => {
-          if (socketId !== socket.id) {
-            setRemoteParticipants((prev) => {
-              if (prev.some((p) => p.socketId === socketId)) return prev;
-              return [...prev, { ...(participant || {}), socketId }];
-            });
+          const partWithSocket = { ...(participant || {}), socketId };
+          if (!isSelfParticipant(partWithSocket)) {
+            setRemoteParticipants((prev) => mergeRemoteParticipant(prev, partWithSocket));
+            if (participant?.mediaState) {
+              setPeerMediaStates((prev) => ({
+                ...prev,
+                [socketId]: participant.mediaState,
+                ...(participant.id ? { [participant.id]: participant.mediaState } : {}),
+              }));
+            }
             createPeerConnection(socketId, true, participant);
           }
         });
@@ -638,13 +802,36 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
       // New peer joined room
       socket.off('peer_joined');
       socket.on('peer_joined', ({ participant, socketId }: any) => {
-        if (socketId !== socket.id) {
-          setRemoteParticipants((prev) => {
-            if (prev.some((p) => p.socketId === socketId)) return prev;
-            return [...prev, { ...(participant || {}), socketId }];
-          });
+        const partWithSocket = { ...(participant || {}), socketId };
+        if (!isSelfParticipant(partWithSocket)) {
+          setRemoteParticipants((prev) => mergeRemoteParticipant(prev, partWithSocket));
+          if (participant?.mediaState) {
+            setPeerMediaStates((prev) => ({
+              ...prev,
+              [socketId]: participant.mediaState,
+              ...(participant.id ? { [participant.id]: participant.mediaState } : {}),
+            }));
+          }
         }
       });
+
+      // Remote peer mic/cam status updates
+      socket.off('participant_media_state');
+      socket.on(
+        'participant_media_state',
+        ({ socketId, participantId, micMuted, camOff, isScreenSharing }: any) => {
+          const nextMedia = {
+            micMuted: Boolean(micMuted),
+            camOff: Boolean(camOff),
+            isScreenSharing: Boolean(isScreenSharing),
+          };
+          setPeerMediaStates((prev) => ({
+            ...prev,
+            ...(socketId ? { [socketId]: nextMedia } : {}),
+            ...(participantId ? { [participantId]: nextMedia } : {}),
+          }));
+        }
+      );
 
       // WebRTC Signal exchange (Offer, Answer, ICE Candidate)
       socket.off('webrtc_signal');
@@ -658,8 +845,18 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
 
         try {
           if (signal.type === 'offer') {
-            const pc = createPeerConnection(from, false, fromParticipant);
+            const existingPc = peersRef.current[from];
+            const isNewPc = !existingPc || existingPc.signalingState === 'closed';
+            const pc = isNewPc
+              ? createPeerConnection(from, false, fromParticipant)
+              : existingPc;
             if (!pc) return;
+
+            if (fromParticipant) {
+              setRemoteParticipants((prev) =>
+                mergeRemoteParticipant(prev, { ...fromParticipant, socketId: from })
+              );
+            }
 
             if (SessionDescClass) {
               await pc.setRemoteDescription(new SessionDescClass(signal.sdp));
@@ -670,6 +867,17 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
                 await pc.addIceCandidate(new IceCandidateClass(cand)).catch(() => {});
               }
               (pc as any)._pendingCandidates = [];
+            }
+
+            // Ensure answerer transceivers allow sending our camera/audio back
+            if (typeof pc.getTransceivers === 'function') {
+              pc.getTransceivers().forEach((t: any) => {
+                if (t.direction === 'recvonly') {
+                  try {
+                    t.direction = 'sendrecv';
+                  } catch {}
+                }
+              });
             }
 
             const answer = await pc.createAnswer();
@@ -766,6 +974,45 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
         }
       });
 
+      // Participant invite updates & responses
+      socket.off('meeting_participants_updated');
+      socket.on('meeting_participants_updated', ({ participants: nextList }: any) => {
+        if (Array.isArray(nextList)) {
+          setParticipants(nextList);
+        }
+      });
+
+      socket.off('meeting_invite_responded');
+      socket.on('meeting_invite_responded', ({ userName, response }: any) => {
+        if (response === 'declined') {
+          Alert.alert('Call Declined', `${userName || 'Participant'} declined the meeting invite.`);
+        }
+      });
+
+      // Live whiteboard activity indicator when user is in conference view (preserves WhiteboardCanvas listener)
+      if (!wbActivityListenerRef.current) {
+        wbActivityListenerRef.current = () => {
+          if (viewModeRef.current !== 'whiteboard') {
+            setHasWhiteboardActivity(true);
+          }
+        };
+      }
+      socket.off('whiteboard_draw', wbActivityListenerRef.current);
+      socket.on('whiteboard_draw', wbActivityListenerRef.current);
+
+      // Host control permissions updates (whiteboard edit lock, mute, etc.)
+      if (!hostControlListenerRef.current) {
+        hostControlListenerRef.current = ({ action, payload }: any) => {
+          if (action === 'update_permissions' && payload) {
+            if (typeof payload.canEditWhiteboard === 'boolean') {
+              setCanEditWhiteboard(payload.canEditWhiteboard);
+            }
+          }
+        };
+      }
+      socket.off('host_control_action', hostControlListenerRef.current);
+      socket.on('host_control_action', hostControlListenerRef.current);
+
       // Meeting Ended
       socket.off('meeting_ended');
       socket.on('meeting_ended', () => {
@@ -775,6 +1022,44 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
       });
     } catch (err) {
       console.warn('Error entering live meeting room:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (!visible || activeDrawer !== 'participants' || inviteDirectory.length > 0) return;
+    getAvailableUsersForChat()
+      .then((res: any) => {
+        const list = res?.users || res?.data?.users || [];
+        if (Array.isArray(list)) {
+          setInviteDirectory(list.filter((u: ChatDirectoryUser) => Number(u.id) !== Number(user?.id)));
+        }
+      })
+      .catch(() => {});
+  }, [visible, activeDrawer, inviteDirectory.length, user?.id]);
+
+  const handleInvitePeers = async () => {
+    if (!meeting?.room_code || selectedInviteIds.length === 0) return;
+    try {
+      setInvitingPeers(true);
+      const res = await inviteMeetingParticipants(meeting.room_code, {
+        user_ids: selectedInviteIds,
+      });
+      if (res.success) {
+        if (Array.isArray(res.participants)) {
+          setParticipants(res.participants);
+        }
+        Alert.alert(
+          'Invites Sent',
+          `Ringing ${selectedInviteIds.length} colleague${selectedInviteIds.length > 1 ? 's' : ''}.`
+        );
+        setSelectedInviteIds([]);
+      } else {
+        Alert.alert('Notice', res.message || 'Could not send invite');
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Could not send invite');
+    } finally {
+      setInvitingPeers(false);
     }
   };
 
@@ -1021,14 +1306,44 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
   const RTCViewComponent = getRTCViewComponent();
   const localStreamUrl = getStreamURL(localStream);
   const remoteSocketIds = Object.keys(remoteStreams);
-  const hasRemotePeers = remoteSocketIds.length > 0;
-  const activeRemoteSocketId = selectedPeerSocketId || remoteSocketIds[0];
-  const activeRemoteStream = hasRemotePeers ? remoteStreams[activeRemoteSocketId] : null;
-  const activeRemoteStreamUrl = getStreamURL(activeRemoteStream);
-  const activeRemotePeer = remoteParticipants.find((p) => p.socketId === activeRemoteSocketId) || {
-    name: meeting.host_name || 'Meeting Host',
-    role: meeting.host_id ? 'host' : 'participant',
+  const hasRemotePeers = remoteParticipants.length > 0 || remoteSocketIds.length > 0;
+  const activeRemotePeer =
+    (selectedPeerSocketId
+      ? remoteParticipants.find((p) => p.socketId === selectedPeerSocketId)
+      : null) ||
+    remoteParticipants[0] || {
+      socketId: remoteSocketIds[0],
+      name: meeting.host_name || 'Participant',
+      role: meeting.host_id ? 'host' : 'participant',
+    };
+  const activeRemoteSocketId = activeRemotePeer?.socketId || selectedPeerSocketId || remoteSocketIds[0];
+  const resolvePeerStream = (peer: any) => {
+    if (!peer) return remoteStreams[activeRemoteSocketId] || null;
+    return (
+      remoteStreams[peer.socketId] ||
+      (peer.id ? remoteStreams[peer.id] : null) ||
+      (peer.user_id ? remoteStreams[`user_${peer.user_id}`] : null) ||
+      null
+    );
   };
+  const resolvePeerMedia = (peer: any) => {
+    if (!peer) return {};
+    return (
+      peerMediaStates[peer.socketId] ||
+      (peer.id ? peerMediaStates[peer.id] : null) ||
+      peer.mediaState ||
+      {}
+    );
+  };
+  const activeRemoteStream = hasRemotePeers ? resolvePeerStream(activeRemotePeer) : null;
+  const activeRemoteStreamUrl = getStreamURL(activeRemoteStream);
+  const activeRemoteMedia = resolvePeerMedia(activeRemotePeer);
+  const activeRemoteHasVideo = Boolean(
+    activeRemoteStreamUrl &&
+      !activeRemoteMedia.camOff &&
+      (typeof activeRemoteStream?.getVideoTracks !== 'function' ||
+        activeRemoteStream.getVideoTracks().some((t: any) => t.readyState !== 'ended'))
+  );
 
   return (
     <Modal
@@ -1333,6 +1648,9 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
                     >
                       Whiteboard
                     </Text>
+                    {hasWhiteboardActivity && viewMode !== 'whiteboard' && (
+                      <View style={styles.whiteboardActivityDot} />
+                    )}
                   </TouchableOpacity>
                 </View>
 
@@ -1384,7 +1702,7 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
 
             {/* Main Stage Area */}
             <View style={styles.stageArea}>
-              {viewMode === 'conference' ? (
+              {viewMode === 'conference' && (
                 <View style={styles.conferenceContainer}>
                   {/* MAIN STAGE CARD */}
                   <View style={styles.mainStageCard}>
@@ -1392,7 +1710,7 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
                       /* TEAMS DUAL CALL: Remote Peer on Main Stage, Local User in PiP */
                       <View style={styles.stageVideoPlaceholder}>
                         {!isPiPSwapped ? (
-                          activeRemoteStreamUrl && RTCViewComponent ? (
+                          activeRemoteHasVideo && RTCViewComponent ? (
                             <View style={styles.rtcVideoWrapper}>
                               {React.createElement(RTCViewComponent, {
                                 streamURL: activeRemoteStreamUrl,
@@ -1410,7 +1728,8 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
                                 </Text>
                               </View>
                               <Text style={styles.stageCenterLabel}>
-                                {activeRemotePeer.name || 'Remote Peer'} (Camera Off)
+                                {activeRemotePeer.name || 'Remote Peer'}{' '}
+                                {activeRemoteMedia.camOff ? '(Camera Off)' : '(Connecting Video...)'}
                               </Text>
                             </View>
                           )
@@ -1447,7 +1766,11 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
                                 }`
                               : `${user?.name || 'You'} (You)`}
                           </Text>
-                          <Mic size={12} color="#10B981" />
+                          {!isPiPSwapped && activeRemoteMedia.micMuted ? (
+                            <MicOff size={12} color="#EF4444" />
+                          ) : (
+                            <Mic size={12} color="#10B981" />
+                          )}
                         </View>
 
                         {/* Floating Picture-in-Picture (PiP) Window */}
@@ -1475,7 +1798,7 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
                               </View>
                             )
                           ) : (
-                            activeRemoteStreamUrl && RTCViewComponent ? (
+                            activeRemoteHasVideo && RTCViewComponent ? (
                               <View style={styles.pipRtcWrapper}>
                                 {React.createElement(RTCViewComponent, {
                                   streamURL: activeRemoteStreamUrl,
@@ -1577,22 +1900,46 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
                     <View style={styles.participantGrid}>
                       {remoteParticipants.map((p, index) => {
                         const isSelected = p.socketId === activeRemoteSocketId;
+                        const pStream = resolvePeerStream(p);
+                        const pStreamUrl = getStreamURL(pStream);
+                        const pMedia = resolvePeerMedia(p);
+                        const pHasVideo = Boolean(
+                          pStreamUrl &&
+                            !pMedia.camOff &&
+                            (typeof pStream?.getVideoTracks !== 'function' ||
+                              pStream.getVideoTracks().some((t: any) => t.readyState !== 'ended'))
+                        );
                         return (
                           <TouchableOpacity
                             key={p.socketId || index}
                             style={[styles.participantTile, isSelected && styles.participantTileSelected]}
                             onPress={() => setSelectedPeerSocketId(p.socketId)}
                           >
-                            <View style={styles.tileAvatarWrap}>
-                              <Text style={styles.tileAvatarText}>
-                                {(p.name || 'P').charAt(0).toUpperCase()}
-                              </Text>
-                            </View>
+                            {pHasVideo && RTCViewComponent ? (
+                              <View style={styles.tileVideoWrap}>
+                                {React.createElement(RTCViewComponent, {
+                                  streamURL: pStreamUrl,
+                                  style: styles.tileVideoFeed,
+                                  objectFit: 'cover',
+                                  mirror: false,
+                                })}
+                              </View>
+                            ) : (
+                              <View style={styles.tileAvatarWrap}>
+                                <Text style={styles.tileAvatarText}>
+                                  {(p.name || 'P').charAt(0).toUpperCase()}
+                                </Text>
+                              </View>
+                            )}
                             <View style={styles.tileFooter}>
                               <Text style={styles.tileName} numberOfLines={1}>
                                 {p.name || `Peer ${index + 1}`}
                               </Text>
-                              <Mic size={11} color="#10B981" />
+                              {pMedia.micMuted ? (
+                                <MicOff size={11} color="#EF4444" />
+                              ) : (
+                                <Mic size={11} color="#10B981" />
+                              )}
                             </View>
                           </TouchableOpacity>
                         );
@@ -1600,10 +1947,16 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
                     </View>
                   )}
                 </View>
-              ) : (
-                /* Whiteboard Studio with In-Meeting Video Split Bar */
-                <View style={styles.whiteboardEmbed}>
-                  {whiteboardSplit && (
+              )}
+
+              {/* Whiteboard Studio with In-Meeting Video Split Bar (kept mounted so history persists) */}
+              <View
+                style={[
+                  styles.whiteboardEmbed,
+                  viewMode !== 'whiteboard' && { display: 'none' },
+                ]}
+              >
+                  {viewMode === 'whiteboard' && whiteboardSplit && (
                     <View style={styles.whiteboardVideoStrip}>
                       <ScrollView
                         horizontal
@@ -1636,32 +1989,58 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
                         </View>
 
                         {/* Remote Mini Tiles */}
-                        {remoteParticipants.map((p, idx) => (
-                          <View key={p.socketId || idx} style={styles.miniVideoTile}>
-                            <View style={styles.miniAvatar}>
-                              <Text style={styles.miniAvatarText}>
-                                {(p.name || 'P').charAt(0).toUpperCase()}
-                              </Text>
+                        {remoteParticipants.map((p, idx) => {
+                          const pStream = resolvePeerStream(p);
+                          const pStreamUrl = getStreamURL(pStream);
+                          const pMedia = resolvePeerMedia(p);
+                          const pHasVideo = Boolean(
+                            pStreamUrl &&
+                              !pMedia.camOff &&
+                              (typeof pStream?.getVideoTracks !== 'function' ||
+                                pStream.getVideoTracks().some((t: any) => t.readyState !== 'ended'))
+                          );
+                          return (
+                            <View key={p.socketId || idx} style={styles.miniVideoTile}>
+                              {pHasVideo && RTCViewComponent ? (
+                                <View style={styles.miniRtcVideoWrap}>
+                                  {React.createElement(RTCViewComponent, {
+                                    streamURL: pStreamUrl,
+                                    style: styles.miniRtcVideo,
+                                    objectFit: 'cover',
+                                    mirror: false,
+                                  })}
+                                </View>
+                              ) : (
+                                <View style={styles.miniAvatar}>
+                                  <Text style={styles.miniAvatarText}>
+                                    {(p.name || 'P').charAt(0).toUpperCase()}
+                                  </Text>
+                                </View>
+                              )}
+                              <View style={styles.miniVideoBadge}>
+                                <Text style={styles.miniVideoName} numberOfLines={1}>
+                                  {p.name || `Peer ${idx + 1}`}
+                                </Text>
+                              </View>
                             </View>
-                            <View style={styles.miniVideoBadge}>
-                              <Text style={styles.miniVideoName} numberOfLines={1}>
-                                {p.name || `Peer ${idx + 1}`}
-                              </Text>
-                            </View>
-                          </View>
-                        ))}
+                          );
+                        })}
                       </ScrollView>
                     </View>
                   )}
 
                   <WhiteboardCanvas
                     meetingId={meeting.id}
+                    roomCode={meeting.room_code}
                     meetingTitle={meeting.title}
+                    projectId={meeting.project_id ?? null}
+                    currentUserName={user?.name || user?.username}
+                    canEdit={canEditWhiteboard || isHost}
+                    isVisible={viewMode === 'whiteboard'}
                     showHeader={true}
                     style={styles.whiteboardCanvasFull}
                   />
                 </View>
-              )}
             </View>
 
             {/* Bottom Controls Dock */}
@@ -1699,6 +2078,9 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
                 onPress={() => setViewMode(viewMode === 'whiteboard' ? 'conference' : 'whiteboard')}
               >
                 <PenTool size={19} color={viewMode === 'whiteboard' ? '#FFFFFF' : '#F59E0B'} />
+                {hasWhiteboardActivity && viewMode !== 'whiteboard' && (
+                  <View style={styles.whiteboardDockDot} />
+                )}
                 <Text
                   style={[
                     styles.dockBtnLabel,
@@ -1935,6 +2317,99 @@ export const MeetingRoomModal: React.FC<MeetingRoomModalProps> = ({
                           <Mic size={15} color="#10B981" />
                         </View>
                       ))}
+
+                      {/* Invited / Declined DB Participants */}
+                      {participants
+                        .filter(
+                          (p) =>
+                            Number(p.user_id) !== Number(user?.id) &&
+                            (p.status === 'invited' || (p as any).invite_status === 'declined')
+                        )
+                        .map((p, idx) => {
+                          const isDeclined = (p as any).invite_status === 'declined';
+                          return (
+                            <View key={`inv-${p.id || idx}`} style={styles.attendeeRow}>
+                              <View style={styles.attendeeAvatar}>
+                                <Text style={styles.attendeeAvatarText}>
+                                  {(p.name || p.username || 'U').charAt(0).toUpperCase()}
+                                </Text>
+                              </View>
+                              <View style={styles.attendeeTextCol}>
+                                <Text style={styles.attendeeName}>
+                                  {p.name || p.username || 'Colleague'}
+                                </Text>
+                                <Text style={styles.attendeeRole}>
+                                  {isDeclined ? 'Declined Call' : 'Ringing / Invited'}
+                                </Text>
+                              </View>
+                            </View>
+                          );
+                        })}
+
+                      {/* Invite & Call More Colleagues */}
+                      <View style={styles.inCallInviteCard}>
+                        <View style={styles.inCallInviteHeader}>
+                          <UserPlus size={14} color="#34D399" />
+                          <Text style={styles.inCallInviteTitle}>Invite & Call Colleagues</Text>
+                        </View>
+                        <TextInput
+                          style={styles.inCallInviteSearch}
+                          placeholder="Search by name or email..."
+                          placeholderTextColor="#64748B"
+                          value={inviteSearch}
+                          onChangeText={setInviteSearch}
+                        />
+                        {inviteDirectory
+                          .filter((u) => {
+                            const q = inviteSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            return (
+                              (u.name || '').toLowerCase().includes(q) ||
+                              (u.email || '').toLowerCase().includes(q)
+                            );
+                          })
+                          .slice(0, 8)
+                          .map((u) => {
+                            const uid = Number(u.id);
+                            const selected = selectedInviteIds.includes(uid);
+                            return (
+                              <TouchableOpacity
+                                key={uid}
+                                style={[
+                                  styles.inCallInviteRow,
+                                  selected && styles.inCallInviteRowSelected,
+                                ]}
+                                onPress={() =>
+                                  setSelectedInviteIds((prev) =>
+                                    prev.includes(uid)
+                                      ? prev.filter((id) => id !== uid)
+                                      : [...prev, uid]
+                                  )
+                                }
+                              >
+                                <Text style={styles.inCallInviteName} numberOfLines={1}>
+                                  {u.name}
+                                </Text>
+                                {selected && <Check size={14} color="#34D399" />}
+                              </TouchableOpacity>
+                            );
+                          })}
+                        {selectedInviteIds.length > 0 && (
+                          <TouchableOpacity
+                            style={styles.inCallInviteBtn}
+                            onPress={handleInvitePeers}
+                            disabled={invitingPeers}
+                          >
+                            {invitingPeers ? (
+                              <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                              <Text style={styles.inCallInviteBtnText}>
+                                Ring & Invite ({selectedInviteIds.length})
+                              </Text>
+                            )}
+                          </TouchableOpacity>
+                        )}
+                      </View>
                     </ScrollView>
                   )}
                 </View>
@@ -2618,6 +3093,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 2,
   },
+  tileVideoWrap: {
+    width: '100%',
+    height: 54,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#090D16',
+  },
+  tileVideoFeed: {
+    width: '100%',
+    height: '100%',
+  },
   tileAvatarText: {
     fontSize: 15,
     fontWeight: theme.typography.weights.bold,
@@ -2738,6 +3224,22 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: theme.typography.weights.bold,
     color: '#38BDF8',
+  },
+  whiteboardActivityDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#34D399',
+    marginLeft: 4,
+  },
+  whiteboardDockDot: {
+    position: 'absolute',
+    top: 6,
+    right: 10,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#34D399',
   },
   whiteboardEmbed: {
     flex: 1,
@@ -3132,5 +3634,67 @@ const styles = StyleSheet.create({
   attendeeRole: {
     fontSize: 10,
     color: '#94A3B8',
+  },
+  inCallInviteCard: {
+    marginTop: 16,
+    marginBottom: 20,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#334155',
+    gap: 8,
+  },
+  inCallInviteHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  inCallInviteTitle: {
+    fontSize: 12,
+    fontWeight: theme.typography.weights.bold,
+    color: '#E2E8F0',
+  },
+  inCallInviteSearch: {
+    backgroundColor: '#0F172A',
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    fontSize: 12,
+    color: '#F8FAFC',
+  },
+  inCallInviteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+  },
+  inCallInviteRowSelected: {
+    backgroundColor: 'rgba(16, 185, 129, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.45)',
+  },
+  inCallInviteName: {
+    fontSize: 12,
+    color: '#F8FAFC',
+    flex: 1,
+    marginRight: 8,
+  },
+  inCallInviteBtn: {
+    marginTop: 4,
+    backgroundColor: '#10B981',
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  inCallInviteBtnText: {
+    fontSize: 12,
+    fontWeight: theme.typography.weights.bold,
+    color: '#FFFFFF',
   },
 });

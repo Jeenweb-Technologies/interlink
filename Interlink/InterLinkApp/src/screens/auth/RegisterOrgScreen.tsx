@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Keyboard,
   Platform,
+  Image,
 } from 'react-native';
 import {
   Building2,
@@ -25,7 +26,6 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../../constants/theme';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
-import { InterlinkLogo } from '../../components/common/InterlinkLogo';
 import { Card } from '../../components/common/Card';
 import { Input, TextInputMethods } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
@@ -174,7 +174,14 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   return (
-    <ScreenWrapper scrollable={false} disableKeyboardAvoiding dark showAmbientGlows>
+    <ScreenWrapper
+      scrollable={false}
+      disableKeyboardAvoiding
+      dark={false}
+      showAmbientGlows={false}
+      statusBarStyle="dark-content"
+      style={styles.screenWrapper}
+    >
       <KeyboardAvoidingView
         style={styles.flexOne}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -202,14 +209,21 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
               <View style={styles.backIconCircle}>
-                <ArrowLeft size={16} color={theme.colors.sky} />
+                <ArrowLeft size={16} color={theme.colors.blue} />
               </View>
               <Text style={styles.backText}>Back to Sign In</Text>
             </TouchableOpacity>
 
             {/* Header: Logo, Title, Subtitle */}
             <View style={styles.header}>
-              <InterlinkLogo size="md" light subtitle="ORGANIZATION ONBOARDING" />
+              <View style={styles.logoWrap}>
+                <Image
+                  source={require('../../Images/logo.png')}
+                  style={styles.logoImage}
+                  resizeMode="contain"
+                />
+              </View>
+              <Text style={styles.logoSubtitle}>ORGANIZATION ONBOARDING</Text>
               <Text style={styles.title}>Register Organization</Text>
               <Text style={styles.subtitle}>
                 Create your company workspace and manage teams securely
@@ -217,7 +231,7 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
             </View>
 
             {/* Form Card */}
-            <Card variant="glass" style={styles.card}>
+            <Card variant="light" dark={false} style={styles.card}>
               {/* Section 1: Organization & Company Setup */}
               <View style={styles.sectionHeader}>
                 <View style={styles.sectionBadge}>
@@ -235,11 +249,11 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
                   setForm({ ...form, orgName: val });
                   clearFieldError('orgName');
                 }}
-                leftIcon={<Building2 size={18} color={theme.colors.textWhiteMuted} />}
+                leftIcon={<Building2 size={18} color={theme.colors.textSecondary} />}
                 error={errors.orgName}
                 returnKeyType="next"
                 onSubmitEditing={() => companyNameRef.current?.focus()}
-                dark
+                dark={false}
               />
 
               <Input
@@ -248,10 +262,10 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
                 placeholder="e.g. Acme HQ (defaults to Org name)"
                 value={form.companyName}
                 onChangeText={(val) => setForm({ ...form, companyName: val })}
-                leftIcon={<Building2 size={18} color={theme.colors.textWhiteMuted} />}
+                leftIcon={<Building2 size={18} color={theme.colors.textSecondary} />}
                 returnKeyType="next"
                 onSubmitEditing={() => nameRef.current?.focus()}
-                dark
+                dark={false}
               />
 
               {/* Section 2: Administrator Profile */}
@@ -272,11 +286,11 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
                   setForm({ ...form, name: val });
                   clearFieldError('name');
                 }}
-                leftIcon={<User size={18} color={theme.colors.textWhiteMuted} />}
+                leftIcon={<User size={18} color={theme.colors.textSecondary} />}
                 error={errors.name}
                 returnKeyType="next"
                 onSubmitEditing={() => emailRef.current?.focus()}
-                dark
+                dark={false}
               />
 
               <Input
@@ -291,11 +305,11 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
                 }}
                 keyboardType="email-address"
                 autoCapitalize="none"
-                leftIcon={<Mail size={18} color={theme.colors.textWhiteMuted} />}
+                leftIcon={<Mail size={18} color={theme.colors.textSecondary} />}
                 error={errors.email}
                 returnKeyType="next"
                 onSubmitEditing={() => mobNoRef.current?.focus()}
-                dark
+                dark={false}
               />
 
               <Input
@@ -305,13 +319,13 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
                 value={form.mob_no}
                 onChangeText={(val) => setForm({ ...form, mob_no: val })}
                 keyboardType="phone-pad"
-                leftIcon={<Phone size={18} color={theme.colors.textWhiteMuted} />}
+                leftIcon={<Phone size={18} color={theme.colors.textSecondary} />}
                 returnKeyType="next"
                 onSubmitEditing={() => {
                   passwordRef.current?.focus();
                   scrollToInput(420);
                 }}
-                dark
+                dark={false}
               />
 
               {/* Section 3: Credentials */}
@@ -333,7 +347,7 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
                   clearFieldError('password');
                 }}
                 isPassword
-                leftIcon={<Lock size={18} color={theme.colors.textWhiteMuted} />}
+                leftIcon={<Lock size={18} color={theme.colors.textSecondary} />}
                 error={errors.password}
                 returnKeyType="next"
                 onSubmitEditing={() => {
@@ -341,7 +355,7 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
                   scrollToInput(520);
                 }}
                 onFocus={() => scrollToInput(360)}
-                dark
+                dark={false}
               />
 
               <Input
@@ -355,12 +369,12 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
                   clearFieldError('confirmPassword');
                 }}
                 isPassword
-                leftIcon={<Lock size={18} color={theme.colors.textWhiteMuted} />}
+                leftIcon={<Lock size={18} color={theme.colors.textSecondary} />}
                 error={errors.confirmPassword}
                 returnKeyType="done"
                 onSubmitEditing={handleRegister}
                 onFocus={() => scrollToInput(460)}
-                dark
+                dark={false}
               />
 
               {/* Submit Button */}
@@ -375,7 +389,7 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
 
               {/* Trust Badge */}
               <View style={styles.trustRow}>
-                <ShieldCheck size={14} color="#38BDF8" />
+                <ShieldCheck size={14} color={theme.colors.blue} />
                 <Text style={styles.trustText}>
                   Multi-tenant isolated workspace • Subject to approval
                 </Text>
@@ -400,6 +414,9 @@ export const RegisterOrgScreen: React.FC<Props> = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
+  screenWrapper: {
+    backgroundColor: theme.colors.canvas,
+  },
   flexOne: {
     flex: 1,
   },
@@ -407,6 +424,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     alignItems: 'center',
     paddingHorizontal: 16,
+    backgroundColor: theme.colors.canvas,
   },
   contentWrapper: {
     width: '100%',
@@ -425,14 +443,14 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    backgroundColor: '#EFF6FF',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderColor: '#BFDBFE',
   },
   backText: {
-    color: theme.colors.sky,
+    color: theme.colors.blue,
     fontSize: theme.typography.sizes.xs,
     fontWeight: theme.typography.weights.semibold,
   },
@@ -441,17 +459,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 20,
   },
+  logoWrap: {
+    width: 190,
+    height: 54,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoImage: {
+    width: 190,
+    height: 190,
+  },
+  logoSubtitle: {
+    fontSize: 10,
+    fontWeight: theme.typography.weights.bold,
+    color: theme.colors.blue,
+    letterSpacing: 1.5,
+    marginTop: 2,
+  },
   title: {
     fontSize: 24,
     fontWeight: theme.typography.weights.heavy,
-    color: theme.colors.textWhite,
+    color: theme.colors.textPrimary,
     marginTop: 12,
     textAlign: 'center',
     letterSpacing: -0.3,
   },
   subtitle: {
     fontSize: 13,
-    color: theme.colors.textWhiteSecondary,
+    color: theme.colors.textSecondary,
     marginTop: 6,
     textAlign: 'center',
     lineHeight: 18,
@@ -462,9 +498,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 22,
     borderRadius: 24,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
-    borderColor: 'rgba(51, 65, 85, 0.65)',
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E2E8F0',
     borderWidth: 1,
+    shadowColor: '#17365D',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 3,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -476,27 +517,27 @@ const styles = StyleSheet.create({
     marginTop: 16,
     paddingTop: 14,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(51, 65, 85, 0.4)',
+    borderTopColor: '#E2E8F0',
   },
   sectionBadge: {
     width: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: 'rgba(56, 189, 248, 0.2)',
+    backgroundColor: '#EFF6FF',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.4)',
+    borderColor: '#BFDBFE',
   },
   sectionBadgeNumber: {
     fontSize: 10,
     fontWeight: '800',
-    color: theme.colors.sky,
+    color: theme.colors.blue,
   },
   sectionTitle: {
     fontSize: 11,
     fontWeight: '800',
-    color: theme.colors.sky,
+    color: theme.colors.blue,
     letterSpacing: 0.9,
     textTransform: 'uppercase',
   },
@@ -515,7 +556,7 @@ const styles = StyleSheet.create({
   },
   trustText: {
     fontSize: 11,
-    color: theme.colors.textWhiteMuted,
+    color: theme.colors.textSecondary,
     fontWeight: '500',
   },
   bottomSignInRow: {
@@ -527,11 +568,11 @@ const styles = StyleSheet.create({
   },
   bottomSignInPrompt: {
     fontSize: 13,
-    color: theme.colors.textWhiteMuted,
+    color: theme.colors.textSecondary,
   },
   bottomSignInLink: {
     fontSize: 13,
     fontWeight: '700',
-    color: theme.colors.sky,
+    color: theme.colors.blue,
   },
 });

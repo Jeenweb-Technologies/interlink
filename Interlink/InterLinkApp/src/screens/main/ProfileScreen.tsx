@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -6,31 +6,182 @@ import {
   Alert,
   TouchableOpacity,
   ScrollView,
+  TextInput,
   Platform,
   StatusBar,
   ActivityIndicator,
+  RefreshControl,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import {
   User,
+  AtSign,
   Mail,
+  Smartphone,
   Shield,
   LogOut,
   Pencil,
   Building,
+  Briefcase,
+  Users,
+  BadgeCheck,
+  CalendarCheck,
+  KeyRound,
+  Eye,
+  EyeOff,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  Globe,
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { useAuthStore } from '../../store/authStore';
+import {
+  getMyProfileApi,
+  changePasswordApi,
+  ProfileDetails,
+} from '../../api/authApi';
 import { theme } from '../../constants/theme';
+
+const formatDateOnly = (val?: string | null): string => {
+  if (!val) return '—';
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString();
+};
 
 export const ProfileScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
-  const { user, logout, activeCompany } = useAuthStore();
+  const { user, logout, activeCompany, updateUserProfile } = useAuthStore();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(0);
+
+  const [profileData, setProfileData] = useState<Partial<ProfileDetails>>(() => ({
+    id: user?.id,
+    name: user?.name,
+    username: user?.username,
+    email: user?.email,
+    mob_no: user?.mob_no,
+    role: user?.role,
+    designation: user?.designation,
+    employee_code: user?.employee_code,
+    date_of_join: user?.date_of_join,
+    user_type_name: user?.user_type_name,
+    department_name: user?.department_name,
+    manager_name: user?.manager_name,
+    organization_name: user?.organization_name,
+    company_name: user?.company_name,
+  }));
+  const [userTypeName, setUserTypeName] = useState<string | null>(
+    user?.user_type_name || null
+  );
+  const [loadingProfile, setLoadingProfile] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Credentials & Password form state (matching frontend Profile.jsx)
+  const [credentialsExpanded, setCredentialsExpanded] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  const loadProfile = useCallback(async (silent = false) => {
+    if (!silent) setLoadingProfile(true);
+    try {
+      const res = await getMyProfileApi();
+      const loadedProfile = res.profile || (res.data as any)?.profile;
+      const loadedPerms = res.permissions || (res.data as any)?.permissions;
+      if (res.success && loadedProfile) {
+        setProfileData(loadedProfile);
+        if (loadedPerms?.userTypeName) {
+          setUserTypeName(loadedPerms.userTypeName);
+        } else if (loadedProfile.user_type_name) {
+          setUserTypeName(loadedProfile.user_type_name);
+        }
+        await updateUserProfile({
+          name: loadedProfile.name,
+          email: loadedProfile.email,
+          mob_no: loadedProfile.mob_no,
+          designation: loadedProfile.designation,
+          employee_code: loadedProfile.employee_code,
+          date_of_join: loadedProfile.date_of_join,
+          user_type_name: loadedProfile.user_type_name,
+          department_name: loadedProfile.department_name,
+          manager_name: loadedProfile.manager_name,
+          organization_name: loadedProfile.organization_name,
+          company_name: loadedProfile.company_name,
+        }).catch(() => {});
+      }
+    } catch {
+      // keep cached user profile data gracefully
+    } finally {
+      setLoadingProfile(false);
+      setRefreshing(false);
+    }
+  }, [updateUserProfile]);
+
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadProfile(true);
+    }, [loadProfile])
+  );
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    loadProfile(true);
+  };
+
+  const handleChangePassword = async () => {
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      Alert.alert('Validation Error', 'Please fill in all password fields.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      Alert.alert('Validation Error', 'New password must be at least 6 characters long.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      Alert.alert('Validation Error', 'New password and confirmation do not match.');
+      return;
+    }
+    if (currentPassword === newPassword) {
+      Alert.alert(
+        'Validation Error',
+        'New password must be different from your current password.'
+      );
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      const res = await changePasswordApi({
+        currentPassword,
+        newPassword,
+        confirmPassword,
+      });
+      if (res.success) {
+        Alert.alert('Success', res.message || 'Password updated successfully');
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+      } else {
+        Alert.alert('Error', res.message || 'Failed to update password');
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to update password');
+    } finally {
+      setSavingPassword(false);
+    }
+  };
 
   const performLogout = async () => {
     try {
@@ -69,28 +220,43 @@ export const ProfileScreen: React.FC = () => {
       .toUpperCase();
   };
 
+  const effectiveUser = { ...user, ...profileData };
+
   const roleDisplay =
-    user?.role === 'admin'
+    effectiveUser?.role === 'admin'
       ? 'Administrator'
-      : user?.role === 'super_admin' || user?.role === 'super admin' || user?.role === 'developer'
+      : effectiveUser?.role === 'super_admin' ||
+        effectiveUser?.role === 'super admin' ||
+        effectiveUser?.role === 'developer'
       ? 'Platform Developer / Super Admin'
-      : user?.role
-      ? user.role.charAt(0).toUpperCase() + user.role.slice(1)
+      : effectiveUser?.role
+      ? effectiveUser.role.charAt(0).toUpperCase() + effectiveUser.role.slice(1)
       : 'Member';
 
   const isSuperAdmin = Boolean(
-    user?.role &&
-      ['super_admin', 'super admin', 'developer'].includes(user.role.toLowerCase().trim())
+    effectiveUser?.role &&
+      ['super_admin', 'super admin', 'developer'].includes(
+        effectiveUser.role.toLowerCase().trim()
+      )
   );
 
   const roleBadgeText =
     isSuperAdmin
       ? 'SUPER ADMIN'
-      : user?.role === 'admin'
+      : effectiveUser?.role === 'admin'
       ? 'ADMINISTRATOR'
-      : user?.role
-      ? user.role.toUpperCase()
+      : effectiveUser?.role
+      ? effectiveUser.role.toUpperCase()
       : 'MEMBER';
+
+  const resolvedUserType = userTypeName || effectiveUser?.user_type_name || null;
+  const resolvedWorkspace =
+    activeCompany?.name || effectiveUser?.company_name || 'Default Company';
+  const subtitleParts = [
+    effectiveUser?.username ? `@${effectiveUser.username}` : null,
+    effectiveUser?.designation || null,
+    effectiveUser?.department_name || null,
+  ].filter(Boolean);
 
   const topPadding = Math.max(insets.top, 28) + 20;
 
@@ -103,20 +269,35 @@ export const ProfileScreen: React.FC = () => {
     >
       <StatusBar barStyle="light-content" />
 
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
       {/* Main Container wrapping Header, Body, and Floating Avatar */}
       <View style={styles.mainContainer}>
-        {/* 1. TOP PART: THEME-COLORED HEADER BANNER (Increased height & breathing room) */}
+        {/* 1. TOP PART: THEME-COLORED HEADER BANNER */}
         <View
           style={[styles.headerBanner, { paddingTop: topPadding }]}
           onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
         >
-          {/* Main Title text (User name or Dashboard profile) */}
           <View style={styles.titleContainer}>
             <Text style={styles.titleText} numberOfLines={2}>
-              {user?.name || 'Dashboard\nprofile'}
+              {effectiveUser?.name || 'Your Profile'}
             </Text>
-            <View style={styles.roleHeaderBadge}>
-              <Text style={styles.roleHeaderBadgeText}>{roleBadgeText}</Text>
+            {subtitleParts.length > 0 && (
+              <Text style={styles.headerSubtitleText} numberOfLines={2}>
+                {subtitleParts.join(' · ')}
+              </Text>
+            )}
+            <View style={styles.headerBadgesRow}>
+              <View style={styles.roleHeaderBadge}>
+                <Text style={styles.roleHeaderBadgeText}>{roleBadgeText}</Text>
+              </View>
+              {resolvedUserType ? (
+                <View style={styles.userTypeHeaderBadge}>
+                  <Text style={styles.userTypeHeaderBadgeText}>{resolvedUserType}</Text>
+                </View>
+              ) : null}
             </View>
           </View>
         </View>
@@ -124,14 +305,24 @@ export const ProfileScreen: React.FC = () => {
         {/* 2. BODY: WHITE SECTION WITH CURVED TOP-LEFT AND TOP-RIGHT CORNERS */}
         <ScrollView
           style={styles.whiteBodyScroll}
-          contentContainerStyle={styles.whiteBodyContent}
+          contentContainerStyle={[
+            styles.whiteBodyContent,
+            { paddingBottom: Math.max(insets.bottom, 24) + 24 },
+          ]}
           showsVerticalScrollIndicator={false}
-          bounces={false}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              colors={['#17365D']}
+              tintColor="#17365D"
+            />
+          }
         >
           <View style={styles.contentUpper}>
             {/* Overview Row: Left Status Pill (aligned with floating avatar on the right) */}
             <View style={styles.overviewRow}>
-              {/* Left Pill Card (Matches "Deadline / August, 20th" pill from reference) */}
               <View style={styles.statusPillCard}>
                 <View style={styles.statusPillIconWrap}>
                   <Shield size={20} color="#2563EB" strokeWidth={2.2} />
@@ -144,6 +335,45 @@ export const ProfileScreen: React.FC = () => {
                 </View>
               </View>
             </View>
+
+            {/* Quick Identity Summary Chips matching frontend Profile.jsx */}
+            {(effectiveUser?.organization_name ||
+              effectiveUser?.employee_code ||
+              effectiveUser?.date_of_join ||
+              loadingProfile) && (
+              <View style={styles.identityChipsRow}>
+                {effectiveUser?.organization_name ? (
+                  <View style={styles.identityChip}>
+                    <Globe size={12} color="#64748B" />
+                    <Text style={styles.identityChipText}>
+                      {effectiveUser.organization_name}
+                    </Text>
+                  </View>
+                ) : null}
+                {effectiveUser?.employee_code ? (
+                  <View style={styles.identityChip}>
+                    <BadgeCheck size={12} color="#64748B" />
+                    <Text style={[styles.identityChipText, styles.monoText]}>
+                      {effectiveUser.employee_code}
+                    </Text>
+                  </View>
+                ) : null}
+                {effectiveUser?.date_of_join ? (
+                  <View style={styles.identityChip}>
+                    <CalendarCheck size={12} color="#64748B" />
+                    <Text style={styles.identityChipText}>
+                      Joined {formatDateOnly(effectiveUser.date_of_join)}
+                    </Text>
+                  </View>
+                ) : null}
+                {loadingProfile && (
+                  <View style={styles.syncingRow}>
+                    <ActivityIndicator size="small" color="#2563EB" />
+                    <Text style={styles.syncingText}>Syncing profile...</Text>
+                  </View>
+                )}
+              </View>
+            )}
 
             {/* Platform Control Link for Super Admin */}
             {isSuperAdmin && (
@@ -178,66 +408,256 @@ export const ProfileScreen: React.FC = () => {
               </TouchableOpacity>
             </View>
 
-            {/* Information Card */}
+            {/* Full Personal & Work Information Card matching Profile.jsx */}
             <View style={styles.infoCard}>
-              {/* Row 1: User Name */}
+              {/* Full Name */}
               <View style={styles.infoItemRow}>
                 <View style={[styles.infoIconBox, styles.iconBoxNavy]}>
                   <User size={18} color="#2878C7" strokeWidth={2.2} />
                 </View>
                 <View style={styles.infoTextCol}>
-                  <Text style={styles.infoLabel}>User Name</Text>
-                  <Text style={styles.infoValue} numberOfLines={1}>
-                    {user?.name || user?.username || 'Admin User'}
+                  <Text style={styles.infoLabel}>Full Name</Text>
+                  <Text style={styles.infoValue}>
+                    {effectiveUser?.name || effectiveUser?.username || '—'}
                   </Text>
                 </View>
               </View>
 
               <View style={styles.rowDivider} />
 
-              {/* Row 2: User Role */}
+              {/* Username */}
               <View style={styles.infoItemRow}>
-                <View style={[styles.infoIconBox, styles.iconBoxGreen]}>
-                  <Shield size={18} color="#10B981" strokeWidth={2.2} />
+                <View style={[styles.infoIconBox, styles.iconBoxSlate]}>
+                  <AtSign size={18} color="#475569" strokeWidth={2.2} />
                 </View>
                 <View style={styles.infoTextCol}>
-                  <Text style={styles.infoLabel}>User Role</Text>
-                  <Text style={styles.infoValue} numberOfLines={1}>
-                    {roleDisplay}
+                  <Text style={styles.infoLabel}>Username</Text>
+                  <Text style={styles.infoValue}>
+                    {effectiveUser?.username ? `@${effectiveUser.username}` : '—'}
                   </Text>
                 </View>
               </View>
 
               <View style={styles.rowDivider} />
 
-              {/* Row 3: User Email */}
+              {/* Email Address */}
               <View style={styles.infoItemRow}>
                 <View style={[styles.infoIconBox, styles.iconBoxBlue]}>
                   <Mail size={18} color="#2563EB" strokeWidth={2.2} />
                 </View>
                 <View style={styles.infoTextCol}>
-                  <Text style={styles.infoLabel}>User Email</Text>
-                  <Text style={styles.infoValue} numberOfLines={1}>
-                    {user?.email || 'admin@interlink.com'}
+                  <Text style={styles.infoLabel}>Email Address</Text>
+                  <Text style={styles.infoValue}>
+                    {effectiveUser?.email || '—'}
                   </Text>
                 </View>
               </View>
 
-              {Boolean(activeCompany?.name) && (
+              <View style={styles.rowDivider} />
+
+              {/* Mobile Number */}
+              <View style={styles.infoItemRow}>
+                <View style={[styles.infoIconBox, styles.iconBoxTeal]}>
+                  <Smartphone size={18} color="#0D9488" strokeWidth={2.2} />
+                </View>
+                <View style={styles.infoTextCol}>
+                  <Text style={styles.infoLabel}>Mobile Number</Text>
+                  <Text style={styles.infoValue}>
+                    {effectiveUser?.mob_no || '—'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.rowDivider} />
+
+              {/* Reporting Manager */}
+              <View style={styles.infoItemRow}>
+                <View style={[styles.infoIconBox, styles.iconBoxIndigo]}>
+                  <Users size={18} color="#4F46E5" strokeWidth={2.2} />
+                </View>
+                <View style={styles.infoTextCol}>
+                  <Text style={styles.infoLabel}>Reporting Manager</Text>
+                  <Text style={styles.infoValue}>
+                    {effectiveUser?.manager_name || 'Not Assigned'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.rowDivider} />
+
+              {/* Designation & Department */}
+              <View style={styles.infoItemRow}>
+                <View style={[styles.infoIconBox, styles.iconBoxPurple]}>
+                  <Briefcase size={18} color="#7C3AED" strokeWidth={2.2} />
+                </View>
+                <View style={styles.infoTextCol}>
+                  <Text style={styles.infoLabel}>Designation &amp; Department</Text>
+                  <Text style={styles.infoValue}>
+                    {effectiveUser?.designation || '—'}
+                    {effectiveUser?.department_name
+                      ? ` · ${effectiveUser.department_name}`
+                      : ''}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.rowDivider} />
+
+              {/* Employee Code & Date of Joining */}
+              <View style={styles.infoItemRow}>
+                <View style={[styles.infoIconBox, styles.iconBoxGreen]}>
+                  <BadgeCheck size={18} color="#10B981" strokeWidth={2.2} />
+                </View>
+                <View style={styles.infoTextCol}>
+                  <Text style={styles.infoLabel}>Employee Code &amp; Joined</Text>
+                  <Text style={styles.infoValue}>
+                    {effectiveUser?.employee_code || '—'} ·{' '}
+                    {formatDateOnly(effectiveUser?.date_of_join)}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.rowDivider} />
+
+              {/* Role & User Type */}
+              <View style={styles.infoItemRow}>
+                <View style={[styles.infoIconBox, styles.iconBoxGreen]}>
+                  <Shield size={18} color="#10B981" strokeWidth={2.2} />
+                </View>
+                <View style={styles.infoTextCol}>
+                  <Text style={styles.infoLabel}>Role &amp; User Type</Text>
+                  <Text style={styles.infoValue}>
+                    {roleDisplay}
+                    {resolvedUserType ? ` (${resolvedUserType})` : ''}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.rowDivider} />
+
+              {/* Organization & Active Workspace */}
+              <View style={styles.infoItemRow}>
+                <View style={[styles.infoIconBox, styles.iconBoxAmber]}>
+                  <Building size={18} color="#D97706" strokeWidth={2.2} />
+                </View>
+                <View style={styles.infoTextCol}>
+                  <Text style={styles.infoLabel}>Organization &amp; Workspace</Text>
+                  <Text style={styles.infoValue}>
+                    {effectiveUser?.organization_name
+                      ? `${effectiveUser.organization_name} · ${resolvedWorkspace}`
+                      : resolvedWorkspace}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Credentials & Password Section matching frontend Profile.jsx (collapsible, closed by default) */}
+            <View style={styles.credentialsCard}>
+              <TouchableOpacity
+                style={[
+                  styles.credentialsHeader,
+                  credentialsExpanded && { marginBottom: 14 },
+                ]}
+                onPress={() => setCredentialsExpanded((prev) => !prev)}
+                activeOpacity={0.75}
+                accessibilityLabel="Toggle Credentials and Password"
+              >
+                <View style={styles.credentialsIconBox}>
+                  <KeyRound size={18} color="#D97706" strokeWidth={2.2} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.personalInfoTitle}>Credentials &amp; Password</Text>
+                  <Text style={styles.credentialsSub}>
+                    Change your account password to keep your session secure.
+                  </Text>
+                </View>
+                {credentialsExpanded ? (
+                  <ChevronUp size={18} color="#64748B" strokeWidth={2.2} />
+                ) : (
+                  <ChevronDown size={18} color="#64748B" strokeWidth={2.2} />
+                )}
+              </TouchableOpacity>
+
+              {credentialsExpanded && (
                 <>
-                  <View style={styles.rowDivider} />
-                  {/* Row 4: Company */}
-                  <View style={styles.infoItemRow}>
-                    <View style={[styles.infoIconBox, styles.iconBoxAmber]}>
-                      <Building size={18} color="#D97706" strokeWidth={2.2} />
-                    </View>
-                    <View style={styles.infoTextCol}>
-                      <Text style={styles.infoLabel}>Active Workspace</Text>
-                      <Text style={styles.infoValue} numberOfLines={1}>
-                        {activeCompany?.name}
-                      </Text>
-                    </View>
+                  <Text style={styles.pwLabel}>Current Password</Text>
+                  <View style={styles.pwInputWrap}>
+                    <TextInput
+                      style={styles.pwInput}
+                      secureTextEntry={!showCurrentPw}
+                      value={currentPassword}
+                      onChangeText={setCurrentPassword}
+                      placeholder="Enter current password"
+                      placeholderTextColor="#94A3B8"
+                    />
+                    <TouchableOpacity
+                      onPress={() => setShowCurrentPw((p) => !p)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      {showCurrentPw ? (
+                        <EyeOff size={16} color="#64748B" />
+                      ) : (
+                        <Eye size={16} color="#64748B" />
+                      )}
+                    </TouchableOpacity>
                   </View>
+
+                  <Text style={styles.pwLabel}>New Password</Text>
+                  <View style={styles.pwInputWrap}>
+                    <TextInput
+                      style={styles.pwInput}
+                      secureTextEntry={!showNewPw}
+                      value={newPassword}
+                      onChangeText={setNewPassword}
+                      placeholder="Minimum 6 characters"
+                      placeholderTextColor="#94A3B8"
+                    />
+                    <TouchableOpacity
+                      onPress={() => setShowNewPw((p) => !p)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      {showNewPw ? (
+                        <EyeOff size={16} color="#64748B" />
+                      ) : (
+                        <Eye size={16} color="#64748B" />
+                      )}
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={styles.pwLabel}>Confirm New Password</Text>
+                  <View style={styles.pwInputWrap}>
+                    <TextInput
+                      style={styles.pwInput}
+                      secureTextEntry={!showConfirmPw}
+                      value={confirmPassword}
+                      onChangeText={setConfirmPassword}
+                      placeholder="Re-enter new password"
+                      placeholderTextColor="#94A3B8"
+                    />
+                    <TouchableOpacity
+                      onPress={() => setShowConfirmPw((p) => !p)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      {showConfirmPw ? (
+                        <EyeOff size={16} color="#64748B" />
+                      ) : (
+                        <Eye size={16} color="#64748B" />
+                      )}
+                    </TouchableOpacity>
+                  </View>
+
+                  <TouchableOpacity
+                    style={[styles.updatePwBtn, savingPassword && { opacity: 0.6 }]}
+                    onPress={handleChangePassword}
+                    disabled={savingPassword}
+                    activeOpacity={0.8}
+                  >
+                    {savingPassword ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.updatePwBtnText}>Update Password</Text>
+                    )}
+                  </TouchableOpacity>
                 </>
               )}
             </View>
@@ -263,7 +683,7 @@ export const ProfileScreen: React.FC = () => {
 
             {/* Version Text */}
             <View style={styles.versionContainer}>
-              <Text style={styles.versionText}>Version: 01.27.11</Text>
+              <Text style={styles.versionText}>Version: 01.15.12</Text>
             </View>
           </View>
         </ScrollView>
@@ -280,11 +700,12 @@ export const ProfileScreen: React.FC = () => {
         >
           <View style={styles.squircleAvatar}>
             <Text style={styles.squircleAvatarText}>
-              {getInitials(user?.name || user?.username)}
+              {getInitials(effectiveUser?.name || effectiveUser?.username)}
             </Text>
           </View>
         </TouchableOpacity>
       </View>
+      </KeyboardAvoidingView>
     </ScreenWrapper>
   );
 };
@@ -581,5 +1002,133 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontWeight: '500',
     letterSpacing: 0.3,
+  },
+  headerSubtitleText: {
+    fontSize: 12.5,
+    color: 'rgba(255, 255, 255, 0.8)',
+    marginBottom: 8,
+    fontWeight: '500',
+  },
+  headerBadgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    alignItems: 'center',
+  },
+  userTypeHeaderBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  userTypeHeaderBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#E2E8F0',
+  },
+  identityChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 16,
+  },
+  identityChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  identityChipText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  monoText: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  syncingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  syncingText: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  iconBoxSlate: { backgroundColor: '#F1F5F9' },
+  iconBoxTeal: { backgroundColor: '#F0FDFA' },
+  iconBoxIndigo: { backgroundColor: '#EEF2FF' },
+  iconBoxPurple: { backgroundColor: '#F5F3FF' },
+  credentialsCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 16,
+    marginBottom: 8,
+  },
+  credentialsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  credentialsIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  credentialsSub: {
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  pwLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+    marginBottom: 5,
+    marginTop: 10,
+  },
+  pwInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#FFFFFF',
+    height: 44,
+  },
+  pwInput: {
+    flex: 1,
+    fontSize: 13.5,
+    color: '#0F172A',
+    paddingVertical: 0,
+  },
+  updatePwBtn: {
+    marginTop: 16,
+    backgroundColor: '#0F172A',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  updatePwBtnText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

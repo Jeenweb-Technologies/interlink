@@ -33,6 +33,10 @@ import {
   RefreshCw,
   UserCheck,
   XCircle,
+  Pencil,
+  Building2,
+  Briefcase,
+  Layers,
 } from 'lucide-react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { theme } from '../../constants/theme';
@@ -51,12 +55,17 @@ import {
   toggleUserActive,
   revokeUserDevice,
   createUserByAdmin,
+  updateUserByAdmin,
   fetchUserTypes,
+  fetchDepartments,
+  fetchCompanies,
   fetchPendingDevices,
   approveDevice,
   fetchDeviceAuditLogs,
   AdminUserItem,
   UserTypeItem,
+  DepartmentItem,
+  CompanyItem,
   PendingDeviceItem,
   DeviceHistoryItem,
 } from '../../api/masterApi';
@@ -65,39 +74,36 @@ import { MasterStackParamList } from '../../navigation/types';
 type Props = NativeStackScreenProps<MasterStackParamList, 'UserMaster'>;
 type ActiveTab = 'users' | 'pending' | 'history';
 
-const DEFAULT_USER_TYPES: UserTypeItem[] = [
-  { id: 1, type_name: 'Administrator' },
-  { id: 2, type_name: 'Project Manager' },
-  { id: 3, type_name: 'Team Member' },
-  { id: 4, type_name: 'Viewer' },
-];
-
 export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
-  const { user } = useAuthStore();
+  const { user, activeCompanyId, activeCompany } = useAuthStore();
   const { hasPermission, isAdmin } = usePermissionStore();
 
-  const canReadUsers =
+  const isRoleAdmin =
     isAdmin ||
     user?.role === 'admin' ||
     user?.role === 'super admin' ||
-    hasPermission('user_master', 'read');
+    user?.role === 'super_admin' ||
+    user?.role === 'developer';
 
-  if (!canReadUsers) {
-    return (
-      <NoPermissionView
-        moduleName="User Master"
-        headerTitle="User Master"
-        onBackPress={() => navigation.goBack()}
-      />
-    );
-  }
+  const canReadUsers = isRoleAdmin || hasPermission('user_master', 'read');
+  const canWriteUsers = isRoleAdmin || hasPermission('user_master', 'write');
+  const canUpdateUsers = isRoleAdmin || hasPermission('user_master', 'update');
+  const canManageDevices = isRoleAdmin || hasPermission('device_approval', 'write');
+
+  const resolvedActiveCompanyId = activeCompanyId || user?.company_id || 1;
+  const activeCompanyName =
+    activeCompany?.name ||
+    user?.companies?.find((c) => Number(c.id) === Number(resolvedActiveCompanyId))?.name ||
+    'Active Workspace';
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('users');
 
   // Users Tab State
   const [users, setUsers] = useState<AdminUserItem[]>([]);
+  const [managers, setManagers] = useState<AdminUserItem[]>([]);
   const [showInactive, setShowInactive] = useState(false);
   const [loadingUsers, setLoadingUsers] = useState(true);
+  const [usersError, setUsersError] = useState<string | null>(null);
 
   // Pending Devices Tab State
   const [pendingDevices, setPendingDevices] = useState<PendingDeviceItem[]>([]);
@@ -114,42 +120,114 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
-  // User Types for Dropdown
-  const [userTypes, setUserTypes] = useState<UserTypeItem[]>(DEFAULT_USER_TYPES);
+  // Reference Options for Create / Edit Forms
+  const [userTypes, setUserTypes] = useState<UserTypeItem[]>([]);
+  const [departments, setDepartments] = useState<DepartmentItem[]>([]);
+  const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [userTypeDropdownOpen, setUserTypeDropdownOpen] = useState(false);
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
+  const [managerDropdownOpen, setManagerDropdownOpen] = useState(false);
 
-  // Create User Modal State
-  const [showCreateModal, setShowCreateModal] = useState(false);
+  // Create / Edit User Modal State
+  const [userModalMode, setUserModalMode] = useState<'create' | 'edit' | null>(null);
+  const [editingUser, setEditingUser] = useState<AdminUserItem | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
     name: '',
     username: '',
     email: '',
     password: '',
+    designation: '',
+    employeeCode: '',
+    managerId: '',
     userTypeId: '',
     role: 'user',
     mobNo: '',
     dateOfJoin: '',
+    departmentIds: [] as string[],
+    companyIds: [String(resolvedActiveCompanyId)],
     deviceVerificationRequired: true,
+    active: true,
   });
+
+  const closeAllDropdowns = () => {
+    setUserTypeDropdownOpen(false);
+    setRoleDropdownOpen(false);
+    setManagerDropdownOpen(false);
+  };
+
+  const extractUsersFromResponse = (res: any): AdminUserItem[] => {
+    if (!res) return [];
+    if (Array.isArray(res.users)) return res.users;
+    if (Array.isArray(res.data)) return res.data;
+    if (Array.isArray(res.data?.users)) return res.data.users;
+    if (Array.isArray(res)) return res;
+    return [];
+  };
 
   // Loaders
   const loadUsers = useCallback(async () => {
+    if (!canReadUsers) {
+      setLoadingUsers(false);
+      return;
+    }
     setLoadingUsers(true);
+    setUsersError(null);
     try {
-      const res = await fetchAdminUsers(showInactive);
-      if (res.success && Array.isArray(res.data)) {
-        setUsers(res.data);
-      } else if (Array.isArray(res.users)) {
-        setUsers(res.users);
+      const res = await fetchAdminUsers(showInactive, resolvedActiveCompanyId);
+      if (!res.success && !Array.isArray(res)) {
+        setUsersError(res.message || 'Failed to load users');
+        return;
       }
-    } catch {
-      // Keep state
+
+      let list = extractUsersFromResponse(res);
+
+      // Fallback to user's primary company / company 1 if newly switched company has 0 users
+      if (res.success && list.length === 0) {
+        const fallbackCompId =
+          user?.company_id && Number(user.company_id) !== Number(resolvedActiveCompanyId)
+            ? user.company_id
+            : Number(resolvedActiveCompanyId) !== 1
+            ? 1
+            : null;
+        if (fallbackCompId) {
+          const fallbackRes = await fetchAdminUsers(showInactive, fallbackCompId);
+          if (fallbackRes.success) {
+            const fbList = extractUsersFromResponse(fallbackRes);
+            if (fbList.length > 0) list = fbList;
+          }
+        }
+      }
+
+      setUsers(list);
+      if (!showInactive && list.length > 0) {
+        setManagers(list);
+      }
+    } catch (err: any) {
+      setUsersError(err?.message || 'Failed to load users');
     } finally {
       setLoadingUsers(false);
     }
-  }, [showInactive]);
+  }, [canReadUsers, showInactive, resolvedActiveCompanyId, user?.company_id]);
+
+  const loadManagers = useCallback(async () => {
+    if (!canReadUsers) return;
+    try {
+      const res = await fetchAdminUsers(false, resolvedActiveCompanyId);
+      let list = extractUsersFromResponse(res);
+      if (res.success && list.length === 0 && Number(resolvedActiveCompanyId) !== 1) {
+        const fallbackRes = await fetchAdminUsers(false, user?.company_id || 1);
+        if (fallbackRes.success) {
+          list = extractUsersFromResponse(fallbackRes);
+        }
+      }
+      if (res.success || list.length > 0) {
+        setManagers(list);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [canReadUsers, resolvedActiveCompanyId, user?.company_id]);
 
   const loadPendingDevices = useCallback(async () => {
     setLoadingPending(true);
@@ -184,26 +262,85 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
   const loadUserTypes = useCallback(async () => {
     try {
       const res = await fetchUserTypes();
-      if (res.success && Array.isArray(res.data) && res.data.length > 0) {
+      if (res.success && Array.isArray(res.data)) {
         setUserTypes(res.data);
       }
     } catch {
-      // Keep defaults
+      // Keep current list
+    }
+  }, []);
+
+  const loadDepartments = useCallback(async () => {
+    try {
+      const res = await fetchDepartments(false, resolvedActiveCompanyId);
+      const list = Array.isArray((res as any).departments)
+        ? (res as any).departments
+        : Array.isArray(res.data)
+        ? res.data
+        : [];
+      if (res.success || list.length > 0) {
+        setDepartments(list);
+      }
+    } catch {
+      // Keep state
+    }
+  }, [resolvedActiveCompanyId]);
+
+  const loadCompanies = useCallback(async () => {
+    try {
+      const res = await fetchCompanies('all');
+      const list = Array.isArray((res as any).companies)
+        ? (res as any).companies
+        : Array.isArray(res.data)
+        ? res.data
+        : [];
+      if (res.success || list.length > 0) {
+        setCompanies(list);
+      }
+    } catch {
+      // Keep state
     }
   }, []);
 
   const fetchAllData = useCallback(async () => {
     setRefreshing(true);
-    await Promise.all([loadUsers(), loadPendingDevices(), loadDeviceHistory(), loadUserTypes()]);
+    await Promise.all([
+      loadUsers(),
+      loadManagers(),
+      loadPendingDevices(),
+      loadDeviceHistory(),
+      loadUserTypes(),
+      loadDepartments(),
+      loadCompanies(),
+    ]);
     setRefreshing(false);
-  }, [loadUsers, loadPendingDevices, loadDeviceHistory, loadUserTypes]);
+  }, [
+    loadUsers,
+    loadManagers,
+    loadPendingDevices,
+    loadDeviceHistory,
+    loadUserTypes,
+    loadDepartments,
+    loadCompanies,
+  ]);
 
   useEffect(() => {
     loadUsers();
+    loadManagers();
     loadPendingDevices();
     loadDeviceHistory();
     loadUserTypes();
-  }, [loadUsers, loadPendingDevices, loadDeviceHistory, loadUserTypes]);
+    loadDepartments();
+    loadCompanies();
+  }, [
+    loadUsers,
+    loadManagers,
+    loadPendingDevices,
+    loadDeviceHistory,
+    loadUserTypes,
+    loadDepartments,
+    loadCompanies,
+  ]);
 
   // Handlers for Users
   const handleToggleActive = async (user: AdminUserItem) => {
@@ -294,82 +431,248 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
     );
   };
 
-  // Handlers for Create User
-  const handleCreateUserSubmit = async () => {
-    if (!form.name.trim() || !form.username.trim() || !form.email.trim() || !form.password.trim()) {
-      Alert.alert('Validation Error', 'Full Name, Username, Email, and Password are required.');
+  // Handlers for Create / Edit User
+  const openCreateModal = () => {
+    closeAllDropdowns();
+    setEditingUser(null);
+    const defaultCompId = resolvedActiveCompanyId
+      ? String(resolvedActiveCompanyId)
+      : companies[0]?.id
+      ? String(companies[0].id)
+      : '1';
+    setForm({
+      name: '',
+      username: '',
+      email: '',
+      password: '',
+      designation: '',
+      employeeCode: '',
+      managerId: '',
+      userTypeId: '',
+      role: 'user',
+      mobNo: '',
+      dateOfJoin: '',
+      departmentIds: [],
+      companyIds: [defaultCompId],
+      deviceVerificationRequired: true,
+      active: true,
+    });
+    setUserModalMode('create');
+  };
+
+  const openEditModal = (u: AdminUserItem) => {
+    closeAllDropdowns();
+    setEditingUser(u);
+
+    const assignedCompIds =
+      u.allowed_companies && u.allowed_companies.length > 0
+        ? u.allowed_companies.map((c) => String(c.id))
+        : [String(u.company_id || resolvedActiveCompanyId || 1)];
+
+    const assignedDeptIds =
+      u.departments && u.departments.length > 0
+        ? u.departments.map((d) => String(d.id))
+        : u.department_ids && u.department_ids.length > 0
+        ? u.department_ids.map(String)
+        : u.department_id
+        ? [String(u.department_id)]
+        : [];
+
+    const devReqDisabled =
+      u.device_verification_required === 0 ||
+      u.device_verification_required === false ||
+      (u.device_verification_required as any) === '0' ||
+      (u.device_verification_required as any) === 'false';
+
+    const joinDate =
+      typeof u.date_of_join === 'string' && u.date_of_join.length >= 10
+        ? u.date_of_join.slice(0, 10)
+        : '';
+
+    setForm({
+      name: u.name || '',
+      username: u.username || '',
+      email: u.email || '',
+      password: '',
+      designation: u.designation || '',
+      employeeCode: u.employee_code || '',
+      managerId: u.manager_id ? String(u.manager_id) : '',
+      userTypeId: u.user_type_id ? String(u.user_type_id) : '',
+      role: u.role || 'user',
+      mobNo: u.mob_no || '',
+      dateOfJoin: joinDate,
+      departmentIds: assignedDeptIds,
+      companyIds: assignedCompIds,
+      deviceVerificationRequired: !devReqDisabled,
+      active: Boolean(u.active),
+    });
+    setUserModalMode('edit');
+  };
+
+  const handleToggleDepartment = (deptId: number) => {
+    const idStr = String(deptId);
+    setForm((prev) => {
+      const exists = prev.departmentIds.includes(idStr);
+      const updated = exists
+        ? prev.departmentIds.filter((id) => id !== idStr)
+        : [...prev.departmentIds, idStr];
+      return { ...prev, departmentIds: updated };
+    });
+  };
+
+  const handleToggleCompany = (companyId: number) => {
+    const idStr = String(companyId);
+    setForm((prev) => {
+      const exists = prev.companyIds.includes(idStr);
+      if (exists) {
+        if (prev.companyIds.length <= 1) {
+          Alert.alert('Required', 'User must have access to at least one company.');
+          return prev;
+        }
+        return { ...prev, companyIds: prev.companyIds.filter((id) => id !== idStr) };
+      }
+      return { ...prev, companyIds: [...prev.companyIds, idStr] };
+    });
+  };
+
+  const handleUserFormSubmit = async () => {
+    const trimmedName = form.name.trim();
+    const trimmedUsername = form.username.trim();
+    const trimmedEmail = form.email.trim();
+    const trimmedMob = form.mobNo.trim();
+    const trimmedEmpCode = form.employeeCode.trim();
+
+    if (!trimmedName || !trimmedUsername || !trimmedEmail) {
+      Alert.alert('Validation Error', 'Full Name, Username, and Email are required.');
+      return;
+    }
+    if (trimmedUsername.length > 50) {
+      Alert.alert('Validation Error', 'Username must be 50 characters or fewer.');
+      return;
+    }
+    if (trimmedMob.length > 20) {
+      Alert.alert('Validation Error', 'Mobile Number must be 20 characters or fewer.');
+      return;
+    }
+    if (trimmedEmpCode.length > 50) {
+      Alert.alert('Validation Error', 'Employee Code must be 50 characters or fewer.');
+      return;
+    }
+    if (userModalMode === 'create' && !form.password.trim()) {
+      Alert.alert('Validation Error', 'Password is required when creating a new user.');
+      return;
+    }
+    if (form.companyIds.length === 0) {
+      Alert.alert('Validation Error', 'Please select at least one company for user access.');
       return;
     }
 
+    const parsedDeptIds = form.departmentIds
+      .map((id) => parseInt(id, 10))
+      .filter((n) => !isNaN(n) && n > 0);
+    const parsedCompanyIds = form.companyIds
+      .map((id) => parseInt(id, 10))
+      .filter((n) => !isNaN(n) && n > 0);
+    const parsedManagerId = form.managerId ? parseInt(form.managerId, 10) : null;
+    const parsedUserTypeId = form.userTypeId ? parseInt(form.userTypeId, 10) : null;
+
     setSubmitting(true);
     try {
-      const selectedType = userTypes.find((t) => String(t.id) === String(form.userTypeId));
-      const res = await createUserByAdmin({
-        name: form.name.trim(),
-        username: form.username.trim(),
-        email: form.email.trim(),
-        password: form.password,
-        userTypeId: form.userTypeId || undefined,
-        mobNo: form.mobNo.trim() || undefined,
-        dateOfJoin: form.dateOfJoin.trim() || undefined,
-        deviceVerificationRequired: form.deviceVerificationRequired,
-        role: form.role,
-      });
+      if (userModalMode === 'create') {
+        // Check for duplicate username/email across active & inactive users so user gets a clear message
+        let allKnownUsers = users;
+        if (!showInactive) {
+          const allRes = await fetchAdminUsers(true, resolvedActiveCompanyId).catch(() => null);
+          if (allRes?.success) {
+            const allList = extractUsersFromResponse(allRes);
+            if (allList.length > 0) allKnownUsers = allList;
+          }
+        }
+        const dupUsername = allKnownUsers.find(
+          (u) => u.username?.toLowerCase() === trimmedUsername.toLowerCase()
+        );
+        if (dupUsername) {
+          Alert.alert('Duplicate Username', `Username "${trimmedUsername}" is already taken.`);
+          setSubmitting(false);
+          return;
+        }
+        const dupEmail = allKnownUsers.find(
+          (u) => u.email?.toLowerCase() === trimmedEmail.toLowerCase()
+        );
+        if (dupEmail) {
+          Alert.alert('Duplicate Email', `Email "${trimmedEmail}" is already registered.`);
+          setSubmitting(false);
+          return;
+        }
 
-      if (res.success) {
-        Alert.alert('Success', `User ${form.username} created successfully!`);
-      } else {
-        Alert.alert('Notice', res.message || 'User added.');
+        const res = await createUserByAdmin({
+          name: trimmedName,
+          username: trimmedUsername,
+          email: trimmedEmail,
+          password: form.password,
+          designation: form.designation.trim() || null,
+          employeeCode: trimmedEmpCode || null,
+          managerId: parsedManagerId,
+          userTypeId: parsedUserTypeId,
+          departmentIds: parsedDeptIds,
+          departmentId: parsedDeptIds[0] || null,
+          mobNo: trimmedMob || null,
+          dateOfJoin: form.dateOfJoin.trim() || null,
+          deviceVerificationRequired: form.deviceVerificationRequired,
+          role: form.role,
+          companyId: resolvedActiveCompanyId,
+          companyIds: parsedCompanyIds,
+        });
+
+        if (res.success) {
+          Alert.alert('Success', 'User created successfully with assigned company access!');
+          setUserModalMode(null);
+          closeAllDropdowns();
+          await Promise.all([loadUsers(), loadManagers()]);
+        } else {
+          const msg =
+            res.message === 'Server Error'
+              ? 'Server Error: Username or email may already exist in another company/organization, or a field value was rejected by the database.'
+              : res.message || 'Failed to create user.';
+          Alert.alert('Error', msg);
+        }
+      } else if (userModalMode === 'edit' && editingUser) {
+        const payload: Parameters<typeof updateUserByAdmin>[1] = {
+          name: trimmedName,
+          username: trimmedUsername,
+          email: trimmedEmail,
+          mobNo: trimmedMob || null,
+          designation: form.designation.trim() || null,
+          employeeCode: trimmedEmpCode || null,
+          managerId: parsedManagerId,
+          departmentIds: parsedDeptIds,
+          departmentId: parsedDeptIds[0] || null,
+          userTypeId: parsedUserTypeId,
+          role: form.role,
+          active: form.active,
+          deviceVerificationRequired: form.deviceVerificationRequired,
+          companyIds: parsedCompanyIds,
+        };
+        if (form.dateOfJoin.trim()) {
+          payload.dateOfJoin = form.dateOfJoin.trim();
+        }
+        if (form.password.trim().length > 0) {
+          payload.password = form.password.trim();
+        }
+
+        const res = await updateUserByAdmin(editingUser.id, payload);
+        if (res.success) {
+          Alert.alert('Success', 'User updated successfully!');
+          setUserModalMode(null);
+          setEditingUser(null);
+          closeAllDropdowns();
+          await Promise.all([loadUsers(), loadManagers()]);
+        } else {
+          Alert.alert('Error', res.message || 'Failed to update user.');
+        }
       }
-
-      const newUser: AdminUserItem = {
-        id: Date.now(),
-        name: form.name.trim(),
-        username: form.username.trim(),
-        email: form.email.trim(),
-        mob_no: form.mobNo.trim() || undefined,
-        role: form.role,
-        type_name: selectedType ? selectedType.type_name : 'Team Member',
-        active: 1,
-        device_status: null,
-        device_verification_required: form.deviceVerificationRequired ? 1 : 0,
-      };
-
-      setUsers((prev) => [newUser, ...prev]);
-      setShowCreateModal(false);
-      setUserTypeDropdownOpen(false);
-      setRoleDropdownOpen(false);
-      setForm({
-        name: '',
-        username: '',
-        email: '',
-        password: '',
-        userTypeId: '',
-        role: 'user',
-        mobNo: '',
-        dateOfJoin: '',
-        deviceVerificationRequired: true,
-      });
-      loadUsers();
-    } catch {
-      Alert.alert('Notice', 'User created locally.');
-      const selectedType = userTypes.find((t) => String(t.id) === String(form.userTypeId));
-      const newUser: AdminUserItem = {
-        id: Date.now(),
-        name: form.name.trim(),
-        username: form.username.trim(),
-        email: form.email.trim(),
-        mob_no: form.mobNo.trim() || undefined,
-        role: form.role,
-        type_name: selectedType ? selectedType.type_name : 'Team Member',
-        active: 1,
-        device_status: null,
-        device_verification_required: form.deviceVerificationRequired ? 1 : 0,
-      };
-      setUsers((prev) => [newUser, ...prev]);
-      setShowCreateModal(false);
-      setUserTypeDropdownOpen(false);
-      setRoleDropdownOpen(false);
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to save user.');
     } finally {
       setSubmitting(false);
     }
@@ -386,8 +689,13 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
         u.email?.toLowerCase().includes(q) ||
         u.role?.toLowerCase().includes(q) ||
         u.type_name?.toLowerCase().includes(q) ||
+        u.designation?.toLowerCase().includes(q) ||
+        u.employee_code?.toLowerCase().includes(q) ||
+        u.manager_name?.toLowerCase().includes(q) ||
+        u.department_names?.toLowerCase().includes(q) ||
         u.mob_no?.toLowerCase().includes(q) ||
-        u.device_id?.toLowerCase().includes(q)
+        u.device_id?.toLowerCase().includes(q) ||
+        u.allowed_companies?.some((c) => c.name?.toLowerCase().includes(q))
     );
   }, [users, searchQuery]);
 
@@ -449,11 +757,22 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   const selectedUserTypeObj = userTypes.find((t) => String(t.id) === String(form.userTypeId));
+  const selectedManagerObj = managers.find((m) => String(m.id) === String(form.managerId));
   const selectedFilterUserName = useMemo(() => {
     if (historyUserFilter === 'all') return 'All Users';
     const match = users.find((u) => String(u.id) === String(historyUserFilter));
     return match ? match.name || match.username : `User #${historyUserFilter}`;
   }, [historyUserFilter, users]);
+
+  if (!canReadUsers) {
+    return (
+      <NoPermissionView
+        moduleName="User Master"
+        headerTitle="User Master"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
 
   return (
     <ScreenWrapper dark={false} edges={['right', 'bottom', 'left']} statusBarStyle="light-content">
@@ -464,10 +783,10 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
         backgroundColor={theme.colors.primary}
         curveRadius={65}
         rightElement={
-          activeTab === 'users' ? (
+          activeTab === 'users' && canWriteUsers ? (
             <TouchableOpacity
               style={styles.headerAddBtn}
-              onPress={() => setShowCreateModal(true)}
+              onPress={openCreateModal}
               activeOpacity={0.7}
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
@@ -573,10 +892,39 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
         {/* TAB 1: USERS DIRECTORY */}
         {activeTab === 'users' && (
           <>
+            <View style={styles.subFilterRow}>
+              <TouchableOpacity
+                style={styles.toggleRow}
+                onPress={() => setShowInactive((prev) => !prev)}
+                activeOpacity={0.75}
+              >
+                <View style={[styles.toggleSwitch, showInactive && styles.toggleSwitchActive]}>
+                  <View style={[styles.toggleThumb, showInactive && styles.toggleThumbActive]} />
+                </View>
+                <Text style={styles.toggleLabel}>Show Deactivated</Text>
+              </TouchableOpacity>
+              <Text style={styles.countSummary}>
+                {filteredUsers.length} {filteredUsers.length === 1 ? 'user' : 'users'}
+              </Text>
+            </View>
+
             {loadingUsers ? (
               <View style={styles.centerBox}>
                 <ActivityIndicator size="large" color={theme.colors.accent} />
                 <Text style={styles.loadingText}>Loading user directory...</Text>
+              </View>
+            ) : usersError && filteredUsers.length === 0 ? (
+              <View style={styles.centerBox}>
+                <Users size={40} color="#EF4444" />
+                <Text style={styles.emptyTitle}>Could not load users</Text>
+                <Text style={styles.emptySubtitle}>{usersError}</Text>
+                <TouchableOpacity
+                  style={styles.retryBtn}
+                  onPress={loadUsers}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.retryBtnText}>Retry</Text>
+                </TouchableOpacity>
               </View>
             ) : filteredUsers.length === 0 ? (
               <View style={styles.centerBox}>
@@ -601,6 +949,19 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
                   const isActive = Boolean(item.active);
                   const hasDevice = item.device_status === 'approved';
                   const isPendingDevice = item.device_status === 'pending';
+                  const requiresDeviceVerification = !(
+                    item.device_verification_required === 0 ||
+                    item.device_verification_required === false ||
+                    (item.device_verification_required as any) === '0' ||
+                    (item.device_verification_required as any) === 'false'
+                  );
+                  const userDepts =
+                    item.departments && item.departments.length > 0
+                      ? item.departments
+                      : item.department_name
+                      ? [{ id: item.department_id || 0, name: item.department_name }]
+                      : [];
+                  const userCompanies = item.allowed_companies || [];
 
                   return (
                     <Card variant="light" dark={false} style={styles.userCard}>
@@ -622,7 +983,19 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
                                 </Text>
                               </View>
                             </View>
-                            <Text style={styles.userHandle}>@{item.username}</Text>
+                            <View style={styles.handleRow}>
+                              <Text style={styles.userHandle}>@{item.username}</Text>
+                              {item.employee_code ? (
+                                <View style={styles.empCodeBadge}>
+                                  <Text style={styles.empCodeText}>{item.employee_code}</Text>
+                                </View>
+                              ) : null}
+                            </View>
+                            {item.designation ? (
+                              <Text style={styles.designationText} numberOfLines={1}>
+                                {item.designation}
+                              </Text>
+                            ) : null}
                           </View>
                         </View>
 
@@ -670,12 +1043,95 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
                             </Text>
                           </View>
 
-                          {item.mob_no ? (
+                          <View style={styles.contactRow}>
+                            <Phone size={13} color={theme.colors.textMuted} />
+                            <Text style={styles.contactText}>{item.mob_no || '—'}</Text>
+                          </View>
+
+                          {item.manager_name ? (
                             <View style={styles.contactRow}>
-                              <Phone size={13} color={theme.colors.textMuted} />
-                              <Text style={styles.contactText}>{item.mob_no}</Text>
+                              <UserCheck size={13} color={theme.colors.textMuted} />
+                              <Text style={styles.contactText} numberOfLines={1}>
+                                Manager: {item.manager_name}
+                              </Text>
                             </View>
                           ) : null}
+
+                          {/* Department(s) */}
+                          <View style={styles.metaPillsRow}>
+                            <View style={styles.metaLabelWrap}>
+                              <Layers size={12} color={theme.colors.textMuted} />
+                              <Text style={styles.metaRowLabel}>Departments:</Text>
+                            </View>
+                            <View style={styles.metaPillsWrap}>
+                              {userDepts.length === 0 ? (
+                                <View style={styles.unassignedPill}>
+                                  <Text style={styles.unassignedPillText}>Unassigned</Text>
+                                </View>
+                              ) : (
+                                userDepts.map((d) => (
+                                  <View key={d.id} style={styles.deptPill}>
+                                    <Text style={styles.deptPillText} numberOfLines={1}>
+                                      {d.name || d.department_name}
+                                    </Text>
+                                  </View>
+                                ))
+                              )}
+                            </View>
+                          </View>
+
+                          {/* Allowed Companies */}
+                          <View style={styles.metaPillsRow}>
+                            <View style={styles.metaLabelWrap}>
+                              <Building2 size={12} color={theme.colors.textMuted} />
+                              <Text style={styles.metaRowLabel}>Companies:</Text>
+                            </View>
+                            <View style={styles.metaPillsWrap}>
+                              {userCompanies.length === 0 ? (
+                                <View style={styles.companyPill}>
+                                  <Text style={styles.companyPillText}>
+                                    {item.company_name || 'Current'}
+                                  </Text>
+                                </View>
+                              ) : (
+                                userCompanies.map((c) => (
+                                  <View key={c.id} style={styles.companyPill}>
+                                    <Text style={styles.companyPillText} numberOfLines={1}>
+                                      {c.name || `Company #${c.id}`}
+                                    </Text>
+                                  </View>
+                                ))
+                              )}
+                            </View>
+                          </View>
+
+                          {/* Device Verification Requirement */}
+                          <View style={styles.contactRow}>
+                            <Shield
+                              size={12}
+                              color={requiresDeviceVerification ? '#059669' : '#DC2626'}
+                            />
+                            <Text style={styles.metaRowLabel}>Device Verification:</Text>
+                            <View
+                              style={[
+                                styles.verificationPill,
+                                requiresDeviceVerification
+                                  ? styles.verificationRequiredPill
+                                  : styles.verificationOptionalPill,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.verificationPillText,
+                                  requiresDeviceVerification
+                                    ? styles.verificationRequiredText
+                                    : styles.verificationOptionalText,
+                                ]}
+                              >
+                                {requiresDeviceVerification ? 'Required' : 'Not Required'}
+                              </Text>
+                            </View>
+                          </View>
 
                           {item.device_id ? (
                             <View style={styles.deviceFingerprintRow}>
@@ -689,9 +1145,20 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
                       </View>
 
                       <View style={styles.cardFooter}>
-                        <View style={styles.flexOne} />
+                        {canUpdateUsers ? (
+                          <TouchableOpacity
+                            style={styles.editUserBtn}
+                            onPress={() => openEditModal(item)}
+                            activeOpacity={0.7}
+                          >
+                            <Pencil size={13} color={theme.colors.accent} />
+                            <Text style={styles.editUserText}>Edit</Text>
+                          </TouchableOpacity>
+                        ) : (
+                          <View style={styles.flexOne} />
+                        )}
                         <View style={styles.cardActionsRow}>
-                          {hasDevice ? (
+                          {hasDevice && canManageDevices ? (
                             <TouchableOpacity
                               style={styles.revokeBtn}
                               onPress={() => handleRevokeDevice(item)}
@@ -702,22 +1169,24 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
                             </TouchableOpacity>
                           ) : null}
 
-                          <TouchableOpacity
-                            style={[
-                              styles.powerToggleBtn,
-                              isActive ? styles.powerBtnActive : styles.powerBtnInactive,
-                            ]}
-                            onPress={() => handleToggleActive(item)}
-                            activeOpacity={0.7}
-                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                            accessibilityLabel={isActive ? 'Deactivate user' : 'Activate user'}
-                          >
-                            <Power
-                              size={15}
-                              color={isActive ? '#D97706' : '#059669'}
-                              strokeWidth={2.2}
-                            />
-                          </TouchableOpacity>
+                          {canUpdateUsers && (
+                            <TouchableOpacity
+                              style={[
+                                styles.powerToggleBtn,
+                                isActive ? styles.powerBtnActive : styles.powerBtnInactive,
+                              ]}
+                              onPress={() => handleToggleActive(item)}
+                              activeOpacity={0.7}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              accessibilityLabel={isActive ? 'Deactivate user' : 'Activate user'}
+                            >
+                              <Power
+                                size={15}
+                                color={isActive ? '#D97706' : '#059669'}
+                                strokeWidth={2.2}
+                              />
+                            </TouchableOpacity>
+                          )}
                         </View>
                       </View>
                     </Card>
@@ -1045,15 +1514,15 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
         </TouchableOpacity>
       </Modal>
 
-      {/* Create User Modal (identical fields matching CreateUser.jsx in frontend) */}
+      {/* Create / Edit User Modal (matching CreateUser.jsx & AdminDashboard.jsx in frontend) */}
       <Modal
-        visible={showCreateModal}
+        visible={userModalMode !== null}
         animationType="slide"
         transparent
         onRequestClose={() => {
-          setShowCreateModal(false);
-          setUserTypeDropdownOpen(false);
-          setRoleDropdownOpen(false);
+          setUserModalMode(null);
+          setEditingUser(null);
+          closeAllDropdowns();
         }}
       >
         <KeyboardAvoidingView
@@ -1062,12 +1531,21 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
         >
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Create New User</Text>
+              <View style={styles.modalHeaderLeft}>
+                <Text style={styles.modalTitle}>
+                  {userModalMode === 'edit' ? 'Edit User & Assign Department' : 'Create New User'}
+                </Text>
+                <Text style={styles.modalSubtitle} numberOfLines={1}>
+                  {userModalMode === 'edit'
+                    ? `Updating ${editingUser?.name || editingUser?.username || 'user'}`
+                    : `Workspace: ${activeCompanyName}`}
+                </Text>
+              </View>
               <TouchableOpacity
                 onPress={() => {
-                  setShowCreateModal(false);
-                  setUserTypeDropdownOpen(false);
-                  setRoleDropdownOpen(false);
+                  setUserModalMode(null);
+                  setEditingUser(null);
+                  closeAllDropdowns();
                 }}
                 style={styles.modalCloseBtn}
                 activeOpacity={0.7}
@@ -1112,22 +1590,134 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
               />
 
               <Input
-                label="Password *"
-                placeholder="Enter Password"
+                label={
+                  userModalMode === 'edit'
+                    ? 'Reset Password (leave blank to keep current)'
+                    : 'Password *'
+                }
+                placeholder={userModalMode === 'edit' ? '••••••••' : 'Enter Password'}
                 value={form.password}
                 onChangeText={(text) => setForm((prev) => ({ ...prev, password: text }))}
-                secureTextEntry
+                isPassword
                 dark={false}
                 containerStyle={styles.formInput}
               />
 
+              <Input
+                label="Designation"
+                placeholder="e.g. Senior Software Engineer"
+                value={form.designation}
+                onChangeText={(text) => setForm((prev) => ({ ...prev, designation: text }))}
+                leftIcon={<Briefcase size={16} color={theme.colors.textMuted} />}
+                dark={false}
+                containerStyle={styles.formInput}
+              />
+
+              <Input
+                label="Employee Code"
+                placeholder="e.g. EMP-1042"
+                value={form.employeeCode}
+                onChangeText={(text) => setForm((prev) => ({ ...prev, employeeCode: text }))}
+                dark={false}
+                containerStyle={styles.formInput}
+              />
+
+              {/* Reporting Manager Dropdown */}
+              <View style={styles.formDropdownGroup}>
+                <Text style={styles.dropdownLabel}>Reporting Manager</Text>
+                <TouchableOpacity
+                  style={styles.dropdownTrigger}
+                  onPress={() => {
+                    const next = !managerDropdownOpen;
+                    closeAllDropdowns();
+                    setManagerDropdownOpen(next);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.dropdownTriggerText,
+                      !form.managerId && styles.dropdownPlaceholder,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {selectedManagerObj
+                      ? `${selectedManagerObj.name}${
+                          selectedManagerObj.designation ? ` (${selectedManagerObj.designation})` : ''
+                        }`
+                      : 'No Reporting Manager'}
+                  </Text>
+                  <ChevronDown size={18} color={theme.colors.textSecondary} />
+                </TouchableOpacity>
+
+                {managerDropdownOpen && (
+                  <View style={styles.dropdownMenu}>
+                    <ScrollView nestedScrollEnabled style={styles.dropdownScroll}>
+                      <TouchableOpacity
+                        style={[
+                          styles.dropdownItem,
+                          !form.managerId && styles.dropdownItemActive,
+                        ]}
+                        onPress={() => {
+                          setForm((prev) => ({ ...prev, managerId: '' }));
+                          setManagerDropdownOpen(false);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.dropdownItemText,
+                            !form.managerId && styles.dropdownItemTextActive,
+                          ]}
+                        >
+                          No Reporting Manager
+                        </Text>
+                        {!form.managerId && <Check size={16} color={theme.colors.accent} />}
+                      </TouchableOpacity>
+                      {managers
+                        .filter(
+                          (m) =>
+                            userModalMode !== 'edit' ||
+                            !editingUser ||
+                            Number(m.id) !== Number(editingUser.id)
+                        )
+                        .map((m) => {
+                          const isSelected = String(form.managerId) === String(m.id);
+                          return (
+                            <TouchableOpacity
+                              key={m.id}
+                              style={[styles.dropdownItem, isSelected && styles.dropdownItemActive]}
+                              onPress={() => {
+                                setForm((prev) => ({ ...prev, managerId: String(m.id) }));
+                                setManagerDropdownOpen(false);
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  styles.dropdownItemText,
+                                  isSelected && styles.dropdownItemTextActive,
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {m.name} {m.designation ? `(${m.designation})` : ''}
+                              </Text>
+                              {isSelected && <Check size={16} color={theme.colors.accent} />}
+                            </TouchableOpacity>
+                          );
+                        })}
+                    </ScrollView>
+                  </View>
+                )}
+              </View>
+
+              {/* User Type Dropdown */}
               <View style={styles.formDropdownGroup}>
                 <Text style={styles.dropdownLabel}>User Type</Text>
                 <TouchableOpacity
                   style={styles.dropdownTrigger}
                   onPress={() => {
-                    setUserTypeDropdownOpen(!userTypeDropdownOpen);
-                    setRoleDropdownOpen(false);
+                    const next = !userTypeDropdownOpen;
+                    closeAllDropdowns();
+                    setUserTypeDropdownOpen(next);
                   }}
                   activeOpacity={0.7}
                 >
@@ -1182,13 +1772,15 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
                 )}
               </View>
 
+              {/* User Group (Role) Dropdown */}
               <View style={styles.formDropdownGroup}>
                 <Text style={styles.dropdownLabel}>User Group (Role)</Text>
                 <TouchableOpacity
                   style={styles.dropdownTrigger}
                   onPress={() => {
-                    setRoleDropdownOpen(!roleDropdownOpen);
-                    setUserTypeDropdownOpen(false);
+                    const next = !roleDropdownOpen;
+                    closeAllDropdowns();
+                    setRoleDropdownOpen(next);
                   }}
                   activeOpacity={0.7}
                 >
@@ -1249,6 +1841,120 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
                 containerStyle={styles.formInput}
               />
 
+              {/* Departments Multiple Selection */}
+              <View style={styles.multiSectionBox}>
+                <View style={styles.multiSectionHeader}>
+                  <Text style={styles.dropdownLabel}>Departments (Multiple Selection)</Text>
+                  <View style={styles.countBadgePill}>
+                    <Text style={styles.countBadgeText}>
+                      {form.departmentIds.length} selected
+                    </Text>
+                  </View>
+                </View>
+                {departments.length === 0 ? (
+                  <Text style={styles.emptySectionNote}>No departments available.</Text>
+                ) : (
+                  <View style={styles.multiChipGrid}>
+                    {departments.map((dept) => {
+                      const isChecked = form.departmentIds.includes(String(dept.id));
+                      return (
+                        <TouchableOpacity
+                          key={dept.id}
+                          style={[
+                            styles.multiSelectChip,
+                            isChecked && styles.multiSelectChipActive,
+                          ]}
+                          onPress={() => handleToggleDepartment(dept.id)}
+                          activeOpacity={0.75}
+                        >
+                          <View
+                            style={[
+                              styles.miniCheckBox,
+                              isChecked && styles.miniCheckBoxActive,
+                            ]}
+                          >
+                            {isChecked && <Check size={11} color="#FFFFFF" strokeWidth={3} />}
+                          </View>
+                          <Text
+                            style={[
+                              styles.multiSelectChipText,
+                              isChecked && styles.multiSelectChipTextActive,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {dept.department_name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+
+              {/* Company Workspace Access Multiple Selection */}
+              <View style={styles.multiSectionBox}>
+                <View style={styles.multiSectionHeader}>
+                  <Text style={styles.dropdownLabel}>
+                    Company Workspace Access <Text style={styles.requiredStar}>*</Text>
+                  </Text>
+                  <View style={styles.countBadgePill}>
+                    <Text style={styles.countBadgeText}>
+                      {form.companyIds.length} of {companies.length}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.sectionHelperText}>
+                  Select the companies this user can access and switch between.
+                </Text>
+                {companies.length === 0 ? (
+                  <Text style={styles.emptySectionNote}>
+                    User will be assigned to {activeCompanyName}.
+                  </Text>
+                ) : (
+                  <View style={styles.companySelectList}>
+                    {companies.map((comp) => {
+                      const isSelected = form.companyIds.includes(String(comp.id));
+                      const isCurrent = Number(comp.id) === Number(resolvedActiveCompanyId);
+                      return (
+                        <TouchableOpacity
+                          key={comp.id}
+                          style={[
+                            styles.companySelectCard,
+                            isSelected && styles.companySelectCardActive,
+                          ]}
+                          onPress={() => handleToggleCompany(comp.id)}
+                          activeOpacity={0.75}
+                        >
+                          <View
+                            style={[
+                              styles.miniCheckBox,
+                              isSelected && styles.miniCheckBoxActive,
+                            ]}
+                          >
+                            {isSelected && <Check size={11} color="#FFFFFF" strokeWidth={3} />}
+                          </View>
+                          <View style={styles.flexOne}>
+                            <View style={styles.companyNameRow}>
+                              <Text style={styles.companySelectName} numberOfLines={1}>
+                                {comp.name}
+                              </Text>
+                              {isCurrent && (
+                                <View style={styles.currentCompTag}>
+                                  <Text style={styles.currentCompTagText}>CURRENT</Text>
+                                </View>
+                              )}
+                            </View>
+                            <Text style={styles.companySelectSub} numberOfLines={1}>
+                              {comp.email || `Company #${comp.id}`}
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+
               <TouchableOpacity
                 style={styles.checkboxRow}
                 onPress={() =>
@@ -1274,12 +1980,35 @@ export const UserMasterScreen: React.FC<Props> = ({ navigation }) => {
                 </Text>
               </TouchableOpacity>
 
+              {userModalMode === 'edit' && (
+                <TouchableOpacity
+                  style={styles.checkboxRow}
+                  onPress={() =>
+                    setForm((prev) => ({
+                      ...prev,
+                      active: !prev.active,
+                    }))
+                  }
+                  activeOpacity={0.7}
+                >
+                  <View
+                    style={[
+                      styles.checkboxBox,
+                      form.active && styles.checkboxBoxCheckedGreen,
+                    ]}
+                  >
+                    {form.active && <Check size={13} color="#FFFFFF" strokeWidth={3} />}
+                  </View>
+                  <Text style={styles.checkboxLabel}>User account is active</Text>
+                </TouchableOpacity>
+              )}
+
               <View style={styles.modalActions}>
                 <Button
-                  title="Create User Account"
+                  title={userModalMode === 'edit' ? 'Save User Changes' : 'Create User Account'}
                   variant="primary"
                   loading={submitting}
-                  onPress={handleCreateUserSubmit}
+                  onPress={handleUserFormSubmit}
                   style={styles.modalSubmitBtn}
                 />
               </View>
@@ -2049,5 +2778,288 @@ const styles = StyleSheet.create({
   },
   modalSubmitBtn: {
     flex: 1,
+  },
+  handleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+  },
+  empCodeBadge: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  empCodeText: {
+    fontSize: 10,
+    fontWeight: theme.typography.weights.bold,
+    color: theme.colors.textSecondary,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  designationText: {
+    fontSize: 12,
+    color: theme.colors.textSecondary,
+    fontWeight: theme.typography.weights.medium,
+    marginTop: 2,
+  },
+  metaPillsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: 3,
+  },
+  metaLabelWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingTop: 2,
+  },
+  metaRowLabel: {
+    fontSize: 11,
+    fontWeight: theme.typography.weights.semibold,
+    color: theme.colors.textMuted,
+  },
+  metaPillsWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  unassignedPill: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  unassignedPillText: {
+    fontSize: 10,
+    color: '#94A3B8',
+    fontStyle: 'italic',
+  },
+  deptPill: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  deptPillText: {
+    fontSize: 10,
+    fontWeight: theme.typography.weights.bold,
+    color: '#0056CF',
+  },
+  companyPill: {
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  companyPillText: {
+    fontSize: 10,
+    fontWeight: theme.typography.weights.semibold,
+    color: '#334155',
+  },
+  verificationPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  verificationRequiredPill: {
+    backgroundColor: '#DCFCE7',
+  },
+  verificationOptionalPill: {
+    backgroundColor: '#FEE2E2',
+  },
+  verificationPillText: {
+    fontSize: 10,
+    fontWeight: theme.typography.weights.bold,
+  },
+  verificationRequiredText: {
+    color: '#166534',
+  },
+  verificationOptionalText: {
+    color: '#991B1B',
+  },
+  editUserBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    marginRight: 'auto',
+  },
+  editUserText: {
+    fontSize: 11,
+    fontWeight: theme.typography.weights.bold,
+    color: theme.colors.accent,
+  },
+  modalHeaderLeft: {
+    flex: 1,
+    marginRight: 10,
+  },
+  modalSubtitle: {
+    fontSize: 12,
+    color: theme.colors.textMuted,
+    marginTop: 2,
+  },
+  requiredStar: {
+    color: '#DC2626',
+  },
+  multiSectionBox: {
+    marginBottom: 14,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.borderSubtle,
+  },
+  multiSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  countBadgePill: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  countBadgeText: {
+    fontSize: 11,
+    fontWeight: theme.typography.weights.bold,
+    color: '#1D4ED8',
+  },
+  sectionHelperText: {
+    fontSize: 11,
+    color: theme.colors.textMuted,
+    marginBottom: 8,
+  },
+  emptySectionNote: {
+    fontSize: 12,
+    color: theme.colors.textMuted,
+    fontStyle: 'italic',
+    paddingVertical: 6,
+  },
+  multiChipGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: '#F8FAFC',
+  },
+  multiSelectChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+  },
+  multiSelectChipActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#60A5FA',
+  },
+  miniCheckBox: {
+    width: 16,
+    height: 16,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  miniCheckBoxActive: {
+    backgroundColor: theme.colors.accent,
+    borderColor: theme.colors.accent,
+  },
+  multiSelectChipText: {
+    fontSize: 12,
+    color: '#475569',
+    fontWeight: theme.typography.weights.medium,
+  },
+  multiSelectChipTextActive: {
+    color: '#1E3A8A',
+    fontWeight: theme.typography.weights.bold,
+  },
+  companySelectList: {
+    gap: 8,
+  },
+  companySelectCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+  },
+  companySelectCardActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#93C5FD',
+  },
+  companyNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  companySelectName: {
+    fontSize: 13,
+    fontWeight: theme.typography.weights.bold,
+    color: theme.colors.textPrimary,
+    flexShrink: 1,
+  },
+  currentCompTag: {
+    backgroundColor: '#DBEAFE',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  currentCompTagText: {
+    fontSize: 9,
+    fontWeight: theme.typography.weights.heavy,
+    color: '#1D4ED8',
+  },
+  companySelectSub: {
+    fontSize: 11,
+    color: theme.colors.textMuted,
+    marginTop: 1,
+  },
+  checkboxBoxCheckedGreen: {
+    backgroundColor: '#059669',
+    borderColor: '#059669',
+  },
+  retryBtn: {
+    marginTop: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: theme.colors.primary,
+  },
+  retryBtnText: {
+    fontSize: 13,
+    fontWeight: theme.typography.weights.bold,
+    color: '#FFFFFF',
   },
 });

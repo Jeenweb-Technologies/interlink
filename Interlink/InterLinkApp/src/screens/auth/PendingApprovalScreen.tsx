@@ -1,10 +1,9 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Image } from 'react-native';
 import { Clock, ArrowLeft } from 'lucide-react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { theme } from '../../constants/theme';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
-import { InterlinkLogo } from '../../components/common/InterlinkLogo';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -20,92 +19,148 @@ export const PendingApprovalScreen: React.FC<Props> = ({ route, navigation }) =>
     'Your request has been registered and is waiting for administrator approval. You will receive access once approved.';
 
   return (
-    <ScreenWrapper scrollable dark showAmbientGlows>
-      <View style={styles.container}>
-        <InterlinkLogo size="md" light subtitle="WORKSPACE PORTAL" style={styles.logo} />
-
-        <Card variant="glass" style={styles.card}>
-          <View style={styles.iconCircle}>
-            <Clock size={36} color={theme.colors.warning} />
-          </View>
-
-          <StatusBadge label="Awaiting Approval" status="warning" style={styles.badge} />
-
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.description}>{message}</Text>
-
-          <View style={styles.tipBox}>
-            <Text style={styles.tipTitle}>What happens next?</Text>
-            <Text style={styles.tipText}>
-              • Platform or Organization administrators review pending registrations.{'\n'}
-              • Once verified, your status will switch to Active.{'\n'}
-              • You can then return here to sign in with your credentials.
-            </Text>
-          </View>
-
-          <Button
-            title="Return to Sign In"
-            onPress={() => navigation.navigate('Login')}
-            variant="primary"
-            size="md"
-            leftIcon={<ArrowLeft size={16} color={theme.colors.textWhite} />}
-            style={styles.btn}
+    <ScreenWrapper
+      scrollable
+      dark={false}
+      showAmbientGlows={false}
+      statusBarStyle="dark-content"
+      style={styles.screenWrapper}
+      contentContainerStyle={styles.container}
+    >
+      <View style={styles.logo}>
+        <View style={styles.logoWrap}>
+          <Image
+            source={require('../../Images/logo.png')}
+            style={styles.logoImage}
+            resizeMode="contain"
           />
-        </Card>
+        </View>
+        <Text style={styles.logoSubtitle}>WORKSPACE PORTAL</Text>
       </View>
+
+      <Card variant="light" dark={false} style={styles.card}>
+        <View style={styles.iconCircle}>
+          <Clock size={34} color="#D97706" />
+        </View>
+
+        <StatusBadge
+          label="Awaiting Approval"
+          status="warning"
+          style={styles.badge}
+          textStyle={styles.badgeText}
+        />
+
+        <Text style={styles.title}>{title}</Text>
+        <Text style={styles.description}>{message}</Text>
+
+        <View style={styles.tipBox}>
+          <Text style={styles.tipTitle}>What happens next?</Text>
+          <Text style={styles.tipText}>
+            • Platform or Organization administrators review pending registrations.{'\n'}
+            • Once verified, your status will switch to Active.{'\n'}
+            • You can then return here to sign in with your credentials.
+          </Text>
+        </View>
+
+        <Button
+          title="Return to Sign In"
+          onPress={() => navigation.navigate('Login')}
+          variant="primary"
+          size="md"
+          leftIcon={<ArrowLeft size={16} color={theme.colors.textWhite} />}
+          style={styles.btn}
+        />
+      </Card>
     </ScreenWrapper>
   );
 };
 
 const styles = StyleSheet.create({
+  screenWrapper: {
+    backgroundColor: theme.colors.canvas,
+  },
   container: {
     padding: theme.spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: '100%',
+    flexGrow: 1,
+    backgroundColor: theme.colors.canvas,
   },
   logo: {
     marginBottom: theme.spacing.xl,
+    alignItems: 'center',
+  },
+  logoWrap: {
+    width: 190,
+    height: 54,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoImage: {
+    width: 190,
+    height: 190,
+  },
+  logoSubtitle: {
+    fontSize: 10,
+    fontWeight: theme.typography.weights.bold,
+    color: theme.colors.blue,
+    letterSpacing: 1.5,
+    marginTop: 2,
   },
   card: {
     width: '100%',
     maxWidth: 440,
     alignItems: 'center',
     padding: theme.spacing.xl,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E2E8F0',
+    borderWidth: 1,
+    borderRadius: theme.radii.xl,
+    shadowColor: '#17365D',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 3,
   },
   iconCircle: {
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    backgroundColor: '#FFFBEB',
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.3)',
+    borderColor: '#FDE68A',
   },
   badge: {
     marginTop: 12,
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  badgeText: {
+    color: '#B45309',
   },
   title: {
     fontSize: theme.typography.sizes.xl,
     fontWeight: theme.typography.weights.heavy,
-    color: theme.colors.textWhite,
+    color: theme.colors.textPrimary,
     textAlign: 'center',
     marginTop: theme.spacing.sm,
   },
   description: {
-    fontSize: theme.typography.sizes.xs,
-    color: theme.colors.textWhiteSecondary,
+    fontSize: theme.typography.sizes.sm,
+    color: theme.colors.textSecondary,
     textAlign: 'center',
-    lineHeight: 18,
+    lineHeight: 20,
     marginTop: theme.spacing.sm,
   },
   tipBox: {
     width: '100%',
-    backgroundColor: 'rgba(2, 6, 23, 0.6)',
+    backgroundColor: '#F8FAFC',
     borderRadius: theme.radii.lg,
     borderWidth: 1,
-    borderColor: theme.colors.borderDark,
+    borderColor: '#E2E8F0',
     padding: theme.spacing.md,
     marginTop: theme.spacing.lg,
     marginBottom: theme.spacing.lg,
@@ -113,13 +168,13 @@ const styles = StyleSheet.create({
   tipTitle: {
     fontSize: theme.typography.sizes.xs,
     fontWeight: theme.typography.weights.bold,
-    color: theme.colors.textWhite,
+    color: theme.colors.primary,
     marginBottom: 6,
   },
   tipText: {
-    fontSize: 11,
-    color: theme.colors.textWhiteMuted,
-    lineHeight: 18,
+    fontSize: 12,
+    color: theme.colors.textSecondary,
+    lineHeight: 19,
   },
   btn: {
     width: '100%',

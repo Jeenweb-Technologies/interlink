@@ -42,6 +42,8 @@ import {
   createOrganization,
 } from '../../api/superadminApi';
 import { useAuthStore } from '../../store/authStore';
+import { isSuperAdminRole } from '../../store/permissionStore';
+import { NoPermissionView } from '../../components/common/NoPermissionView';
 
 const getInitials = (name?: string) => {
   if (!name) return 'SA';
@@ -63,6 +65,7 @@ const getGreeting = () => {
 export const SuperAdminScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuthStore();
+  const isAuthorizedSuperAdmin = isSuperAdminRole(user?.role);
 
   const statusBarHeight = Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : insets.top;
   const topPadding = Math.max(statusBarHeight, insets.top, Platform.OS === 'android' ? 24 : 36) + 8;
@@ -108,6 +111,11 @@ export const SuperAdminScreen: React.FC = () => {
 
   // Fetch Stats and Organizations
   const loadData = useCallback(async (isPull = false) => {
+    if (!isAuthorizedSuperAdmin) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     try {
       if (!isPull) setLoading(true);
       const [statsRes, orgsRes] = await Promise.all([
@@ -127,11 +135,15 @@ export const SuperAdminScreen: React.FC = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [isAuthorizedSuperAdmin]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (isAuthorizedSuperAdmin) {
+      loadData();
+    } else {
+      setLoading(false);
+    }
+  }, [isAuthorizedSuperAdmin, loadData]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -300,6 +312,15 @@ export const SuperAdminScreen: React.FC = () => {
   };
 
   const displayName = user?.name ? user.name.split(' ')[0] : 'Super Admin';
+
+  if (!isAuthorizedSuperAdmin) {
+    return (
+      <NoPermissionView
+        moduleName="Super Admin Console"
+        headerTitle="Super Admin"
+      />
+    );
+  }
 
   return (
     <View style={styles.screenContainer}>

@@ -8,10 +8,14 @@ export interface MeetingItem {
   status: 'scheduled' | 'live' | 'ended' | string;
   meeting_type?: 'instant' | 'scheduled' | string;
   scheduled_start?: string;
+  scheduled_end?: string;
   duration_minutes?: number;
   actual_start?: string;
   actual_end?: string;
   is_lobby_enabled?: boolean;
+  is_recording_allowed?: boolean;
+  is_guest_allowed?: boolean;
+  passcode?: string | null;
   host_id?: number;
   host_name?: string;
   host_email?: string;
@@ -66,39 +70,54 @@ export interface MeetingSummaryData {
 export const createInstantMeeting = async (data: {
   title?: string;
   is_lobby_enabled?: boolean;
-  project_id?: number;
-  task_id?: number;
-} = {}): Promise<ApiResponse<{ meeting: MeetingItem }> & { meeting?: MeetingItem }> => {
+  is_private?: boolean;
+  invite_project_members?: boolean;
+  project_id?: number | null;
+  task_id?: number | null;
+  participant_ids?: number[];
+  participants?: any[];
+} = {}): Promise<ApiResponse<{ meeting: MeetingItem; invitedCount?: number }> & { meeting?: MeetingItem; invitedCount?: number }> => {
   const res = await apiRequest('/meetings/instant', {
     method: 'POST',
     body: data,
   });
   const meeting = (res as any).meeting || res.data?.meeting;
+  const invitedCount = (res as any).invitedCount ?? res.data?.invitedCount ?? 0;
   return {
     ...res,
     meeting,
-    data: { ...(res.data || {}), meeting },
+    invitedCount,
+    data: { ...(res.data || {}), meeting, invitedCount },
   };
 };
 
 export const scheduleMeeting = async (data: {
   title: string;
-  description?: string;
+  description?: string | null;
   scheduled_start: string;
-  duration_minutes: number;
-  project_id?: number;
-  task_id?: number;
+  scheduled_end?: string | null;
+  duration_minutes?: number;
+  project_id?: number | null;
+  task_id?: number | null;
   is_lobby_enabled?: boolean;
-}): Promise<ApiResponse<{ meeting: MeetingItem }> & { meeting?: MeetingItem }> => {
+  is_recording_allowed?: boolean;
+  is_guest_allowed?: boolean;
+  is_private?: boolean;
+  passcode?: string | null;
+  participant_ids?: number[];
+  participants?: any[];
+}): Promise<ApiResponse<{ meeting: MeetingItem; invitedCount?: number }> & { meeting?: MeetingItem; invitedCount?: number }> => {
   const res = await apiRequest('/meetings/schedule', {
     method: 'POST',
     body: data,
   });
   const meeting = (res as any).meeting || res.data?.meeting;
+  const invitedCount = (res as any).invitedCount ?? res.data?.invitedCount ?? 0;
   return {
     ...res,
     meeting,
-    data: { ...(res.data || {}), meeting },
+    invitedCount,
+    data: { ...(res.data || {}), meeting, invitedCount },
   };
 };
 
@@ -208,6 +227,52 @@ export const endMeeting = async (
   });
 };
 
+export const inviteMeetingParticipants = async (
+  roomCode: string,
+  data: {
+    user_ids?: number[];
+    participant_ids?: number[];
+    participants?: any[];
+    emails?: string[];
+  }
+): Promise<ApiResponse<{ invitedCount?: number; participants?: MeetingParticipant[] }> & {
+  invitedCount?: number;
+  participants?: MeetingParticipant[];
+}> => {
+  const res = await apiRequest(`/meetings/${roomCode}/invite`, {
+    method: 'POST',
+    body: data,
+  });
+  const invitedCount = (res as any).invitedCount ?? res.data?.invitedCount ?? 0;
+  const participants = (res as any).participants || res.data?.participants || [];
+  return {
+    ...res,
+    invitedCount,
+    participants,
+    data: { ...(res.data || {}), invitedCount, participants },
+  };
+};
+
+export const respondMeetingInvite = async (
+  roomCode: string,
+  response: 'accepted' | 'declined'
+): Promise<ApiResponse<{ response: string; participants?: MeetingParticipant[] }>> => {
+  return apiRequest(`/meetings/${roomCode}/invite-response`, {
+    method: 'POST',
+    body: { response },
+  });
+};
+
+export const saveMeetingRecording = async (
+  meetingId: number | string,
+  data: any
+): Promise<ApiResponse> => {
+  return apiRequest(`/meetings/${meetingId}/recordings`, {
+    method: 'POST',
+    body: data,
+  });
+};
+
 export const getMeetingWhiteboard = async (
   meetingId: number | string
 ): Promise<ApiResponse<{ whiteboard: WhiteboardData }> & { whiteboard?: WhiteboardData }> => {
@@ -224,12 +289,43 @@ export const getMeetingWhiteboard = async (
 
 export const saveMeetingWhiteboard = async (
   meetingId: number | string,
-  data: { canvas_data: string; title?: string; project_id?: number }
+  data: {
+    canvas_data: any[] | string;
+    thumbnail_url?: string | null;
+    title?: string;
+    project_id?: number | null;
+  }
 ): Promise<ApiResponse<{ whiteboardId: number }>> => {
   return apiRequest(`/meetings/${meetingId}/whiteboard`, {
     method: 'POST',
     body: data,
   });
+};
+
+export const uploadWhiteboardImage = async (
+  meetingId: number | string,
+  formData: FormData
+): Promise<
+  ApiResponse<{ imagePath?: string; imageUrl?: string; filename?: string }> & {
+    imagePath?: string;
+    imageUrl?: string;
+    filename?: string;
+  }
+> => {
+  const res = await apiRequest(`/meetings/${meetingId}/whiteboard/image`, {
+    method: 'POST',
+    body: formData,
+  });
+  const imagePath = (res as any).imagePath || res.data?.imagePath;
+  const imageUrl = (res as any).imageUrl || res.data?.imageUrl;
+  const filename = (res as any).filename || res.data?.filename;
+  return {
+    ...res,
+    imagePath,
+    imageUrl,
+    filename,
+    data: { ...(res.data || {}), imagePath, imageUrl, filename },
+  };
 };
 
 export const getMeetingNotes = async (

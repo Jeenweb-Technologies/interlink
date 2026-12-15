@@ -21,11 +21,15 @@ import {
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppHeader } from '../../components/common/AppHeader';
+import { NoPermissionView } from '../../components/common/NoPermissionView';
 import { theme } from '../../constants/theme';
+import { usePermissionStore } from '../../store/permissionStore';
 import { fetchTaskDashboard, TeamWorkloadMember, TaskDashboardData } from '../../api/taskApi';
 
 export const TeamWorkloadScreen: React.FC = () => {
   const navigation = useNavigation<any>();
+  const { hasPermission } = usePermissionStore();
+  const canReadTasks = hasPermission('tasks', 'read');
 
   const [dashboardData, setDashboardData] = useState<TaskDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,8 +60,9 @@ export const TeamWorkloadScreen: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!canReadTasks) return;
     loadData();
-  }, [loadData]);
+  }, [loadData, canReadTasks]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -87,6 +92,16 @@ export const TeamWorkloadScreen: React.FC = () => {
     const est = parseFloat(String(m.total_estimated_hours || 0));
     return est >= 10 && est <= 40;
   }).length;
+
+  if (!canReadTasks) {
+    return (
+      <NoPermissionView
+        moduleName="Team Workload & Tasks"
+        headerTitle="Team Workload & Capacity"
+        onBackPress={handleBack}
+      />
+    );
+  }
 
   return (
     <ScreenWrapper

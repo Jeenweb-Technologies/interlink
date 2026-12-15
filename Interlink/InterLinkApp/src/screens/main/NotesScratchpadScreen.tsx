@@ -36,6 +36,7 @@ import {
   Calendar,
 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pick, types, isErrorWithCode, errorCodes } from '@react-native-documents/picker';
 import { AppHeader } from '../../components/common/AppHeader';
 import { NoPermissionView } from '../../components/common/NoPermissionView';
@@ -153,24 +154,11 @@ interface LocalPendingAttachment {
 
 export const NotesScratchpadScreen: React.FC = () => {
   const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
   const { user } = useAuthStore();
   const { hasPermission, isAdmin } = usePermissionStore();
 
-  const canReadNotes =
-    isAdmin ||
-    user?.role === 'admin' ||
-    user?.role === 'super admin' ||
-    hasPermission('notes', 'read');
-
-  if (!canReadNotes) {
-    return (
-      <NoPermissionView
-        moduleName="Notes & Scratchpad"
-        headerTitle="Notes"
-        onBackPress={() => navigation.goBack()}
-      />
-    );
-  }
+  const canReadNotes = hasPermission('notes', 'read');
 
   const [activeTab, setActiveTab] = useState<NoteScope>('my_notes');
   const [notes, setNotes] = useState<NoteItem[]>([]);
@@ -256,8 +244,9 @@ export const NotesScratchpadScreen: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!canReadNotes) return;
     loadNotes(activeTab);
-  }, [activeTab, loadNotes]);
+  }, [canReadNotes, activeTab, loadNotes]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -440,12 +429,31 @@ export const NotesScratchpadScreen: React.FC = () => {
     setEditorModalVisible(true);
   };
 
+  const parseLabelsList = (raw: unknown): string[] => {
+    if (Array.isArray(raw)) return raw.map((x) => String(x)).filter(Boolean);
+    if (typeof raw === 'string' && raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.map((x) => String(x)).filter(Boolean) : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  };
+
+  const normalizePriority = (raw?: string): 'low' | 'medium' | 'high' | 'urgent' => {
+    const p = String(raw || 'medium').toLowerCase();
+    if (p === 'low' || p === 'medium' || p === 'high' || p === 'urgent') return p;
+    return 'medium';
+  };
+
   const openEditModal = async (note: NoteItem) => {
     setEditingNoteId(note.id);
-    setEditorVersion(note.version || 1);
+    setEditorVersion(Number(note.version) || 1);
     setNoteTitle(note.title || '');
     setNoteContent(stripHtml(note.content || ''));
-    setNotePriority(note.priority || 'medium');
+    setNotePriority(normalizePriority(note.priority));
     setNoteColor(note.color || '#FFFFFF');
     setNotePinned(Boolean(note.is_pinned));
     setChecklists([]);
@@ -454,7 +462,7 @@ export const NotesScratchpadScreen: React.FC = () => {
     setLinkPickerOpen(false);
     setAttachments([]);
     setLocalPendingAttachments([]);
-    setLabels(Array.isArray(note.labels) ? note.labels : []);
+    setLabels(parseLabelsList(note.labels));
     setLabelInput('');
     setShowPriorityDropdown(false);
     setShowColorDropdown(false);
@@ -467,14 +475,14 @@ export const NotesScratchpadScreen: React.FC = () => {
         const full = res.data.note;
         setNoteTitle(full.title || '');
         setNoteContent(stripHtml(full.content || ''));
-        setNotePriority(full.priority || 'medium');
+        setNotePriority(normalizePriority(full.priority));
         setNoteColor(full.color || '#FFFFFF');
         setNotePinned(Boolean(full.is_pinned));
-        setEditorVersion(full.version || 1);
-        setChecklists(full.checklists || []);
-        setAttachments(full.attachments || []);
-        setLinks(full.links || []);
-        setLabels(Array.isArray(full.labels) ? full.labels : []);
+        setEditorVersion(Number(full.version) || 1);
+        setChecklists(Array.isArray(full.checklists) ? full.checklists : []);
+        setAttachments(Array.isArray(full.attachments) ? full.attachments : []);
+        setLinks(Array.isArray(full.links) ? full.links : []);
+        setLabels(parseLabelsList(full.labels));
       }
     } catch (err) {
       console.error('Failed to load note details for editing:', err);
@@ -687,6 +695,79 @@ export const NotesScratchpadScreen: React.FC = () => {
   };
 
   // Save Note (Create or Update)
+  const submitNoteUpdate = async (overrideVersion?: number) => {
+    if (!editingNoteId) return;
+    const sanitizedChecklists = checklists
+      .map((c) => ({
+        item_text: String(c.item_text || '').trim(),
+        is_completed: Boolean(c.is_completed),
+      }))
+      .filter((c) => c.item_text.length > 0);
+
+    const sanitizedLabels = Array.isArray(labels)
+      ? labels.map((l) => String(l).trim()).filter(Boolean)
+      : [];
+
+    const payload = {
+      title: noteTitle.trim(),
+      content: noteContent.trim(),
+      color: (noteColor || '#FFFFFF').slice(0, 20),
+      priority: normalizePriority(notePriority),
+      labels: sanitizedLabels,
+      is_pinned: Boolean(notePinned),
+      checklists: sanitizedChecklists,
+      version: overrideVersion !== undefined ? overrideVersion : editorVersion,
+    };
+
+    const res = await updateNoteApi(editingNoteId, payload);
+
+    if (res.success) {
+      setEditorModalVisible(false);
+      loadNotes(activeTab);
+    } else if ((res as any).conflict && (res as any).currentVersion !== undefined) {
+      const serverVer = Number((res as any).currentVersion);
+      Alert.alert(
+        'Version Conflict',
+        res.message || 'This note was updated in another session.',
+        [
+          {
+            text: 'Reload Latest',
+            onPress: async () => {
+              const latest = await fetchNoteById(editingNoteId).catch(() => null);
+              if (latest?.success && latest.data?.note) {
+                const full = latest.data.note;
+                setNoteTitle(full.title || '');
+                setNoteContent(stripHtml(full.content || ''));
+                setNotePriority(normalizePriority(full.priority));
+                setNoteColor(full.color || '#FFFFFF');
+                setNotePinned(Boolean(full.is_pinned));
+                setEditorVersion(Number(full.version) || serverVer);
+                setChecklists(Array.isArray(full.checklists) ? full.checklists : []);
+                setLabels(parseLabelsList(full.labels));
+              }
+            },
+          },
+          {
+            text: 'Overwrite Anyway',
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                setSavingNote(true);
+                await submitNoteUpdate(serverVer);
+              } catch (err: any) {
+                Alert.alert('Error', err?.message || 'Failed to update note.');
+              } finally {
+                setSavingNote(false);
+              }
+            },
+          },
+        ]
+      );
+    } else {
+      Alert.alert('Error', res.message || 'Failed to update note.');
+    }
+  };
+
   const handleSaveNote = async () => {
     if (!noteTitle.trim()) {
       Alert.alert('Required Field', 'Please enter a note title.');
@@ -696,34 +777,25 @@ export const NotesScratchpadScreen: React.FC = () => {
     try {
       setSavingNote(true);
       if (editingNoteId) {
-        // Update existing note
-        const res = await updateNoteApi(editingNoteId, {
-          title: noteTitle.trim(),
-          content: noteContent.trim(),
-          color: noteColor,
-          priority: notePriority,
-          labels,
-          is_pinned: notePinned,
-          checklists,
-          version: editorVersion,
-        });
-
-        if (res.success) {
-          setEditorModalVisible(false);
-          loadNotes(activeTab);
-        } else {
-          Alert.alert('Error', res.message || 'Failed to update note.');
-        }
+        await submitNoteUpdate();
       } else {
-        // Create new note
+        const sanitizedChecklists = checklists
+          .map((c) => ({
+            item_text: String(c.item_text || '').trim(),
+            is_completed: Boolean(c.is_completed),
+          }))
+          .filter((c) => c.item_text.length > 0);
+
         const res = await createNoteApi({
           title: noteTitle.trim(),
           content: noteContent.trim(),
-          color: noteColor,
-          priority: notePriority,
-          labels,
-          is_pinned: notePinned,
-          checklists,
+          color: (noteColor || '#FFFFFF').slice(0, 20),
+          priority: normalizePriority(notePriority),
+          labels: Array.isArray(labels)
+            ? labels.map((l) => String(l).trim()).filter(Boolean)
+            : [],
+          is_pinned: Boolean(notePinned),
+          checklists: sanitizedChecklists,
           links,
         });
 
@@ -744,9 +816,12 @@ export const NotesScratchpadScreen: React.FC = () => {
           Alert.alert('Error', res.message || 'Failed to create note.');
         }
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error saving note:', err);
-      Alert.alert('Error', 'An unexpected error occurred while saving the note.');
+      Alert.alert(
+        'Error',
+        err?.message || 'An unexpected error occurred while saving the note.'
+      );
     } finally {
       setSavingNote(false);
     }
@@ -963,11 +1038,21 @@ export const NotesScratchpadScreen: React.FC = () => {
     );
   };
 
+  if (!canReadNotes) {
+    return (
+      <NoPermissionView
+        moduleName="Notes"
+        headerTitle="Notes"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
+
   return (
     <View style={styles.screenContainer}>
       {/* Reusable AppHeader with curved bottom-left corner */}
       <AppHeader
-        title="Notes & Scratchpad"
+        title="Notes"
         onBackPress={() => navigation.goBack()}
         showBack={true}
         rightElement={
@@ -1356,7 +1441,12 @@ export const NotesScratchpadScreen: React.FC = () => {
             </ScrollView>
 
             {/* Footer */}
-            <View style={styles.modalFooter}>
+            <View
+              style={[
+                styles.modalFooter,
+                { paddingBottom: Math.max(insets.bottom, 20), flexShrink: 0 },
+              ]}
+            >
               <TouchableOpacity
                 style={styles.doneBtn}
                 onPress={() => setShareModalVisible(false)}
@@ -1387,10 +1477,11 @@ export const NotesScratchpadScreen: React.FC = () => {
             style={[
               styles.editorModalSheet,
               EDITOR_BG_STYLES[noteColor] || styles.editorBgWhite,
+              { paddingBottom: 0 },
             ]}
           >
             {/* Header Toolbar: Left side only show Editing, Right side only show Pin & Close */}
-            <View style={styles.editorHeader}>
+            <View style={[styles.editorHeader, { flexShrink: 0 }]}>
               <View style={styles.editorHeaderLeft}>
                 <Text style={styles.editorHeaderEditingTitle}>Editing</Text>
               </View>
@@ -1564,9 +1655,10 @@ export const NotesScratchpadScreen: React.FC = () => {
 
             {/* Scrollable Editor Body */}
             <ScrollView
-              style={styles.editorScroll}
-              contentContainerStyle={styles.editorScrollContent}
-              showsVerticalScrollIndicator={false}
+              style={[styles.editorScroll, { flexShrink: 1 }]}
+              contentContainerStyle={[styles.editorScrollContent, { paddingBottom: 20 }]}
+              showsVerticalScrollIndicator={true}
+              nestedScrollEnabled={true}
               keyboardShouldPersistTaps="handled"
             >
               {editorLoading ? (
@@ -1944,7 +2036,12 @@ export const NotesScratchpadScreen: React.FC = () => {
             </ScrollView>
 
             {/* Footer Buttons */}
-            <View style={styles.editorFooter}>
+            <View
+              style={[
+                styles.editorFooter,
+                { paddingBottom: Math.max(insets.bottom, 24), flexShrink: 0 },
+              ]}
+            >
               <TouchableOpacity
                 style={styles.editorCancelBtn}
                 onPress={() => setEditorModalVisible(false)}
@@ -2796,9 +2893,9 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     color: '#17212F',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(226, 232, 240, 0.8)',
-    paddingBottom: 6,
+    borderBottomWidth: 1.5,
+    borderBottomColor: '#CBD5E1',
+    paddingBottom: 8,
     marginBottom: 4,
   },
   contentInput: {

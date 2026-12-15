@@ -77,21 +77,7 @@ export const ChatSettingsMasterScreen: React.FC = () => {
   const { activeCompanyId, activeCompany, user, switchCompany: storeSwitchCompany } = useAuthStore();
   const { hasPermission, isAdmin } = usePermissionStore();
 
-  const canReadChatSettings =
-    isAdmin ||
-    user?.role === 'admin' ||
-    user?.role === 'super admin' ||
-    hasPermission('chat_settings_master', 'read');
-
-  if (!canReadChatSettings) {
-    return (
-      <NoPermissionView
-        moduleName="Chat Settings Master"
-        headerTitle="Chat Settings"
-        onBackPress={() => navigation.goBack()}
-      />
-    );
-  }
+  const canReadChatSettings = hasPermission('chat_settings_master', 'read');
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('policies');
   const [loading, setLoading] = useState(true);
@@ -262,8 +248,9 @@ export const ChatSettingsMasterScreen: React.FC = () => {
   }, [currentCompanyId, activeCompanyId, user?.company_id]);
 
   useEffect(() => {
+    if (!canReadChatSettings) return;
     loadData(currentCompanyId);
-  }, [loadData, currentCompanyId]);
+  }, [canReadChatSettings, loadData, currentCompanyId]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -449,6 +436,16 @@ export const ChatSettingsMasterScreen: React.FC = () => {
         (u.department_name && u.department_name.toLowerCase().includes(q))
     );
   }, [userScopes, searchUserQuery]);
+
+  if (!canReadChatSettings) {
+    return (
+      <NoPermissionView
+        moduleName="Chat Settings Master"
+        headerTitle="Chat Settings"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
 
   return (
     <ScreenWrapper
@@ -844,24 +841,6 @@ export const ChatSettingsMasterScreen: React.FC = () => {
                     value={settings.allow_message_deletion !== false}
                     onValueChange={(val) =>
                       setSettings((prev) => ({ ...prev, allow_message_deletion: val }))
-                    }
-                    trackColor={{ false: '#E2E8F0', true: '#2878C7' }}
-                    thumbColor={Platform.OS === 'android' ? '#FFFFFF' : undefined}
-                  />
-                </View>
-
-                {/* Switch 8: Typing Indicators */}
-                <View style={styles.policyRow}>
-                  <View style={styles.policyTextCol}>
-                    <Text style={styles.policyTitle}>Typing Indicators</Text>
-                    <Text style={styles.policyDesc}>
-                      Show real-time typing indicators in active chat windows.
-                    </Text>
-                  </View>
-                  <Switch
-                    value={settings.typing_indicators_enabled}
-                    onValueChange={(val) =>
-                      setSettings({ ...settings, typing_indicators_enabled: val })
                     }
                     trackColor={{ false: '#E2E8F0', true: '#2878C7' }}
                     thumbColor={Platform.OS === 'android' ? '#FFFFFF' : undefined}

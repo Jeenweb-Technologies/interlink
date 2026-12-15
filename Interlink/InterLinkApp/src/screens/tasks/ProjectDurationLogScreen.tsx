@@ -27,11 +27,15 @@ import {
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppHeader } from '../../components/common/AppHeader';
+import { NoPermissionView } from '../../components/common/NoPermissionView';
 import { theme } from '../../constants/theme';
+import { usePermissionStore } from '../../store/permissionStore';
 import { fetchTaskDashboard, ProjectDurationItem, TaskDashboardData } from '../../api/taskApi';
 
 export const ProjectDurationLogScreen: React.FC = () => {
   const navigation = useNavigation<any>();
+  const { hasPermission } = usePermissionStore();
+  const canReadDuration = hasPermission('tasks', 'read') || hasPermission('projects', 'read');
 
   const [dashboardData, setDashboardData] = useState<TaskDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,8 +67,9 @@ export const ProjectDurationLogScreen: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!canReadDuration) return;
     loadData();
-  }, [loadData]);
+  }, [loadData, canReadDuration]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -137,6 +142,16 @@ export const ProjectDurationLogScreen: React.FC = () => {
       secondDateStr,
     };
   };
+
+  if (!canReadDuration) {
+    return (
+      <NoPermissionView
+        moduleName="Project & Task Duration Log"
+        headerTitle="Project Duration Log"
+        onBackPress={handleBack}
+      />
+    );
+  }
 
   return (
     <ScreenWrapper

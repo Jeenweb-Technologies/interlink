@@ -11,10 +11,14 @@ import {
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import {
+  Ban,
   Clock,
   Calendar,
   RotateCw,
+  Circle,
   CircleCheck,
+  CircleDot,
+  Search,
   SquareKanban,
   SlidersHorizontal,
   ChevronRight,
@@ -48,21 +52,7 @@ export const TasksScreen: React.FC = () => {
   const { activeCompanyId, activeCompany, user, switchCompany: storeSwitchCompany } = useAuthStore();
   const { hasPermission, isAdmin } = usePermissionStore();
 
-  const canReadTasks =
-    isAdmin ||
-    user?.role === 'admin' ||
-    user?.role === 'super admin' ||
-    hasPermission('tasks', 'read');
-
-  if (!canReadTasks) {
-    return (
-      <NoPermissionView
-        moduleName="Task Management"
-        headerTitle="Tasks"
-        onBackPress={() => navigation.goBack()}
-      />
-    );
-  }
+  const canReadTasks = hasPermission('tasks', 'read');
 
   const [dashboardData, setDashboardData] = useState<TaskDashboardData | null>(null);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -152,8 +142,9 @@ export const TasksScreen: React.FC = () => {
   }, [currentCompanyId, activeCompanyId, user?.company_id, storeSwitchCompany]);
 
   useEffect(() => {
+    if (!canReadTasks) return;
     loadData(currentCompanyId);
-  }, [loadData, currentCompanyId]);
+  }, [canReadTasks, loadData, currentCompanyId]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -173,8 +164,79 @@ export const TasksScreen: React.FC = () => {
   };
 
   const metrics = dashboardData?.metrics || {};
+  const statuses = dashboardData?.statuses || [];
 
-  return (
+  const WORKFLOW_STATUS_META = [
+    {
+      key: 'backlog',
+      label: 'Backlog',
+      bg: '#F1F5F9',
+      text: '#334155',
+      border: '#E2E8F0',
+    },
+    {
+      key: 'todo',
+      label: 'To Do',
+      bg: '#EFF6FF',
+      text: '#1D4ED8',
+      border: '#BFDBFE',
+    },
+    {
+      key: 'in_progress',
+      label: 'In Progress',
+      bg: '#F0F9FF',
+      text: '#2878C7',
+      border: '#BAE6FD',
+    },
+    {
+      key: 'in_review',
+      label: 'In Review',
+      bg: '#FFFBEB',
+      text: '#B45309',
+      border: '#FDE68A',
+    },
+    {
+      key: 'done',
+      label: 'Completed',
+      bg: '#ECFDF5',
+      text: '#10B981',
+      border: '#A7F3D0',
+    },
+    {
+      key: 'blocked',
+      label: 'Blocked',
+      bg: '#FEF2F2',
+      text: '#EF4444',
+      border: '#FECACA',
+    },
+  ] as const;
+
+  const renderWorkflowBadgeIcon = (key: string, color: string) => {
+    switch (key) {
+      case 'backlog':
+        return <Circle size={11} color={color} strokeWidth={2.2} />;
+      case 'todo':
+        return <CircleDot size={11} color={color} strokeWidth={2.2} />;
+      case 'in_progress':
+        return <RotateCw size={11} color={color} strokeWidth={2.2} />;
+      case 'in_review':
+        return <Search size={11} color={color} strokeWidth={2.2} />;
+      case 'done':
+        return <CircleCheck size={11} color={color} strokeWidth={2.2} />;
+      case 'blocked':
+        return <Ban size={11} color={color} strokeWidth={2.2} />;
+      default:
+        return <Circle size={11} color={color} strokeWidth={2.2} />;
+    }
+  };
+
+  return !canReadTasks ? (
+    <NoPermissionView
+      moduleName="Task Management"
+      headerTitle="Tasks"
+      onBackPress={() => navigation.goBack()}
+    />
+  ) : (
     <ScreenWrapper
       dark={false}
       edges={['right', 'bottom', 'left']}
@@ -302,7 +364,53 @@ export const TasksScreen: React.FC = () => {
         </View>
 
         {/* ────────────────────────────────────────────────────────
-            2. HORIZONTAL CARD: KANBAN, CALENDAR, GANTT (NAVIGATE TO NEW PAGE)
+            2. WORKFLOW STATUS BREAKDOWN (Pipeline Health)
+        ──────────────────────────────────────────────────────── */}
+        <View style={styles.workflowCard}>
+          <View style={styles.workflowHeader}>
+            <Text style={styles.workflowTitle}>WORKFLOW STATUS BREAKDOWN</Text>
+            <Text style={styles.workflowSubTitle}>Pipeline Health</Text>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.workflowScrollContent}
+          >
+            {WORKFLOW_STATUS_META.map((item) => {
+              const found = statuses.find(
+                (s) => String(s.status || '').toLowerCase() === item.key
+              );
+              const count = found ? Number(found.count) || 0 : 0;
+
+              return (
+                <View key={item.key} style={styles.workflowTile}>
+                  <View
+                    style={[
+                      styles.workflowStatusBadge,
+                      {
+                        backgroundColor: item.bg,
+                        borderColor: item.border,
+                      },
+                    ]}
+                  >
+                    {renderWorkflowBadgeIcon(item.key, item.text)}
+                    <Text
+                      style={[styles.workflowBadgeText, { color: item.text }]}
+                      numberOfLines={1}
+                    >
+                      {item.label}
+                    </Text>
+                  </View>
+                  <Text style={styles.workflowCount}>{count}</Text>
+                </View>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        {/* ────────────────────────────────────────────────────────
+            3. HORIZONTAL CARD: KANBAN, CALENDAR, GANTT (NAVIGATE TO NEW PAGE)
         ──────────────────────────────────────────────────────── */}
         <View style={styles.viewsNavCard}>
           {/* Kanban Option */}
@@ -407,6 +515,7 @@ export const TasksScreen: React.FC = () => {
         onClose={() => setCreateModalOpen(false)}
         onCreated={loadData}
         existingTasks={tasks}
+        companyId={currentCompanyId}
       />
 
       {/* ────────────────────────────────────────────────────────
@@ -509,7 +618,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#F3F6FD',
   },
   screenScrollContent: {
-    paddingVertical: 14,
+    paddingTop: 14,
+    paddingBottom: 28,
     paddingHorizontal: 16,
     gap: 14,
   },
@@ -650,7 +760,76 @@ const styles = StyleSheet.create({
   sectionCardsGroup: {
     gap: 12,
     marginTop: 4,
-    paddingBottom: 24,
+  },
+  workflowCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 16,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 4,
+      },
+      android: { elevation: 1 },
+    }),
+  },
+  workflowHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 12,
+    marginBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  workflowTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#17212F',
+    letterSpacing: 0.4,
+  },
+  workflowSubTitle: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#94A3B8',
+  },
+  workflowScrollContent: {
+    gap: 10,
+    paddingRight: 4,
+  },
+  workflowTile: {
+    width: 126,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    padding: 12,
+    justifyContent: 'space-between',
+  },
+  workflowStatusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  workflowBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  workflowCount: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#17212F',
+    fontVariant: ['tabular-nums'],
   },
   navActionCard: {
     backgroundColor: '#FFFFFF',

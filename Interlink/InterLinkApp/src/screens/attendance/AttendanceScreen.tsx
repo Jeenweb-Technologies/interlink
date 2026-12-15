@@ -70,17 +70,7 @@ export const AttendanceScreen: React.FC = () => {
   const { user } = useAuthStore();
   const { hasPermission, isAdmin: isPermAdmin } = usePermissionStore();
   const isAdmin = user?.role === 'admin' || user?.role === 'super admin' || isPermAdmin;
-  const canRead = isAdmin || hasPermission('attendance', 'read');
-
-  if (!canRead) {
-    return (
-      <NoPermissionView
-        moduleName="Attendance & Shifts"
-        headerTitle="Attendance & Shifts"
-        onBackPress={() => navigation.goBack()}
-      />
-    );
-  }
+  const canRead = hasPermission('attendance', 'read');
 
   const [activeTab, setActiveTab] = useState<PrimaryTab>('today');
   const [refreshing, setRefreshing] = useState(false);
@@ -217,15 +207,17 @@ export const AttendanceScreen: React.FC = () => {
 
   // Initial Load & Tab Changes
   useEffect(() => {
+    if (!canRead) return;
     fetchToday();
     fetchDepartments(false)
       .then((depts) => {
         if (Array.isArray(depts)) setDepartments(depts);
       })
       .catch(() => {});
-  }, [fetchToday]);
+  }, [canRead, fetchToday]);
 
   useEffect(() => {
+    if (!canRead) return;
     if (activeTab === 'history') {
       fetchHistory(selectedMonth);
     } else if (activeTab === 'adjustments') {
@@ -233,7 +225,7 @@ export const AttendanceScreen: React.FC = () => {
     } else if (activeTab === 'team') {
       fetchTeamAndSchedules();
     }
-  }, [activeTab, selectedMonth, fetchHistory, fetchAdjustments, fetchTeamAndSchedules]);
+  }, [canRead, activeTab, selectedMonth, fetchHistory, fetchAdjustments, fetchTeamAndSchedules]);
 
   // Pull to refresh
   const onRefresh = async () => {
@@ -389,6 +381,16 @@ export const AttendanceScreen: React.FC = () => {
       return matchesSearch;
     });
   }, [teamBoard, teamSearchQuery]);
+
+  if (!canRead) {
+    return (
+      <NoPermissionView
+        moduleName="Attendance & Shifts"
+        headerTitle="Attendance & Shifts"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
 
   return (
     <ScreenWrapper dark={false} edges={['left', 'right']} statusBarStyle="light-content">

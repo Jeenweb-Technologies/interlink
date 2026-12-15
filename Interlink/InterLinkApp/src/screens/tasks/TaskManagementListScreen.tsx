@@ -24,13 +24,22 @@ import {
   Building,
   ChevronDown,
   Check,
+  Tag,
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppHeader } from '../../components/common/AppHeader';
+import { NoPermissionView } from '../../components/common/NoPermissionView';
 import { theme } from '../../constants/theme';
-import { fetchTasks, TaskItem } from '../../api/taskApi';
+import {
+  fetchTaskMetadataApi,
+  fetchTasks,
+  TaskItem,
+  TaskLabel,
+} from '../../api/taskApi';
 import { TaskCreateModal } from '../../components/tasks/TaskCreateModal';
+import { TaskLabelChips } from '../../components/tasks/TaskLabelChips';
 import { useAuthStore } from '../../store/authStore';
+import { usePermissionStore } from '../../store/permissionStore';
 import { fetchCompanies, switchCompanyApi, CompanyItem } from '../../api/masterApi';
 
 type StatusFilter = 'all' | 'todo' | 'in_progress' | 'in_review' | 'done' | 'blocked';
@@ -89,8 +98,12 @@ const formatDate = (dateStr?: string): string => {
 export const TaskManagementListScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const { activeCompanyId, activeCompany, user, switchCompany: storeSwitchCompany } = useAuthStore();
+  const { hasPermission } = usePermissionStore();
+  const canReadTasks = hasPermission('tasks', 'read');
 
   const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [availableLabels, setAvailableLabels] = useState<TaskLabel[]>([]);
+  const [selectedLabelId, setSelectedLabelId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
@@ -133,10 +146,15 @@ export const TaskManagementListScreen: React.FC = () => {
     const compId = targetCompanyId || currentCompanyId || activeCompanyId || user?.company_id || 1;
     try {
       setLoading(true);
-      const [res, compRes] = await Promise.all([
+      const [res, metaRes, compRes] = await Promise.all([
         fetchTasks(undefined, compId),
+        fetchTaskMetadataApi(compId).catch(() => null),
         fetchCompanies().catch(() => null),
       ]);
+
+      if (metaRes?.success && Array.isArray(metaRes.data?.labels)) {
+        setAvailableLabels(metaRes.data.labels);
+      }
 
       if (compRes?.success && Array.isArray((compRes as any).companies)) {
         setCompanies((compRes as any).companies);
@@ -173,8 +191,9 @@ export const TaskManagementListScreen: React.FC = () => {
   }, [currentCompanyId, activeCompanyId, user?.company_id, storeSwitchCompany]);
 
   useEffect(() => {
+    if (!canReadTasks) return;
     loadTasksData(currentCompanyId);
-  }, [loadTasksData, currentCompanyId]);
+  }, [loadTasksData, currentCompanyId, canReadTasks]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -205,6 +224,12 @@ export const TaskManagementListScreen: React.FC = () => {
       });
     }
 
+    if (selectedLabelId !== null) {
+      list = list.filter((t) =>
+        t.labels?.some((l) => Number(l.id) === selectedLabelId)
+      );
+    }
+
     if (search.trim()) {
       const q = search.toLowerCase().trim();
       list = list.filter(
@@ -212,12 +237,23 @@ export const TaskManagementListScreen: React.FC = () => {
           (t.title && t.title.toLowerCase().includes(q)) ||
           (t.task_code && t.task_code.toLowerCase().includes(q)) ||
           (t.description && t.description.toLowerCase().includes(q)) ||
-          (t.project_name && t.project_name.toLowerCase().includes(q))
+          (t.project_name && t.project_name.toLowerCase().includes(q)) ||
+          (t.labels && t.labels.some((l) => l.name?.toLowerCase().includes(q)))
       );
     }
 
     return list;
-  }, [tasks, statusFilter, search]);
+  }, [tasks, statusFilter, selectedLabelId, search]);
+
+  if (!canReadTasks) {
+    return (
+      <NoPermissionView
+        moduleName="Task Management"
+        headerTitle="Task Management List"
+        onBackPress={handleBack}
+      />
+    );
+  }
 
   return (
     <ScreenWrapper
@@ -325,6 +361,66 @@ export const TaskManagementListScreen: React.FC = () => {
           })}
         </ScrollView>
 
+        {/* Universal Labels Filter Row */}
+        {availableLabels.length > 0 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.labelFilterRow}
+          >
+            <View style={styles.labelFilterPrefix}>
+              <Tag size={12} color="#64748B" />
+              <Text style={styles.labelFilterPrefixText}>Labels:</Text>
+            </View>
+            <TouchableOpacity
+              style={[
+                styles.labelFilterChip,
+                selectedLabelId === null && styles.labelFilterChipAllActive,
+              ]}
+              onPress={() => setSelectedLabelId(null)}
+              activeOpacity={0.75}
+            >
+              <Text
+                style={[
+                  styles.labelFilterText,
+                  selectedLabelId === null && styles.labelFilterTextAllActive,
+                ]}
+              >
+                All
+              </Text>
+            </TouchableOpacity>
+            {availableLabels.map((lbl) => {
+              const isSelected = selectedLabelId === Number(lbl.id);
+              const color = lbl.color || '#2878C7';
+              return (
+                <TouchableOpacity
+                  key={lbl.id}
+                  style={[
+                    styles.labelFilterChip,
+                    {
+                      borderColor: isSelected ? color : '#E2E8F0',
+                      backgroundColor: isSelected ? `${color}20` : '#FFFFFF',
+                    },
+                  ]}
+                  onPress={() =>
+                    setSelectedLabelId(isSelected ? null : Number(lbl.id))
+                  }
+                  activeOpacity={0.75}
+                >
+                  <Text
+                    style={[
+                      styles.labelFilterText,
+                      { color: isSelected ? color : '#475569' },
+                    ]}
+                  >
+                    #{lbl.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
+
         {/* Tasks List */}
         {loading && tasks.length === 0 ? (
           <View style={styles.sectionCenterLoading}>
@@ -416,6 +512,11 @@ export const TaskManagementListScreen: React.FC = () => {
                     <Text style={styles.taskProjectSubtitle} numberOfLines={1}>
                       📁 {task.project_name}
                     </Text>
+                  )}
+
+                  {/* Universal Labels */}
+                  {task.labels && task.labels.length > 0 && (
+                    <TaskLabelChips labels={task.labels} style={{ marginBottom: 8 }} />
                   )}
 
                   {/* Checklists & Comments indicators */}
@@ -544,6 +645,14 @@ export const TaskManagementListScreen: React.FC = () => {
                     </Text>
                   </View>
                 )}
+                {selectedTask?.labels && selectedTask.labels.length > 0 && (
+                  <View style={[styles.infoRow, { alignItems: 'flex-start', paddingTop: 2 }]}>
+                    <Text style={styles.infoLabel}>Labels:</Text>
+                    <View style={{ flex: 1 }}>
+                      <TaskLabelChips labels={selectedTask.labels} />
+                    </View>
+                  </View>
+                )}
               </View>
             </ScrollView>
 
@@ -563,6 +672,7 @@ export const TaskManagementListScreen: React.FC = () => {
         onClose={() => setCreateModalOpen(false)}
         onCreated={loadTasksData}
         existingTasks={tasks}
+        companyId={currentCompanyId}
       />
 
       {/* ────────────────────────────────────────────────────────
@@ -1142,5 +1252,41 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: '#1D4ED8',
+  },
+  labelFilterRow: {
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 2,
+  },
+  labelFilterPrefix: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingRight: 2,
+  },
+  labelFilterPrefixText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  labelFilterChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+  },
+  labelFilterChipAllActive: {
+    backgroundColor: '#17365D',
+    borderColor: '#17365D',
+  },
+  labelFilterText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  labelFilterTextAllActive: {
+    color: '#FFFFFF',
   },
 });

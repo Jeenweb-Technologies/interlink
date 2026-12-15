@@ -32,10 +32,16 @@ import {
   Calendar,
   Layers,
   Sparkles,
+  Smartphone,
+  Mail,
+  Video,
+  ListChecks,
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppHeader } from '../../components/common/AppHeader';
+import { NoPermissionView } from '../../components/common/NoPermissionView';
 import { DateTimePickerField } from '../../components/common/DateTimePickerField';
+import { usePermissionStore } from '../../store/permissionStore';
 import { theme } from '../../constants/theme';
 import {
   getReminders,
@@ -116,6 +122,8 @@ export const ReminderCenterScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const insets = useSafeAreaInsets();
+  const { hasPermission } = usePermissionStore();
+  const canReadReminders = hasPermission('reminders', 'read');
 
   const initialOpenCreate = route.params?.openCreate;
 
@@ -155,6 +163,11 @@ export const ReminderCenterScreen: React.FC = () => {
     channel_in_app: true,
     channel_push: true,
     channel_email: true,
+    notify_tasks: { in_app: true, push: true, email: false },
+    notify_projects: { in_app: true, push: false, email: true },
+    notify_approvals: { in_app: true, push: true, email: true },
+    notify_meetings: { in_app: true, push: true, email: false },
+    notify_personal: { in_app: true, push: true, email: false },
     quiet_hours_enabled: false,
     quiet_hours_start: '22:00',
     quiet_hours_end: '08:00',
@@ -162,6 +175,30 @@ export const ReminderCenterScreen: React.FC = () => {
   });
   const [loadingPrefs, setLoadingPrefs] = useState(false);
   const [savingPrefs, setSavingPrefs] = useState(false);
+
+  type NotifyCategoryKey =
+    | 'notify_tasks'
+    | 'notify_projects'
+    | 'notify_approvals'
+    | 'notify_meetings'
+    | 'notify_personal';
+  type NotifyChannelKey = 'in_app' | 'push' | 'email';
+
+  const handleCategoryChannelToggle = (
+    categoryKey: NotifyCategoryKey,
+    channelKey: NotifyChannelKey
+  ) => {
+    setPrefs((prev) => {
+      const current = prev[categoryKey] || { in_app: true, push: false, email: false };
+      return {
+        ...prev,
+        [categoryKey]: {
+          ...current,
+          [channelKey]: !current[channelKey],
+        },
+      };
+    });
+  };
 
   // 1. Fetch Metrics
   const fetchMetrics = useCallback(async () => {
@@ -198,12 +235,14 @@ export const ReminderCenterScreen: React.FC = () => {
   }, [activeTab, sourceTypeFilter]);
 
   useEffect(() => {
+    if (!canReadReminders) return;
     fetchMetrics();
-  }, [fetchMetrics]);
+  }, [fetchMetrics, canReadReminders]);
 
   useEffect(() => {
+    if (!canReadReminders) return;
     fetchRemindersList();
-  }, [fetchRemindersList]);
+  }, [fetchRemindersList, canReadReminders]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -345,7 +384,21 @@ export const ReminderCenterScreen: React.FC = () => {
       setLoadingPrefs(true);
       const res = await getReminderPreferences();
       if (res.success && res.data) {
-        setPrefs(res.data);
+        const d = res.data;
+        setPrefs({
+          channel_in_app: Boolean(d.channel_in_app),
+          channel_push: Boolean(d.channel_push),
+          channel_email: Boolean(d.channel_email),
+          notify_tasks: d.notify_tasks || { in_app: true, push: true, email: false },
+          notify_projects: d.notify_projects || { in_app: true, push: false, email: true },
+          notify_approvals: d.notify_approvals || { in_app: true, push: true, email: true },
+          notify_meetings: d.notify_meetings || { in_app: true, push: true, email: false },
+          notify_personal: d.notify_personal || { in_app: true, push: true, email: false },
+          quiet_hours_enabled: Boolean(d.quiet_hours_enabled),
+          quiet_hours_start: (d.quiet_hours_start || '22:00:00').slice(0, 5),
+          quiet_hours_end: (d.quiet_hours_end || '08:00:00').slice(0, 5),
+          timezone: d.timezone || 'UTC',
+        });
       }
     } catch {
       // quiet
@@ -419,6 +472,16 @@ export const ReminderCenterScreen: React.FC = () => {
         return { label: 'PENDING', bg: '#EFF6FF', text: '#2563EB' };
     }
   };
+
+  if (!canReadReminders) {
+    return (
+      <NoPermissionView
+        moduleName="Reminder Center"
+        headerTitle="Reminder Center"
+        onBackPress={() => navigation.goBack()}
+      />
+    );
+  }
 
   return (
     <ScreenWrapper
@@ -1061,7 +1124,10 @@ export const ReminderCenterScreen: React.FC = () => {
             onStartShouldSetResponder={() => true}
           >
             <View style={styles.modalSheetHeader}>
-              <Text style={styles.modalSheetTitle}>Reminder Preferences</Text>
+              <View style={styles.prefHeaderTitleRow}>
+                <Sliders size={17} color="#2563EB" />
+                <Text style={styles.modalSheetTitle}>Notification &amp; Reminder Preferences</Text>
+              </View>
               <TouchableOpacity onPress={() => setIsPreferencesOpen(false)}>
                 <X size={20} color="#64748B" />
               </TouchableOpacity>
@@ -1074,115 +1140,239 @@ export const ReminderCenterScreen: React.FC = () => {
               </View>
             ) : (
               <ScrollView style={styles.formScroll} showsVerticalScrollIndicator={false}>
-                <Text style={styles.prefSectionHeader}>Delivery Channels</Text>
+                {/* 1. Global Delivery Channels */}
+                <Text style={styles.prefSectionHeader}>Global Delivery Channels</Text>
 
-                {/* In-App Notifications */}
-                <View style={styles.toggleRow}>
-                  <View style={styles.toggleInfoCol}>
-                    <Text style={styles.toggleTitle}>In-App Notifications</Text>
-                    <Text style={styles.toggleSubtitle}>Alert banners inside the app</Text>
-                  </View>
-                  <Switch
-                    value={prefs.channel_in_app}
-                    onValueChange={(val) =>
-                      setPrefs((prev) => ({ ...prev, channel_in_app: val }))
+                <View style={styles.globalChannelsList}>
+                  <TouchableOpacity
+                    style={styles.globalChannelCard}
+                    activeOpacity={0.8}
+                    onPress={() =>
+                      setPrefs((prev) => ({ ...prev, channel_in_app: !prev.channel_in_app }))
                     }
-                    trackColor={{ false: '#CBD5E1', true: '#BFDBFE' }}
-                    thumbColor={prefs.channel_in_app ? '#2563EB' : '#F1F5F9'}
-                  />
-                </View>
-
-                {/* Push Notifications */}
-                <View style={styles.toggleRow}>
-                  <View style={styles.toggleInfoCol}>
-                    <Text style={styles.toggleTitle}>Mobile Push Alerts</Text>
-                    <Text style={styles.toggleSubtitle}>System lock-screen push notifications</Text>
-                  </View>
-                  <Switch
-                    value={prefs.channel_push}
-                    onValueChange={(val) =>
-                      setPrefs((prev) => ({ ...prev, channel_push: val }))
-                    }
-                    trackColor={{ false: '#CBD5E1', true: '#BFDBFE' }}
-                    thumbColor={prefs.channel_push ? '#2563EB' : '#F1F5F9'}
-                  />
-                </View>
-
-                {/* Email Notifications */}
-                <View style={styles.toggleRow}>
-                  <View style={styles.toggleInfoCol}>
-                    <Text style={styles.toggleTitle}>Email Summaries</Text>
-                    <Text style={styles.toggleSubtitle}>Send reminder emails for major milestones</Text>
-                  </View>
-                  <Switch
-                    value={prefs.channel_email}
-                    onValueChange={(val) =>
-                      setPrefs((prev) => ({ ...prev, channel_email: val }))
-                    }
-                    trackColor={{ false: '#CBD5E1', true: '#BFDBFE' }}
-                    thumbColor={prefs.channel_email ? '#2563EB' : '#F1F5F9'}
-                  />
-                </View>
-
-                {/* Quiet Hours */}
-                <Text style={styles.prefSectionHeader}>Quiet Hours (DND)</Text>
-                <View style={styles.toggleRow}>
-                  <View style={styles.toggleInfoCol}>
-                    <Text style={styles.toggleTitle}>Enable Quiet Hours</Text>
-                    <Text style={styles.toggleSubtitle}>Mute non-urgent alerts during sleep</Text>
-                  </View>
-                  <Switch
-                    value={prefs.quiet_hours_enabled}
-                    onValueChange={(val) =>
-                      setPrefs((prev) => ({ ...prev, quiet_hours_enabled: val }))
-                    }
-                    trackColor={{ false: '#CBD5E1', true: '#BFDBFE' }}
-                    thumbColor={prefs.quiet_hours_enabled ? '#2563EB' : '#F1F5F9'}
-                  />
-                </View>
-
-                {prefs.quiet_hours_enabled && (
-                  <View style={styles.gridRow}>
-                    <View style={styles.gridCol}>
-                      <Text style={styles.formLabel}>Start Time</Text>
-                      <TextInput
-                        style={styles.formInput}
-                        value={prefs.quiet_hours_start}
-                        onChangeText={(val) =>
-                          setPrefs((prev) => ({ ...prev, quiet_hours_start: val }))
-                        }
-                      />
+                  >
+                    <View style={styles.globalChannelLeft}>
+                      <Bell size={15} color="#2563EB" />
+                      <Text style={styles.globalChannelLabel}>In-App Alerts</Text>
                     </View>
-                    <View style={styles.gridCol}>
-                      <Text style={styles.formLabel}>End Time</Text>
-                      <TextInput
-                        style={styles.formInput}
-                        value={prefs.quiet_hours_end}
-                        onChangeText={(val) =>
-                          setPrefs((prev) => ({ ...prev, quiet_hours_end: val }))
-                        }
-                      />
+                    <View
+                      style={[
+                        styles.matrixCheckbox,
+                        prefs.channel_in_app && styles.matrixCheckboxChecked,
+                      ]}
+                    >
+                      {prefs.channel_in_app && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
                     </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.globalChannelCard}
+                    activeOpacity={0.8}
+                    onPress={() =>
+                      setPrefs((prev) => ({ ...prev, channel_push: !prev.channel_push }))
+                    }
+                  >
+                    <View style={styles.globalChannelLeft}>
+                      <Smartphone size={15} color="#6366F1" />
+                      <Text style={styles.globalChannelLabel}>Mobile / Web Push</Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.matrixCheckbox,
+                        prefs.channel_push && styles.matrixCheckboxChecked,
+                      ]}
+                    >
+                      {prefs.channel_push && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.globalChannelCard}
+                    activeOpacity={0.8}
+                    onPress={() =>
+                      setPrefs((prev) => ({ ...prev, channel_email: !prev.channel_email }))
+                    }
+                  >
+                    <View style={styles.globalChannelLeft}>
+                      <Mail size={15} color="#7C3AED" />
+                      <Text style={styles.globalChannelLabel}>Email Digest</Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.matrixCheckbox,
+                        prefs.channel_email && styles.matrixCheckboxChecked,
+                      ]}
+                    >
+                      {prefs.channel_email && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+                    </View>
+                  </TouchableOpacity>
+                </View>
+
+                {/* 2. Category Delivery Matrix */}
+                <Text style={styles.prefSectionHeader}>Category Delivery Matrix</Text>
+                <View style={styles.matrixCard}>
+                  <View style={styles.matrixHeaderRow}>
+                    <Text style={[styles.matrixHeaderText, styles.matrixCatCol]}>
+                      Event Category
+                    </Text>
+                    <Text style={[styles.matrixHeaderText, styles.matrixCheckCol]}>In-App</Text>
+                    <Text style={[styles.matrixHeaderText, styles.matrixCheckCol]}>Push</Text>
+                    <Text style={[styles.matrixHeaderText, styles.matrixCheckCol]}>Email</Text>
                   </View>
-                )}
+
+                  {(
+                    [
+                      {
+                        key: 'notify_tasks',
+                        label: 'Tasks & Deadlines',
+                        icon: <ListChecks size={14} color="#10B981" />,
+                      },
+                      {
+                        key: 'notify_projects',
+                        label: 'Projects & Milestones',
+                        icon: <Layers size={14} color="#6366F1" />,
+                      },
+                      {
+                        key: 'notify_approvals',
+                        label: 'Timesheet & Item Approvals',
+                        icon: <CheckCircle2 size={14} color="#F59E0B" />,
+                      },
+                      {
+                        key: 'notify_meetings',
+                        label: 'Scheduled Meetings',
+                        icon: <Video size={14} color="#0D9488" />,
+                      },
+                      {
+                        key: 'notify_personal',
+                        label: 'Personal Reminders',
+                        icon: <Bell size={14} color="#EC4899" />,
+                      },
+                    ] as Array<{
+                      key: NotifyCategoryKey;
+                      label: string;
+                      icon: React.ReactNode;
+                    }>
+                  ).map((cat, idx, arr) => {
+                    const rowState = prefs[cat.key] || {
+                      in_app: true,
+                      push: false,
+                      email: false,
+                    };
+                    const isLast = idx === arr.length - 1;
+                    return (
+                      <View
+                        key={cat.key}
+                        style={[styles.matrixBodyRow, isLast && { borderBottomWidth: 0 }]}
+                      >
+                        <View style={styles.matrixCatCell}>
+                          {cat.icon}
+                          <Text style={styles.matrixCatLabel} numberOfLines={2}>
+                            {cat.label}
+                          </Text>
+                        </View>
+
+                        {(['in_app', 'push', 'email'] as NotifyChannelKey[]).map((chKey) => {
+                          const checked = Boolean(rowState[chKey]);
+                          return (
+                            <TouchableOpacity
+                              key={chKey}
+                              style={styles.matrixCheckCol}
+                              onPress={() => handleCategoryChannelToggle(cat.key, chKey)}
+                              activeOpacity={0.75}
+                            >
+                              <View
+                                style={[
+                                  styles.matrixCheckbox,
+                                  checked && styles.matrixCheckboxChecked,
+                                ]}
+                              >
+                                {checked && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+                              </View>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    );
+                  })}
+                </View>
+
+                {/* 3. Quiet Hours (Do Not Disturb) */}
+                <View style={styles.quietHoursBox}>
+                  <View style={styles.quietHoursHeaderRow}>
+                    <View style={styles.toggleInfoCol}>
+                      <Text style={styles.quietHoursTitle}>Quiet Hours (Do Not Disturb)</Text>
+                      <Text style={styles.toggleSubtitle}>
+                        Silence non-urgent notifications during off-work hours.
+                      </Text>
+                    </View>
+                    <Switch
+                      value={prefs.quiet_hours_enabled}
+                      onValueChange={(val) =>
+                        setPrefs((prev) => ({ ...prev, quiet_hours_enabled: val }))
+                      }
+                      trackColor={{ false: '#CBD5E1', true: '#BFDBFE' }}
+                      thumbColor={prefs.quiet_hours_enabled ? '#2563EB' : '#F1F5F9'}
+                    />
+                  </View>
+
+                  {prefs.quiet_hours_enabled && (
+                    <View style={[styles.gridRow, { marginTop: 12 }]}>
+                      <View style={styles.gridCol}>
+                        <DateTimePickerField
+                          label="Mute From"
+                          labelStyle={styles.formLabel}
+                          mode="time"
+                          value={prefs.quiet_hours_start}
+                          onChange={(val) =>
+                            setPrefs((prev) => ({ ...prev, quiet_hours_start: val }))
+                          }
+                          placeholder="HH:mm"
+                          containerStyle={{ marginBottom: 0 }}
+                        />
+                      </View>
+                      <View style={styles.gridCol}>
+                        <DateTimePickerField
+                          label="Resume At"
+                          labelStyle={styles.formLabel}
+                          mode="time"
+                          value={prefs.quiet_hours_end}
+                          onChange={(val) =>
+                            setPrefs((prev) => ({ ...prev, quiet_hours_end: val }))
+                          }
+                          placeholder="HH:mm"
+                          containerStyle={{ marginBottom: 0 }}
+                        />
+                      </View>
+                    </View>
+                  )}
+                </View>
               </ScrollView>
             )}
 
-            <TouchableOpacity
-              style={[
-                styles.modalSubmitBtn,
-                savingPrefs && styles.btnDisabled,
-              ]}
-              onPress={handleSavePreferences}
-              disabled={savingPrefs}
-              activeOpacity={0.8}
-            >
-              {savingPrefs ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.modalSubmitBtnText}>Save Preferences</Text>
-              )}
-            </TouchableOpacity>
+            <View style={styles.prefFooterRow}>
+              <TouchableOpacity
+                style={styles.prefCancelBtn}
+                onPress={() => setIsPreferencesOpen(false)}
+                disabled={savingPrefs}
+              >
+                <Text style={styles.prefCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.prefSaveBtn,
+                  savingPrefs && styles.btnDisabled,
+                ]}
+                onPress={handleSavePreferences}
+                disabled={savingPrefs}
+                activeOpacity={0.8}
+              >
+                {savingPrefs ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalSubmitBtnText}>Save Preferences</Text>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
         </TouchableOpacity>
       </Modal>
@@ -1777,13 +1967,160 @@ const styles = StyleSheet.create({
   },
 
   /* Preferences Modal Specific */
+  prefHeaderTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    marginRight: 8,
+  },
   prefSectionHeader: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#17365D',
+    color: '#334155',
     textTransform: 'uppercase',
     letterSpacing: 0.4,
-    marginTop: 10,
-    marginBottom: 4,
+    marginTop: 12,
+    marginBottom: 8,
+  },
+  globalChannelsList: {
+    gap: 8,
+  },
+  globalChannelCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+  },
+  globalChannelLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  globalChannelLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  matrixCard: {
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+    marginBottom: 14,
+  },
+  matrixHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+  },
+  matrixHeaderText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#64748B',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  matrixCatCol: {
+    flex: 2.2,
+  },
+  matrixCheckCol: {
+    flex: 0.9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    textAlign: 'center',
+  },
+  matrixBodyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 11,
+    paddingHorizontal: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  matrixCatCell: {
+    flex: 2.2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingRight: 6,
+  },
+  matrixCatLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1E293B',
+    flex: 1,
+  },
+  matrixCheckbox: {
+    width: 19,
+    height: 19,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  matrixCheckboxChecked: {
+    backgroundColor: '#2563EB',
+    borderColor: '#2563EB',
+  },
+  quietHoursBox: {
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    marginBottom: 8,
+  },
+  quietHoursHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  quietHoursTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1E293B',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  prefFooterRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
+  prefCancelBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  prefCancelText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  prefSaveBtn: {
+    flex: 1.5,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: '#17365D',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
