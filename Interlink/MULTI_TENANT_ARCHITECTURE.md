@@ -149,7 +149,7 @@ flowchart LR
 > [!IMPORTANT]
 > **End-users (employees, managers, attendees) never install Docker, databases, or tunnels on their personal laptops or phones.**
 
-* **User Workflow**: Users open their standard web browser (Chrome, Safari, Edge) or mobile browser and navigate to `https://acme.myinterlink.in` or `https://chat.acmecorp.com`.
+* **User Workflow**: Users open their standard web browser (Chrome, Safari, Edge) or mobile browser and navigate to `http://acme.myinterlink.in` or `https://chat.acmecorp.com`.
 * **Zero Client Footprint**: The application functions identically to standard SaaS, with all routing handled transparently on the backend.
 
 ---
@@ -254,7 +254,7 @@ When an enterprise client opts for On-Premises data hosting:
 3. **One-Line IT Bootstrap**: The client's IT administrator runs a single shell command on their server:
 
 ```bash
-curl -sSL https://myinterlink.in/install/bootstrap.sh | \
+curl -sSL http://myinterlink.in/install/bootstrap.sh | \
   TENANT_TOKEN="eyJhbGciOi..." bash
 ```
 

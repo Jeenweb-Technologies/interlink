@@ -152,10 +152,13 @@ export default function PollsSurveysPage() {
         if (!token) return;
 
         const isLocal = typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+        const originFallback = typeof window !== "undefined" && window.location.origin !== "null"
+            ? window.location.origin
+            : "https://myinterlink.in";
         const socketUrl =
-            import.meta.env.VITE_SOCKET_URL ||
+            (import.meta.env.VITE_SOCKET_URL || "").trim() ||
             (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "") : null) ||
-            (isLocal ? "http://localhost:5000" : "https://myinterlink.in");
+            (isLocal ? "http://localhost:5000" : originFallback);
         const socketPath = import.meta.env.VITE_SOCKET_PATH || "/api/socket.io";
 
         const socket = io(socketUrl, {

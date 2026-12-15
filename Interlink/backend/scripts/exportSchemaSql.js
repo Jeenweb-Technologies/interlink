@@ -7,7 +7,7 @@ const db = require("../config/db.js");
 async function exportSql() {
     let sql = `-- ==========================================================\n`;
     sql += `-- INTERLINK ENTERPRISE DATABASE SCHEMA & SEED DATA\n`;
-    sql += `-- Target Domain: https://myinterlink.in/\n`;
+    sql += `-- Target Domain: http://myinterlink.in/\n`;
     sql += `-- Compatible with: MySQL 8.x / MariaDB 10.x / cPanel phpMyAdmin\n`;
     sql += `-- ==========================================================\n\n`;
     sql += `SET FOREIGN_KEY_CHECKS = 0;\n`;

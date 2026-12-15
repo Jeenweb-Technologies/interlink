@@ -1,6 +1,6 @@
 -- ==========================================================
 -- INTERLINK ENTERPRISE DATABASE SCHEMA & SEED DATA
--- Target Domain: https://myinterlink.in/
+-- Target Domain: http://myinterlink.in/
 -- Compatible with: MySQL 8.x / MariaDB 10.x / cPanel phpMyAdmin
 -- ==========================================================
 

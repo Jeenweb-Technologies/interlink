@@ -1,5 +1,5 @@
 # Production Deployment Guide (cPanel / Apache / LiteSpeed)
-**Target Domain:** `https://myinterlink.in/`
+**Target Domain:** `http://myinterlink.in/`
 
 ---
 
@@ -39,9 +39,9 @@ The generated [`.htaccess`](file:///.htaccess) acts as a unified traffic control
    DB_NAME=your_cpanel_db_name
    DB_PORT=3306
    JWT_SECRET=your_strong_random_jwt_secret_here
-   FRONTEND_URL=https://myinterlink.in
+   FRONTEND_URL=http://myinterlink.in
    UPLOAD_DIR=uploads
-   UPLOAD_BASE_URL=https://myinterlink.in/uploads
+   UPLOAD_BASE_URL=http://myinterlink.in/uploads
    UPLOAD_SERVE_METHOD=express
    ```
 5. Click **"Run NPM Install"** in the cPanel Node.js dashboard.

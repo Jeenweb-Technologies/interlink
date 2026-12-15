@@ -1144,9 +1144,13 @@ export default function ChatPage() {
     const getFullFileUrl = (url) => {
         if (!url) return "";
         if (url.startsWith("http://") || url.startsWith("https://")) return url;
-        const apiBase = import.meta.env.VITE_SOCKET_URL
+        const originFallback =
+            typeof window !== "undefined" && window.location.origin !== "null"
+                ? window.location.origin
+                : "https://myinterlink.in";
+        const apiBase = (import.meta.env.VITE_SOCKET_URL || "").trim()
             || (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "") : null)
-            || "https://myinterlink.in";
+            || originFallback;
         return `${apiBase}${url.startsWith("/") ? "" : "/"}${url}`;
     };
 
