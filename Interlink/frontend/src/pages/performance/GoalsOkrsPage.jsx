@@ -435,7 +435,7 @@ export default function GoalsOkrsPage() {
                     ) : (
                         <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-x-auto">
                             <table className="w-full text-left border-collapse text-xs">
-                                <thead className="bg-[#F6F8FB] border-b border-[#E2E8F0] text-[#5B6573]">
+                                <thead className="org-themed-thead bg-[#F6F8FB] border-b border-[#E2E8F0] text-[#5B6573]">
                                     <tr>
                                         <th className="p-3 font-semibold">Goal / Objective</th>
                                         <th className="p-3 font-semibold">Type</th>

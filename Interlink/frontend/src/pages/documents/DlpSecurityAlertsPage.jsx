@@ -415,7 +415,7 @@ export default function DlpSecurityAlertsPage() {
                         </div>
                         <div className="overflow-x-auto border border-[#E2E8F0] rounded-xl">
                             <table className="w-full text-left border-collapse text-xs">
-                                <thead>
+                                <thead className="org-themed-thead">
                                     <tr className="bg-[#F6F8FB] border-b border-[#E2E8F0] text-[11px] font-bold text-[#5B6573] uppercase">
                                         <th className="py-2.5 px-3">Rule</th>
                                         <th className="py-2.5 px-3">Enabled</th>
@@ -521,7 +521,7 @@ export default function DlpSecurityAlertsPage() {
                             ) : (
                                 <div className="overflow-x-auto border border-[#E2E8F0] rounded-xl">
                                     <table className="w-full text-left border-collapse text-xs">
-                                        <thead>
+                                        <thead className="org-themed-thead">
                                             <tr className="bg-[#F6F8FB] border-b border-[#E2E8F0] text-[11px] font-bold text-[#5B6573] uppercase">
                                                 <th className="py-2.5 px-3">Device ID / Name</th>
                                                 <th className="py-2.5 px-3">User</th>

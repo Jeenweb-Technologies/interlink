@@ -4,6 +4,7 @@ import { useFloatingChat } from "../../context/FloatingChatContext";
 import FloatingChatLauncher from "../chat/FloatingChatLauncher";
 import FloatingBookmarksPopup from "../chat/FloatingBookmarksPopup";
 import ModuleHoverFlyout, { useHoverFlyout } from "./ModuleHoverFlyout";
+import { resolveOrgLogoUrl } from "../../utils/orgTheme";
 
 /**
  * Slim, non-scrolling Right Utility Rail.
@@ -15,6 +16,7 @@ export default function RightRail({
     onMobileClose = () => {},
     isDeveloper = false,
     isAdmin = false,
+    organization = null,
     companies = [],
     activeCompanyId = "1",
     onCompanyChange = () => {},
@@ -94,7 +96,9 @@ export default function RightRail({
     const activeCompany =
         companies.find((c) => String(c.id) === String(activeCompanyId)) || companies[0];
     const activeCompanyName = activeCompany?.name || "Default Organization";
-    const companyInitials = activeCompanyName
+    const orgDisplayName = organization?.name || activeCompanyName;
+    const orgLogoSrc = resolveOrgLogoUrl(organization?.logo_url);
+    const orgInitials = orgDisplayName
         .split(/\s+/)
         .filter(Boolean)
         .slice(0, 2)
@@ -150,14 +154,15 @@ export default function RightRail({
             )}
 
             <aside
-                className={`fixed lg:static inset-y-0 right-0 z-50 lg:z-20 w-[54px] h-full bg-[#0b1931]/50 backdrop-blur-md border-l border-white/15 text-slate-100 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
+                style={{ backgroundColor: "var(--org-rail-right-bg, rgba(11, 25, 49, 0.2))" }}
+                className={`fixed lg:static inset-y-0 right-0 z-50 lg:z-20 w-[72px] h-full backdrop-blur-md border-l border-white/15 text-slate-100 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
                     isMobileOpen ? "translate-x-0" : "translate-x-full lg:translate-x-0"
                 }`}
             >
-                {/* Top Stack: Organization Switcher + Notifications Bell */}
+                {/* Top Stack: Organization Branding + Switcher + Notifications Bell */}
                 <div className="flex flex-col items-center gap-2.5 w-full px-1.5 shrink-0">
-                    {/* Organization Switcher (Moved from TopBar) */}
-                    <div className="relative flex justify-center w-full" ref={orgRef}>
+                    {/* Organization Logo & Name (with Switcher Popover) */}
+                    <div className="relative flex flex-col items-center w-full" ref={orgRef}>
                         <button
                             type="button"
                             onClick={() => {
@@ -165,31 +170,61 @@ export default function RightRail({
                                 setChatLauncherOpen?.(false);
                                 setOrgOpen((v) => !v);
                             }}
-                            title={isDeveloper ? "Platform Control (Developer Scope)" : `Organization: ${activeCompanyName}`}
-                            className={`relative w-9 h-9 rounded-xl flex items-center justify-center border transition-all cursor-pointer ${
-                                isDeveloper
-                                    ? "bg-purple-950/70 border-purple-500/40 text-purple-300 hover:bg-purple-900/70"
-                                    : orgOpen
-                                        ? "bg-blue-600 text-white border-blue-400 shadow-md shadow-blue-600/30"
-                                        : "bg-slate-800/80 border-slate-700/70 text-sky-300 hover:text-white hover:border-blue-500/60"
-                            }`}
+                            title={isDeveloper ? "Platform Control (Developer Scope)" : `${orgDisplayName} (${activeCompanyName})`}
+                            className="w-full flex flex-col items-center gap-1 group cursor-pointer focus:outline-none"
                         >
-                            {isDeveloper ? (
-                                <i className="fa-solid fa-shield-halved text-xs"></i>
-                            ) : (
-                                <span className="text-[10px] font-extrabold tracking-tight leading-none">
-                                    {companyInitials}
+                            <div className="relative w-10 h-10">
+                                <span
+                                    style={
+                                        !isDeveloper && orgOpen
+                                            ? { boxShadow: "0 0 0 2px var(--org-rail-accent, #2563EB)" }
+                                            : undefined
+                                    }
+                                    className={`w-full h-full rounded-xl flex items-center justify-center border transition-all overflow-hidden ${
+                                        isDeveloper
+                                            ? "bg-purple-950/70 border-purple-500/40 text-purple-300 hover:bg-purple-900/70"
+                                            : orgLogoSrc
+                                                ? "bg-white/95 border-white/30 shadow-sm group-hover:scale-105"
+                                                : orgOpen
+                                                    ? "bg-blue-600 text-white border-blue-400 shadow-md"
+                                                    : "bg-slate-800/80 border-slate-700/70 text-sky-300 group-hover:text-white group-hover:border-white/40"
+                                    }`}
+                                >
+                                    {isDeveloper ? (
+                                        <i className="fa-solid fa-shield-halved text-xs"></i>
+                                    ) : orgLogoSrc ? (
+                                        <img
+                                            src={orgLogoSrc}
+                                            alt={orgDisplayName}
+                                            className="w-full h-full object-contain p-0.5"
+                                        />
+                                    ) : (
+                                        <span className="text-[11px] font-extrabold tracking-tight leading-none">
+                                            {orgInitials}
+                                        </span>
+                                    )}
                                 </span>
-                            )}
-                            {!isDeveloper && companies.length > 1 && (
-                                <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-blue-500 text-white text-[7px] flex items-center justify-center ring-2 ring-slate-900/50">
-                                    <i className="fa-solid fa-repeat"></i>
+                                {!isDeveloper && companies.length > 1 && (
+                                    <span
+                                        style={{ backgroundColor: "var(--org-rail-accent, #2563EB)" }}
+                                        className="absolute -bottom-1 -right-1 z-10 w-4 h-4 rounded-full text-white text-[8px] flex items-center justify-center ring-2 ring-slate-900/70 shadow-sm"
+                                    >
+                                        <i className="fa-solid fa-repeat"></i>
+                                    </span>
+                                )}
+                            </div>
+                            {!isDeveloper && (
+                                <span
+                                    style={{ color: "var(--org-rail-right-icon, #E2E8F0)" }}
+                                    className="text-[9.5px] font-bold leading-tight text-center line-clamp-2 break-words w-full px-0.5"
+                                >
+                                    {orgDisplayName}
                                 </span>
                             )}
                         </button>
 
                         {orgOpen && (
-                            <div className="fixed lg:absolute right-[60px] top-2.5 lg:top-0 w-72 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-[70] animate-in fade-in slide-in-from-right-1 duration-150">
+                            <div className="fixed lg:absolute right-[78px] top-2.5 lg:top-0 w-72 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-[70] animate-in fade-in slide-in-from-right-1 duration-150">
                                 {isDeveloper ? (
                                     <div className="px-4 py-2">
                                         <div className="flex items-center gap-2 text-purple-700">
@@ -202,10 +237,49 @@ export default function RightRail({
                                     </div>
                                 ) : (
                                     <>
-                                        <div className="px-4 pb-2 border-b border-slate-100 flex items-center justify-between">
-                                            <div className="min-w-0">
+                                        {/* Organization Brand Banner */}
+                                        <div className="px-4 pb-2.5 border-b border-slate-100 flex items-center gap-2.5">
+                                            <div className="w-10 h-10 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+                                                {orgLogoSrc ? (
+                                                    <img
+                                                        src={orgLogoSrc}
+                                                        alt={orgDisplayName}
+                                                        className="w-full h-full object-contain p-0.5"
+                                                    />
+                                                ) : (
+                                                    <span className="text-xs font-extrabold text-slate-600">
+                                                        {orgInitials}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="min-w-0 flex-1">
                                                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                                     Organization
+                                                </p>
+                                                <p className="text-xs font-bold text-slate-900 truncate mt-0.5">
+                                                    {orgDisplayName}
+                                                </p>
+                                                {isAdmin && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setOrgOpen(false);
+                                                            handleNav("/admin/organization");
+                                                        }}
+                                                        className="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer mt-0.5 inline-flex items-center gap-1"
+                                                    >
+                                                        <i className="fa-solid fa-palette text-[9px]"></i>
+                                                        <span>Customize Logo & Theme</span>
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* Active Company Row */}
+                                        <div className="px-4 py-2 border-b border-slate-100 flex items-center justify-between">
+                                            <div className="min-w-0">
+                                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                                    Active Workspace
                                                 </p>
                                                 <p className="text-xs font-bold text-slate-800 truncate mt-0.5">
                                                     {activeCompanyName}
@@ -284,10 +358,15 @@ export default function RightRail({
                                     }
                                 }}
                                 title="Notifications"
+                                style={
+                                    notifOpen
+                                        ? { backgroundColor: "var(--org-rail-accent, #2563EB)", color: "#FFFFFF" }
+                                        : { color: "var(--org-rail-right-icon, #E2E8F0)" }
+                                }
                                 className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                                     notifOpen
-                                        ? "bg-blue-600 text-white"
-                                        : "text-slate-300 hover:text-white hover:bg-slate-800/80"
+                                        ? "shadow-sm"
+                                        : "hover:bg-white/15"
                                 }`}
                             >
                                 <i className="fa-regular fa-bell text-sm"></i>
@@ -299,7 +378,7 @@ export default function RightRail({
                             </button>
 
                             {notifOpen && (
-                                <div className="fixed lg:absolute right-[60px] top-12 lg:top-0 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-[70] animate-in fade-in slide-in-from-right-1 duration-150">
+                                <div className="fixed lg:absolute right-[78px] top-12 lg:top-0 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-[70] animate-in fade-in slide-in-from-right-1 duration-150">
                                     <div className="px-4 pb-2.5 border-b border-slate-100 flex items-center justify-between">
                                         <div className="flex items-center gap-2">
                                             <span className="font-bold text-slate-800 text-sm">Notifications</span>
@@ -424,10 +503,11 @@ export default function RightRail({
                                 }}
                                 onMouseLeave={scheduleClose}
                                 title={util.title}
+                                style={!active ? { color: "var(--org-rail-right-icon, #E2E8F0)" } : undefined}
                                 className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                                     active
                                         ? `${util.activeColor} border`
-                                        : "text-slate-200 hover:text-white hover:bg-white/15"
+                                        : "hover:bg-white/15"
                                 }`}
                             >
                                 <i className={`${util.icon} text-sm`}></i>
@@ -482,9 +562,14 @@ export default function RightRail({
                                     toggleChatLauncher?.();
                                 }}
                                 title="Chat & Communication"
+                                style={
+                                    isOnChatRoute || isChatLauncherOpen
+                                        ? { backgroundColor: "var(--org-rail-accent, #2563EB)" }
+                                        : undefined
+                                }
                                 className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
                                     isOnChatRoute || isChatLauncherOpen
-                                        ? "bg-blue-600 text-white shadow-lg shadow-blue-600/30"
+                                        ? "text-white shadow-lg"
                                         : "bg-sky-500/25 text-sky-300 hover:bg-sky-500 hover:text-white"
                                 }`}
                             >

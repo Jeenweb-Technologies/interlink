@@ -372,6 +372,16 @@ export function buildNavigationModel({
                 visible: canReadUsers,
             },
             {
+                id: "master-organization",
+                name: "Organization Master",
+                subtitle: "Logo, name & theme",
+                path: "/admin/organization",
+                matchPaths: ["/admin/organization"],
+                icon: "fa-solid fa-palette",
+                accent: "text-sky-600 bg-sky-50",
+                visible: isAdmin,
+            },
+            {
                 id: "master-company",
                 name: "Company Master",
                 subtitle: "Org entities",
@@ -649,6 +659,7 @@ export function buildNavigationModel({
             { id: "p-rem", title: "Reminder Center", category: "Navigation", path: "/reminders", icon: "fa-solid fa-bell text-rose-500", visible: hasModule("reminders") },
             { id: "p-ann", title: "Announcements", category: "Navigation", path: "/announcements", icon: "fa-solid fa-bullhorn text-amber-500", visible: hasModule("announcements") },
             { id: "p-polls", title: "Polls & Surveys", category: "Navigation", path: "/polls", icon: "fa-solid fa-square-poll-vertical text-teal-500", visible: hasModule("polls") },
+            { id: "p-org", title: "Organization Master", category: "Masters", path: "/admin/organization", icon: "fa-solid fa-palette text-sky-500", visible: isAdmin },
             { id: "p-comp", title: "Company Master", category: "Masters", path: "/admin/companies", icon: "fa-solid fa-building text-blue-500", visible: canReadCompany },
             { id: "p-dept", title: "Department Master", category: "Masters", path: "/admin/departments", icon: "fa-solid fa-sitemap text-indigo-500", visible: canReadDepartment },
             { id: "p-chatsettings", title: "Chat Settings Master", category: "Masters", path: "/admin/chat-settings", icon: "fa-solid fa-sliders text-cyan-500", visible: canReadChatSettings },
@@ -808,6 +819,7 @@ export function getPageTitle(path) {
     if (path.startsWith("/documents/reports")) return { title: "Document Reports", category: "Documents" };
     if (path.startsWith("/documents")) return { title: "Enterprise Document Center", category: "Documents" };
     if (path === "/admin/dashboard") return { title: "User Master", category: "Masters" };
+    if (path === "/admin/organization") return { title: "Organization Master", category: "Masters" };
     if (path === "/admin/companies") return { title: "Company Master", category: "Masters" };
     if (path === "/admin/departments") return { title: "Department Master", category: "Masters" };
     if (path === "/admin/chat-settings") return { title: "Chat Settings Master", category: "Masters" };
@@ -1004,6 +1016,7 @@ export function getBreadcrumbs(path = "/", search = "", isDeveloper = false) {
     if (path.startsWith("/admin/users/") && path.endsWith("/edit")) {
         return [{ label: homeLabel, path: homePath }, { label: "User Master", path: "/admin/dashboard" }, { label: "Edit User" }];
     }
+    if (path === "/admin/organization") return [{ label: homeLabel, path: homePath }, { label: "Organization Master" }];
     if (path === "/admin/companies") return [{ label: homeLabel, path: homePath }, { label: "Company Master" }];
     if (path === "/admin/departments") return [{ label: homeLabel, path: homePath }, { label: "Department Master" }];
     if (path === "/admin/chat-settings") return [{ label: homeLabel, path: homePath }, { label: "Chat Settings Master" }];

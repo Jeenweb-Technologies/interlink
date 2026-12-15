@@ -571,7 +571,7 @@ export default function MeetingsPage() {
                     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse text-xs">
-                                <thead>
+                                <thead className="org-themed-thead">
                                     <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-bold">
                                         <th className="py-3.5 px-4">Status</th>
                                         <th className="py-3.5 px-4">Meeting Title</th>

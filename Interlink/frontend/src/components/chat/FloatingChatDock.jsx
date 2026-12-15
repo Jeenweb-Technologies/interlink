@@ -42,10 +42,10 @@ export default function FloatingChatDock() {
     const onMeetingRoomRoute = location.pathname.startsWith("/meetings/room/");
     const hasFloatingMeeting = Boolean(activeRoomCode && isMeetingFloating && !onMeetingRoomRoute);
     const hasTaskTimer = Boolean(activeTimer);
-    const railOffset = hasRightRail ? 54 : 0;
+    const railOffset = hasRightRail ? 72 : 0;
     const baseRight = (hasFloatingMeeting ? 364 : hasTaskTimer ? 252 : 24) + railOffset;
-    // Launcher sits at right: 60px with 320px width (380px total), so dock shifts left of it
-    const desktopRight = isLauncherOpen ? Math.max(baseRight, 392) : baseRight;
+    // Launcher sits at right: 78px with 320px width (398px total), so dock shifts left of it
+    const desktopRight = isLauncherOpen ? Math.max(baseRight, 410) : baseRight;
 
     const rightStyle = isMobile
         ? { right: "12px", left: "12px" }
