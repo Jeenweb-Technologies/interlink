@@ -23,12 +23,13 @@ async function initMasterTables() {
             slug VARCHAR(63) NOT NULL UNIQUE,
             status ENUM('pending', 'provisioning', 'approved', 'suspended', 'rejected', 'failed') DEFAULT 'pending',
             plan VARCHAR(50) DEFAULT 'standard',
-            deployment_type ENUM('cloud', 'on_premise') DEFAULT 'cloud',
+            deployment_type ENUM('cloud', 'on_premise', 'external_mysql') DEFAULT 'cloud',
             db_host VARCHAR(255) NOT NULL DEFAULT 'localhost',
             db_port INT NOT NULL DEFAULT 3306,
             db_name VARCHAR(128) NULL,
             db_user VARCHAR(64) NULL,
             db_pass_encrypted TEXT NULL,
+            db_ssl_mode ENUM('auto', 'disabled', 'tls_no_verify', 'required') DEFAULT 'disabled',
             schema_version VARCHAR(50) NULL,
             contact_email VARCHAR(150) NULL,
             logo_url VARCHAR(500) NULL,
@@ -39,6 +40,24 @@ async function initMasterTables() {
             INDEX idx_tenants_status (status)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
+
+    // Ensure deployment_type enum and db_ssl_mode column on existing master databases
+    try {
+        await master.execute(
+            "ALTER TABLE tenants MODIFY COLUMN deployment_type ENUM('cloud', 'on_premise', 'external_mysql') DEFAULT 'cloud'"
+        );
+    } catch (_) {}
+    try {
+        const [sslCols] = await master.execute(
+            `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenants' AND COLUMN_NAME = 'db_ssl_mode'`
+        );
+        if (sslCols.length === 0) {
+            await master.execute(
+                "ALTER TABLE tenants ADD COLUMN db_ssl_mode ENUM('auto', 'disabled', 'tls_no_verify', 'required') DEFAULT 'disabled' AFTER db_pass_encrypted"
+            );
+        }
+    } catch (_) {}
 
     await master.execute(`
         CREATE TABLE IF NOT EXISTS tenant_domains (

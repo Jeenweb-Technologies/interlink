@@ -10,7 +10,9 @@ import {
     getAvailableModules,
     updateOrganizationModules,
     checkSlugAvailability,
-    runTenantMigrations
+    runTenantMigrations,
+    testExternalDb,
+    getProvisioningJobStatus
 } from "../../api/superadminApi";
 import { buildClientTenantUrl, getDisplayRootDomain } from "../../context/TenantContext";
 import {
@@ -36,6 +38,7 @@ export default function DeveloperPanel() {
 
     const [organizations, setOrganizations] = useState([]);
     const [multiDbMode, setMultiDbMode] = useState(false);
+    const [egressIp, setEgressIp] = useState(null);
     const [migratingTenants, setMigratingTenants] = useState(false);
     const [availableModules, setAvailableModules] = useState(TENANT_MODULES);
     const [statusFilter, setStatusFilter] = useState("all");
@@ -85,11 +88,21 @@ export default function DeveloperPanel() {
         password: "",
         mob_no: "",
         status: "approved",
+        dbMode: "managed",
+        dbHost: "",
+        dbPort: "3306",
+        dbName: "",
+        dbUser: "",
+        dbPassword: "",
+        dbSslMode: "auto",
         modules: [...allModuleKeys]
     }), [allModuleKeys]);
     const [form, setForm] = useState(initialForm);
     const [slugTouched, setSlugTouched] = useState(false);
     const [slugCheck, setSlugCheck] = useState({ checking: false, available: null, message: "" });
+    const [extDbTest, setExtDbTest] = useState({ testing: false, ok: null, message: "" });
+    const [provisionProgress, setProvisionProgress] = useState(null); // { progress, stage, detail, error, elapsedSec }
+    const provisionPollRef = useRef(null);
     const rootDomain = getDisplayRootDomain();
 
     const suggestSlug = (val) =>
@@ -127,6 +140,7 @@ export default function DeveloperPanel() {
             if (statsRes.data?.success) {
                 setStats(statsRes.data.stats);
                 setMultiDbMode(Boolean(statsRes.data.multiDbMode));
+                setEgressIp(statsRes.data.egressIp || null);
             }
             if (orgsRes.data?.success) {
                 setOrganizations(orgsRes.data.organizations);
@@ -176,13 +190,57 @@ export default function DeveloperPanel() {
         setPendingStatusAction({ org, nextStatus });
     };
 
+    const stopProvisionPolling = () => {
+        if (provisionPollRef.current) {
+            clearInterval(provisionPollRef.current);
+            provisionPollRef.current = null;
+        }
+    };
+
+    useEffect(() => {
+        return () => stopProvisionPolling();
+    }, []);
+
     const handleOpenCreateModal = () => {
+        stopProvisionPolling();
         setCreatedCredentials(null);
         setCreateStep(1);
         setSlugTouched(false);
         setSlugCheck({ checking: false, available: null, message: "" });
+        setExtDbTest({ testing: false, ok: null, message: "" });
+        setProvisionProgress(null);
         setForm({ ...initialForm, modules: [...allModuleKeys] });
         setIsCreateModalOpen(true);
+    };
+
+    const handleTestExternalDb = async () => {
+        if (!form.dbHost.trim() || !form.dbName.trim() || !form.dbUser.trim() || !form.dbPassword) {
+            toast.error("Enter remote MySQL host, database name, username, and password first.");
+            return;
+        }
+        setExtDbTest({ testing: true, ok: null, message: "Testing remote MySQL connection & privileges..." });
+        try {
+            const res = await testExternalDb({
+                dbHost: form.dbHost.trim(),
+                dbPort: parseInt(form.dbPort, 10) || 3306,
+                dbName: form.dbName.trim(),
+                dbUser: form.dbUser.trim(),
+                dbPassword: form.dbPassword,
+                dbSslMode: form.dbSslMode
+            });
+            if (res.data?.egressIp) setEgressIp(res.data.egressIp);
+            setExtDbTest({
+                testing: false,
+                ok: true,
+                message: res.data?.message || "Connection & DDL privileges verified!"
+            });
+            toast.success("Remote MySQL connection verified!");
+        } catch (err) {
+            if (err.response?.data?.egressIp) setEgressIp(err.response.data.egressIp);
+            const msg = err.response?.data?.message || "Could not connect to remote MySQL.";
+            setExtDbTest({ testing: false, ok: false, message: msg });
+            toast.error(msg);
+        }
     };
 
     useEffect(() => {
@@ -260,9 +318,11 @@ export default function DeveloperPanel() {
     };
 
     const handleCloseCreateModal = () => {
+        stopProvisionPolling();
         setIsCreateModalOpen(false);
         setCreateStep(1);
         setCreatedCredentials(null);
+        setProvisionProgress(null);
         setCopiedState(false);
         if (location.search.includes("createOrg=true")) {
             navigate(location.pathname, { replace: true });
@@ -290,6 +350,12 @@ export default function DeveloperPanel() {
         if (cleanMob && !/^\d{10}$/.test(cleanMob)) {
             toast.error("Phone number must be exactly 10 digits.");
             return;
+        }
+        if (multiDbMode && form.dbMode === "external") {
+            if (!form.dbHost.trim() || !form.dbName.trim() || !form.dbUser.trim() || !form.dbPassword) {
+                toast.error("Please fill in all remote MySQL connection fields.");
+                return;
+            }
         }
         setCreateStep(2);
     };
@@ -320,6 +386,13 @@ export default function DeveloperPanel() {
         }
 
         setCreateLoading(true);
+        setProvisionProgress(
+            multiDbMode
+                ? { progress: 2, stage: "Starting workspace provisioning...", detail: form.orgName.trim(), error: null, elapsedSec: 0 }
+                : null
+        );
+        const startedAt = Date.now();
+
         try {
             const payload = {
                 orgName: form.orgName.trim(),
@@ -331,10 +404,65 @@ export default function DeveloperPanel() {
                 password: form.password,
                 mob_no: form.mob_no.trim() || undefined,
                 status: form.status,
-                modules: Array.isArray(form.modules) ? form.modules : allModuleKeys
+                modules: Array.isArray(form.modules) ? form.modules : allModuleKeys,
+                ...(multiDbMode ? { async: true } : {}),
+                ...(multiDbMode && form.dbMode === "external"
+                    ? {
+                        dbMode: "external",
+                        externalDb: {
+                            dbHost: form.dbHost.trim(),
+                            dbPort: parseInt(form.dbPort, 10) || 3306,
+                            dbName: form.dbName.trim(),
+                            dbUser: form.dbUser.trim(),
+                            dbPassword: form.dbPassword,
+                            dbSslMode: form.dbSslMode
+                        }
+                    }
+                    : { dbMode: "managed" })
             };
 
             const res = await createOrganization(payload);
+            if (res.data?.async && res.data?.jobId) {
+                const jobId = res.data.jobId;
+                stopProvisionPolling();
+                await new Promise((resolve, reject) => {
+                    const pollOnce = async () => {
+                        try {
+                            const jobRes = await getProvisioningJobStatus(jobId);
+                            const job = jobRes.data?.job;
+                            if (!job) return;
+                            const elapsedSec = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+                            setProvisionProgress({
+                                progress: job.progress || 0,
+                                stage: job.stage || "Provisioning...",
+                                detail: job.detail || "",
+                                error: job.error || null,
+                                elapsedSec
+                            });
+                            if (job.status === "completed") {
+                                stopProvisionPolling();
+                                toast.success(`Organization "${form.orgName.trim()}" provisioned successfully!`);
+                                setCreatedCredentials(job.result?.credentials || null);
+                                await loadData();
+                                resolve();
+                            } else if (job.status === "failed") {
+                                stopProvisionPolling();
+                                reject(new Error(job.error || "Provisioning failed"));
+                            }
+                        } catch (pollErr) {
+                            // Tolerate brief transient poll glitches while backend is busy
+                            if (pollErr?.response?.status === 404) {
+                                stopProvisionPolling();
+                                reject(new Error("Provisioning job expired or was interrupted."));
+                            }
+                        }
+                    };
+                    pollOnce();
+                    provisionPollRef.current = setInterval(pollOnce, 900);
+                });
+                return;
+            }
+
             if (res.data?.success) {
                 toast.success(res.data.message || "Organization created successfully!");
                 setCreatedCredentials(res.data.credentials);
@@ -344,8 +472,11 @@ export default function DeveloperPanel() {
             }
         } catch (error) {
             console.error("Create organization error:", error);
-            toast.error(error.response?.data?.message || "Failed to create organization");
+            const msg = error.response?.data?.message || error.message || "Failed to create organization";
+            setProvisionProgress((prev) => (prev ? { ...prev, error: msg } : null));
+            toast.error(msg);
         } finally {
+            stopProvisionPolling();
             setCreateLoading(false);
         }
     };
@@ -405,8 +536,15 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                 </span>
                             )}
                             {row.db_name && (
-                                <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] px-1.5 py-0.2 rounded font-mono font-semibold">
-                                    DB: {row.db_name}
+                                <span
+                                    className={`border text-[10px] px-1.5 py-0.2 rounded font-mono font-semibold ${
+                                        row.deployment_type === "external_mysql"
+                                            ? "bg-sky-50 text-sky-700 border-sky-200"
+                                            : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                    }`}
+                                    title={row.deployment_type === "external_mysql" ? `Remote MySQL: ${row.db_host}:${row.db_port || 3306}` : "Managed Tenant DB"}
+                                >
+                                    {row.deployment_type === "external_mysql" ? `Ext DB: ${row.db_host}` : `DB: ${row.db_name}`}
                                 </span>
                             )}
                         </div>
@@ -1455,6 +1593,184 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                                     <option value="suspended">Suspended (Login disabled until activated)</option>
                                                 </select>
                                             </div>
+
+                                            {/* Multi-DB Hosting Mode (Managed vs Client Remote MySQL) */}
+                                            {multiDbMode && (
+                                                <div className="sm:col-span-2 pt-2 border-t border-slate-100 space-y-3">
+                                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                                        <div>
+                                                            <label className="block text-xs font-bold text-slate-800">
+                                                                Database Hosting
+                                                            </label>
+                                                            <p className="text-[11px] text-slate-400">
+                                                                Choose Interlink managed DB or client&apos;s own external cPanel MySQL database.
+                                                            </p>
+                                                        </div>
+                                                        <div className="flex p-0.5 rounded-xl bg-slate-100 border border-slate-200 shrink-0">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setForm((prev) => ({ ...prev, dbMode: "managed" }));
+                                                                    setExtDbTest({ testing: false, ok: null, message: "" });
+                                                                }}
+                                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                                                    form.dbMode === "managed"
+                                                                        ? "bg-white text-slate-900 shadow-2xs"
+                                                                        : "text-slate-500 hover:text-slate-700"
+                                                                }`}
+                                                            >
+                                                                Managed DB
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setForm((prev) => ({ ...prev, dbMode: "external" }))}
+                                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                                                    form.dbMode === "external"
+                                                                        ? "bg-white text-indigo-700 shadow-2xs"
+                                                                        : "text-slate-500 hover:text-slate-700"
+                                                                }`}
+                                                            >
+                                                                External cPanel MySQL
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    {form.dbMode === "external" && (
+                                                        <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 space-y-3">
+                                                            <div className="text-[11px] text-indigo-900 bg-white/80 border border-indigo-100 rounded-xl px-3 py-2">
+                                                                <strong>Client Remote MySQL Setup:</strong> Client creates an empty DB + user in their cPanel with <strong>ALL PRIVILEGES</strong>, and adds{" "}
+                                                                <span className="font-mono font-bold text-indigo-700">
+                                                                    {egressIp || "your Interlink server IP"}
+                                                                </span>{" "}
+                                                                in <strong>Remote MySQL®</strong>.
+                                                            </div>
+
+                                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                                                <div className="sm:col-span-2">
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        Remote MySQL Host / IP <span className="text-red-500">*</span>
+                                                                    </label>
+                                                                    <input
+                                                                        type="text"
+                                                                        required={form.dbMode === "external"}
+                                                                        value={form.dbHost}
+                                                                        onChange={(e) => {
+                                                                            setForm({ ...form, dbHost: e.target.value });
+                                                                            setExtDbTest({ testing: false, ok: null, message: "" });
+                                                                        }}
+                                                                        placeholder="e.g. 203.0.113.50 or sql.clienthost.com"
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        Port
+                                                                    </label>
+                                                                    <input
+                                                                        type="number"
+                                                                        min={1}
+                                                                        max={65535}
+                                                                        value={form.dbPort}
+                                                                        onChange={(e) => setForm({ ...form, dbPort: e.target.value })}
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                                                                    />
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        Database Name <span className="text-red-500">*</span>
+                                                                    </label>
+                                                                    <input
+                                                                        type="text"
+                                                                        required={form.dbMode === "external"}
+                                                                        value={form.dbName}
+                                                                        onChange={(e) => {
+                                                                            setForm({ ...form, dbName: e.target.value });
+                                                                            setExtDbTest({ testing: false, ok: null, message: "" });
+                                                                        }}
+                                                                        placeholder="e.g. client_interlink"
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        MySQL Username <span className="text-red-500">*</span>
+                                                                    </label>
+                                                                    <input
+                                                                        type="text"
+                                                                        required={form.dbMode === "external"}
+                                                                        value={form.dbUser}
+                                                                        onChange={(e) => {
+                                                                            setForm({ ...form, dbUser: e.target.value });
+                                                                            setExtDbTest({ testing: false, ok: null, message: "" });
+                                                                        }}
+                                                                        placeholder="e.g. client_iluser"
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        MySQL Password <span className="text-red-500">*</span>
+                                                                    </label>
+                                                                    <input
+                                                                        type="password"
+                                                                        required={form.dbMode === "external"}
+                                                                        value={form.dbPassword}
+                                                                        onChange={(e) => {
+                                                                            setForm({ ...form, dbPassword: e.target.value });
+                                                                            setExtDbTest({ testing: false, ok: null, message: "" });
+                                                                        }}
+                                                                        placeholder="Remote DB user password"
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        TLS / SSL Mode
+                                                                    </label>
+                                                                    <select
+                                                                        value={form.dbSslMode}
+                                                                        onChange={(e) => setForm({ ...form, dbSslMode: e.target.value })}
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500 cursor-pointer"
+                                                                    >
+                                                                        <option value="auto">Auto (Prefer TLS, fallback plain)</option>
+                                                                        <option value="tls_no_verify">TLS (Self-signed / cPanel)</option>
+                                                                        <option value="required">TLS Strict (Verified CA)</option>
+                                                                        <option value="disabled">Disabled (Plain TCP)</option>
+                                                                    </select>
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={extDbTest.testing}
+                                                                    onClick={handleTestExternalDb}
+                                                                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-indigo-700 bg-white border border-indigo-300 hover:bg-indigo-50 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                                                                >
+                                                                    <i className={`fa-solid ${extDbTest.testing ? "fa-circle-notch fa-spin" : "fa-plug-circle-check"} text-[11px]`}></i>
+                                                                    <span>{extDbTest.testing ? "Testing..." : "Test Connection"}</span>
+                                                                </button>
+                                                                {extDbTest.message && (
+                                                                    <span
+                                                                        className={`text-[11px] font-semibold flex-1 text-right ${
+                                                                            extDbTest.ok === true
+                                                                                ? "text-emerald-700"
+                                                                                : extDbTest.ok === false
+                                                                                ? "text-rose-600"
+                                                                                : "text-slate-500"
+                                                                        }`}
+                                                                    >
+                                                                        {extDbTest.message}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
                                         </div>
                                     ) : (
                                         <div className="space-y-3 animate-in fade-in duration-150">
@@ -1539,6 +1855,43 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                         </div>
                                     )}
                                 </div>
+
+                                {/* Live Provisioning Progress Bar */}
+                                {provisionProgress && (
+                                    <div className={`mx-6 mb-3 rounded-2xl border px-4 py-3 space-y-2 ${
+                                        provisionProgress.error
+                                            ? "bg-rose-50 border-rose-200"
+                                            : "bg-indigo-50/70 border-indigo-200"
+                                    }`}>
+                                        <div className="flex items-center justify-between gap-2 text-xs">
+                                            <span className={`font-bold truncate ${provisionProgress.error ? "text-rose-700" : "text-indigo-900"}`}>
+                                                {provisionProgress.error ? "Provisioning Failed" : provisionProgress.stage}
+                                            </span>
+                                            <span className="font-mono font-bold text-slate-600 shrink-0">
+                                                {provisionProgress.progress}% • {provisionProgress.elapsedSec}s
+                                            </span>
+                                        </div>
+                                        <div className="w-full h-2.5 rounded-full bg-white/90 border border-slate-200 overflow-hidden">
+                                            <div
+                                                className={`h-full transition-all duration-300 rounded-full ${
+                                                    provisionProgress.error
+                                                        ? "bg-rose-500"
+                                                        : "bg-gradient-to-r from-indigo-600 to-blue-500"
+                                                }`}
+                                                style={{ width: `${Math.max(4, Math.min(100, provisionProgress.progress || 0))}%` }}
+                                            />
+                                        </div>
+                                        {provisionProgress.error ? (
+                                            <p className="text-[11px] font-medium text-rose-700 break-words">
+                                                {provisionProgress.error}
+                                            </p>
+                                        ) : provisionProgress.detail ? (
+                                            <p className="text-[11px] text-indigo-700 truncate">
+                                                {provisionProgress.detail}
+                                            </p>
+                                        ) : null}
+                                    </div>
+                                )}
 
                                 {/* Sticky Modal Footer */}
                                 <div className="shrink-0 flex items-center justify-between gap-3 px-6 py-4 border-t border-slate-100 bg-white">

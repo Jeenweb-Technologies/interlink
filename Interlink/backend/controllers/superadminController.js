@@ -16,7 +16,12 @@ const { isOrganizationSlugAvailable } = require("../models/companyModel.js");
 const { isMultiTenantDbEnabled, getMasterDb } = require("../config/masterDb.js");
 const { getTenantPoolStats, closeTenantPool, runWithTenant } = require("../config/tenantPoolManager.js");
 const { isMasterSlugAvailable, logPlatformAudit, findMasterTenantById } = require("../models/masterModel.js");
-const { provisionMultiDbOrganization } = require("../services/provisioningService.js");
+const {
+    provisionMultiDbOrganization,
+    startProvisioningJob,
+    getProvisioningJob,
+    testExternalDatabase
+} = require("../services/provisioningService.js");
 const { migrateAllTenants } = require("../services/tenantMigrationRunner.js");
 const { invalidateTenantCache } = require("../middleware/tenantMiddleware.js");
 const {
@@ -52,6 +57,7 @@ const getDeveloperStats = async (req, res) => {
             return res.status(200).json({
                 success: true,
                 multiDbMode: true,
+                egressIp: (process.env.INTERLINK_EGRESS_IP || "").trim() || null,
                 poolStats: getTenantPoolStats(),
                 stats: {
                     total_orgs: Number(orgCounts[0].total_orgs || 0),
@@ -114,7 +120,7 @@ const getAllOrganizations = async (req, res) => {
             let sql = `
                 SELECT
                     t.id, t.name, t.slug, t.contact_email AS email, t.status, t.plan,
-                    t.deployment_type, t.db_name, t.schema_version, t.last_error, t.created_at,
+                    t.deployment_type, t.db_host, t.db_port, t.db_name, t.db_ssl_mode, t.schema_version, t.last_error, t.created_at,
                     COALESCE(sc.primary_company_name, CONCAT(t.name, ' Main')) AS primary_company_name,
                     COALESCE(sc.companies_count, 0) AS companies_count,
                     COALESCE(sc.users_count, 0) AS users_count,
@@ -364,6 +370,10 @@ const updateOrganizationStatus = async (req, res) => {
 
 // 4. Create Organization for Client (Developer Provisioning)
 const createOrganization = async (req, res) => {
+    // Allow long-running remote MySQL schema creation without Node HTTP socket timeout
+    if (typeof req.setTimeout === "function") req.setTimeout(300000);
+    if (typeof res.setTimeout === "function") res.setTimeout(300000);
+
     if (isMultiTenantDbEnabled()) {
         try {
             const {
@@ -376,13 +386,41 @@ const createOrganization = async (req, res) => {
                 password,
                 mob_no,
                 status = "approved",
-                modules
+                modules,
+                dbMode = "managed",
+                externalDb = null,
+                async: isAsync = false
             } = req.body;
 
             if (!orgName || !name || !email || !password) {
                 return res.status(400).json({
                     success: false,
                     message: "Organization name, administrator name, email, and password are required"
+                });
+            }
+
+            if (isAsync === true || isAsync === "true" || req.query.async === "true") {
+                const job = startProvisioningJob({
+                    orgName,
+                    slug,
+                    companyName,
+                    name,
+                    username,
+                    email,
+                    password,
+                    mob_no,
+                    status,
+                    modules,
+                    dbMode,
+                    externalDb,
+                    actor: req.user,
+                    ipAddress: req.ip
+                });
+                return res.status(202).json({
+                    success: true,
+                    async: true,
+                    jobId: job.jobId,
+                    job
                 });
             }
 
@@ -397,6 +435,8 @@ const createOrganization = async (req, res) => {
                 mob_no,
                 status,
                 modules,
+                dbMode,
+                externalDb,
                 actor: req.user,
                 ipAddress: req.ip
             });
@@ -811,6 +851,53 @@ const runTenantMigrationsController = async (req, res) => {
     }
 };
 
+// 9. Test External Remote MySQL Database Connection & Privileges (Option A BYODB)
+const testExternalDbController = async (req, res) => {
+    try {
+        if (!isMultiTenantDbEnabled()) {
+            return res.status(400).json({
+                success: false,
+                message: "Multi-tenant database mode is not enabled."
+            });
+        }
+        const { dbHost, dbPort = 3306, dbName, dbUser, dbPassword, dbSslMode = "auto" } = req.body || {};
+        const result = await testExternalDatabase({
+            dbHost,
+            dbPort,
+            dbName,
+            dbUser,
+            dbPassword,
+            dbSslMode
+        });
+        return res.status(200).json({
+            ...result,
+            egressIp: (process.env.INTERLINK_EGRESS_IP || "").trim() || null,
+            message: `Connected to ${result.host}:${result.port}/${result.dbName} (${result.serverVersion}, ${result.latencyMs}ms, SSL: ${result.resolvedSslMode}).`
+        });
+    } catch (error) {
+        return res.status(error.statusCode || 400).json({
+            success: false,
+            egressIp: (process.env.INTERLINK_EGRESS_IP || "").trim() || null,
+            message: error.message || "Failed to connect to remote MySQL database"
+        });
+    }
+};
+
+// 10. Poll Async Provisioning Job Status
+const getProvisioningJobStatusController = async (req, res) => {
+    const job = getProvisioningJob(req.params.jobId);
+    if (!job) {
+        return res.status(404).json({
+            success: false,
+            message: "Provisioning job not found or expired."
+        });
+    }
+    return res.status(200).json({
+        success: true,
+        job
+    });
+};
+
 module.exports = {
     getDeveloperStats,
     getAllOrganizations,
@@ -819,5 +906,7 @@ module.exports = {
     getAvailableModules,
     updateOrganizationModules,
     checkSlugAvailability,
-    runTenantMigrationsController
+    runTenantMigrationsController,
+    testExternalDbController,
+    getProvisioningJobStatusController
 };

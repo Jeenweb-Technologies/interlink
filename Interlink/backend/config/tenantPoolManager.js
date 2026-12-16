@@ -5,12 +5,13 @@ const { decryptText } = require("../utils/encryption.js");
 
 const MAX_ACTIVE_POOLS = Math.max(5, parseInt(process.env.MAX_ACTIVE_TENANT_POOLS, 10) || 30);
 const PER_TENANT_POOL_SIZE = Math.max(1, parseInt(process.env.TENANT_DB_POOL_SIZE, 10) || 3);
+const CONNECT_TIMEOUT_MS = Math.max(2000, parseInt(process.env.TENANT_DB_CONNECT_TIMEOUT_MS, 10) || 8000);
 
 // Map<number, { pool: Pool, signature: string, lastUsedAt: number, dbName: string }>
 const tenantPools = new Map();
 
 function buildSignature(tenant) {
-    return `${tenant.db_host || "localhost"}:${tenant.db_port || 3306}:${tenant.db_name}:${tenant.db_user}`;
+    return `${tenant.db_host || "localhost"}:${tenant.db_port || 3306}:${tenant.db_name}:${tenant.db_user}:${tenant.db_ssl_mode || "disabled"}`;
 }
 
 async function resolveTenantRecord(tenantOrId) {
@@ -89,10 +90,17 @@ async function getTenantPool(tenantOrId) {
         dateStrings: ["DATE"],
         waitForConnections: true,
         connectionLimit: PER_TENANT_POOL_SIZE,
-        queueLimit: 25
+        queueLimit: 25,
+        connectTimeout: CONNECT_TIMEOUT_MS,
+        enableKeepAlive: true
     };
 
-    if (tenant.deployment_type === "on_premise" && process.env.ONPREM_SSL_REJECT_UNAUTHORIZED !== "false") {
+    const sslMode = String(tenant.db_ssl_mode || "").toLowerCase();
+    if (sslMode === "required") {
+        poolConfig.ssl = { rejectUnauthorized: true };
+    } else if (sslMode === "tls_no_verify") {
+        poolConfig.ssl = { rejectUnauthorized: false };
+    } else if (tenant.deployment_type === "on_premise" && sslMode !== "disabled" && process.env.ONPREM_SSL_REJECT_UNAUTHORIZED !== "false") {
         poolConfig.ssl = { rejectUnauthorized: true };
     }
 

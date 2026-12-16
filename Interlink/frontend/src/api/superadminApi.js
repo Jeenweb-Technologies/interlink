@@ -17,7 +17,11 @@ export const updateOrganizationStatus = async (id, status) => {
 };
 
 export const createOrganization = async (payload) => {
-    return apiClient.post("/superadmin/organizations", payload);
+    return apiClient.post("/superadmin/organizations", payload, { timeout: 300000 });
+};
+
+export const getProvisioningJobStatus = async (jobId) => {
+    return apiClient.get(`/superadmin/provisioning-jobs/${encodeURIComponent(jobId)}`, { timeout: 30000 });
 };
 
 export const updateOrganizationModules = async (id, modules) => {
@@ -29,5 +33,9 @@ export const checkSlugAvailability = async (slug) => {
 };
 
 export const runTenantMigrations = async (ensureBaseSchema = false) => {
-    return apiClient.post("/superadmin/migrations/run", { ensureBaseSchema });
+    return apiClient.post("/superadmin/migrations/run", { ensureBaseSchema }, { timeout: 300000 });
+};
+
+export const testExternalDb = async (payload) => {
+    return apiClient.post("/superadmin/test-external-db", payload, { timeout: 60000 });
 };

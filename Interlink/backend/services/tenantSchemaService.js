@@ -31,10 +31,140 @@ const { initAnalyticsTables } = require("../models/analyticsModel.js");
 const { initDashboardTables } = require("../models/dashboardModel.js");
 const { initMailTables } = require("../models/mailModel.js");
 
-const CURRENT_SCHEMA_VERSION = "2026.12.16.1";
+const CURRENT_SCHEMA_VERSION = "2026.12.16.2";
 
-async function initTenantSchema() {
+const REQUIRED_CORE_TABLES = [
+    "_migrations",
+    "users",
+    "organizations",
+    "companies",
+    "user_companies",
+    "user_types",
+    "user_type_permissions",
+    "departments",
+    "audit_logs",
+    "user_devices",
+    "projects",
+    "tasks",
+    "chat_conversations",
+    "chat_messages",
+    "notes",
+    "meetings",
+    "work_schedules",
+    "timesheets",
+    "calendars",
+    "reminders",
+    "announcements",
+    "polls",
+    "notifications",
+    "kb_categories",
+    "tickets",
+    "expense_claims",
+    "documents",
+    "document_permissions",
+    "doc_comments",
+    "doc_audit_logs",
+    "workflow_definitions",
+    "workflow_instances",
+    "perf_policies",
+    "report_export_logs",
+    "user_dashboard_preferences",
+    "mail_connections"
+];
+
+async function verifyTenantSchemaIntegrity() {
+    const [tableRows] = await db.execute(
+        `SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()`
+    );
+    const present = new Set(tableRows.map((r) => String(r.TABLE_NAME || "").toLowerCase()));
+    const missingTables = REQUIRED_CORE_TABLES.filter((t) => !present.has(t));
+    if (missingTables.length > 0) {
+        throw new Error(`Schema verification failed. Missing core tables: ${missingTables.join(", ")}`);
+    }
+
+    const [taskCols] = await db.execute(
+        `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tasks'
+           AND COLUMN_NAME IN ('company_id', 'phase_id', 'milestone_id', 'baseline_start_date', 'baseline_due_date')`
+    );
+    if (taskCols.length < 5) {
+        await db.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS company_id INT NOT NULL DEFAULT 1").catch(() => {});
+        await db.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS phase_id INT NULL").catch(() => {});
+        await db.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS milestone_id INT NULL").catch(() => {});
+        await db.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS baseline_start_date DATE NULL").catch(() => {});
+        await db.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS baseline_due_date DATE NULL").catch(() => {});
+    }
+
+    return {
+        tableCount: present.size,
+        verified: true
+    };
+}
+
+async function initTenantSchema({ onProgress = null, parallel = false } = {}) {
     await db.execute("SET FOREIGN_KEY_CHECKS = 0");
+
+    const coreSteps = [
+        { label: "Users & Authentication", fn: initUserModel },
+        { label: "Organizations & Companies", fn: initCompanyModel },
+        { label: "User Types", fn: createUserTypesTable },
+        { label: "Role Permissions", fn: createUserTypePermissionsTable },
+        { label: "Departments", fn: createDepartmentTables }
+    ];
+
+    const parallelBatches = [
+        [
+            { label: "Audit Logs", fn: createAuditLogsTable },
+            { label: "Device Auth", fn: createUserDevicesTable },
+            { label: "Projects", fn: createProjectTables },
+            { label: "Chat & Channels", fn: createChatTables },
+            { label: "Notes", fn: createNoteTables }
+        ],
+        [
+            { label: "Tasks", fn: createTaskTables },
+            { label: "Meetings & Whiteboard", fn: createMeetingTables },
+            { label: "Attendance", fn: initAttendanceTables },
+            { label: "Timesheets", fn: initTimesheetTables },
+            { label: "Calendar", fn: initCalendarTables }
+        ],
+        [
+            { label: "Reminders", fn: initReminderTables },
+            { label: "Announcements", fn: initAnnouncementTables },
+            { label: "Polls & Surveys", fn: initPollTables },
+            { label: "Notifications", fn: initNotificationTables },
+            { label: "Knowledge Base", fn: initKnowledgeBaseTables }
+        ],
+        [
+            { label: "Helpdesk Tickets", fn: initTicketTables },
+            { label: "Expenses", fn: initExpenseTables },
+            { label: "Documents Core", fn: initDocumentTables },
+            { label: "Workflows", fn: initWorkflowTables },
+            { label: "Performance & OKRs", fn: initPerformanceTables }
+        ],
+        [
+            { label: "Document Governance", fn: initDocGovernanceTables },
+            { label: "Document Lifecycle", fn: initDocLifecycleTables },
+            { label: "Document Audit & DLP", fn: initDocAuditDlpTables },
+            { label: "Analytics", fn: initAnalyticsTables },
+            { label: "Dashboard Preferences", fn: initDashboardTables },
+            { label: "Unified Mail", fn: initMailTables }
+        ]
+    ];
+
+    const totalModules =
+        coreSteps.length +
+        parallelBatches.reduce((sum, b) => sum + b.length, 0) +
+        1; // +1 for verification pass
+
+    let completed = 0;
+    const emitProgress = (label) => {
+        completed += 1;
+        if (typeof onProgress === "function") {
+            const pct = Math.min(99, Math.round((completed / totalModules) * 100));
+            onProgress({ completed, total: totalModules, percent: pct, label });
+        }
+    };
+
     try {
         await db.execute(`
             CREATE TABLE IF NOT EXISTS _migrations (
@@ -44,56 +174,36 @@ async function initTenantSchema() {
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         `);
 
-        // 1. Core Users table - MUST BE INITIALIZED FIRST so foreign keys resolve
-        await initUserModel();
+        // 1. Sequential foundation tables
+        for (const step of coreSteps) {
+            await step.fn();
+            emitProgress(step.label);
+        }
 
-        // 2. Base Organization & Companies tables
+        // 2. Module batches (parallel when provisioning over remote TCP, sequential on shared boot)
+        for (const batch of parallelBatches) {
+            if (parallel) {
+                await Promise.all(
+                    batch.map(async (step) => {
+                        await step.fn();
+                        emitProgress(step.label);
+                    })
+                );
+            } else {
+                for (const step of batch) {
+                    await step.fn();
+                    emitProgress(step.label);
+                }
+            }
+        }
+
+        // 3. Cross-table consistency & verification pass
         await initCompanyModel();
-
-        // 3. User Types & Permissions
-        await createUserTypesTable();
-        await createUserTypePermissionsTable();
-
-        // 4. Departments & User-Departments Junction
-        await createDepartmentTables();
-
-        // 5. System Devices & Audit Logging
-        await createAuditLogsTable();
-        await createUserDevicesTable();
-
-        // 6. Collaboration & Workspaces
-        await createProjectTables();
-        await createTaskTables();
-        await createChatTables();
-        await createNoteTables();
-        await createMeetingTables();
-
-        // 7. Operations & HR
-        await initAttendanceTables();
-        await initTimesheetTables();
-        await initCalendarTables();
-        await initReminderTables();
-        await initAnnouncementTables();
-        await initPollTables();
-        await initNotificationTables();
-        await initKnowledgeBaseTables();
-        await initTicketTables();
-        await initExpenseTables();
-        await initDocumentTables();
-        await initDocGovernanceTables();
-        await initDocLifecycleTables();
-        await initDocAuditDlpTables();
-        await initWorkflowTables();
-        await initPerformanceTables();
-        await initAnalyticsTables();
-        await initDashboardTables();
-        await initMailTables();
-
-        // Second pass for models that add cross-table columns (e.g. companyModel -> projects/tasks/audit_logs, projectModel -> tasks)
-        await initCompanyModel();
-        await createProjectTables();
         await createTaskTables();
         await initAnnouncementTables();
+        const verification = await verifyTenantSchemaIntegrity();
+        emitProgress(`Verified ${verification.tableCount} tables`);
+        return verification;
     } finally {
         try {
             await db.execute("SET FOREIGN_KEY_CHECKS = 1");
@@ -103,5 +213,6 @@ async function initTenantSchema() {
 
 module.exports = {
     initTenantSchema,
+    verifyTenantSchemaIntegrity,
     CURRENT_SCHEMA_VERSION
 };

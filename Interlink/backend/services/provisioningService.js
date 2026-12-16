@@ -11,12 +11,116 @@ const { setOrganizationModules } = require("./moduleService.js");
 const { initTenantSchema, CURRENT_SCHEMA_VERSION } = require("./tenantSchemaService.js");
 const cpanelApi = require("./cpanelApiService.js");
 const { encryptText } = require("../utils/encryption.js");
+const { validateExternalDbTarget, normalizeSslMode } = require("../utils/remoteDbGuard.js");
 const {
     validateTenantSlug,
     generateCandidateSlug,
     buildTenantUrl
 } = require("../utils/tenantSlug.js");
 const db = require("../config/db.js");
+
+const CONNECT_TIMEOUT_MS = Math.max(2000, parseInt(process.env.TENANT_DB_CONNECT_TIMEOUT_MS, 10) || 12000);
+const JOB_TTL_MS = 30 * 60 * 1000;
+const provisioningJobs = new Map();
+
+function pruneOldJobs() {
+    const now = Date.now();
+    for (const [id, job] of provisioningJobs.entries()) {
+        if (now - job.updatedAt > JOB_TTL_MS) {
+            provisioningJobs.delete(id);
+        }
+    }
+}
+
+function getProvisioningJob(jobId) {
+    pruneOldJobs();
+    return provisioningJobs.get(String(jobId || "")) || null;
+}
+
+function getSslConfigForMode(mode) {
+    if (mode === "required") return { rejectUnauthorized: true };
+    if (mode === "tls_no_verify") return { rejectUnauthorized: false };
+    return undefined;
+}
+
+async function openCheckedExternalConnection({ dbHost, dbPort = 3306, dbName, dbUser, dbPassword, dbSslMode = "auto" }) {
+    const cleanDbName = String(dbName || "").trim();
+    const cleanDbUser = String(dbUser || "").trim();
+    if (!cleanDbName || !cleanDbUser || !dbPassword) {
+        const err = new Error("External database name, username, and password are required.");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const { host, port } = await validateExternalDbTarget({ dbHost, dbPort });
+    const requestedMode = normalizeSslMode(dbSslMode);
+
+    const attemptConnect = async (mode) => {
+        const cfg = {
+            host,
+            port,
+            user: cleanDbUser,
+            password: String(dbPassword),
+            database: cleanDbName,
+            dateStrings: ["DATE"],
+            connectTimeout: CONNECT_TIMEOUT_MS
+        };
+        const ssl = getSslConfigForMode(mode);
+        if (ssl) cfg.ssl = ssl;
+        return mysql.createConnection(cfg);
+    };
+
+    if (requestedMode === "auto") {
+        try {
+            const conn = await attemptConnect("tls_no_verify");
+            return { conn, host, port, dbName: cleanDbName, dbUser: cleanDbUser, resolvedSslMode: "tls_no_verify" };
+        } catch (tlsErr) {
+            const msg = String(tlsErr.message || "").toLowerCase();
+            if (msg.includes("does not support secure connection") || msg.includes("ssl") || tlsErr.code === "HANDSHAKE_NO_SSL_SUPPORT") {
+                const conn = await attemptConnect("disabled");
+                return { conn, host, port, dbName: cleanDbName, dbUser: cleanDbUser, resolvedSslMode: "disabled" };
+            }
+            throw tlsErr;
+        }
+    }
+
+    const conn = await attemptConnect(requestedMode);
+    return { conn, host, port, dbName: cleanDbName, dbUser: cleanDbUser, resolvedSslMode: requestedMode };
+}
+
+async function testExternalDatabase({ dbHost, dbPort = 3306, dbName, dbUser, dbPassword, dbSslMode = "auto" }) {
+    const startedAt = Date.now();
+    let conn = null;
+    try {
+        const opened = await openCheckedExternalConnection({ dbHost, dbPort, dbName, dbUser, dbPassword, dbSslMode });
+        conn = opened.conn;
+
+        const [[verRow]] = await conn.execute("SELECT VERSION() AS version");
+        const probeTable = `_il_probe_${crypto.randomBytes(4).toString("hex")}`;
+        await conn.execute(`CREATE TABLE \`${probeTable}\` (id INT PRIMARY KEY)`);
+        await conn.execute(`INSERT INTO \`${probeTable}\` (id) VALUES (1)`);
+        await conn.execute(`SELECT id FROM \`${probeTable}\` LIMIT 1`);
+        await conn.execute(`DROP TABLE \`${probeTable}\``);
+
+        return {
+            success: true,
+            host: opened.host,
+            port: opened.port,
+            dbName: opened.dbName,
+            resolvedSslMode: opened.resolvedSslMode,
+            serverVersion: verRow?.version || "MySQL",
+            latencyMs: Date.now() - startedAt
+        };
+    } catch (err) {
+        const wrapped = new Error(`Remote MySQL connection failed: ${err.message}`);
+        wrapped.statusCode = err.statusCode || 400;
+        throw wrapped;
+    } finally {
+        if (conn) {
+            await conn.end().catch(() => {});
+        }
+    }
+}
 
 function resolveProvisionDriver() {
     const explicit = String(process.env.PROVISION_DRIVER || "").trim().toLowerCase();
@@ -115,11 +219,22 @@ async function provisionMultiDbOrganization({
     mob_no,
     status = "approved",
     modules,
+    dbMode = "managed",
+    externalDb = null,
     actor = null,
-    ipAddress = null
+    ipAddress = null,
+    onProgress = null
 }) {
+    const report = (progress, stage, detail = "") => {
+        if (typeof onProgress === "function") {
+            onProgress({ progress, stage, detail });
+        }
+    };
+
+    report(5, "Validating organization & subdomain", slug || orgName);
     const master = getMasterDb();
-    const driver = resolveProvisionDriver();
+    const isExternal = String(dbMode || "managed").toLowerCase() === "external";
+    const driver = isExternal ? "external_mysql" : resolveProvisionDriver();
 
     // 1. Validate or auto-generate unique slug
     let finalSlug;
@@ -158,24 +273,58 @@ async function provisionMultiDbOrganization({
     const targetStatus = ["approved", "suspended"].includes(status) ? status : "approved";
     const assignedModules = Array.isArray(modules) ? normalizeModuleKeys(modules) : [...ALL_MODULE_KEYS];
 
+    // Preflight external MySQL database BEFORE inserting a tenant row
+    let preflightExternal = null;
+    if (isExternal) {
+        if (!externalDb || typeof externalDb !== "object") {
+            const err = new Error("External MySQL configuration is required.");
+            err.statusCode = 400;
+            throw err;
+        }
+        report(12, "Connecting to remote cPanel MySQL", `${externalDb.dbHost}:${externalDb.dbPort || 3306}`);
+        preflightExternal = await testExternalDatabase({
+            dbHost: externalDb.dbHost,
+            dbPort: externalDb.dbPort || 3306,
+            dbName: externalDb.dbName,
+            dbUser: externalDb.dbUser,
+            dbPassword: externalDb.dbPassword,
+            dbSslMode: externalDb.dbSslMode || "auto"
+        });
+    } else {
+        report(12, "Creating database & user on server", finalSlug);
+    }
+
     // 2. Insert provisioning placeholder in master DB
     const [insRes] = await master.execute(
         `INSERT INTO tenants (name, slug, status, contact_email, deployment_type)
-         VALUES (?, ?, 'provisioning', ?, 'cloud')`,
-        [orgName.trim(), finalSlug, email.trim()]
+         VALUES (?, ?, 'provisioning', ?, ?)`,
+        [orgName.trim(), finalSlug, email.trim(), isExternal ? "external_mysql" : "cloud"]
     );
     const tenantId = insRes.insertId;
 
-    const dbPassword = crypto.randomBytes(18).toString("base64url");
+    const dbPassword = isExternal ? String(externalDb.dbPassword) : crypto.randomBytes(18).toString("base64url");
     let dbMeta = null;
     let tempPool = null;
 
     try {
-        // 3. Create physical MySQL DB + user
-        dbMeta = await provisionDatabaseResource(driver, tenantId, dbPassword);
+        // 3. Provision managed DB/user OR bind validated external MySQL details
+        if (isExternal) {
+            dbMeta = {
+                dbHost: preflightExternal.host,
+                dbPort: preflightExternal.port,
+                dbName: preflightExternal.dbName,
+                dbUser: String(externalDb.dbUser).trim(),
+                dbSslMode: preflightExternal.resolvedSslMode || "disabled"
+            };
+        } else {
+            dbMeta = await provisionDatabaseResource(driver, tenantId, dbPassword);
+            dbMeta.dbSslMode = "disabled";
+        }
 
-        // 4. Open pool to new DB, create all tables, seed org/company/admin
-        tempPool = mysql.createPool({
+        report(20, "Opening database pool & disabling FK checks", dbMeta.dbName);
+
+        // 4. Open pool to target DB, create all tables, seed org/company/admin
+        const tempPoolConfig = {
             host: dbMeta.dbHost,
             port: dbMeta.dbPort,
             user: dbMeta.dbUser,
@@ -183,8 +332,16 @@ async function provisionMultiDbOrganization({
             database: dbMeta.dbName,
             dateStrings: ["DATE"],
             waitForConnections: true,
-            connectionLimit: 4,
-            queueLimit: 0
+            connectionLimit: 6,
+            queueLimit: 0,
+            connectTimeout: CONNECT_TIMEOUT_MS,
+            enableKeepAlive: true
+        };
+        const sslOpt = getSslConfigForMode(dbMeta.dbSslMode);
+        if (sslOpt) tempPoolConfig.ssl = sslOpt;
+        tempPool = mysql.createPool(tempPoolConfig);
+        tempPool.on("connection", (conn) => {
+            conn.query("SET SESSION FOREIGN_KEY_CHECKS = 0");
         });
 
         const tempTenant = {
@@ -197,11 +354,22 @@ async function provisionMultiDbOrganization({
         const compName = (companyName && companyName.trim()) ? companyName.trim() : `${orgName.trim()} Main`;
         const hashedPassword = await bcrypt.hash(password, 10);
 
+        let schemaVerification = { tableCount: 0, verified: false };
         await runWithTenantContext({ tenant: tempTenant, pool: tempPool }, async () => {
-            await initTenantSchema();
+            schemaVerification = await initTenantSchema({
+                parallel: true,
+                onProgress: ({ completed, total, label }) => {
+                    const mappedPct = 20 + Math.round((completed / Math.max(1, total)) * 66);
+                    report(mappedPct, `Creating workspace tables (${completed}/${total})`, label);
+                }
+            });
+
+            report(90, "Seeding organization, company & admin account", finalUsername);
 
             await db.execute(
-                "INSERT INTO organizations (id, name, slug, email, status) VALUES (?, ?, ?, ?, ?)",
+                `INSERT INTO organizations (id, name, slug, email, status)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE name = VALUES(name), slug = VALUES(slug), email = VALUES(email), status = VALUES(status)`,
                 [tenantId, orgName.trim(), finalSlug, email.trim(), targetStatus]
             );
 
@@ -229,11 +397,13 @@ async function provisionMultiDbOrganization({
         await tempPool.end();
         tempPool = null;
 
+        report(96, "Saving encrypted tenant configuration & modules", `${schemaVerification.tableCount} tables verified`);
+
         // 5. Persist encrypted DB credentials, modules, stats cache, and activate tenant
         await master.execute(
             `UPDATE tenants
              SET db_host = ?, db_port = ?, db_name = ?, db_user = ?, db_pass_encrypted = ?,
-                 schema_version = ?, status = ?, last_error = NULL
+                 db_ssl_mode = ?, schema_version = ?, status = ?, last_error = NULL
              WHERE id = ?`,
             [
                 dbMeta.dbHost,
@@ -241,6 +411,7 @@ async function provisionMultiDbOrganization({
                 dbMeta.dbName,
                 dbMeta.dbUser,
                 encryptText(dbPassword),
+                dbMeta.dbSslMode || "disabled",
                 CURRENT_SCHEMA_VERSION,
                 targetStatus,
                 tenantId
@@ -271,7 +442,10 @@ async function provisionMultiDbOrganization({
             ipAddress
         });
 
+        report(100, "Workspace provisioned!", `${schemaVerification.tableCount} tables ready`);
+
         return {
+            tableCount: schemaVerification.tableCount,
             organization: {
                 id: tenantId,
                 name: orgName.trim(),
@@ -279,7 +453,11 @@ async function provisionMultiDbOrganization({
                 tenant_url: tenantUrl,
                 email: email.trim(),
                 status: targetStatus,
+                deployment_type: isExternal ? "external_mysql" : "cloud",
+                db_host: dbMeta.dbHost,
+                db_port: dbMeta.dbPort,
                 db_name: dbMeta.dbName,
+                db_ssl_mode: dbMeta.dbSslMode || "disabled",
                 schema_version: CURRENT_SCHEMA_VERSION,
                 primary_company_name: compName,
                 companies_count: 1,
@@ -311,7 +489,7 @@ async function provisionMultiDbOrganization({
             await tempPool.end().catch(() => {});
         }
         await closeTenantPool(tenantId).catch(() => {});
-        if (dbMeta) {
+        if (dbMeta && !isExternal) {
             await rollbackDatabaseResource(driver, dbMeta.dbName, dbMeta.dbUser).catch(() => {});
         }
         await master.execute(
@@ -332,7 +510,62 @@ async function provisionMultiDbOrganization({
     }
 }
 
+function startProvisioningJob(params) {
+    pruneOldJobs();
+    const jobId = crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString("hex");
+    const job = {
+        jobId,
+        status: "running",
+        progress: 2,
+        stage: "Starting workspace provisioning...",
+        detail: params.orgName || "",
+        startedAt: Date.now(),
+        updatedAt: Date.now(),
+        result: null,
+        error: null
+    };
+    provisioningJobs.set(jobId, job);
+
+    (async () => {
+        try {
+            const result = await provisionMultiDbOrganization({
+                ...params,
+                onProgress: ({ progress, stage, detail }) => {
+                    const current = provisioningJobs.get(jobId);
+                    if (!current) return;
+                    current.progress = Math.max(current.progress, Math.min(99, Number(progress) || 0));
+                    current.stage = stage || current.stage;
+                    current.detail = detail || "";
+                    current.updatedAt = Date.now();
+                }
+            });
+            const current = provisioningJobs.get(jobId);
+            if (current) {
+                current.status = "completed";
+                current.progress = 100;
+                current.stage = "Provisioning complete!";
+                current.detail = `${result.tableCount || 0} tables verified`;
+                current.result = result;
+                current.updatedAt = Date.now();
+            }
+        } catch (err) {
+            const current = provisioningJobs.get(jobId);
+            if (current) {
+                current.status = "failed";
+                current.stage = "Provisioning failed";
+                current.error = err.message || "Failed to provision organization";
+                current.updatedAt = Date.now();
+            }
+        }
+    })();
+
+    return job;
+}
+
 module.exports = {
     provisionMultiDbOrganization,
+    startProvisioningJob,
+    getProvisioningJob,
+    testExternalDatabase,
     resolveProvisionDriver
 };
