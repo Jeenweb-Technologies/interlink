@@ -1865,7 +1865,8 @@ const shareArticleLink = async (req, res) => {
             return res.status(403).json({ success: false, message: "You cannot share an article you do not have permission to view." });
         }
 
-        const frontendOrigin = (req.body.origin || process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/+$/, "");
+        const { resolveTenantFrontendOrigin } = require("../utils/tenantSlug.js");
+        const frontendOrigin = (req.body.origin || resolveTenantFrontendOrigin(req)).replace(/\/+$/, "");
         const shareUrl = `${frontendOrigin}/knowledge/articles/${article.id}?share=${article.share_token}`;
 
         await db.execute("UPDATE kb_articles SET share_count = share_count + 1 WHERE id = ?", [article.id]);
@@ -1915,7 +1916,8 @@ const shareArticleEmail = async (req, res) => {
         }
 
         const isRestricted = ["department", "user_types", "restricted"].includes(article.visibility);
-        const frontendOrigin = (origin || process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/+$/, "");
+        const { resolveTenantFrontendOrigin } = require("../utils/tenantSlug.js");
+        const frontendOrigin = (origin || resolveTenantFrontendOrigin(req)).replace(/\/+$/, "");
         const shareUrl = `${frontendOrigin}/knowledge/articles/${article.id}?share=${article.share_token}`;
         const senderName = req.user?.name || req.user?.username || "A teammate";
 

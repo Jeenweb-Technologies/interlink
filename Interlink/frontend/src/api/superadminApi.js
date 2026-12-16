@@ -23,3 +23,11 @@ export const createOrganization = async (payload) => {
 export const updateOrganizationModules = async (id, modules) => {
     return apiClient.put(`/superadmin/organizations/${id}/modules`, { modules });
 };
+
+export const checkSlugAvailability = async (slug) => {
+    return apiClient.get(`/superadmin/check-slug?slug=${encodeURIComponent(String(slug || "").trim())}`);
+};
+
+export const runTenantMigrations = async (ensureBaseSchema = false) => {
+    return apiClient.post("/superadmin/migrations/run", { ensureBaseSchema });
+};

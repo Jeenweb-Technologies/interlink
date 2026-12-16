@@ -3,6 +3,8 @@ const express = require("express");
 const {
     login,
     logout,
+    getTenantInfo,
+    findWorkspace,
     registerOrganization,
     getProfileController,
     updateProfileController,
@@ -17,6 +19,8 @@ const { verifyToken } = require("../middleware/authMiddleware.js");
 
 const router = express.Router();
 
+router.get("/tenant-info", getTenantInfo);
+router.get("/find-workspace", findWorkspace);
 router.post("/login", login);
 router.post("/register-org", registerOrganization);
 router.post("/register-company", registerOrganization);

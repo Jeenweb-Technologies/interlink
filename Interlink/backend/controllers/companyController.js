@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const db = require("../config/db.js");
-const { uploadDir } = require("../config/uploadConfig.js");
+const { uploadDir, removeUploadFile } = require("../config/uploadConfig.js");
 const {
     findOrganizationById,
     updateOrganizationBranding,
@@ -11,6 +11,9 @@ const {
     getUserCompanies,
     checkUserCompanyAccess
 } = require("../models/companyModel.js");
+const { isMultiTenantDbEnabled } = require("../config/masterDb.js");
+const { updateMasterTenantBranding } = require("../models/masterModel.js");
+const { invalidateTenantCache } = require("../middleware/tenantMiddleware.js");
 
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 const ALLOWED_LOGO_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
@@ -57,18 +60,8 @@ const sanitizeThemeConfig = (raw) => {
     };
 };
 
-const removeLocalLogoFile = (logoUrl) => {
-    if (!logoUrl || typeof logoUrl !== "string" || !logoUrl.startsWith("/uploads/")) return;
-    const filename = path.basename(logoUrl);
-    if (!filename) return;
-    const fullPath = path.join(uploadDir, filename);
-    if (fs.existsSync(fullPath)) {
-        try {
-            fs.unlinkSync(fullPath);
-        } catch (_) {
-            // Non-fatal cleanup
-        }
-    }
+const removeLocalLogoFile = (logoUrl, tenantId = null) => {
+    removeUploadFile(logoUrl, tenantId);
 };
 
 // 1. Get all companies under the authenticated user's organization
@@ -340,6 +333,7 @@ const getOrganizationBranding = async (req, res) => {
             organization: {
                 id: organization.id,
                 name: organization.name,
+                slug: organization.slug || null,
                 email: organization.email,
                 logo_url: organization.logo_url || null,
                 theme_config: organization.theme_config || null
@@ -362,7 +356,7 @@ const updateOrganizationBrandingHandler = async (req, res) => {
 
         const existingOrg = await findOrganizationById(organizationId);
         if (!existingOrg) {
-            if (req.file) removeLocalLogoFile(`/uploads/${req.file.filename}`);
+            if (req.file) removeLocalLogoFile(`/uploads/${req.file.filename}`, organizationId);
             return res.status(404).json({
                 success: false,
                 message: "Organization not found"
@@ -372,7 +366,7 @@ const updateOrganizationBrandingHandler = async (req, res) => {
         const { name, theme_config, reset_theme, remove_logo } = req.body;
         const trimmedName = typeof name === "string" ? name.trim() : "";
         if (!trimmedName) {
-            if (req.file) removeLocalLogoFile(`/uploads/${req.file.filename}`);
+            if (req.file) removeLocalLogoFile(`/uploads/${req.file.filename}`, organizationId);
             return res.status(400).json({
                 success: false,
                 message: "Organization name is required"
@@ -383,19 +377,19 @@ const updateOrganizationBrandingHandler = async (req, res) => {
         if (req.file) {
             const ext = path.extname(req.file.originalname || "").toLowerCase();
             if (!ALLOWED_LOGO_EXTS.has(ext) || !String(req.file.mimetype || "").startsWith("image/")) {
-                removeLocalLogoFile(`/uploads/${req.file.filename}`);
+                removeLocalLogoFile(`/uploads/${req.file.filename}`, organizationId);
                 return res.status(400).json({
                     success: false,
                     message: "Logo must be a PNG, JPG, WEBP, or GIF image."
                 });
             }
             if (existingOrg.logo_url) {
-                removeLocalLogoFile(existingOrg.logo_url);
+                removeLocalLogoFile(existingOrg.logo_url, organizationId);
             }
             nextLogoUrl = `/uploads/${req.file.filename}`;
         } else if (remove_logo === true || remove_logo === "true") {
             if (existingOrg.logo_url) {
-                removeLocalLogoFile(existingOrg.logo_url);
+                removeLocalLogoFile(existingOrg.logo_url, organizationId);
             }
             nextLogoUrl = null;
         }
@@ -420,12 +414,25 @@ const updateOrganizationBrandingHandler = async (req, res) => {
             theme_config: nextThemeConfig
         });
 
+        if (isMultiTenantDbEnabled()) {
+            await updateMasterTenantBranding(organizationId, {
+                name: trimmedName.slice(0, 150),
+                logo_url: nextLogoUrl,
+                theme_config: nextThemeConfig
+            }).catch((err) => {
+                console.warn("[Branding] Failed syncing branding to master tenants table:", err.message);
+            });
+        }
+
+        invalidateTenantCache(updatedOrg?.slug || existingOrg?.slug);
+
         return res.status(200).json({
             success: true,
             message: "Organization branding & theme updated successfully",
             organization: {
                 id: updatedOrg.id,
                 name: updatedOrg.name,
+                slug: updatedOrg.slug || null,
                 email: updatedOrg.email,
                 logo_url: updatedOrg.logo_url || null,
                 theme_config: updatedOrg.theme_config || null

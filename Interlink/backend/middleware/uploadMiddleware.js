@@ -1,6 +1,8 @@
 const multer = require("multer");
 const path = require("path");
-const { uploadDir } = require("../config/uploadConfig");
+const { uploadDir, getTenantUploadDir } = require("../config/uploadConfig");
+const { isMultiTenantDbEnabled } = require("../config/masterDb");
+const { getCurrentTenant } = require("../config/tenantContext");
 
 const BLOCKED_PUBLIC_UPLOAD_EXTS = new Set([
     ".exe", ".dll", ".bat", ".cmd", ".sh", ".ps1", ".vbs", ".vbe",
@@ -11,6 +13,10 @@ const BLOCKED_PUBLIC_UPLOAD_EXTS = new Set([
 
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
+        const tenantId = req?.tenant?.id || getCurrentTenant()?.id || req?.user?.organization_id || null;
+        if (isMultiTenantDbEnabled() && tenantId) {
+            return cb(null, getTenantUploadDir(tenantId));
+        }
         cb(null, uploadDir);
     },
     filename: (req, file, cb) => {

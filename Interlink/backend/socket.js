@@ -17,6 +17,30 @@ const {
     fetchSharedOnlineUserIds,
     startPresenceHeartbeat
 } = require("./services/mysqlSocketAdapter.js");
+const { resolveHostTenant } = require("./middleware/tenantMiddleware.js");
+const { getRootDomain } = require("./utils/tenantSlug.js");
+const { isMultiTenantDbEnabled, getMasterDb } = require("./config/masterDb.js");
+const { getTenantPool } = require("./config/tenantPoolManager.js");
+const { runWithTenantContext, getCurrentTenant, getTenantContext } = require("./config/tenantContext.js");
+
+const getPresenceDb = () => (isMultiTenantDbEnabled() ? getMasterDb() : db);
+
+const scopeRoomName = (room, explicitTenantId = null) => {
+    if (!isMultiTenantDbEnabled()) return room;
+    const tid = explicitTenantId || getCurrentTenant()?.id;
+    if (!tid || !room) return room;
+    const r = String(room);
+    const prefix = `t${tid}_`;
+    return r.startsWith(prefix) ? r : `${prefix}${r}`;
+};
+
+const scopeRoomsArg = (rooms, explicitTenantId = null) => {
+    if (!isMultiTenantDbEnabled()) return rooms;
+    if (Array.isArray(rooms)) {
+        return rooms.map((r) => scopeRoomName(r, explicitTenantId));
+    }
+    return scopeRoomName(rooms, explicitTenantId);
+};
 
 const isSocketModuleAllowed = async (socket, moduleKey, roomCode = null) => {
     try {
@@ -55,9 +79,10 @@ const getLocalOnlineUserIds = (companyId = null) => {
     );
 };
 
-const getOnlineUserIds = async (companyId = null) => {
+const getOnlineUserIds = async (companyId = null, tenantId = null) => {
+    const tid = tenantId || getCurrentTenant()?.id || 1;
     try {
-        return await fetchSharedOnlineUserIds(db, companyId);
+        return await fetchSharedOnlineUserIds(getPresenceDb(), companyId, tid);
     } catch {
         return getLocalOnlineUserIds(companyId);
     }
@@ -96,45 +121,72 @@ const clearRoomWhiteboard = (roomCode) => {
 
 const checkAndAutoEndMeeting = (roomCode) => {
     if (!roomCode) return;
+    const capturedCtx = getTenantContext();
     setTimeout(async () => {
-        try {
-            const roomKey = `meeting_${roomCode}`;
-            const room = io?.sockets.adapter.rooms.get(roomKey);
-            const remainingCount = room ? room.size : 0;
-            if (remainingCount === 0) {
-                const meeting = await getMeetingByRoomCode(roomCode);
-                if (meeting && meeting.status === "live") {
-                    const participants = await getMeetingParticipants(meeting.id);
-                    await updateMeeting(meeting.id, { status: "ended", scheduled_end: resolveSafeEndDate(meeting) });
-                    clearRoomWhiteboard(roomCode);
-                    if (io) {
-                        io.to(`meeting_${roomCode}`).emit("meeting_ended", {
-                            meetingId: meeting.id,
-                            roomCode
-                        });
-                        participants.forEach((p) => {
-                            if (p.user_id) {
-                                io.to(`user_${p.user_id}`).emit("meeting_invite_cancelled", {
-                                    meetingId: meeting.id,
-                                    roomCode
-                                });
-                            }
-                        });
+        const execFn = async () => {
+            try {
+                const roomKey = `meeting_${roomCode}`;
+                const scopedKey = scopeRoomName(roomKey, capturedCtx?.tenant?.id);
+                const room = io?.sockets.adapter.rooms.get(scopedKey) || io?.sockets.adapter.rooms.get(roomKey);
+                const remainingCount = room ? room.size : 0;
+                if (remainingCount === 0) {
+                    const meeting = await getMeetingByRoomCode(roomCode);
+                    if (meeting && meeting.status === "live") {
+                        const participants = await getMeetingParticipants(meeting.id);
+                        await updateMeeting(meeting.id, { status: "ended", scheduled_end: resolveSafeEndDate(meeting) });
+                        clearRoomWhiteboard(roomCode);
+                        if (io) {
+                            io.to(`meeting_${roomCode}`).emit("meeting_ended", {
+                                meetingId: meeting.id,
+                                roomCode
+                            });
+                            participants.forEach((p) => {
+                                if (p.user_id) {
+                                    io.to(`user_${p.user_id}`).emit("meeting_invite_cancelled", {
+                                        meetingId: meeting.id,
+                                        roomCode
+                                    });
+                                }
+                            });
+                        }
                     }
                 }
+            } catch (err) {
+                console.warn("Auto-ending empty meeting room error:", err.message);
             }
-        } catch (err) {
-            console.warn("Auto-ending empty meeting room error:", err.message);
+        };
+        if (capturedCtx?.pool) {
+            await runWithTenantContext(capturedCtx, execFn);
+        } else {
+            await execFn();
         }
     }, 5000);
 };
 
 const initSocket = (server, app) => {
+    const rootDomain = getRootDomain();
+    const escapedRoot = rootDomain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wildcardSocketOriginRegex = new RegExp(`^https?:\\/\\/([a-z0-9-]+\\.)?${escapedRoot}(:\\d+)?$`, "i");
+    const localhostSocketOriginRegex = /^https?:\/\/([a-z0-9-]+\.)?(localhost|127\.0\.0\.1)(:\d+)?$/i;
+    const configuredFrontend = (process.env.FRONTEND_URL || "").replace(/\/+$/, "");
+
     io = new Server(server, {
         path: "/socket.io",
-        adapter: createMySqlSocketAdapter(db),
+        adapter: createMySqlSocketAdapter(getPresenceDb()),
         cors: {
-            origin: (origin, callback) => callback(null, true),
+            origin: (origin, callback) => {
+                if (!origin) return callback(null, true);
+                const clean = origin.replace(/\/+$/, "");
+                if (
+                    localhostSocketOriginRegex.test(clean) ||
+                    wildcardSocketOriginRegex.test(clean) ||
+                    (configuredFrontend && clean === configuredFrontend) ||
+                    /^https?:\/\/interlink\.jeenhost\.in$/i.test(clean)
+                ) {
+                    return callback(null, true);
+                }
+                return callback(new Error("Not allowed by Socket.IO CORS"));
+            },
             credentials: true,
             methods: ["GET", "POST"]
         },
@@ -143,7 +195,15 @@ const initSocket = (server, app) => {
         pingTimeout: 60000,
         pingInterval: 25000
     });
-    startPresenceHeartbeat(db, () => onlineUserSockets.size);
+
+    if (isMultiTenantDbEnabled()) {
+        const rawTo = io.to.bind(io);
+        const rawIn = io.in.bind(io);
+        io.to = (rooms) => rawTo(scopeRoomsArg(rooms));
+        io.in = (rooms) => rawIn(scopeRoomsArg(rooms));
+    }
+
+    startPresenceHeartbeat(getPresenceDb(), () => onlineUserSockets.size);
 
     // Normalize /api/socket.io -> /socket.io AFTER `new Server(server)` so these listeners
     // sit ahead of Engine.IO's own `request` and `upgrade` listeners on `server`.
@@ -170,8 +230,27 @@ const initSocket = (server, app) => {
         });
     }
 
-    // Authentication middleware
+    // Authentication & Tenant Verification middleware
     io.use(async (socket, next) => {
+        const rawHost = socket.handshake.headers?.["x-forwarded-host"] || socket.handshake.headers?.host || "";
+        const headerSlug = socket.handshake.auth?.tenantSlug || socket.handshake.headers?.["x-tenant-slug"] || null;
+        let resolvedHost = { isRootDomain: true, tenant: null, tenantMissing: false };
+        try {
+            resolvedHost = await resolveHostTenant(rawHost, headerSlug);
+        } catch (_) {}
+
+        if (resolvedHost.tenantMissing) {
+            return next(new Error("Unauthorized: Workspace not found"));
+        }
+        socket.tenant = resolvedHost.tenant;
+        if (isMultiTenantDbEnabled() && socket.tenant && socket.tenant.db_name && socket.tenant.db_user) {
+            try {
+                socket.tenantPool = await getTenantPool(socket.tenant);
+            } catch (poolErr) {
+                return next(new Error("Unauthorized: Workspace database unavailable"));
+            }
+        }
+
         const rawAuth = socket.handshake.auth?.token || socket.handshake.headers?.authorization?.replace("Bearer ", "");
         const token = rawAuth && rawAuth !== "null" && rawAuth !== "undefined" ? String(rawAuth).trim() : "";
         if (!token) {
@@ -179,7 +258,7 @@ const initSocket = (server, app) => {
             socket.user = null;
             return next();
         }
-        try {
+        const runAuth = async () => {
             const decoded = jwt.verify(token, process.env.JWT_SECRET);
             const [rows] = await db.execute(
                 "SELECT id, name, username, role, organization_id, company_id, active FROM users WHERE id = ?",
@@ -189,6 +268,21 @@ const initSocket = (server, app) => {
                 return next(new Error("Unauthorized: Account is deactivated or missing"));
             }
             const dbUser = rows[0];
+            const userOrgId = Number(dbUser.organization_id || 1);
+            const roleLowerForTenant = String(dbUser.role || decoded.role || "").toLowerCase();
+            const isDevAccount = roleLowerForTenant === "super admin" || roleLowerForTenant === "super_admin" || roleLowerForTenant === "developer";
+
+            if (resolvedHost.tenant) {
+                if (isDevAccount) {
+                    return next(new Error("Unauthorized: Developer sessions are restricted to root portal"));
+                }
+                if (userOrgId !== Number(resolvedHost.tenant.id)) {
+                    return next(new Error("Unauthorized: Token does not belong to this workspace"));
+                }
+                if (resolvedHost.tenant.status && resolvedHost.tenant.status !== "approved") {
+                    return next(new Error("Unauthorized: Workspace is not active"));
+                }
+            }
             let resolvedCompanyId = dbUser.company_id || 1;
             const requestedCompId =
                 socket.handshake.auth?.companyId ||
@@ -222,6 +316,14 @@ const initSocket = (server, app) => {
                 company_id: resolvedCompanyId
             };
             next();
+        };
+
+        try {
+            if (socket.tenant && socket.tenantPool) {
+                await runWithTenantContext({ tenant: socket.tenant, pool: socket.tenantPool }, runAuth);
+            } else {
+                await runAuth();
+            }
         } catch (err) {
             console.warn("[Socket.IO] Token verification failed:", err.message);
             return next(new Error("Unauthorized: Invalid or expired token"));
@@ -229,44 +331,71 @@ const initSocket = (server, app) => {
     });
 
     io.on("connection", async (socket) => {
+        const socketTenantId = socket.tenant?.id || socket.user?.organization_id || null;
+        if (isMultiTenantDbEnabled() && socketTenantId) {
+            const rawJoin = socket.join.bind(socket);
+            const rawSocketTo = socket.to.bind(socket);
+            socket.join = (rooms) => rawJoin(scopeRoomsArg(rooms, socketTenantId));
+            socket.to = (rooms) => rawSocketTo(scopeRoomsArg(rooms, socketTenantId));
+
+            if (socket.tenant && socket.tenantPool) {
+                socket.use((_packet, next) => {
+                    runWithTenantContext({ tenant: socket.tenant, pool: socket.tenantPool }, next);
+                });
+            }
+        }
+
+        const runInSocketTenant = (fn) => {
+            if (socket.tenant && socket.tenantPool) {
+                return runWithTenantContext({ tenant: socket.tenant, pool: socket.tenantPool }, fn);
+            }
+            return fn();
+        };
+
         const userId = socket.user?.id;
         if (userId) {
-            const companyId = Number(socket.user.company_id || 1);
-            socket.join(`user_${userId}`);
-            socket.join(`company_${companyId}`);
-            const key = Number(userId);
-            if (!onlineUserSockets.has(key)) {
-                onlineUserSockets.set(key, new Set());
-            }
-            const set = onlineUserSockets.get(key);
-            const wasLocallyOffline = set.size === 0;
-            set.add(socket.id);
-            onlineUserCompanyMap.set(key, companyId);
-
-            try {
-                let wasOffline = wasLocallyOffline;
-                try {
-                    wasOffline = await registerSharedUserPresence(db, socket.id, key, companyId);
-                } catch (_) {}
-
-                const chatSettings = await getChatSettings(companyId);
-                if (wasOffline) {
-                    db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
-                    if (chatSettings.presence_enabled) {
-                        io.to(`company_${companyId}`).emit("presence_update", {
-                            userId: key,
-                            online: true,
-                            lastActiveAt: new Date().toISOString()
-                        });
-                    }
+            await runInSocketTenant(async () => {
+                const companyId = Number(socket.user.company_id || 1);
+                const orgId = Number(socket.user.organization_id || 1);
+                const presenceTid = Number(socketTenantId || orgId || 1);
+                socket.join(`user_${userId}`);
+                socket.join(`company_${companyId}`);
+                socket.join(`org_${orgId}`);
+                const key = Number(userId);
+                const mapKey = `${presenceTid}:${key}`;
+                if (!onlineUserSockets.has(mapKey)) {
+                    onlineUserSockets.set(mapKey, new Set());
                 }
-                const onlineIds = chatSettings.presence_enabled ? await getOnlineUserIds(companyId) : [];
-                socket.emit("online_users_list", {
-                    userIds: onlineIds
-                });
-            } catch (_) {
-                socket.emit("online_users_list", { userIds: [] });
-            }
+                const set = onlineUserSockets.get(mapKey);
+                const wasLocallyOffline = set.size === 0;
+                set.add(socket.id);
+                onlineUserCompanyMap.set(mapKey, companyId);
+
+                try {
+                    let wasOffline = wasLocallyOffline;
+                    try {
+                        wasOffline = await registerSharedUserPresence(getPresenceDb(), socket.id, key, companyId, presenceTid);
+                    } catch (_) {}
+
+                    const chatSettings = await getChatSettings(companyId);
+                    if (wasOffline) {
+                        db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
+                        if (chatSettings.presence_enabled) {
+                            io.to(`company_${companyId}`).emit("presence_update", {
+                                userId: key,
+                                online: true,
+                                lastActiveAt: new Date().toISOString()
+                            });
+                        }
+                    }
+                    const onlineIds = chatSettings.presence_enabled ? await getOnlineUserIds(companyId, presenceTid) : [];
+                    socket.emit("online_users_list", {
+                        userIds: onlineIds
+                    });
+                } catch (_) {
+                    socket.emit("online_users_list", { userIds: [] });
+                }
+            });
         }
 
         socket.on("get_online_users", async (callback) => {
@@ -656,40 +785,44 @@ const initSocket = (server, app) => {
         });
 
         socket.on("disconnect", async () => {
-            const userId = socket.user?.id;
-            if (userId) {
-                const key = Number(userId);
-                const companyId = Number(onlineUserCompanyMap.get(key) || socket.user?.company_id || 1);
-                const set = onlineUserSockets.get(key);
-                let isLocallyOffline = true;
-                if (set) {
-                    set.delete(socket.id);
-                    if (set.size === 0) {
-                        onlineUserSockets.delete(key);
-                        onlineUserCompanyMap.delete(key);
-                    } else {
-                        isLocallyOffline = false;
+            await runInSocketTenant(async () => {
+                const userId = socket.user?.id;
+                if (userId) {
+                    const key = Number(userId);
+                    const presenceTid = Number(socketTenantId || socket.user?.organization_id || 1);
+                    const mapKey = `${presenceTid}:${key}`;
+                    const companyId = Number(onlineUserCompanyMap.get(mapKey) || socket.user?.company_id || 1);
+                    const set = onlineUserSockets.get(mapKey);
+                    let isLocallyOffline = true;
+                    if (set) {
+                        set.delete(socket.id);
+                        if (set.size === 0) {
+                            onlineUserSockets.delete(mapKey);
+                            onlineUserCompanyMap.delete(mapKey);
+                        } else {
+                            isLocallyOffline = false;
+                        }
+                    }
+                    let isGloballyOffline = isLocallyOffline;
+                    try {
+                        isGloballyOffline = await unregisterSharedUserPresence(getPresenceDb(), socket.id, key, presenceTid);
+                    } catch (_) {}
+
+                    if (isGloballyOffline) {
+                        db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
+                        try {
+                            const chatSettings = await getChatSettings(companyId);
+                            if (chatSettings.presence_enabled) {
+                                io.to(`company_${companyId}`).emit("presence_update", {
+                                    userId: key,
+                                    online: false,
+                                    lastActiveAt: new Date().toISOString()
+                                });
+                            }
+                        } catch (_) {}
                     }
                 }
-                let isGloballyOffline = isLocallyOffline;
-                try {
-                    isGloballyOffline = await unregisterSharedUserPresence(db, socket.id, key);
-                } catch (_) {}
-
-                if (isGloballyOffline) {
-                    db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
-                    try {
-                        const chatSettings = await getChatSettings(companyId);
-                        if (chatSettings.presence_enabled) {
-                            io.to(`company_${companyId}`).emit("presence_update", {
-                                userId: key,
-                                online: false,
-                                lastActiveAt: new Date().toISOString()
-                            });
-                        }
-                    } catch (_) {}
-                }
-            }
+            });
         });
     });
 

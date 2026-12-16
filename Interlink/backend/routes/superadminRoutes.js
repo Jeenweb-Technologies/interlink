@@ -5,7 +5,9 @@ const {
     updateOrganizationStatus,
     createOrganization,
     getAvailableModules,
-    updateOrganizationModules
+    updateOrganizationModules,
+    checkSlugAvailability,
+    runTenantMigrationsController
 } = require("../controllers/superadminController.js");
 const { verifyToken, verifySuperAdmin } = require("../middleware/authMiddleware.js");
 
@@ -17,9 +19,11 @@ router.use(verifySuperAdmin);
 
 router.get("/stats", getDeveloperStats);
 router.get("/modules", getAvailableModules);
+router.get("/check-slug", checkSlugAvailability);
 router.get("/organizations", getAllOrganizations);
 router.post("/organizations", createOrganization);
 router.patch("/organizations/:id/status", updateOrganizationStatus);
 router.put("/organizations/:id/modules", updateOrganizationModules);
+router.post("/migrations/run", runTenantMigrationsController);
 
 module.exports = router;

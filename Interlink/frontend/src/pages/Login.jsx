@@ -1,16 +1,81 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { loginUser } from "../api/authApi";
+import { findWorkspace, loginUser } from "../api/authApi";
 import { getDeviceId } from "../utils/device";
+import {
+    useTenant,
+    buildClientTenantUrl,
+    getDisplayRootDomain
+} from "../context/TenantContext";
+import { resolveOrgLogoUrl, normalizeThemeConfig } from "../utils/orgTheme";
+import WorkspaceNotFound from "./WorkspaceNotFound";
 import jwlogo from "../assets/jwLogo.jpeg";
 import { InterlinkLogo } from "../components/Sidebar";
 
 export default function Login() {
     const navigate = useNavigate();
+    const { loading: tenantLoading, isRootDomain, tenant, notFound, requestedSlug } = useTenant();
+
     const [form, setForm] = useState({ username: "", password: "" });
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
+
+    // Root domain mode: "workspace" (find org subdomain) vs "developer" (platform superadmin sign-in)
+    const [rootMode, setRootMode] = useState("workspace");
+    const [workspaceSlug, setWorkspaceSlug] = useState("");
+    const [findingWorkspace, setFindingWorkspace] = useState(false);
+
+    const rootDomain = getDisplayRootDomain();
+
+    if (tenantLoading) {
+        return (
+            <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-[#f8fbff] via-[#eef5ff] to-[#e4efff]">
+                <div className="flex flex-col items-center gap-3">
+                    <div className="w-10 h-10 border-4 border-[#0066e6] border-t-transparent rounded-full animate-spin"></div>
+                    <p className="text-xs font-semibold text-slate-500">Loading workspace...</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (notFound) {
+        return <WorkspaceNotFound requestedSlug={requestedSlug} />;
+    }
+
+    const isTenantHost = Boolean(tenant && !isRootDomain);
+    const orgTheme = isTenantHost ? normalizeThemeConfig(tenant.theme_config) : null;
+    const orgAccent = orgTheme?.sidebar?.accent || "#0066e6";
+    const orgLogoUrl = isTenantHost ? resolveOrgLogoUrl(tenant.logo_url) : null;
+    const isTenantInactive = isTenantHost && tenant.status && tenant.status !== "approved";
+
+    const handleFindWorkspace = async (e) => {
+        e.preventDefault();
+        const cleanSlug = workspaceSlug.trim().toLowerCase();
+        if (!cleanSlug) {
+            toast.error("Please enter your workspace subdomain.");
+            return;
+        }
+        setFindingWorkspace(true);
+        try {
+            const res = await findWorkspace(cleanSlug);
+            if (res.data?.success && res.data.workspace) {
+                const ws = res.data.workspace;
+                if (ws.status === "pending") {
+                    toast.error(`"${ws.name}" is awaiting administrator approval.`);
+                } else if (ws.status === "suspended" || ws.status === "rejected") {
+                    toast.error(`"${ws.name}" is currently ${ws.status}.`);
+                }
+                window.location.href = buildClientTenantUrl(ws.slug);
+                return;
+            }
+            toast.error("Workspace not found.");
+        } catch (error) {
+            toast.error(error.response?.data?.message || `No workspace found for "${cleanSlug}".`);
+        } finally {
+            setFindingWorkspace(false);
+        }
+    };
 
     const handleLogin = async (e) => {
         e.preventDefault();
@@ -18,7 +83,13 @@ export default function Login() {
         try {
             const deviceId = await getDeviceId();
             const cleanUsername = form.username.trim();
-            const response = await loginUser({ ...form, username: cleanUsername, deviceId });
+            const payload = {
+                ...form,
+                username: cleanUsername,
+                deviceId,
+                ...(isRootDomain ? { portal: "developer" } : {})
+            };
+            const response = await loginUser(payload);
 
             if (!response.data.success) {
                 if (response.data.status === "DEVICE_REGISTRATION_REQUIRED") {
@@ -50,7 +121,7 @@ export default function Login() {
             if (error.response?.data?.status === "ORG_PENDING_APPROVAL") {
                 navigate("/org-pending", {
                     state: {
-                        orgName: form.username,
+                        orgName: tenant?.name || form.username,
                         email: form.username
                     }
                 });
@@ -110,168 +181,349 @@ export default function Login() {
 
             {/* Main Centered Content */}
             <main className="relative z-10 w-full max-w-6xl mx-auto px-6 sm:px-10 py-8 flex flex-col lg:flex-row items-center justify-between gap-12 lg:gap-16 my-auto">
-                {/* Left Column: Minimal Brand & Greeting */}
+                {/* Left Column: Organization or Platform Brand & Greeting */}
                 <div className="w-full lg:w-1/2 max-w-lg flex flex-col items-start space-y-6">
                     {/* Brand Logo & Name */}
-                    <InterlinkLogo size="md" />
+                    {isTenantHost ? (
+                        <div className="flex items-center gap-3.5">
+                            {orgLogoUrl ? (
+                                <img
+                                    src={orgLogoUrl}
+                                    alt={tenant.name}
+                                    className="h-12 w-12 rounded-2xl object-contain bg-white p-1.5 shadow-sm border border-slate-200/70"
+                                />
+                            ) : (
+                                <div
+                                    className="h-12 w-12 rounded-2xl flex items-center justify-center text-white font-black text-xl shadow-sm"
+                                    style={{ backgroundColor: orgAccent }}
+                                >
+                                    {tenant.name?.[0]?.toUpperCase() || "I"}
+                                </div>
+                            )}
+                            <div>
+                                <div className="text-lg font-extrabold text-slate-900 leading-tight">{tenant.name}</div>
+                                <div className="text-xs font-mono text-slate-500">
+                                    {tenant.slug}.{rootDomain}
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <InterlinkLogo size="md" />
+                    )}
 
                     {/* Conversational Greeting Pills */}
                     <div className="flex flex-col items-start gap-2.5">
                         <div className="px-4 py-2 rounded-full bg-white/90 backdrop-blur-sm border border-slate-200/70 shadow-xs text-xs sm:text-sm text-slate-700 font-medium">
-                            Hi there, Welcome back <span className="ml-0.5">👋</span>
+                            {isTenantHost ? `Welcome to ${tenant.name}` : "Hi there, Welcome back"}{" "}
+                            <span className="ml-0.5">👋</span>
                         </div>
                         <div className="px-4 py-2 rounded-full bg-white/90 backdrop-blur-sm border border-slate-200/70 shadow-xs text-xs sm:text-sm text-slate-600 font-medium">
-                            Ready to collaborate &amp; manage your workspace today?
+                            {isTenantHost
+                                ? "Sign in to access your organization's private workspace"
+                                : "Ready to collaborate & manage your workspace today?"}
                         </div>
-                        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-100/80 border border-blue-200/80 text-xs sm:text-sm text-[#1a56b3] font-semibold">
+                        <div
+                            className="inline-flex items-center gap-2 px-4 py-2 rounded-full border text-xs sm:text-sm font-semibold"
+                            style={{
+                                backgroundColor: "rgba(219, 234, 254, 0.8)",
+                                borderColor: "rgba(191, 219, 254, 0.9)",
+                                color: isTenantHost ? orgAccent : "#1a56b3"
+                            }}
+                        >
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4 shrink-0">
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
                             </svg>
-                            <span>Please sign in to verify your identity.</span>
+                            <span>
+                                {isTenantHost
+                                    ? `Dedicated portal for ${tenant.slug}.${rootDomain}`
+                                    : "Please select your workspace or sign in."}
+                            </span>
                         </div>
                     </div>
 
                     {/* Hero Brand Wordmark */}
                     <div className="space-y-3 pt-1">
-                        <div className="text-[11px] font-bold uppercase tracking-[0.28em] text-slate-400">
-                            The
-                        </div>
-                        <h1 className="text-5xl sm:text-6xl font-black tracking-tight text-slate-900 leading-none">
-                            inter<span className="text-[#0066e6]">link</span>
-                        </h1>
-                        <div className="text-[11px] font-bold uppercase tracking-[0.3em] text-slate-400">
-                            Enterprise Workspace
-                        </div>
+                        {isTenantHost ? (
+                            <>
+                                <div className="text-[11px] font-bold uppercase tracking-[0.28em] text-slate-400">
+                                    Organization Portal
+                                </div>
+                                <h1 className="text-4xl sm:text-5xl font-black tracking-tight text-slate-900 leading-tight">
+                                    {tenant.name}
+                                </h1>
+                                <div className="text-[11px] font-bold uppercase tracking-[0.3em] text-slate-400">
+                                    Powered by Interlink
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                <div className="text-[11px] font-bold uppercase tracking-[0.28em] text-slate-400">
+                                    The
+                                </div>
+                                <h1 className="text-5xl sm:text-6xl font-black tracking-tight text-slate-900 leading-none">
+                                    inter<span className="text-[#0066e6]">link</span>
+                                </h1>
+                                <div className="text-[11px] font-bold uppercase tracking-[0.3em] text-slate-400">
+                                    Enterprise Workspace
+                                </div>
+                            </>
+                        )}
                         <p className="text-sm text-slate-500 leading-relaxed max-w-md pt-2">
                             Unify team communication, projects, tasks, attendance, and approvals in one secure workspace.
                         </p>
                     </div>
                 </div>
 
-                {/* Right Column: Minimal White Sign In Card */}
+                {/* Right Column: Card */}
                 <div className="w-full lg:w-1/2 flex justify-center lg:justify-end">
                     <div className="w-full max-w-[410px] bg-white/95 backdrop-blur-xl rounded-[28px] p-7 sm:p-9 shadow-[0_24px_60px_-15px_rgba(15,45,95,0.12)] border border-white">
-                        <div className="mb-6">
-                            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                                Sign in to Workspace
-                            </h2>
-                            <p className="text-xs text-slate-400 mt-1">
-                                Enter your credentials to access your Interlink dashboard
-                            </p>
-                        </div>
-
-                        <form onSubmit={handleLogin} className="space-y-4">
-                            {/* Username */}
-                            <div className="space-y-1.5">
-                                <label
-                                    htmlFor="username"
-                                    className="block text-[10px] font-bold uppercase tracking-wider text-slate-500"
+                        {/* Root Domain Mode Switcher */}
+                        {!isTenantHost && (
+                            <div className="flex p-1 mb-5 rounded-xl bg-slate-100 border border-slate-200/70">
+                                <button
+                                    type="button"
+                                    onClick={() => setRootMode("workspace")}
+                                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                        rootMode === "workspace"
+                                            ? "bg-white text-slate-900 shadow-xs"
+                                            : "text-slate-500 hover:text-slate-700"
+                                    }`}
                                 >
-                                    Username or Staff ID
-                                </label>
-                                <div className="relative">
-                                    <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 pointer-events-none">
-                                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.6} stroke="currentColor" className="w-4 h-4">
-                                            <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
-                                        </svg>
+                                    Find Workspace
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setRootMode("developer")}
+                                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                        rootMode === "developer"
+                                            ? "bg-white text-slate-900 shadow-xs"
+                                            : "text-slate-500 hover:text-slate-700"
+                                    }`}
+                                >
+                                    Platform Admin
+                                </button>
+                            </div>
+                        )}
+
+                        {isTenantInactive ? (
+                            <div className="py-4 text-center space-y-3">
+                                <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
+                                    <i className="fa-solid fa-triangle-exclamation text-lg"></i>
+                                </div>
+                                <h2 className="text-lg font-bold text-slate-900">
+                                    {tenant.status === "suspended"
+                                        ? "Workspace Suspended"
+                                        : tenant.status === "rejected"
+                                        ? "Workspace Declined"
+                                        : "Awaiting Approval"}
+                                </h2>
+                                <p className="text-xs text-slate-500 leading-relaxed">
+                                    {tenant.status === "suspended"
+                                        ? `Access to "${tenant.name}" is currently suspended by the platform administrator.`
+                                        : tenant.status === "rejected"
+                                        ? `The workspace "${tenant.name}" is not active.`
+                                        : `"${tenant.name}" is awaiting developer approval before users can sign in.`}
+                                </p>
+                                <a
+                                    href={buildClientTenantUrl(null)}
+                                    className="inline-block mt-2 text-xs font-semibold text-[#0066e6] hover:underline"
+                                >
+                                    Return to {rootDomain}
+                                </a>
+                            </div>
+                        ) : !isTenantHost && rootMode === "workspace" ? (
+                            /* Root Domain: Find Your Workspace Form */
+                            <div>
+                                <div className="mb-6">
+                                    <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                                        Enter your workspace
+                                    </h2>
+                                    <p className="text-xs text-slate-400 mt-1">
+                                        Sign in via your organization&apos;s dedicated subdomain URL
+                                    </p>
+                                </div>
+
+                                <form onSubmit={handleFindWorkspace} className="space-y-4">
+                                    <div className="space-y-1.5">
+                                        <label
+                                            htmlFor="workspace-slug"
+                                            className="block text-[10px] font-bold uppercase tracking-wider text-slate-500"
+                                        >
+                                            Workspace Subdomain
+                                        </label>
+                                        <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50/70 focus-within:border-[#0066e6] focus-within:ring-2 focus-within:ring-blue-500/15 focus-within:bg-white transition-all overflow-hidden">
+                                            <input
+                                                id="workspace-slug"
+                                                type="text"
+                                                required
+                                                autoFocus
+                                                placeholder="acme"
+                                                value={workspaceSlug}
+                                                onChange={(e) =>
+                                                    setWorkspaceSlug(
+                                                        e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "")
+                                                    )
+                                                }
+                                                className="flex-1 min-w-0 px-3.5 py-2.5 bg-transparent text-slate-800 text-sm font-semibold outline-none placeholder:text-slate-400"
+                                            />
+                                            <span className="pr-3.5 text-xs font-mono text-slate-400 select-none shrink-0">
+                                                .{rootDomain}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <button
+                                        type="submit"
+                                        disabled={findingWorkspace}
+                                        className="w-full py-2.5 mt-1 rounded-xl text-white text-sm font-semibold transition-all duration-200 bg-gradient-to-r from-[#0056cf] to-[#0284c7] hover:from-[#004ab5] hover:to-[#0273b0] shadow-lg shadow-blue-600/25 flex justify-center items-center gap-2 cursor-pointer disabled:opacity-70"
+                                    >
+                                        {findingWorkspace ? "Locating workspace..." : "Continue to Workspace"}
+                                    </button>
+                                </form>
+
+                                <div className="mt-4 text-center">
+                                    <span className="text-[11px] text-slate-400">
+                                        Need a workspace? Contact your{" "}
+                                        <span className="font-semibold text-slate-600">platform developer</span>{" "}
+                                        to provision your organization.
                                     </span>
-                                    <input
-                                        id="username"
-                                        name="username"
-                                        type="text"
-                                        required
-                                        autoFocus
-                                        placeholder="Enter your username"
-                                        value={form.username}
-                                        onChange={(e) => setForm({ ...form, username: e.target.value })}
-                                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-800 text-sm outline-none transition-all duration-200 placeholder:text-slate-400 focus:border-[#0066e6] focus:ring-2 focus:ring-blue-500/15 focus:bg-white"
-                                    />
                                 </div>
                             </div>
+                        ) : (
+                            /* Tenant Subdomain Org Login OR Root Domain Developer Login */
+                            <div>
+                                <div className="mb-6">
+                                    <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                                        {isTenantHost ? `Sign in to ${tenant.name}` : "Platform Admin Sign In"}
+                                    </h2>
+                                    <p className="text-xs text-slate-400 mt-1">
+                                        {isTenantHost
+                                            ? `Enter your ${tenant.name} credentials to continue`
+                                            : "Sign in with your platform developer account"}
+                                    </p>
+                                </div>
 
-                            {/* Password */}
-                            <div className="space-y-1.5">
-                                <label
-                                    htmlFor="password"
-                                    className="block text-[10px] font-bold uppercase tracking-wider text-slate-500"
-                                >
-                                    Password
-                                </label>
-                                <div className="relative">
-                                    <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 pointer-events-none">
-                                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.6} stroke="currentColor" className="w-4 h-4">
-                                            <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" />
-                                        </svg>
-                                    </span>
-                                    <input
-                                        id="password"
-                                        name="password"
-                                        type={showPassword ? "text" : "password"}
-                                        required
-                                        placeholder="Enter your password"
-                                        value={form.password}
-                                        onChange={(e) => setForm({ ...form, password: e.target.value })}
-                                        className="w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-800 text-sm outline-none transition-all duration-200 placeholder:text-slate-400 focus:border-[#0066e6] focus:ring-2 focus:ring-blue-500/15 focus:bg-white"
-                                    />
+                                <form onSubmit={handleLogin} className="space-y-4">
+                                    {/* Username */}
+                                    <div className="space-y-1.5">
+                                        <label
+                                            htmlFor="username"
+                                            className="block text-[10px] font-bold uppercase tracking-wider text-slate-500"
+                                        >
+                                            Username or Email
+                                        </label>
+                                        <div className="relative">
+                                            <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 pointer-events-none">
+                                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.6} stroke="currentColor" className="w-4 h-4">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
+                                                </svg>
+                                            </span>
+                                            <input
+                                                id="username"
+                                                name="username"
+                                                type="text"
+                                                required
+                                                autoFocus
+                                                placeholder="Enter your username"
+                                                value={form.username}
+                                                onChange={(e) => setForm({ ...form, username: e.target.value })}
+                                                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-800 text-sm outline-none transition-all duration-200 placeholder:text-slate-400 focus:border-[#0066e6] focus:ring-2 focus:ring-blue-500/15 focus:bg-white"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* Password */}
+                                    <div className="space-y-1.5">
+                                        <label
+                                            htmlFor="password"
+                                            className="block text-[10px] font-bold uppercase tracking-wider text-slate-500"
+                                        >
+                                            Password
+                                        </label>
+                                        <div className="relative">
+                                            <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 pointer-events-none">
+                                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.6} stroke="currentColor" className="w-4 h-4">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" />
+                                                </svg>
+                                            </span>
+                                            <input
+                                                id="password"
+                                                name="password"
+                                                type={showPassword ? "text" : "password"}
+                                                required
+                                                placeholder="Enter your password"
+                                                value={form.password}
+                                                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                                                className="w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-800 text-sm outline-none transition-all duration-200 placeholder:text-slate-400 focus:border-[#0066e6] focus:ring-2 focus:ring-blue-500/15 focus:bg-white"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowPassword(!showPassword)}
+                                                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                                                tabIndex={-1}
+                                                aria-label={showPassword ? "Hide password" : "Show password"}
+                                            >
+                                                {showPassword ? (
+                                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.6} stroke="currentColor" className="w-4 h-4">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M3.98 8.223A10.477 10.477 0 0 0 1.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.242 4.242L9.88 9.88" />
+                                                    </svg>
+                                                ) : (
+                                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.6} stroke="currentColor" className="w-4 h-4">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
+                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+                                                    </svg>
+                                                )}
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Sign In Button */}
                                     <button
-                                        type="button"
-                                        onClick={() => setShowPassword(!showPassword)}
-                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
-                                        tabIndex={-1}
-                                        aria-label={showPassword ? "Hide password" : "Show password"}
+                                        type="submit"
+                                        disabled={loading}
+                                        style={isTenantHost ? { backgroundColor: orgAccent } : undefined}
+                                        className={`w-full py-2.5 mt-1 rounded-xl text-white text-sm font-semibold transition-all duration-200 shadow-lg shadow-blue-600/25 hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-[#0066e6] focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed flex justify-center items-center gap-2 cursor-pointer ${
+                                            isTenantHost ? "" : "bg-gradient-to-r from-[#0056cf] to-[#0284c7] hover:from-[#004ab5] hover:to-[#0273b0]"
+                                        }`}
                                     >
-                                        {showPassword ? (
-                                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.6} stroke="currentColor" className="w-4 h-4">
-                                                <path strokeLinecap="round" strokeLinejoin="round" d="M3.98 8.223A10.477 10.477 0 0 0 1.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.242 4.242L9.88 9.88" />
-                                            </svg>
+                                        {loading ? (
+                                            <>
+                                                <svg className="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                                                </svg>
+                                                <span>Signing in...</span>
+                                            </>
                                         ) : (
-                                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.6} stroke="currentColor" className="w-4 h-4">
-                                                <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
-                                                <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
-                                            </svg>
+                                            <>
+                                                <span>Sign In</span>
+                                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
+                                                </svg>
+                                            </>
                                         )}
                                     </button>
-                                </div>
-                            </div>
+                                </form>
 
-                            {/* Sign In Button */}
-                            <button
-                                type="submit"
-                                disabled={loading}
-                                className="w-full py-2.5 mt-1 rounded-xl text-white text-sm font-semibold transition-all duration-200 bg-gradient-to-r from-[#0056cf] to-[#0284c7] hover:from-[#004ab5] hover:to-[#0273b0] shadow-lg shadow-blue-600/25 hover:shadow-blue-600/35 focus:outline-none focus:ring-2 focus:ring-[#0066e6] focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed flex justify-center items-center gap-2 cursor-pointer"
-                            >
-                                {loading ? (
-                                    <>
-                                        <svg className="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                                        </svg>
-                                        <span>Signing in...</span>
-                                    </>
-                                ) : (
-                                    <>
-                                        <span>Sign In</span>
-                                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
-                                            <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
-                                        </svg>
-                                    </>
+                                {isTenantHost && (
+                                    <div className="mt-4 text-center">
+                                        <a
+                                            href={buildClientTenantUrl(null)}
+                                            className="text-[11px] font-medium text-slate-400 hover:text-slate-600 hover:underline"
+                                        >
+                                            Switch workspace
+                                        </a>
+                                    </div>
                                 )}
-                            </button>
-                        </form>
-
-                        {/* Provisioning Notice (Developer-only tenant creation) */}
-                        <div className="mt-4 text-center">
-                            <span className="text-[11px] text-slate-400">
-                                Need a workspace? Contact your{" "}
-                                <span className="font-semibold text-slate-600">platform developer</span>{" "}
-                                to provision your organization.
-                            </span>
-                        </div>
+                            </div>
+                        )}
 
                         {/* Card Security Footer */}
                         <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-[11px]">
                             <span className="text-slate-400">Protected by Hardware Auth</span>
-                            <span className="font-semibold text-[#0066e6]">Enterprise Edition</span>
+                            <span className="font-semibold" style={{ color: orgAccent }}>
+                                {isTenantHost ? tenant.name : "Enterprise Edition"}
+                            </span>
                         </div>
                     </div>
                 </div>

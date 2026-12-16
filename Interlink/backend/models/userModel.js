@@ -90,19 +90,25 @@ const createUsersTable = async () => {
         }
     }
 
-    // Add UNIQUE index on username if not already present
+    // Migrate global username unique index to composite (organization_id, username) so different orgs can reuse usernames
     try {
-        const [indexes] = await db.execute(`SHOW INDEX FROM users WHERE Key_name = 'username'`);
-        if (indexes.length === 0) {
-            await db.execute(`
-                UPDATE users
-                SET username = CONCAT('user_', id)
-                WHERE username IS NULL OR username = ''
-            `);
-            await db.execute(`ALTER TABLE users ADD UNIQUE INDEX username (username)`);
+        await db.execute(`
+            UPDATE users
+            SET username = CONCAT('user_', id)
+            WHERE username IS NULL OR username = ''
+        `);
+
+        const [legacyIdx] = await db.execute(`SHOW INDEX FROM users WHERE Key_name = 'username'`);
+        if (legacyIdx.length > 0) {
+            await db.execute(`ALTER TABLE users DROP INDEX username`);
+        }
+
+        const [compositeIdx] = await db.execute(`SHOW INDEX FROM users WHERE Key_name = 'uq_org_username'`);
+        if (compositeIdx.length === 0) {
+            await db.execute(`ALTER TABLE users ADD UNIQUE INDEX uq_org_username (organization_id, username)`);
         }
     } catch (e) {
-        console.warn("Could not add username unique index (may already exist):", e.message);
+        console.warn("Could not ensure uq_org_username index:", e.message);
     }
 
     console.log("Users table ready");
@@ -175,9 +181,22 @@ const findUserByUsername = async (username) => {
     const query = `
         SELECT * FROM users
         WHERE username = ? OR email = ?
+        LIMIT 1
     `;
 
     const [rows] = await db.execute(query, [username, username]);
+    return rows[0];
+};
+
+const findUserByUsernameInOrg = async (username, organizationId) => {
+    const query = `
+        SELECT * FROM users
+        WHERE (username = ? OR email = ?)
+          AND organization_id = ?
+        LIMIT 1
+    `;
+
+    const [rows] = await db.execute(query, [username, username, organizationId]);
     return rows[0];
 };
 
@@ -296,6 +315,7 @@ module.exports = {
     createUser,
     findUserByEmail,
     findUserByUsername,
+    findUserByUsernameInOrg,
     findUserByMobile,
     getAllUsers,
     updateUserProfile,

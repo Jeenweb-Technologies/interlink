@@ -8,8 +8,11 @@ import {
     updateOrganizationStatus,
     createOrganization,
     getAvailableModules,
-    updateOrganizationModules
+    updateOrganizationModules,
+    checkSlugAvailability,
+    runTenantMigrations
 } from "../../api/superadminApi";
+import { buildClientTenantUrl, getDisplayRootDomain } from "../../context/TenantContext";
 import {
     TENANT_MODULES,
     ALL_MODULE_KEYS,
@@ -32,6 +35,8 @@ export default function DeveloperPanel() {
     });
 
     const [organizations, setOrganizations] = useState([]);
+    const [multiDbMode, setMultiDbMode] = useState(false);
+    const [migratingTenants, setMigratingTenants] = useState(false);
     const [availableModules, setAvailableModules] = useState(TENANT_MODULES);
     const [statusFilter, setStatusFilter] = useState("all");
     const [loading, setLoading] = useState(true);
@@ -72,6 +77,7 @@ export default function DeveloperPanel() {
 
     const initialForm = useMemo(() => ({
         orgName: "",
+        slug: "",
         companyName: "",
         name: "",
         email: "",
@@ -82,6 +88,19 @@ export default function DeveloperPanel() {
         modules: [...allModuleKeys]
     }), [allModuleKeys]);
     const [form, setForm] = useState(initialForm);
+    const [slugTouched, setSlugTouched] = useState(false);
+    const [slugCheck, setSlugCheck] = useState({ checking: false, available: null, message: "" });
+    const rootDomain = getDisplayRootDomain();
+
+    const suggestSlug = (val) =>
+        String(val || "")
+            .toLowerCase()
+            .trim()
+            .replace(/[_\s]+/g, "-")
+            .replace(/[^a-z0-9-]/g, "")
+            .replace(/-+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 63);
 
     // Auto-open modal if URL has ?createOrg=true
     useEffect(() => {
@@ -107,6 +126,7 @@ export default function DeveloperPanel() {
 
             if (statsRes.data?.success) {
                 setStats(statsRes.data.stats);
+                setMultiDbMode(Boolean(statsRes.data.multiDbMode));
             }
             if (orgsRes.data?.success) {
                 setOrganizations(orgsRes.data.organizations);
@@ -159,9 +179,42 @@ export default function DeveloperPanel() {
     const handleOpenCreateModal = () => {
         setCreatedCredentials(null);
         setCreateStep(1);
+        setSlugTouched(false);
+        setSlugCheck({ checking: false, available: null, message: "" });
         setForm({ ...initialForm, modules: [...allModuleKeys] });
         setIsCreateModalOpen(true);
     };
+
+    useEffect(() => {
+        const clean = suggestSlug(form.slug);
+        if (!isCreateModalOpen || !clean || clean.length < 3) {
+            setSlugCheck({ checking: false, available: null, message: clean && clean.length < 3 ? "Minimum 3 characters" : "" });
+            return;
+        }
+        let cancelled = false;
+        setSlugCheck((prev) => ({ ...prev, checking: true }));
+        const timer = setTimeout(async () => {
+            try {
+                const res = await checkSlugAvailability(clean);
+                if (cancelled) return;
+                if (res.data?.success) {
+                    setSlugCheck({
+                        checking: false,
+                        available: Boolean(res.data.available),
+                        message: res.data.message || ""
+                    });
+                }
+            } catch {
+                if (!cancelled) {
+                    setSlugCheck({ checking: false, available: null, message: "" });
+                }
+            }
+        }, 350);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [form.slug, isCreateModalOpen]);
 
     const toggleFormModule = (moduleKey) => {
         setForm((prev) => {
@@ -221,6 +274,10 @@ export default function DeveloperPanel() {
             toast.error("Please fill in organization name, admin name, email, and password.");
             return;
         }
+        if (form.slug.trim() && slugCheck.available === false) {
+            toast.error(slugCheck.message || "Please choose an available workspace subdomain.");
+            return;
+        }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
             toast.error("Please enter a valid administrator email address.");
             return;
@@ -266,6 +323,7 @@ export default function DeveloperPanel() {
         try {
             const payload = {
                 orgName: form.orgName.trim(),
+                slug: suggestSlug(form.slug) || undefined,
                 companyName: form.companyName.trim() || `${form.orgName.trim()} Main`,
                 name: form.name.trim(),
                 email: form.email.trim(),
@@ -294,8 +352,10 @@ export default function DeveloperPanel() {
 
     const handleCopyCredentials = () => {
         if (!createdCredentials) return;
+        const workspaceUrl = createdCredentials.tenantUrl || buildClientTenantUrl(createdCredentials.slug);
         const text = `Interlink Client Workspace Credentials:
 Organization: ${createdCredentials.orgName}
+Workspace URL: ${workspaceUrl}
 Administrator: ${createdCredentials.adminName}
 Email: ${createdCredentials.email}
 Username: ${createdCredentials.username}
@@ -325,12 +385,28 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                     </div>
                     <div>
                         <span className="font-bold text-slate-900 text-sm block leading-tight">{row.name}</span>
+                        {row.slug && (
+                            <a
+                                href={buildClientTenantUrl(row.slug)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-mono text-indigo-600 hover:underline mt-0.5"
+                            >
+                                <span>{row.slug}.{rootDomain}</span>
+                                <i className="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
+                            </a>
+                        )}
                         <div className="flex items-center gap-1.5 text-xs text-slate-400 mt-0.5">
                             <i className="fa-solid fa-building text-[10px] text-slate-400"></i>
                             <span>Primary: {row.primary_company_name || `${row.name} Main`}</span>
                             {Number(row.companies_count) > 1 && (
                                 <span className="bg-slate-100 text-slate-600 text-[10px] px-1.5 py-0.2 rounded font-semibold">
                                     +{Number(row.companies_count) - 1} more
+                                </span>
+                            )}
+                            {row.db_name && (
+                                <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] px-1.5 py-0.2 rounded font-mono font-semibold">
+                                    DB: {row.db_name}
                                 </span>
                             )}
                         </div>
@@ -566,10 +642,44 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                     <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight mt-1.5 flex items-center gap-2.5">
                         <i className="fa-solid fa-laptop-code text-[#2878C7]"></i>
                         <span>Developer Panel</span>
+                        {multiDbMode && (
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200">
+                                Multi-DB Active
+                            </span>
+                        )}
                     </h1>
                 </div>
 
                 <div className="flex items-center gap-3">
+                    {multiDbMode && (
+                        <button
+                            type="button"
+                            disabled={migratingTenants}
+                            onClick={async () => {
+                                setMigratingTenants(true);
+                                try {
+                                    const res = await runTenantMigrations(false);
+                                    const count = res.data?.results?.length || 0;
+                                    const failed = (res.data?.results || []).filter((r) => !r.success).length;
+                                    if (failed > 0) {
+                                        toast.error(`Migrated ${count - failed}/${count} tenants (${failed} failed)`);
+                                    } else {
+                                        toast.success(`All ${count} tenant database(s) up to date!`);
+                                    }
+                                    await loadData();
+                                } catch (err) {
+                                    toast.error(err.response?.data?.message || "Failed running tenant migrations");
+                                } finally {
+                                    setMigratingTenants(false);
+                                }
+                            }}
+                            className="px-3.5 py-2 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                            title="Run pending schema migrations across all active tenant databases"
+                        >
+                            <i className={`fa-solid fa-database ${migratingTenants ? "animate-pulse" : ""}`}></i>
+                            <span>{migratingTenants ? "Migrating..." : "Sync Tenant DBs"}</span>
+                        </button>
+                    )}
                     <button
                         onClick={handleOpenCreateModal}
                         className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 transition-all shadow-md shadow-indigo-500/25 flex items-center gap-2 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
@@ -1077,6 +1187,19 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                         <span className="text-slate-400 font-sans text-xs">Organization:</span>
                                         <span className="font-bold text-white">{createdCredentials.orgName}</span>
                                     </div>
+                                    {createdCredentials.slug && (
+                                        <div className="flex justify-between items-center py-1 border-b border-slate-800 gap-2">
+                                            <span className="text-slate-400 font-sans text-xs">Workspace URL:</span>
+                                            <a
+                                                href={buildClientTenantUrl(createdCredentials.slug)}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="text-indigo-300 font-bold hover:underline truncate"
+                                            >
+                                                {createdCredentials.tenantUrl || buildClientTenantUrl(createdCredentials.slug)}
+                                            </a>
+                                        </div>
+                                    )}
                                     <div className="flex justify-between items-center py-1 border-b border-slate-800">
                                         <span className="text-slate-400 font-sans text-xs">Administrator:</span>
                                         <span className="text-sky-300 font-bold">{createdCredentials.adminName}</span>
@@ -1158,10 +1281,56 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                                     required
                                                     autoFocus
                                                     value={form.orgName}
-                                                    onChange={(e) => setForm({ ...form, orgName: e.target.value })}
+                                                    onChange={(e) => {
+                                                        const nextName = e.target.value;
+                                                        setForm((prev) => ({
+                                                            ...prev,
+                                                            orgName: nextName,
+                                                            slug: slugTouched ? prev.slug : suggestSlug(nextName)
+                                                        }));
+                                                    }}
                                                     placeholder="e.g. Stark Industries"
                                                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
                                                 />
+                                            </div>
+
+                                            {/* Workspace Subdomain Slug */}
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                                    Workspace Subdomain <span className="text-red-500">*</span>
+                                                </label>
+                                                <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl overflow-hidden focus-within:border-indigo-500 focus-within:bg-white transition-all">
+                                                    <input
+                                                        type="text"
+                                                        required
+                                                        value={form.slug}
+                                                        onChange={(e) => {
+                                                            setSlugTouched(true);
+                                                            setForm((prev) => ({
+                                                                ...prev,
+                                                                slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 63)
+                                                            }));
+                                                        }}
+                                                        placeholder="e.g. acme"
+                                                        className="flex-1 min-w-0 bg-transparent px-3 py-2 text-xs font-mono font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none"
+                                                    />
+                                                    <span className="pr-3 text-[11px] font-mono text-slate-400 select-none shrink-0">
+                                                        .{rootDomain}
+                                                    </span>
+                                                </div>
+                                                {form.slug && (
+                                                    <p className={`text-[10px] mt-1 font-semibold ${
+                                                        slugCheck.checking
+                                                            ? "text-slate-400"
+                                                            : slugCheck.available === true
+                                                            ? "text-emerald-600"
+                                                            : slugCheck.available === false
+                                                            ? "text-rose-600"
+                                                            : "text-slate-400"
+                                                    }`}>
+                                                        {slugCheck.checking ? "Checking availability..." : slugCheck.message}
+                                                    </p>
+                                                )}
                                             </div>
 
                                             {/* Primary Company Name */}

@@ -174,7 +174,8 @@ exports.startOAuthConnection = async (req, res) => {
 };
 
 exports.handleOAuthCallback = async (req, res) => {
-    const frontendBase = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/+$/, "");
+    const { resolveTenantFrontendOrigin } = require("../utils/tenantSlug.js");
+    const frontendBase = resolveTenantFrontendOrigin(req);
     try {
         const { code, state, error } = req.query;
         if (error) {

@@ -77,7 +77,14 @@ const runKbStaleContentScan = async (io = null, force = false) => {
                 // Optionally send email notification for overdue articles when SMTP is active
                 if (isOverdue && art.owner_email) {
                     try {
-                        const baseUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+                        let baseUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+                        if (art.organization_id) {
+                            const [orgRows] = await db.execute("SELECT slug FROM organizations WHERE id = ? LIMIT 1", [art.organization_id]);
+                            if (orgRows[0]?.slug) {
+                                const { buildTenantUrl } = require("../utils/tenantSlug.js");
+                                baseUrl = buildTenantUrl(orgRows[0].slug);
+                            }
+                        }
                         const articleUrl = `${baseUrl.replace(/\/+$/, "")}/knowledge/articles/${art.id}`;
                         await sendEmail({
                             to: art.owner_email,
