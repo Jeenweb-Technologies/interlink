@@ -59,6 +59,19 @@ async function initMasterTables() {
         }
     } catch (_) {}
 
+    for (const col of ["login_logo_url", "login_image_url"]) {
+        try {
+            const [cols] = await master.execute(
+                `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenants' AND COLUMN_NAME = ?`,
+                [col]
+            );
+            if (cols.length === 0) {
+                await master.execute(`ALTER TABLE tenants ADD COLUMN ${col} VARCHAR(500) NULL AFTER logo_url`);
+            }
+        } catch (_) {}
+    }
+
     await master.execute(`
         CREATE TABLE IF NOT EXISTS tenant_domains (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -262,8 +275,23 @@ async function getActiveMasterTenants() {
     }));
 }
 
-async function updateMasterTenantBranding(tenantId, { name, logo_url, theme_config }) {
+async function updateMasterTenantBranding(tenantId, { name, logo_url, login_logo_url, login_image_url, theme_config }) {
     const master = getMasterDb();
+    // Self-heal: master DBs created before these columns existed
+    if (login_logo_url !== undefined || login_image_url !== undefined) {
+        for (const col of ["login_logo_url", "login_image_url"]) {
+            try {
+                const [cols] = await master.execute(
+                    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenants' AND COLUMN_NAME = ?`,
+                    [col]
+                );
+                if (cols.length === 0) {
+                    await master.execute(`ALTER TABLE tenants ADD COLUMN ${col} VARCHAR(500) NULL`);
+                }
+            } catch (_) {}
+        }
+    }
     const fields = [];
     const params = [];
     if (name !== undefined) {
@@ -273,6 +301,14 @@ async function updateMasterTenantBranding(tenantId, { name, logo_url, theme_conf
     if (logo_url !== undefined) {
         fields.push("logo_url = ?");
         params.push(logo_url);
+    }
+    if (login_logo_url !== undefined) {
+        fields.push("login_logo_url = ?");
+        params.push(login_logo_url);
+    }
+    if (login_image_url !== undefined) {
+        fields.push("login_image_url = ?");
+        params.push(login_image_url);
     }
     if (theme_config !== undefined) {
         fields.push("theme_config = ?");

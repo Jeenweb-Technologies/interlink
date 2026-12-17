@@ -85,6 +85,8 @@ const createOrganizationAndCompanyTables = async () => {
     await ensureColumn('organizations', 'status', "VARCHAR(50) DEFAULT 'pending'");
     await ensureColumn('organizations', 'slug', 'VARCHAR(63) DEFAULT NULL');
     await ensureColumn('organizations', 'logo_url', 'VARCHAR(500) DEFAULT NULL');
+    await ensureColumn('organizations', 'login_logo_url', 'VARCHAR(500) DEFAULT NULL');
+    await ensureColumn('organizations', 'login_image_url', 'VARCHAR(500) DEFAULT NULL');
     await ensureColumn('organizations', 'theme_config', 'TEXT DEFAULT NULL');
 
     // Ensure unique index on organizations.slug and backfill existing organizations without a slug
@@ -293,7 +295,12 @@ const isOrganizationSlugAvailable = async (rawSlug, excludeOrgId = null) => {
     return rows.length === 0;
 };
 
-const updateOrganizationBranding = async (orgId, { name, logo_url, theme_config }) => {
+const updateOrganizationBranding = async (orgId, { name, logo_url, login_logo_url, login_image_url, theme_config }) => {
+    // Self-heal: tenant databases created before these columns existed
+    if (login_logo_url !== undefined || login_image_url !== undefined) {
+        await ensureColumn('organizations', 'login_logo_url', 'VARCHAR(500) DEFAULT NULL');
+        await ensureColumn('organizations', 'login_image_url', 'VARCHAR(500) DEFAULT NULL');
+    }
     const fields = [];
     const params = [];
 
@@ -304,6 +311,14 @@ const updateOrganizationBranding = async (orgId, { name, logo_url, theme_config 
     if (logo_url !== undefined) {
         fields.push("logo_url = ?");
         params.push(logo_url);
+    }
+    if (login_logo_url !== undefined) {
+        fields.push("login_logo_url = ?");
+        params.push(login_logo_url);
+    }
+    if (login_image_url !== undefined) {
+        fields.push("login_image_url = ?");
+        params.push(login_image_url);
     }
     if (theme_config !== undefined) {
         fields.push("theme_config = ?");

@@ -41,6 +41,8 @@ const getCachedTenantBySlug = async (slug) => {
             slug: org.slug,
             status: org.status || "pending",
             logo_url: org.logo_url || null,
+            login_logo_url: org.login_logo_url || null,
+            login_image_url: org.login_image_url || null,
             theme_config: org.theme_config || null,
             url: buildTenantUrl(org.slug),
             deployment_type: org.deployment_type || "cloud",

@@ -13,13 +13,6 @@ import { resolveOrgLogoUrl, normalizeThemeConfig, hexToRgba, darkenHex } from ".
 const toHex = (r, g, b) =>
     `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
 
-// Blend a hex colour with white (amount 0..1 = how much white)
-function tint(hex, amount) {
-    const n = parseInt(hex.slice(1), 16);
-    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-    return toHex(r + (255 - r) * amount, g + (255 - g) * amount, b + (255 - b) * amount);
-}
-
 // Extract the dominant saturated colour of an image (the logo's brand colour)
 function extractLogoColor(url) {
     return new Promise((resolve) => {
@@ -76,7 +69,10 @@ export default function Login() {
 
     const rootDomain = getDisplayRootDomain();
 
-    const logoSrc = tenant && !isRootDomain ? resolveOrgLogoUrl(tenant.logo_url) : null;
+    // Brand colour is extracted from the login-page logo (falls back to the sidebar logo)
+    const logoSrc = tenant && !isRootDomain
+        ? resolveOrgLogoUrl(tenant.login_logo_url) || resolveOrgLogoUrl(tenant.logo_url)
+        : null;
     const [logoColor, setLogoColor] = useState(null);
     useEffect(() => {
         let cancelled = false;
@@ -87,7 +83,7 @@ export default function Login() {
 
     if (tenantLoading) {
         return (
-            <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-[#f8fbff] via-[#eef5ff] to-[#e4efff]">
+            <div className="min-h-screen w-full flex items-center justify-center bg-white">
                 <div className="flex flex-col items-center gap-3">
                     <div className="w-10 h-10 border-4 border-[#0066e6] border-t-transparent rounded-full animate-spin"></div>
                     <p className="text-xs font-semibold text-slate-500">Loading workspace...</p>
@@ -108,9 +104,13 @@ export default function Login() {
     const pageStyle = {
         "--brand": orgAccent,
         "--brand-ring": hexToRgba(orgAccent, 0.18),
-        background: `linear-gradient(135deg, ${tint(orgAccent, 0.95)} 0%, ${tint(orgAccent, 0.91)} 50%, ${tint(orgAccent, 0.86)} 100%)`,
+        backgroundColor: "#ffffff",
     };
-    const orgLogoUrl = isTenantHost ? resolveOrgLogoUrl(tenant.logo_url) : null;
+    // Login-page logo (falls back to the sidebar logo) and optional hero image
+    const orgLogoUrl = isTenantHost
+        ? resolveOrgLogoUrl(tenant.login_logo_url) || resolveOrgLogoUrl(tenant.logo_url)
+        : null;
+    const loginImageUrl = isTenantHost ? resolveOrgLogoUrl(tenant.login_image_url) : null;
     const isTenantInactive = isTenantHost && tenant.status && tenant.status !== "approved";
 
     const handleFindWorkspace = async (e) => {
@@ -205,56 +205,39 @@ export default function Login() {
     };
 
     return (
-        <div style={pageStyle} className="min-h-screen w-full flex flex-col justify-between font-sans antialiased text-slate-800 relative overflow-hidden">
-            {/* Soft Ambient Sky Glows */}
-            <div className="absolute -top-32 -right-24 w-[520px] h-[520px] rounded-full blur-[120px] pointer-events-none" style={{ backgroundColor: hexToRgba(orgAccent, 0.25) }} />
-            <div className="absolute top-1/3 -left-32 w-[420px] h-[420px] rounded-full blur-[110px] pointer-events-none" style={{ backgroundColor: hexToRgba(orgAccent, 0.18) }} />
-
-            {/* Bottom Layered Wave Decoration */}
-            <div className="absolute inset-x-0 bottom-0 pointer-events-none select-none z-0 overflow-hidden leading-none">
-                <svg
-                    viewBox="0 0 1440 260"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="w-full h-36 sm:h-48 md:h-56 object-cover"
-                    preserveAspectRatio="none"
-                >
-                    <path
-                        d="M0 135C220 90 420 185 720 145C1020 105 1240 45 1440 95V260H0V135Z"
-                        fill="url(#waveBack)"
-                        fillOpacity="0.45"
-                    />
-                    <path
-                        d="M0 175C280 215 540 120 840 155C1100 185 1290 130 1440 150V260H0V175Z"
-                        fill="url(#waveFront)"
-                        fillOpacity="0.65"
-                    />
-                    <defs>
-                        <linearGradient id="waveBack" x1="0" y1="90" x2="1440" y2="260" gradientUnits="userSpaceOnUse">
-                            <stop stopColor={tint(orgAccent, 0.7)} />
-                            <stop offset="1" stopColor={tint(orgAccent, 0.55)} />
-                        </linearGradient>
-                        <linearGradient id="waveFront" x1="0" y1="130" x2="1440" y2="260" gradientUnits="userSpaceOnUse">
-                            <stop stopColor={tint(orgAccent, 0.5)} />
-                            <stop offset="0.5" stopColor={tint(orgAccent, 0.7)} />
-                            <stop offset="1" stopColor={tint(orgAccent, 0.4)} />
-                        </linearGradient>
-                    </defs>
-                </svg>
-            </div>
-
+        <div style={pageStyle} className="min-h-screen w-full bg-white flex flex-col justify-between font-sans antialiased text-slate-800 relative overflow-hidden">
             {/* Main Centered Content */}
             <main className="relative z-10 w-full max-w-6xl mx-auto px-6 sm:px-10 py-8 flex flex-col lg:flex-row items-center justify-between gap-12 lg:gap-16 my-auto">
                 {/* Left Column: Organization or Platform Brand & Greeting */}
-                <div className="w-full lg:w-1/2 max-w-lg flex flex-col items-start space-y-6">
-                    {/* Brand Logo & Name */}
+                <div className={`w-full lg:w-1/2 ${loginImageUrl ? "max-w-xl" : "max-w-lg"} flex flex-col items-start space-y-6`}>
+                    {loginImageUrl ? (
+                        /* Org hero: login image + organization name + Powered by MyInterlink */
+                        <div className="w-full space-y-5">
+                            <img
+                                src={loginImageUrl}
+                                alt={tenant.name}
+                                decoding="async"
+                                className="w-full max-h-[380px] object-contain hidden lg:block"
+                            />
+                            <div className="space-y-2">
+                                <h1 className="text-4xl sm:text-5xl font-black tracking-tight text-slate-900 leading-tight">
+                                    {tenant.name}
+                                </h1>
+                                <div className="text-[11px] font-bold uppercase tracking-[0.3em] text-slate-400">
+                                    Powered by MyInterlink
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                    <>
+                    {/* Brand Logo */}
                     {isTenantHost ? (
-                        <div className="flex items-center gap-3.5">
+                        <div className="flex items-center">
                             {orgLogoUrl ? (
                                 <img
                                     src={orgLogoUrl}
                                     alt={tenant.name}
-                                    className="h-12 w-12 rounded-2xl object-contain bg-white p-1.5 shadow-sm border border-slate-200/70"
+                                    className="max-h-14 w-auto max-w-[200px] rounded-2xl object-contain bg-white px-2.5 py-1.5 shadow-sm border border-slate-200/70"
                                 />
                             ) : (
                                 <div
@@ -264,59 +247,20 @@ export default function Login() {
                                     {tenant.name?.[0]?.toUpperCase() || "I"}
                                 </div>
                             )}
-                            <div>
-                                <div className="text-lg font-extrabold text-slate-900 leading-tight">{tenant.name}</div>
-                                <div className="text-xs font-mono text-slate-500">
-                                    {tenant.slug}.{rootDomain}
-                                </div>
-                            </div>
                         </div>
                     ) : (
                         <InterlinkLogo size="md" />
                     )}
 
-                    {/* Conversational Greeting Pills */}
-                    <div className="flex flex-col items-start gap-2.5">
-                        <div className="px-4 py-2 rounded-full bg-white/90 backdrop-blur-sm border border-slate-200/70 shadow-xs text-xs sm:text-sm text-slate-700 font-medium">
-                            {isTenantHost ? `Welcome to ${tenant.name}` : "Hi there, Welcome back"}{" "}
-                            <span className="ml-0.5">👋</span>
-                        </div>
-                        <div className="px-4 py-2 rounded-full bg-white/90 backdrop-blur-sm border border-slate-200/70 shadow-xs text-xs sm:text-sm text-slate-600 font-medium">
-                            {isTenantHost
-                                ? "Sign in to access your organization's private workspace"
-                                : "Ready to collaborate & manage your workspace today?"}
-                        </div>
-                        <div
-                            className="inline-flex items-center gap-2 px-4 py-2 rounded-full border text-xs sm:text-sm font-semibold"
-                            style={{
-                                backgroundColor: hexToRgba(orgAccent, 0.12),
-                                borderColor: hexToRgba(orgAccent, 0.25),
-                                color: brandDark
-                            }}
-                        >
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4 shrink-0">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-                            </svg>
-                            <span>
-                                {isTenantHost
-                                    ? `Dedicated portal for ${tenant.slug}.${rootDomain}`
-                                    : "Please select your workspace or sign in."}
-                            </span>
-                        </div>
-                    </div>
-
                     {/* Hero Brand Wordmark */}
                     <div className="space-y-3 pt-1">
                         {isTenantHost ? (
                             <>
-                                <div className="text-[11px] font-bold uppercase tracking-[0.28em] text-slate-400">
-                                    Organization Portal
-                                </div>
                                 <h1 className="text-4xl sm:text-5xl font-black tracking-tight text-slate-900 leading-tight">
                                     {tenant.name}
                                 </h1>
                                 <div className="text-[11px] font-bold uppercase tracking-[0.3em] text-slate-400">
-                                    Powered by Interlink
+                                    Powered by MyInterlink
                                 </div>
                             </>
                         ) : (
@@ -333,11 +277,13 @@ export default function Login() {
                             </>
                         )}
                     </div>
+                    </>
+                    )}
                 </div>
 
                 {/* Right Column: Card */}
                 <div className="w-full lg:w-1/2 flex justify-center lg:justify-end">
-                    <div className="w-full max-w-[410px] bg-white/95 backdrop-blur-xl rounded-[28px] p-7 sm:p-9 shadow-[0_24px_60px_-15px_rgba(15,45,95,0.12)] border border-white">
+                    <div className="w-full max-w-[410px] bg-white rounded-[28px] p-7 sm:p-9 shadow-[0_24px_60px_-15px_rgba(15,45,95,0.10)] border border-slate-200/80">
                         {/* Root Domain Mode Switcher */}
                         {!isTenantHost && (
                             <div className="flex p-1 mb-5 rounded-xl bg-slate-100 border border-slate-200/70">
@@ -454,16 +400,32 @@ export default function Login() {
                         ) : (
                             /* Tenant Subdomain Org Login OR Root Domain Developer Login */
                             <div>
-                                <div className="mb-6">
-                                    <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                                        {isTenantHost ? `Sign in to ${tenant.name}` : "Platform Admin Sign In"}
-                                    </h2>
-                                    <p className="text-xs text-slate-400 mt-1">
-                                        {isTenantHost
-                                            ? `Enter your ${tenant.name} credentials to continue`
-                                            : "Sign in with your platform developer account"}
-                                    </p>
-                                </div>
+                                {isTenantHost ? (
+                                    <div className="mb-6 flex flex-col items-center text-center">
+                                        {orgLogoUrl ? (
+                                            <img
+                                                src={orgLogoUrl}
+                                                alt={tenant.name}
+                                                className="max-h-20 w-auto max-w-[260px] object-contain mb-3"
+                                            />
+                                        ) : (
+                                            <div
+                                                className="h-14 w-14 mb-3 rounded-2xl flex items-center justify-center text-white font-black text-xl shadow-sm"
+                                                style={{ backgroundColor: orgAccent }}
+                                            >
+                                                {tenant.name?.[0]?.toUpperCase() || "I"}
+                                            </div>
+                                        )}
+                                        <p className="text-xs text-slate-400 mt-1">
+                                            Sign in to your {tenant.name} dashboard
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <div className="mb-6">
+                                        <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Platform Admin Sign In</h2>
+                                        <p className="text-xs text-slate-400 mt-1">Sign in with your platform developer account</p>
+                                    </div>
+                                )}
 
                                 <form onSubmit={handleLogin} className="space-y-4">
                                     {/* Username */}
@@ -567,14 +529,6 @@ export default function Login() {
 
                             </div>
                         )}
-
-                        {/* Card Security Footer */}
-                        <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                            <span className="text-slate-400">Protected by Hardware Auth</span>
-                            <span className="font-semibold" style={{ color: orgAccent }}>
-                                {isTenantHost ? tenant.name : "Enterprise Edition"}
-                            </span>
-                        </div>
                     </div>
                 </div>
             </main>

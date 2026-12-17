@@ -151,6 +151,8 @@ const getTenantInfo = async (req, res) => {
                 slug: req.tenant.slug,
                 status: req.tenant.status,
                 logo_url: req.tenant.logo_url || null,
+                login_logo_url: req.tenant.login_logo_url || null,
+                login_image_url: req.tenant.login_image_url || null,
                 theme_config: req.tenant.theme_config || null,
                 url: req.tenant.url || buildTenantUrl(req.tenant.slug)
             }
