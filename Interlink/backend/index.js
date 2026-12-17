@@ -145,7 +145,7 @@ app.use(tenantMiddleware);
 if (uploadConfig.serveMethod === "express") {
     console.log(`Serving uploaded files statically from: ${uploadConfig.uploadDir}`);
     const fs = require("fs");
-    app.use("/uploads", (req, res, next) => {
+    app.use(["/uploads", "/api/uploads"], (req, res, next) => {
         if (req.tenant?.id) {
             const safeRel = path.basename(req.path || "");
             if (safeRel) {
@@ -157,7 +157,11 @@ if (uploadConfig.serveMethod === "express") {
         }
         return next();
     });
-    app.use("/uploads", express.static(uploadConfig.uploadDir));
+    app.use(["/uploads", "/api/uploads"], express.static(uploadConfig.uploadDir));
+    app.use(["/uploads", "/api/uploads"], (req, res) => {
+        console.warn(`[Uploads] Not found: ${req.originalUrl} (looked in ${uploadConfig.uploadDir}, tenant=${req.tenant?.slug || "none"})`);
+        res.status(404).json({ success: false, message: "Uploaded file not found", uploadDir: process.env.NODE_ENV === "production" ? undefined : uploadConfig.uploadDir });
+    });
 }
 
 // HTTP Method Override middleware for environments that block PUT and DELETE requests
@@ -194,7 +198,7 @@ app.use((req, res, next) => {
         p.startsWith("/auth/tenant-info") ||
         p.startsWith("/api/auth/find-workspace") ||
         p.startsWith("/auth/find-workspace") ||
-        p.startsWith("/uploads")
+        (p.startsWith("/uploads") || p.startsWith("/api/uploads"))
     ) {
         return next();
     }

@@ -275,7 +275,9 @@ export function resolveOrgLogoUrl(logoUrl) {
     if (!trimmed) return null;
     if (/^(https?:|data:|blob:)/i.test(trimmed)) return trimmed;
     const base = resolveBackendOrigin().replace(/\/+$/, "");
-    const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+    let path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+    // On cPanel/Passenger only /api/* reaches Node; bare /uploads/* is swallowed by the SPA rewrite.
+    if (path.startsWith("/uploads/")) path = `/api${path}`;
     return `${base}${path}`;
 }
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { findWorkspace, loginUser } from "../api/authApi";
@@ -8,7 +8,55 @@ import {
     buildClientTenantUrl,
     getDisplayRootDomain
 } from "../context/TenantContext";
-import { resolveOrgLogoUrl, normalizeThemeConfig } from "../utils/orgTheme";
+import { resolveOrgLogoUrl, normalizeThemeConfig, hexToRgba, darkenHex } from "../utils/orgTheme";
+
+const toHex = (r, g, b) =>
+    `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+
+// Blend a hex colour with white (amount 0..1 = how much white)
+function tint(hex, amount) {
+    const n = parseInt(hex.slice(1), 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return toHex(r + (255 - r) * amount, g + (255 - g) * amount, b + (255 - b) * amount);
+}
+
+// Extract the dominant saturated colour of an image (the logo's brand colour)
+function extractLogoColor(url) {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+            try {
+                const size = 48;
+                const canvas = document.createElement("canvas");
+                canvas.width = size;
+                canvas.height = size;
+                const ctx = canvas.getContext("2d", { willReadFrequently: true });
+                ctx.drawImage(img, 0, 0, size, size);
+                const data = ctx.getImageData(0, 0, size, size).data;
+                const buckets = new Map();
+                for (let i = 0; i < data.length; i += 4) {
+                    const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+                    if (a < 200) continue;
+                    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+                    const sat = max === 0 ? 0 : (max - min) / max;
+                    if (sat < 0.25 || max < 40 || min > 225) continue; // skip white/grey/black
+                    const key = `${r >> 5},${g >> 5},${b >> 5}`;
+                    const e = buckets.get(key) || { r: 0, g: 0, b: 0, n: 0, score: 0 };
+                    e.r += r; e.g += g; e.b += b; e.n += 1; e.score += sat;
+                    buckets.set(key, e);
+                }
+                let best = null;
+                buckets.forEach((e) => { if (!best || e.score > best.score) best = e; });
+                resolve(best ? toHex(best.r / best.n, best.g / best.n, best.b / best.n) : null);
+            } catch {
+                resolve(null); // canvas tainted (CORS)
+            }
+        };
+        img.onerror = () => resolve(null);
+        img.src = url;
+    });
+}
 import WorkspaceNotFound from "./WorkspaceNotFound";
 import jwlogo from "../assets/jwLogo.jpeg";
 import { InterlinkLogo } from "../components/Sidebar";
@@ -28,6 +76,15 @@ export default function Login() {
 
     const rootDomain = getDisplayRootDomain();
 
+    const logoSrc = tenant && !isRootDomain ? resolveOrgLogoUrl(tenant.logo_url) : null;
+    const [logoColor, setLogoColor] = useState(null);
+    useEffect(() => {
+        let cancelled = false;
+        setLogoColor(null);
+        if (logoSrc) extractLogoColor(logoSrc).then((c) => { if (!cancelled) setLogoColor(c); });
+        return () => { cancelled = true; };
+    }, [logoSrc]);
+
     if (tenantLoading) {
         return (
             <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-[#f8fbff] via-[#eef5ff] to-[#e4efff]">
@@ -45,7 +102,14 @@ export default function Login() {
 
     const isTenantHost = Boolean(tenant && !isRootDomain);
     const orgTheme = isTenantHost ? normalizeThemeConfig(tenant.theme_config) : null;
-    const orgAccent = orgTheme?.sidebar?.accent || "#0066e6";
+    // Brand colour: logo's dominant colour > org theme accent > Interlink blue
+    const orgAccent = (isTenantHost && logoColor) || orgTheme?.sidebar?.accent || "#0066e6";
+    const brandDark = darkenHex(orgAccent, 0.18);
+    const pageStyle = {
+        "--brand": orgAccent,
+        "--brand-ring": hexToRgba(orgAccent, 0.18),
+        background: `linear-gradient(135deg, ${tint(orgAccent, 0.95)} 0%, ${tint(orgAccent, 0.91)} 50%, ${tint(orgAccent, 0.86)} 100%)`,
+    };
     const orgLogoUrl = isTenantHost ? resolveOrgLogoUrl(tenant.logo_url) : null;
     const isTenantInactive = isTenantHost && tenant.status && tenant.status !== "approved";
 
@@ -141,10 +205,10 @@ export default function Login() {
     };
 
     return (
-        <div className="min-h-screen w-full flex flex-col justify-between bg-gradient-to-br from-[#f8fbff] via-[#eef5ff] to-[#e4efff] font-sans antialiased text-slate-800 relative overflow-hidden">
+        <div style={pageStyle} className="min-h-screen w-full flex flex-col justify-between font-sans antialiased text-slate-800 relative overflow-hidden">
             {/* Soft Ambient Sky Glows */}
-            <div className="absolute -top-32 -right-24 w-[520px] h-[520px] rounded-full bg-blue-200/35 blur-[120px] pointer-events-none" />
-            <div className="absolute top-1/3 -left-32 w-[420px] h-[420px] rounded-full bg-sky-200/30 blur-[110px] pointer-events-none" />
+            <div className="absolute -top-32 -right-24 w-[520px] h-[520px] rounded-full blur-[120px] pointer-events-none" style={{ backgroundColor: hexToRgba(orgAccent, 0.25) }} />
+            <div className="absolute top-1/3 -left-32 w-[420px] h-[420px] rounded-full blur-[110px] pointer-events-none" style={{ backgroundColor: hexToRgba(orgAccent, 0.18) }} />
 
             {/* Bottom Layered Wave Decoration */}
             <div className="absolute inset-x-0 bottom-0 pointer-events-none select-none z-0 overflow-hidden leading-none">
@@ -167,13 +231,13 @@ export default function Login() {
                     />
                     <defs>
                         <linearGradient id="waveBack" x1="0" y1="90" x2="1440" y2="260" gradientUnits="userSpaceOnUse">
-                            <stop stopColor="#bfdbfe" />
-                            <stop offset="1" stopColor="#c7d2fe" />
+                            <stop stopColor={tint(orgAccent, 0.7)} />
+                            <stop offset="1" stopColor={tint(orgAccent, 0.55)} />
                         </linearGradient>
                         <linearGradient id="waveFront" x1="0" y1="130" x2="1440" y2="260" gradientUnits="userSpaceOnUse">
-                            <stop stopColor="#93c5fd" />
-                            <stop offset="0.5" stopColor="#bfdbfe" />
-                            <stop offset="1" stopColor="#a5b4fc" />
+                            <stop stopColor={tint(orgAccent, 0.5)} />
+                            <stop offset="0.5" stopColor={tint(orgAccent, 0.7)} />
+                            <stop offset="1" stopColor={tint(orgAccent, 0.4)} />
                         </linearGradient>
                     </defs>
                 </svg>
@@ -225,9 +289,9 @@ export default function Login() {
                         <div
                             className="inline-flex items-center gap-2 px-4 py-2 rounded-full border text-xs sm:text-sm font-semibold"
                             style={{
-                                backgroundColor: "rgba(219, 234, 254, 0.8)",
-                                borderColor: "rgba(191, 219, 254, 0.9)",
-                                color: isTenantHost ? orgAccent : "#1a56b3"
+                                backgroundColor: hexToRgba(orgAccent, 0.12),
+                                borderColor: hexToRgba(orgAccent, 0.25),
+                                color: brandDark
                             }}
                         >
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4 shrink-0">
@@ -261,16 +325,13 @@ export default function Login() {
                                     The
                                 </div>
                                 <h1 className="text-5xl sm:text-6xl font-black tracking-tight text-slate-900 leading-none">
-                                    inter<span className="text-[#0066e6]">link</span>
+                                    inter<span style={{ color: orgAccent }}>link</span>
                                 </h1>
                                 <div className="text-[11px] font-bold uppercase tracking-[0.3em] text-slate-400">
                                     Enterprise Workspace
                                 </div>
                             </>
                         )}
-                        <p className="text-sm text-slate-500 leading-relaxed max-w-md pt-2">
-                            Unify team communication, projects, tasks, attendance, and approvals in one secure workspace.
-                        </p>
                     </div>
                 </div>
 
@@ -351,7 +412,7 @@ export default function Login() {
                                         >
                                             Workspace Subdomain
                                         </label>
-                                        <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50/70 focus-within:border-[#0066e6] focus-within:ring-2 focus-within:ring-blue-500/15 focus-within:bg-white transition-all overflow-hidden">
+                                        <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50/70 focus-within:border-[var(--brand)] focus-within:ring-2 focus-within:ring-[color:var(--brand-ring)] focus-within:bg-white transition-all overflow-hidden">
                                             <input
                                                 id="workspace-slug"
                                                 type="text"
@@ -375,7 +436,8 @@ export default function Login() {
                                     <button
                                         type="submit"
                                         disabled={findingWorkspace}
-                                        className="w-full py-2.5 mt-1 rounded-xl text-white text-sm font-semibold transition-all duration-200 bg-gradient-to-r from-[#0056cf] to-[#0284c7] hover:from-[#004ab5] hover:to-[#0273b0] shadow-lg shadow-blue-600/25 flex justify-center items-center gap-2 cursor-pointer disabled:opacity-70"
+                                        style={{ background: `linear-gradient(90deg, ${orgAccent}, ${brandDark})`, boxShadow: `0 10px 20px -5px ${hexToRgba(orgAccent, 0.35)}` }}
+                                        className="w-full py-2.5 mt-1 rounded-xl text-white text-sm font-semibold transition-all duration-200 hover:opacity-95 flex justify-center items-center gap-2 cursor-pointer disabled:opacity-70"
                                     >
                                         {findingWorkspace ? "Locating workspace..." : "Continue to Workspace"}
                                     </button>
@@ -427,7 +489,7 @@ export default function Login() {
                                                 placeholder="Enter your username"
                                                 value={form.username}
                                                 onChange={(e) => setForm({ ...form, username: e.target.value })}
-                                                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-800 text-sm outline-none transition-all duration-200 placeholder:text-slate-400 focus:border-[#0066e6] focus:ring-2 focus:ring-blue-500/15 focus:bg-white"
+                                                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-800 text-sm outline-none transition-all duration-200 placeholder:text-slate-400 focus-within:border-[var(--brand)] focus:border-[var(--brand)] focus:ring-2 focus:ring-[color:var(--brand-ring)] focus:bg-white"
                                             />
                                         </div>
                                     </div>
@@ -454,7 +516,7 @@ export default function Login() {
                                                 placeholder="Enter your password"
                                                 value={form.password}
                                                 onChange={(e) => setForm({ ...form, password: e.target.value })}
-                                                className="w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-800 text-sm outline-none transition-all duration-200 placeholder:text-slate-400 focus:border-[#0066e6] focus:ring-2 focus:ring-blue-500/15 focus:bg-white"
+                                                className="w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-800 text-sm outline-none transition-all duration-200 placeholder:text-slate-400 focus-within:border-[var(--brand)] focus:border-[var(--brand)] focus:ring-2 focus:ring-[color:var(--brand-ring)] focus:bg-white"
                                             />
                                             <button
                                                 type="button"
@@ -481,10 +543,8 @@ export default function Login() {
                                     <button
                                         type="submit"
                                         disabled={loading}
-                                        style={isTenantHost ? { backgroundColor: orgAccent } : undefined}
-                                        className={`w-full py-2.5 mt-1 rounded-xl text-white text-sm font-semibold transition-all duration-200 shadow-lg shadow-blue-600/25 hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-[#0066e6] focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed flex justify-center items-center gap-2 cursor-pointer ${
-                                            isTenantHost ? "" : "bg-gradient-to-r from-[#0056cf] to-[#0284c7] hover:from-[#004ab5] hover:to-[#0273b0]"
-                                        }`}
+                                        style={{ background: `linear-gradient(90deg, ${orgAccent}, ${brandDark})`, boxShadow: `0 10px 20px -5px ${hexToRgba(orgAccent, 0.35)}` }}
+                                        className="w-full py-2.5 mt-1 rounded-xl text-white text-sm font-semibold transition-all duration-200 hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-[color:var(--brand)] focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed flex justify-center items-center gap-2 cursor-pointer"
                                     >
                                         {loading ? (
                                             <>
@@ -505,16 +565,6 @@ export default function Login() {
                                     </button>
                                 </form>
 
-                                {isTenantHost && (
-                                    <div className="mt-4 text-center">
-                                        <a
-                                            href={buildClientTenantUrl(null)}
-                                            className="text-[11px] font-medium text-slate-400 hover:text-slate-600 hover:underline"
-                                        >
-                                            Switch workspace
-                                        </a>
-                                    </div>
-                                )}
                             </div>
                         )}
 

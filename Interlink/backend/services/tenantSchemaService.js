@@ -196,6 +196,7 @@ async function initTenantSchema({ onProgress = null, parallel = false } = {}) {
                 }
             }
         }
+        
 
         // 3. Cross-table consistency & verification pass
         await initCompanyModel();
