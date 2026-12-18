@@ -906,11 +906,12 @@ const getAttachmentFileController = async (req, res) => {
 const getOnlineUsersController = async (req, res) => {
     try {
         const companyId = req.user.company_id || 1;
+        const tenantId = req.tenant?.id || req.user?.organization_id || 1;
         const settings = await getChatSettings(companyId);
         if (!settings.presence_enabled) {
             return res.status(200).json({ success: true, presenceEnabled: false, userIds: [] });
         }
-        return res.status(200).json({ success: true, presenceEnabled: true, userIds: await getOnlineUserIds(companyId) });
+        return res.status(200).json({ success: true, presenceEnabled: true, userIds: await getOnlineUserIds(null, tenantId) });
     } catch (err) {
         return res.status(500).json({ success: false, message: "Failed to fetch online presence" });
     }

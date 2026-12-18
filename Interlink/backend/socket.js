@@ -69,14 +69,22 @@ let io = null;
 const onlineUserSockets = new Map(); // userId -> Set<socketId>
 const onlineUserCompanyMap = new Map(); // userId -> companyId
 
-const getLocalOnlineUserIds = (companyId = null) => {
-    if (companyId === null || companyId === undefined) {
-        return Array.from(onlineUserSockets.keys());
+const getLocalOnlineUserIds = (companyId = null, tenantId = null) => {
+    const targetCompanyId = companyId === null || companyId === undefined ? null : Number(companyId);
+    const targetTenantId = tenantId === null || tenantId === undefined ? null : Number(tenantId);
+    const ids = new Set();
+
+    for (const mapKey of onlineUserSockets.keys()) {
+        const [tidPart, uidPart] = String(mapKey).split(":");
+        const parsedUid = uidPart !== undefined ? Number(uidPart) : Number(tidPart);
+        const parsedTid = uidPart !== undefined ? Number(tidPart) : null;
+        if (Number.isNaN(parsedUid)) continue;
+        if (targetTenantId !== null && parsedTid !== null && parsedTid !== targetTenantId) continue;
+        if (targetCompanyId !== null && Number(onlineUserCompanyMap.get(mapKey) || 1) !== targetCompanyId) continue;
+        ids.add(parsedUid);
     }
-    const targetCompanyId = Number(companyId);
-    return Array.from(onlineUserSockets.keys()).filter(
-        (uid) => Number(onlineUserCompanyMap.get(uid) || 1) === targetCompanyId
-    );
+
+    return Array.from(ids);
 };
 
 const getOnlineUserIds = async (companyId = null, tenantId = null) => {
@@ -84,7 +92,7 @@ const getOnlineUserIds = async (companyId = null, tenantId = null) => {
     try {
         return await fetchSharedOnlineUserIds(getPresenceDb(), companyId, tid);
     } catch {
-        return getLocalOnlineUserIds(companyId);
+        return getLocalOnlineUserIds(companyId, tid);
     }
 };
 const roomWhiteboards = new Map();
@@ -353,11 +361,33 @@ const initSocket = (server, app) => {
         };
 
         const userId = socket.user?.id;
+        const presenceTid = Number(socketTenantId || socket.user?.organization_id || 1);
+
+        socket.on("get_online_users", async (callback) => {
+            if (!socket.user?.id) {
+                if (typeof callback === "function") callback({ userIds: [], error: "Unauthorized" });
+                return;
+            }
+            const companyId = Number(socket.user.company_id || 1);
+            try {
+                const list = await runInSocketTenant(async () => {
+                    const chatSettings = await getChatSettings(companyId);
+                    return chatSettings.presence_enabled ? await getOnlineUserIds(null, presenceTid) : [];
+                });
+                if (typeof callback === "function") {
+                    callback({ userIds: list });
+                } else {
+                    socket.emit("online_users_list", { userIds: list });
+                }
+            } catch (_) {
+                if (typeof callback === "function") callback({ userIds: [] });
+            }
+        });
+
         if (userId) {
             await runInSocketTenant(async () => {
                 const companyId = Number(socket.user.company_id || 1);
                 const orgId = Number(socket.user.organization_id || 1);
-                const presenceTid = Number(socketTenantId || orgId || 1);
                 socket.join(`user_${userId}`);
                 socket.join(`company_${companyId}`);
                 socket.join(`org_${orgId}`);
@@ -381,14 +411,14 @@ const initSocket = (server, app) => {
                     if (wasOffline) {
                         db.execute("UPDATE users SET last_active_at = NOW() WHERE id = ?", [key]).catch(() => {});
                         if (chatSettings.presence_enabled) {
-                            io.to(`company_${companyId}`).emit("presence_update", {
+                            io.to(scopeRoomsArg(`org_${orgId}`, presenceTid)).emit("presence_update", {
                                 userId: key,
                                 online: true,
                                 lastActiveAt: new Date().toISOString()
                             });
                         }
                     }
-                    const onlineIds = chatSettings.presence_enabled ? await getOnlineUserIds(companyId, presenceTid) : [];
+                    const onlineIds = chatSettings.presence_enabled ? await getOnlineUserIds(null, presenceTid) : [];
                     socket.emit("online_users_list", {
                         userIds: onlineIds
                     });
@@ -397,25 +427,6 @@ const initSocket = (server, app) => {
                 }
             });
         }
-
-        socket.on("get_online_users", async (callback) => {
-            if (!socket.user?.id) {
-                if (typeof callback === "function") callback({ userIds: [], error: "Unauthorized" });
-                return;
-            }
-            const companyId = Number(socket.user.company_id || 1);
-            try {
-                const chatSettings = await getChatSettings(companyId);
-                const list = chatSettings.presence_enabled ? await getOnlineUserIds(companyId) : [];
-                if (typeof callback === "function") {
-                    callback({ userIds: list });
-                } else {
-                    socket.emit("online_users_list", { userIds: list });
-                }
-            } catch (_) {
-                if (typeof callback === "function") callback({ userIds: [] });
-            }
-        });
 
         // Join conversation room (authenticated active participants only)
         socket.on("join_conversation", async (conversationId, callback) => {
@@ -813,7 +824,8 @@ const initSocket = (server, app) => {
                         try {
                             const chatSettings = await getChatSettings(companyId);
                             if (chatSettings.presence_enabled) {
-                                io.to(`company_${companyId}`).emit("presence_update", {
+                                const orgId = Number(socket.user?.organization_id || 1);
+                                io.to(scopeRoomsArg(`org_${orgId}`, presenceTid)).emit("presence_update", {
                                     userId: key,
                                     online: false,
                                     lastActiveAt: new Date().toISOString()
