@@ -4,6 +4,7 @@ const db = require("../config/db.js");
 
 const {
     findUserByUsername,
+    findUserByUsernameInOrg,
     findUserByMobile,
     updateUserProfile,
     updateUserPassword,
@@ -11,6 +12,10 @@ const {
     getUserSidebarPreferences,
     updateUserSidebarPreferences
 } = require("../models/userModel.js");
+const { getCachedTenantBySlug } = require("../middleware/tenantMiddleware.js");
+const { buildTenantUrl, normalizeSlugInput, validateTenantSlug } = require("../utils/tenantSlug.js");
+const { isMultiTenantDbEnabled, getMasterDb } = require("../config/masterDb.js");
+const { findPlatformUserByUsername, findPlatformUserById } = require("../models/masterModel.js");
 
 const sanitizeSidebarPreferences = (raw) => {
     if (!raw) return null;
@@ -57,8 +62,17 @@ const sendLoginSuccess = async (res, {
     userCompanies,
     enabledModules,
     isDeviceVerificationRequired,
+    tenantSlug = null,
     message = "Login successful"
 }) => {
+    let resolvedSlug = tenantSlug || null;
+    if (!resolvedSlug && userOrgId) {
+        try {
+            const [orgRows] = await db.execute("SELECT slug FROM organizations WHERE id = ? LIMIT 1", [userOrgId]);
+            resolvedSlug = orgRows[0]?.slug || null;
+        } catch (_) {}
+    }
+
     const token = jwt.sign(
         {
             id: user.id,
@@ -67,6 +81,8 @@ const sendLoginSuccess = async (res, {
             username: user.username,
             mob_no: user.mob_no,
             organization_id: userOrgId,
+            tenant_id: userOrgId,
+            tenant_slug: resolvedSlug,
             company_id: userCompId
         },
         process.env.JWT_SECRET,
@@ -90,6 +106,9 @@ const sendLoginSuccess = async (res, {
             role: user.role,
             mob_no: user.mob_no,
             organization_id: userOrgId,
+            tenant_id: userOrgId,
+            tenant_slug: resolvedSlug,
+            tenant_url: resolvedSlug ? buildTenantUrl(resolvedSlug) : null,
             company_id: userCompId,
             companies: userCompanies,
             enabledModules,
@@ -102,6 +121,92 @@ const sendLoginSuccess = async (res, {
     });
 };
 
+// ================= TENANT DISCOVERY & BRANDING =================
+
+const getTenantInfo = async (req, res) => {
+    try {
+        if (req.tenantMissing) {
+            return res.status(404).json({
+                success: false,
+                code: "TENANT_NOT_FOUND",
+                slug: req.requestedTenantSlug || null,
+                message: `Workspace "${req.requestedTenantSlug}" does not exist.`
+            });
+        }
+
+        if (req.isRootDomain || !req.tenant) {
+            return res.status(200).json({
+                success: true,
+                isRootDomain: true,
+                tenant: null
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            isRootDomain: false,
+            tenant: {
+                id: req.tenant.id,
+                name: req.tenant.name,
+                slug: req.tenant.slug,
+                status: req.tenant.status,
+                logo_url: req.tenant.logo_url || null,
+                login_logo_url: req.tenant.login_logo_url || null,
+                login_image_url: req.tenant.login_image_url || null,
+                theme_config: req.tenant.theme_config || null,
+                url: req.tenant.url || buildTenantUrl(req.tenant.slug)
+            }
+        });
+    } catch (error) {
+        console.error("getTenantInfo Error:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to resolve workspace information"
+        });
+    }
+};
+
+const findWorkspace = async (req, res) => {
+    try {
+        const rawSlug = req.query.slug || req.query.q || "";
+        const cleanSlug = normalizeSlugInput(rawSlug);
+        const validation = validateTenantSlug(cleanSlug);
+        if (!validation.valid) {
+            return res.status(400).json({
+                success: false,
+                message: validation.error || "Please enter a valid workspace subdomain."
+            });
+        }
+
+        const tenant = await getCachedTenantBySlug(validation.slug);
+        if (!tenant) {
+            return res.status(404).json({
+                success: false,
+                code: "TENANT_NOT_FOUND",
+                message: `No workspace found for "${validation.slug}".`
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            workspace: {
+                id: tenant.id,
+                name: tenant.name,
+                slug: tenant.slug,
+                status: tenant.status,
+                logo_url: tenant.logo_url || null,
+                url: buildTenantUrl(tenant.slug)
+            }
+        });
+    } catch (error) {
+        console.error("findWorkspace Error:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to look up workspace"
+        });
+    }
+};
+
 // ================= LOGIN =================
 
 const login = async (req, res) => {
@@ -109,7 +214,8 @@ const login = async (req, res) => {
         const {
             username,
             password,
-            deviceId
+            deviceId,
+            portal
         } = req.body;
 
         // Validate Input
@@ -120,13 +226,110 @@ const login = async (req, res) => {
             });
         }
 
-        // Find User
+        if (req.tenantMissing) {
+            return res.status(404).json({
+                success: false,
+                code: "TENANT_NOT_FOUND",
+                message: `Workspace "${req.requestedTenantSlug}" was not found.`
+            });
+        }
+
+        // If accessed on a tenant subdomain (or mobile app with x-tenant-slug), enforce tenant status up front
+        if (req.tenant) {
+            if (req.tenant.status === "pending") {
+                return res.status(403).json({
+                    success: false,
+                    status: "ORG_PENDING_APPROVAL",
+                    message: `The registration for "${req.tenant.name}" is awaiting developer approval.`
+                });
+            }
+            if (req.tenant.status === "rejected") {
+                return res.status(403).json({
+                    success: false,
+                    status: "ORG_REJECTED",
+                    message: `The registration request for "${req.tenant.name}" was declined.`
+                });
+            }
+            if (req.tenant.status === "suspended") {
+                return res.status(403).json({
+                    success: false,
+                    status: "ORG_SUSPENDED",
+                    message: `Organization "${req.tenant.name}" has been suspended by the platform administrator.`
+                });
+            }
+        }
+
+        // Root-domain Platform Developer Login (in multi-tenant DB mode, platform users live in master.platform_users)
+        if (req.isRootDomain && portal === "developer" && isMultiTenantDbEnabled()) {
+            const pUser = await findPlatformUserByUsername(String(username || "").trim());
+            if (!pUser) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Platform administrator account not found"
+                });
+            }
+            if (!pUser.active) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Platform administrator account is deactivated."
+                });
+            }
+            const isPassOk = await bcrypt.compare(password, pUser.password);
+            if (!isPassOk) {
+                return res.status(401).json({
+                    success: false,
+                    message: "Invalid credentials"
+                });
+            }
+
+            const token = jwt.sign(
+                {
+                    id: pUser.id,
+                    role: pUser.role || "super_admin",
+                    name: pUser.name,
+                    username: pUser.username,
+                    scope: "platform",
+                    organization_id: 0,
+                    tenant_id: 0
+                },
+                process.env.JWT_SECRET,
+                { expiresIn: "1d" }
+            );
+            getMasterDb().execute("UPDATE platform_users SET last_active_at = NOW() WHERE id = ?", [pUser.id]).catch(() => {});
+
+            return res.status(200).json({
+                success: true,
+                message: "Platform login successful",
+                token,
+                user: {
+                    id: pUser.id,
+                    name: pUser.name,
+                    username: pUser.username,
+                    email: pUser.email,
+                    role: pUser.role || "super_admin",
+                    scope: "platform",
+                    organization_id: 0,
+                    tenant_id: 0,
+                    companies: [],
+                    enabledModules: [],
+                    modules: [],
+                    device_verification_required: false
+                }
+            });
+        }
+
+        // Find User (strictly scoped to tenant when on a tenant subdomain)
         const cleanUsername = String(username || "").trim();
-        const user = await findUserByUsername(cleanUsername);
+        const user = req.tenant
+            ? await findUserByUsernameInOrg(cleanUsername, req.tenant.id)
+            : await findUserByUsername(cleanUsername);
+
         if (!user) {
             return res.status(404).json({
                 success: false,
-                message: "User not found"
+                message: req.tenant
+                    ? `User not found in "${req.tenant.name}" workspace`
+                    : "User not found"
             });
         }
 
@@ -139,9 +342,25 @@ const login = async (req, res) => {
             });
         }
 
-        // ================= ORGANIZATION STATUS GUARD =================
-        // Check organization approval status (unless platform developer / superadmin)
         const isDeveloper = user.role === "super_admin" || user.role === "super admin" || user.role === "developer";
+
+        // Block platform developer login on customer tenant subdomains
+        if (req.tenant && isDeveloper) {
+            return res.status(403).json({
+                success: false,
+                code: "DEVELOPER_ROOT_ONLY",
+                message: "Platform developer accounts must sign in from the root portal."
+            });
+        }
+
+        // Root-domain developer portal login strictly allows developer/super_admin accounts
+        if (req.isRootDomain && portal === "developer" && !isDeveloper) {
+            return res.status(403).json({
+                success: false,
+                code: "ORG_SUBDOMAIN_REQUIRED",
+                message: "Organization accounts must sign in via their workspace subdomain (e.g. yourorg.myinterlink.in)."
+            });
+        }
         if (!isDeveloper && user.organization_id) {
             const [orgRows] = await db.execute(
                 "SELECT name, status FROM organizations WHERE id = ?",
@@ -215,6 +434,7 @@ const login = async (req, res) => {
                 userCompanies,
                 enabledModules,
                 isDeviceVerificationRequired,
+                tenantSlug: req.tenant?.slug || null,
                 message: "Admin login successful"
             });
         }
@@ -228,6 +448,7 @@ const login = async (req, res) => {
                 userCompanies,
                 enabledModules,
                 isDeviceVerificationRequired,
+                tenantSlug: req.tenant?.slug || null,
                 message: "Login successful"
             });
         }
@@ -253,6 +474,7 @@ const login = async (req, res) => {
                 userCompanies,
                 enabledModules,
                 isDeviceVerificationRequired,
+                tenantSlug: req.tenant?.slug || null,
                 message: "Login successful"
             });
         }
@@ -296,7 +518,18 @@ const requestDeviceRegistration = async (req, res) => {
             });
         }
 
-        const user = await findUserByUsername(username);
+        if (req.tenantMissing) {
+            return res.status(404).json({
+                success: false,
+                code: "TENANT_NOT_FOUND",
+                message: `Workspace "${req.requestedTenantSlug}" was not found.`
+            });
+        }
+
+        const cleanUsername = String(username || "").trim();
+        const user = req.tenant
+            ? await findUserByUsernameInOrg(cleanUsername, req.tenant.id)
+            : await findUserByUsername(cleanUsername);
         if (!user) {
             return res.status(404).json({ success: false, message: "User not found" });
         }
@@ -443,6 +676,30 @@ const buildUserPermissionsSummary = async (userId, userRoleRaw, orgId) => {
 
 const getProfileController = async (req, res) => {
     try {
+        if (req.user?.scope === "platform" && isMultiTenantDbEnabled()) {
+            const pUser = await findPlatformUserById(req.user.id);
+            if (!pUser) {
+                return res.status(404).json({ success: false, message: "Platform user not found" });
+            }
+            return res.status(200).json({
+                success: true,
+                profile: {
+                    id: pUser.id,
+                    name: pUser.name,
+                    username: pUser.username,
+                    email: pUser.email,
+                    mob_no: "",
+                    role: pUser.role || "super_admin",
+                    active: !!pUser.active,
+                    organization_name: "Interlink Platform",
+                    company_name: "Master Control Plane",
+                    device_verification_required: false
+                },
+                permissions: { isAdmin: true, isDeveloper: true, userTypeName: "Platform Developer", permissions: {}, enabledModules: [] },
+                device: { device_id: null, device_status: "approved", device_verification_required: false, history: [] }
+            });
+        }
+
         const userId = req.user.id;
         const [rows] = await db.execute(
             `SELECT
@@ -692,6 +949,20 @@ const changePasswordController = async (req, res) => {
         // ================= GET MY PERMISSIONS =================
 const getMyPermissions = async (req, res) => {
     try {
+        if (req.user?.scope === "platform" && isMultiTenantDbEnabled()) {
+            return res.status(200).json({
+                success: true,
+                isAdmin: true,
+                isDeveloper: true,
+                userTypeName: "Platform Developer",
+                permissions: {},
+                enabledModules: [],
+                device_id: null,
+                device_status: "approved",
+                sidebar_preferences: null
+            });
+        }
+
         const userId = req.user.id;
         const orgId = req.user.organization_id || 1;
         const [permSummary, deviceSummary, rawSidebarPrefs] = await Promise.all([
@@ -791,6 +1062,8 @@ const registerOrganization = async (req, res) => {
 module.exports = {
     login,
     logout,
+    getTenantInfo,
+    findWorkspace,
     registerOrganization,
     getProfileController,
     updateProfileController,

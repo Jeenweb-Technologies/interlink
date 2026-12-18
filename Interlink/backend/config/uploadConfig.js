@@ -25,14 +25,48 @@ const privateChatDir = path.resolve(uploadDir, "..", "private_chat_uploads");
 module.exports = {
     uploadDir,
     privateChatDir,
-    uploadBaseUrl: process.env.UPLOAD_BASE_URL || "http://myinterlink.in/uploads",
+    uploadBaseUrl: process.env.UPLOAD_BASE_URL || "/uploads",
     serveMethod: process.env.UPLOAD_SERVE_METHOD || "express",
+
+    getTenantUploadDir: (tenantId = null) => {
+        if (!tenantId) return uploadDir;
+        const dir = path.join(uploadDir, `tenant_${Number(tenantId)}`);
+        if (!fs.existsSync(dir)) {
+            try {
+                fs.mkdirSync(dir, { recursive: true });
+            } catch (_) {}
+        }
+        return dir;
+    },
+
+    removeUploadFile: (fileUrl, tenantId = null) => {
+        if (!fileUrl || typeof fileUrl !== "string" || !fileUrl.startsWith("/uploads/")) return;
+        const filename = path.basename(fileUrl);
+        if (!filename) return;
+        const candidates = [];
+        if (tenantId) {
+            candidates.push(path.join(uploadDir, `tenant_${Number(tenantId)}`, filename));
+        }
+        candidates.push(path.join(uploadDir, filename));
+        for (const fullPath of candidates) {
+            if (fs.existsSync(fullPath)) {
+                try { fs.unlinkSync(fullPath); } catch (_) {}
+            }
+        }
+    },
     
-    // Helper to generate public URL for a file
-    getFileUrl: (filename) => {
-        const baseUrl = process.env.UPLOAD_BASE_URL || "http://myinterlink.in/uploads";
-        const cleanBaseUrl = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
-        const cleanFilename = filename.startsWith("/") ? filename.slice(1) : filename;
-        return `${cleanBaseUrl}/${cleanFilename}`;
+    // Helper to generate host-aware or relative public URL for a file
+    getFileUrl: (filename, req = null) => {
+        const cleanFilename = String(filename || "").replace(/^\/+/, "");
+        if (req && req.tenant?.slug) {
+            const { buildTenantUrl } = require("../utils/tenantSlug.js");
+            return `${buildTenantUrl(req.tenant.slug)}/uploads/${cleanFilename}`;
+        }
+        const envBase = (process.env.UPLOAD_BASE_URL || "").trim();
+        if (envBase && !/^https?:\/\/(www\.)?myinterlink\.in\/uploads\/?$/i.test(envBase)) {
+            const cleanBaseUrl = envBase.endsWith("/") ? envBase.slice(0, -1) : envBase;
+            return `${cleanBaseUrl}/${cleanFilename}`;
+        }
+        return `/uploads/${cleanFilename}`;
     }
 };

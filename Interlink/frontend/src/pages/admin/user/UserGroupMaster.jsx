@@ -11,6 +11,7 @@ const PERMISSION_SECTIONS = [
   {
     title: "Organization & System Masters",
     masters: [
+      { key: "organization_master",   label: "Organization Master" },
       { key: "company_master",        label: "Company Master" },
       { key: "department_master",     label: "Department Master" },
       { key: "chat_settings_master",  label: "Chat Settings Master" },

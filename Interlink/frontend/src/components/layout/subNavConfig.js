@@ -38,6 +38,7 @@ export function buildPermanentSubSidebars({
     if (isDeveloper) return [];
 
     const canReadUsers = isAdmin || hasPermission("user_master", "read") || hasPermission("device_approval", "read");
+    const canReadOrgMaster = isAdmin || hasPermission("organization_master", "read");
     const canReadCompany = isAdmin || hasPermission("company_master", "read");
     const canReadDepartment = isAdmin || hasPermission("department_master", "read");
     const canReadChatSettings = hasModule("chat") && (isAdmin || hasPermission("chat_settings_master", "read"));
@@ -653,6 +654,7 @@ export function buildPermanentSubSidebars({
                     label: "Organization",
                     defaultOpen: true,
                     items: [
+                        { id: "adm-org-master", label: "Organization Master", path: "/admin/organization", icon: "fa-solid fa-palette", visible: canReadOrgMaster },
                         { id: "adm-comp", label: "Company Master", path: "/admin/companies", icon: "fa-solid fa-building", visible: canReadCompany },
                         { id: "adm-dept", label: "Department Master", path: "/admin/departments", icon: "fa-solid fa-sitemap", visible: canReadDepartment },
                     ],

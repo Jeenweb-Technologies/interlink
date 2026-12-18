@@ -36,17 +36,19 @@ export default function ProjectDocumentsView({ projectId }) {
     }, [projectId, loadDocuments]);
 
     const handleOpenFile = (doc) => {
+        const currentHost = typeof window !== "undefined" ? window.location.hostname : "localhost";
         const isLocal =
             typeof window !== "undefined" &&
-            (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+            (currentHost === "localhost" || currentHost === "127.0.0.1" || currentHost.endsWith(".localhost"));
         const fallbackOrigin =
             typeof window !== "undefined" && window.location.origin !== "null"
                 ? window.location.origin
                 : "https://myinterlink.in";
         const uploadBase =
+            (isLocal ? `http://${currentHost}:5000/uploads` : null) ||
             (import.meta.env.VITE_UPLOAD_URL || "").trim() ||
             (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "/uploads") : null) ||
-            (isLocal ? "http://localhost:5000/uploads" : `${fallbackOrigin}/uploads`);
+            `${fallbackOrigin}/uploads`;
         const fileUrl = doc.file_url || (doc.file_path?.startsWith("http")
             ? doc.file_path
             : `${uploadBase}/${doc.file_path}`);

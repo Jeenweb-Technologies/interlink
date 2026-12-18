@@ -55,8 +55,19 @@ export default function ReminderNotificationManager() {
     const { hasModule, loading: permissionLoading } = usePermission();
     const canReminders = !permissionLoading && hasModule("reminders");
     const [alerts, setAlerts] = useState([]);
+    const [authVersion, setAuthVersion] = useState(0);
     const shownIdsRef = useRef(new Set());
     const socketRef = useRef(null);
+
+    useEffect(() => {
+        const bumpAuth = () => setAuthVersion((v) => v + 1);
+        window.addEventListener("auth-change", bumpAuth);
+        window.addEventListener("storage", bumpAuth);
+        return () => {
+            window.removeEventListener("auth-change", bumpAuth);
+            window.removeEventListener("storage", bumpAuth);
+        };
+    }, []);
 
     const triggerAlert = useCallback((reminder) => {
         if (!reminder || !reminder.id) return;
@@ -107,8 +118,9 @@ export default function ReminderNotificationManager() {
 
         return () => {
             socket.disconnect();
+            socketRef.current = null;
         };
-    }, [triggerAlert]);
+    }, [triggerAlert, authVersion]);
 
     // 2. High-precision fallback polling (every 25 seconds + on window focus)
     const checkDueReminders = useCallback(async () => {

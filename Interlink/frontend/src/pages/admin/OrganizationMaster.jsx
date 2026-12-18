@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import toast from "react-hot-toast";
+import { usePermission } from "../../context/PermissionContext";
 import {
     getOrganizationBranding,
     updateOrganizationBranding,
@@ -17,8 +18,132 @@ import {
     writeCachedOrgBranding,
 } from "../../utils/orgTheme";
 
+async function compressBrandingImage(file, maxDimension = 1200, quality = 0.82) {
+    if (!file || file.type === "image/gif") return file;
+    const objectUrl = URL.createObjectURL(file);
+    try {
+        const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = reject;
+            el.src = objectUrl;
+        });
+        const srcW = img.naturalWidth || img.width;
+        const srcH = img.naturalHeight || img.height;
+        if (!srcW || !srcH) return file;
+
+        const scale = Math.min(1, maxDimension / Math.max(srcW, srcH));
+        const targetW = Math.max(1, Math.round(srcW * scale));
+        const targetH = Math.max(1, Math.round(srcH * scale));
+
+        const canvas = document.createElement("canvas");
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return file;
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", quality));
+        if (!blob || blob.size >= file.size) return file;
+
+        const baseName = file.name.replace(/\.[^.]+$/, "") || "image";
+        return new File([blob], `${baseName}.webp`, { type: "image/webp", lastModified: Date.now() });
+    } catch {
+        return file;
+    } finally {
+        URL.revokeObjectURL(objectUrl);
+    }
+}
+
+function BrandingImageField({ label, hint, existingUrl, file, removed, onFile, onRemove, previewClass, canEdit }) {
+    const inputRef = useRef(null);
+    const [previewUrl, setPreviewUrl] = useState(null);
+
+    useEffect(() => {
+        if (!file) {
+            setPreviewUrl(null);
+            return undefined;
+        }
+        const url = URL.createObjectURL(file);
+        setPreviewUrl(url);
+        return () => URL.revokeObjectURL(url);
+    }, [file]);
+
+    const src = previewUrl || (!removed ? resolveOrgLogoUrl(existingUrl) : null);
+
+    const handleChange = (e) => {
+        const picked = e.target.files?.[0];
+        if (!picked) return;
+        if (!picked.type.startsWith("image/") || picked.type === "image/svg+xml") {
+            toast.error("Please select a PNG, JPG, WEBP, or GIF image.");
+            return;
+        }
+        if (picked.size > 5 * 1024 * 1024) {
+            toast.error(`${label} must be 5 MB or smaller.`);
+            return;
+        }
+        onFile(picked);
+    };
+
+    return (
+        <div className="space-y-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-slate-500 block">{label}</label>
+            <div className={`${previewClass} rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden`}>
+                {src ? (
+                    <img src={src} alt={label} className="w-full h-full object-contain p-1.5" />
+                ) : (
+                    <span className="text-xs font-semibold text-slate-400">No image</span>
+                )}
+            </div>
+            <div className="flex items-center gap-2">
+                <input
+                    ref={inputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    onChange={handleChange}
+                    className="hidden"
+                />
+                <button
+                    type="button"
+                    disabled={!canEdit}
+                    onClick={() => inputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50"
+                >
+                    <i className="fa-solid fa-upload mr-1.5"></i>
+                    {src ? "Change" : "Upload"}
+                </button>
+                {src && canEdit && (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            if (inputRef.current) inputRef.current.value = "";
+                            onRemove();
+                        }}
+                        className="px-3 py-1 rounded-lg text-rose-600 hover:bg-rose-50 font-semibold text-[11px] transition-colors cursor-pointer"
+                    >
+                        <i className="fa-solid fa-trash-can mr-1"></i>
+                        Remove
+                    </button>
+                )}
+            </div>
+            <p className="text-[11px] text-slate-400">{hint}</p>
+        </div>
+    );
+}
+
 export default function OrganizationMaster() {
     const fileInputRef = useRef(null);
+    const { hasPermission } = usePermission();
+    const user = useMemo(() => {
+        try {
+            return JSON.parse(localStorage.getItem("user") || "{}");
+        } catch {
+            return {};
+        }
+    }, []);
+    const roleLower = String(user.role || "").toLowerCase();
+    const isAdmin = roleLower === "admin" || roleLower === "super_admin" || roleLower === "super admin" || roleLower === "developer";
+    const canEdit = isAdmin || hasPermission("organization_master", "update");
 
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -29,6 +154,14 @@ export default function OrganizationMaster() {
     const [logoFile, setLogoFile] = useState(null);
     const [logoPreviewUrl, setLogoPreviewUrl] = useState(null);
     const [removeLogo, setRemoveLogo] = useState(false);
+
+    // Login page branding images (separate from the sidebar logo)
+    const [existingLoginLogoUrl, setExistingLoginLogoUrl] = useState(null);
+    const [loginLogoFile, setLoginLogoFile] = useState(null);
+    const [removeLoginLogo, setRemoveLoginLogo] = useState(false);
+    const [existingLoginImageUrl, setExistingLoginImageUrl] = useState(null);
+    const [loginImageFile, setLoginImageFile] = useState(null);
+    const [removeLoginImage, setRemoveLoginImage] = useState(false);
 
     const [theme, setTheme] = useState(() => normalizeThemeConfig(DEFAULT_ORG_THEME));
 
@@ -43,6 +176,8 @@ export default function OrganizationMaster() {
                     setOrgId(org.id);
                     setOrgName(org.name || "");
                     setExistingLogoUrl(org.logo_url || null);
+                    setExistingLoginLogoUrl(org.login_logo_url || null);
+                    setExistingLoginImageUrl(org.login_image_url || null);
                     setTheme(normalizeThemeConfig(org.theme_config));
                 }
             })
@@ -155,6 +290,10 @@ export default function OrganizationMaster() {
 
     const handleSave = async (e) => {
         e.preventDefault();
+        if (!canEdit) {
+            toast.error("You only have view access to Organization Master.");
+            return;
+        }
         if (!orgName.trim()) {
             toast.error("Organization name is required");
             return;
@@ -166,9 +305,19 @@ export default function OrganizationMaster() {
             fd.append("name", orgName.trim());
             fd.append("theme_config", JSON.stringify(theme));
             if (logoFile) {
-                fd.append("logo", logoFile);
+                fd.append("logo", await compressBrandingImage(logoFile, 512));
             } else if (removeLogo) {
                 fd.append("remove_logo", "true");
+            }
+            if (loginLogoFile) {
+                fd.append("login_logo", await compressBrandingImage(loginLogoFile, 640));
+            } else if (removeLoginLogo) {
+                fd.append("remove_login_logo", "true");
+            }
+            if (loginImageFile) {
+                fd.append("login_image", await compressBrandingImage(loginImageFile, 1100));
+            } else if (removeLoginImage) {
+                fd.append("remove_login_image", "true");
             }
 
             const res = await updateOrganizationBranding(fd);
@@ -177,6 +326,12 @@ export default function OrganizationMaster() {
                 setOrgId(updated.id);
                 setOrgName(updated.name || "");
                 setExistingLogoUrl(updated.logo_url || null);
+                setExistingLoginLogoUrl(updated.login_logo_url || null);
+                setExistingLoginImageUrl(updated.login_image_url || null);
+                setLoginLogoFile(null);
+                setRemoveLoginLogo(false);
+                setLoginImageFile(null);
+                setRemoveLoginImage(false);
                 setLogoFile(null);
                 if (logoPreviewUrl) URL.revokeObjectURL(logoPreviewUrl);
                 setLogoPreviewUrl(null);
@@ -236,33 +391,43 @@ export default function OrganizationMaster() {
                 </div>
 
                 <div className="flex items-center gap-2 self-start sm:self-auto">
-                    <button
-                        type="button"
-                        onClick={handleResetDefaults}
-                        className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
-                    >
-                        <i className="fa-solid fa-rotate-left mr-1.5 text-slate-400"></i>
-                        Reset Default
-                    </button>
-                    <button
-                        type="button"
-                        onClick={handleSave}
-                        disabled={saving}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer disabled:opacity-60"
-                    >
-                        {saving ? (
-                            <i className="fa-solid fa-circle-notch fa-spin"></i>
-                        ) : (
-                            <i className="fa-solid fa-floppy-disk"></i>
-                        )}
-                        <span>{saving ? "Saving..." : "Save Branding & Theme"}</span>
-                    </button>
+                    {!canEdit && (
+                        <span className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-xs font-semibold">
+                            <i className="fa-solid fa-eye mr-1.5"></i>
+                            View Only
+                        </span>
+                    )}
+                    {canEdit && (
+                        <>
+                            <button
+                                type="button"
+                                onClick={handleResetDefaults}
+                                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
+                            >
+                                <i className="fa-solid fa-rotate-left mr-1.5 text-slate-400"></i>
+                                Reset Default
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleSave}
+                                disabled={saving}
+                                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer disabled:opacity-60"
+                            >
+                                {saving ? (
+                                    <i className="fa-solid fa-circle-notch fa-spin"></i>
+                                ) : (
+                                    <i className="fa-solid fa-floppy-disk"></i>
+                                )}
+                                <span>{saving ? "Saving..." : "Save Branding & Theme"}</span>
+                            </button>
+                        </>
+                    )}
                 </div>
             </div>
 
             <form onSubmit={handleSave} className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
                 {/* Left Column: Controls */}
-                <div className="xl:col-span-7 space-y-6">
+                <fieldset disabled={!canEdit} className="xl:col-span-7 space-y-6 disabled:opacity-80">
                     {/* 1. Organization Identity Card */}
                     <section className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
                         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -283,7 +448,7 @@ export default function OrganizationMaster() {
                             {/* Logo Preview & Uploader */}
                             <div className="sm:col-span-5 flex flex-col items-center sm:items-start gap-2.5">
                                 <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                                    Organization Logo
+                                    Sidebar Logo
                                 </label>
                                 <div className="flex items-center gap-3.5">
                                     <div className="w-16 h-16 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0 shadow-2xs">
@@ -328,7 +493,7 @@ export default function OrganizationMaster() {
                                     </div>
                                 </div>
                                 <p className="text-[11px] text-slate-400">
-                                    Square PNG, JPG, or WEBP recommended (max 5 MB).
+                                    Shown on the right sidebar. Square PNG, JPG, or WEBP (max 5 MB).
                                 </p>
                             </div>
 
@@ -349,6 +514,40 @@ export default function OrganizationMaster() {
                                 <p className="text-[11px] text-slate-400">
                                     Shown directly beneath your logo on the Right Sidebar and browser tab title.
                                 </p>
+                            </div>
+                        </div>
+
+                        {/* Login page branding */}
+                        <div className="border-t border-slate-100 pt-5 space-y-4">
+                            <div>
+                                <h3 className="text-sm font-bold text-slate-800">Login Page Branding</h3>
+                                <p className="text-[11px] text-slate-400">
+                                    Shown only on your organization's login page. Independent from the sidebar logo.
+                                </p>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                <BrandingImageField
+                                    label="Login Page Logo"
+                                    hint="Shown above the Welcome Back heading on the login form. Wide/transparent PNG recommended (max 5 MB)."
+                                    existingUrl={existingLoginLogoUrl}
+                                    file={loginLogoFile}
+                                    removed={removeLoginLogo}
+                                    onFile={(f) => { setLoginLogoFile(f); setRemoveLoginLogo(false); }}
+                                    onRemove={() => { setLoginLogoFile(null); setRemoveLoginLogo(true); }}
+                                    previewClass="h-20 w-full"
+                                    canEdit={canEdit}
+                                />
+                                <BrandingImageField
+                                    label="Login Page Image"
+                                    hint="Large image on the left side of the login page (e.g. storefront or brand visual). 4:3 recommended (max 5 MB)."
+                                    existingUrl={existingLoginImageUrl}
+                                    file={loginImageFile}
+                                    removed={removeLoginImage}
+                                    onFile={(f) => { setLoginImageFile(f); setRemoveLoginImage(false); }}
+                                    onRemove={() => { setLoginImageFile(null); setRemoveLoginImage(true); }}
+                                    previewClass="h-36 w-full"
+                                    canEdit={canEdit}
+                                />
                             </div>
                         </div>
                     </section>
@@ -497,7 +696,7 @@ export default function OrganizationMaster() {
                             />
                         </div>
                     </section>
-                </div>
+                </fieldset>
 
                 {/* Right Column: Live Interactive Workspace Preview */}
                 <div className="xl:col-span-5 xl:sticky xl:top-6 space-y-4">

@@ -259,7 +259,7 @@ export default function RightRail({
                                                 <p className="text-xs font-bold text-slate-900 truncate mt-0.5">
                                                     {orgDisplayName}
                                                 </p>
-                                                {isAdmin && (
+                                                {(isAdmin || hasPermission("organization_master", "read") || hasPermission("organization_master", "update")) && (
                                                     <button
                                                         type="button"
                                                         onClick={() => {

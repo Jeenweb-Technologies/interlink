@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import toast from "react-hot-toast";
-import { getMeetingSocket } from "../../utils/meetingSocket";
+import { createInterlinkSocket } from "../../utils/socketConfig";
 import { respondMeetingInvite } from "../../api/meetingApi";
 import { useActiveMeeting } from "../../context/ActiveMeetingContext";
 import { usePermission } from "../../context/PermissionContext";
@@ -152,7 +152,7 @@ export default function MeetingInviteManager() {
             socketRef.current.disconnect();
         }
 
-        const socket = getMeetingSocket();
+        const socket = createInterlinkSocket();
         socketRef.current = socket;
         connectedTokenRef.current = token;
 

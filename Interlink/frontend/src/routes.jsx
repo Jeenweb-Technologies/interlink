@@ -1,99 +1,107 @@
+import { lazy, Suspense } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 
 import Login from "./pages/Login";
 import DeviceRegistration from "./pages/DeviceRegistration";
 import PendingApproval from "./pages/PendingApproval";
-import DeveloperPanel from "./pages/admin/DeveloperPanel";
+const DeveloperPanel = lazy(() => import("./pages/admin/DeveloperPanel"));
 
-import UserHome from "./pages/user/UserHome";
-import AdminDashboard from "./pages/admin/AdminDashboard";
-import UserGroupMaster from "./pages/admin/user/UserGroupMaster";
-import CreateUser from "./pages/admin/user/CreateUser";
-import CreateUserType from "./pages/admin/user/CreateUserType";
-import ActivityReport from "./pages/admin/ActivityReport";
-import Profile from "./pages/Profile";
-import CompanyMaster from "./pages/admin/CompanyMaster";
-import OrganizationMaster from "./pages/admin/OrganizationMaster";
-import DepartmentMaster from "./pages/admin/DepartmentMaster";
-import ChatSettingsMaster from "./pages/admin/ChatSettingsMaster";
-import ChatPage from "./pages/chat/ChatPage";
-import UnifiedMailboxPage from "./pages/mail/UnifiedMailboxPage";
-import ComposeEmailPage from "./pages/mail/ComposeEmailPage";
-import MessageDetailPage from "./pages/mail/MessageDetailPage";
-import MailboxConnectionsPage from "./pages/mail/MailboxConnectionsPage";
-import MailAutomationRulesPage from "./pages/mail/MailAutomationRulesPage";
-import AutoReplySettingsPage from "./pages/mail/AutoReplySettingsPage";
-import CompanyMailDirectoryPage from "./pages/mail/CompanyMailDirectoryPage";
-import MailboxActivityHealthPage from "./pages/mail/MailboxActivityHealthPage";
-import TasksPage from "./pages/tasks/TasksPage";
-import ProjectsPortfolioPage from "./pages/projects/ProjectsPortfolioPage";
-import ProjectWorkspacePage from "./pages/projects/ProjectWorkspacePage";
-import NotesPage from "./pages/notes/NotesPage";
-import MeetingsPage from "./pages/meetings/MeetingsPage";
-import PreJoinRoom from "./pages/meetings/PreJoinRoom";
-import MeetingRoomRoute from "./pages/meetings/MeetingRoomRoute";
-import MeetingSummaryPage from "./pages/meetings/MeetingSummaryPage";
-import AttendancePage from "./pages/attendance/AttendancePage";
-import TimesheetsPage from "./pages/timesheets/TimesheetsPage";
-import CalendarPage from "./pages/calendar/CalendarPage";
-import ReminderCenterPage from "./pages/reminders/ReminderCenterPage";
-import AnnouncementsPage from "./pages/announcements/AnnouncementsPage";
-import PollsSurveysPage from "./pages/polls/PollsSurveysPage";
-import CreatePollPage from "./pages/polls/CreatePollPage";
-import KnowledgeHomePage from "./pages/knowledge/KnowledgeHomePage";
-import KnowledgeBrowserPage from "./pages/knowledge/KnowledgeBrowserPage";
-import ArticleViewPage from "./pages/knowledge/ArticleViewPage";
-import ArticleEditorPage from "./pages/knowledge/ArticleEditorPage";
-import ReviewQueuePage from "./pages/knowledge/ReviewQueuePage";
-import TicketsInboxPage from "./pages/tickets/TicketsInboxPage";
-import CreateTicketPage from "./pages/tickets/CreateTicketPage";
-import TicketDetailPage from "./pages/tickets/TicketDetailPage";
-import TicketSettingsPage from "./pages/tickets/TicketSettingsPage";
-import TicketReportsPage from "./pages/tickets/TicketReportsPage";
-import MyExpensesPage from "./pages/expenses/MyExpensesPage";
-import ExpenseClaimFormPage from "./pages/expenses/ExpenseClaimFormPage";
-import ExpenseDetailPage from "./pages/expenses/ExpenseDetailPage";
-import AllowanceSettingsPage from "./pages/expenses/AllowanceSettingsPage";
-import ApprovalQueuePage from "./pages/expenses/ApprovalQueuePage";
-import FinanceReviewPage from "./pages/expenses/FinanceReviewPage";
-import ReimbursementStatusPage from "./pages/expenses/ReimbursementStatusPage";
-import ExpenseReportsPage from "./pages/expenses/ExpenseReportsPage";
-import DocumentCenterPage from "./pages/documents/DocumentCenterPage";
-import DocumentDetailPage from "./pages/documents/DocumentDetailPage";
-import ClassificationPoliciesPage from "./pages/documents/ClassificationPoliciesPage";
-import AccessRequestsPage from "./pages/documents/AccessRequestsPage";
-import SharedDocumentPage from "./pages/documents/SharedDocumentPage";
-import SecureViewerPage from "./pages/documents/SecureViewerPage";
-import WatermarkSettingsPage from "./pages/documents/WatermarkSettingsPage";
-import DocumentApprovalsPage from "./pages/documents/DocumentApprovalsPage";
-import RetentionGovernancePage from "./pages/documents/RetentionGovernancePage";
-import DocumentAuditCenterPage from "./pages/documents/DocumentAuditCenterPage";
-import DlpSecurityAlertsPage from "./pages/documents/DlpSecurityAlertsPage";
-import DocumentReportsPage from "./pages/documents/DocumentReportsPage";
-import WorkflowInboxPage from "./pages/workflows/WorkflowInboxPage";
-import WorkflowDesignerPage from "./pages/workflows/WorkflowDesignerPage";
-import WorkflowRequestDetailPage from "./pages/workflows/WorkflowRequestDetailPage";
-import WorkflowTemplatesPage from "./pages/workflows/WorkflowTemplatesPage";
-import WorkflowDelegationsPage from "./pages/workflows/WorkflowDelegationsPage";
-import WorkflowReportsPage from "./pages/workflows/WorkflowReportsPage";
-import PerformanceDashboardPage from "./pages/performance/PerformanceDashboardPage";
-import GoalsOkrsPage from "./pages/performance/GoalsOkrsPage";
-import KpiLibraryPage from "./pages/performance/KpiLibraryPage";
-import ReviewCycleSetupPage from "./pages/performance/ReviewCycleSetupPage";
-import SelfAssessmentPage from "./pages/performance/SelfAssessmentPage";
-import ManagerReviewPage from "./pages/performance/ManagerReviewPage";
-import PeerFeedbackPage from "./pages/performance/PeerFeedbackPage";
-import SkillsProfilePage from "./pages/performance/SkillsProfilePage";
-import DevelopmentPlanPage from "./pages/performance/DevelopmentPlanPage";
-import PerformanceReportsPage from "./pages/performance/PerformanceReportsPage";
-import AnalyticsDashboardPage from "./pages/analytics/AnalyticsDashboardPage";
-import ScheduledReportsPage from "./pages/analytics/ScheduledReportsPage";
+const UserHome = lazy(() => import("./pages/user/UserHome"));
+const AdminDashboard = lazy(() => import("./pages/admin/AdminDashboard"));
+const UserGroupMaster = lazy(() => import("./pages/admin/user/UserGroupMaster"));
+const CreateUser = lazy(() => import("./pages/admin/user/CreateUser"));
+const CreateUserType = lazy(() => import("./pages/admin/user/CreateUserType"));
+const ActivityReport = lazy(() => import("./pages/admin/ActivityReport"));
+const Profile = lazy(() => import("./pages/Profile"));
+const CompanyMaster = lazy(() => import("./pages/admin/CompanyMaster"));
+const OrganizationMaster = lazy(() => import("./pages/admin/OrganizationMaster"));
+const DepartmentMaster = lazy(() => import("./pages/admin/DepartmentMaster"));
+const ChatSettingsMaster = lazy(() => import("./pages/admin/ChatSettingsMaster"));
+const ChatPage = lazy(() => import("./pages/chat/ChatPage"));
+const UnifiedMailboxPage = lazy(() => import("./pages/mail/UnifiedMailboxPage"));
+const ComposeEmailPage = lazy(() => import("./pages/mail/ComposeEmailPage"));
+const MessageDetailPage = lazy(() => import("./pages/mail/MessageDetailPage"));
+const MailboxConnectionsPage = lazy(() => import("./pages/mail/MailboxConnectionsPage"));
+const MailAutomationRulesPage = lazy(() => import("./pages/mail/MailAutomationRulesPage"));
+const AutoReplySettingsPage = lazy(() => import("./pages/mail/AutoReplySettingsPage"));
+const CompanyMailDirectoryPage = lazy(() => import("./pages/mail/CompanyMailDirectoryPage"));
+const MailboxActivityHealthPage = lazy(() => import("./pages/mail/MailboxActivityHealthPage"));
+const TasksPage = lazy(() => import("./pages/tasks/TasksPage"));
+const ProjectsPortfolioPage = lazy(() => import("./pages/projects/ProjectsPortfolioPage"));
+const ProjectWorkspacePage = lazy(() => import("./pages/projects/ProjectWorkspacePage"));
+const NotesPage = lazy(() => import("./pages/notes/NotesPage"));
+const MeetingsPage = lazy(() => import("./pages/meetings/MeetingsPage"));
+const PreJoinRoom = lazy(() => import("./pages/meetings/PreJoinRoom"));
+const MeetingRoomRoute = lazy(() => import("./pages/meetings/MeetingRoomRoute"));
+const MeetingSummaryPage = lazy(() => import("./pages/meetings/MeetingSummaryPage"));
+const AttendancePage = lazy(() => import("./pages/attendance/AttendancePage"));
+const TimesheetsPage = lazy(() => import("./pages/timesheets/TimesheetsPage"));
+const CalendarPage = lazy(() => import("./pages/calendar/CalendarPage"));
+const ReminderCenterPage = lazy(() => import("./pages/reminders/ReminderCenterPage"));
+const AnnouncementsPage = lazy(() => import("./pages/announcements/AnnouncementsPage"));
+const PollsSurveysPage = lazy(() => import("./pages/polls/PollsSurveysPage"));
+const CreatePollPage = lazy(() => import("./pages/polls/CreatePollPage"));
+const KnowledgeHomePage = lazy(() => import("./pages/knowledge/KnowledgeHomePage"));
+const KnowledgeBrowserPage = lazy(() => import("./pages/knowledge/KnowledgeBrowserPage"));
+const ArticleViewPage = lazy(() => import("./pages/knowledge/ArticleViewPage"));
+const ArticleEditorPage = lazy(() => import("./pages/knowledge/ArticleEditorPage"));
+const ReviewQueuePage = lazy(() => import("./pages/knowledge/ReviewQueuePage"));
+const TicketsInboxPage = lazy(() => import("./pages/tickets/TicketsInboxPage"));
+const CreateTicketPage = lazy(() => import("./pages/tickets/CreateTicketPage"));
+const TicketDetailPage = lazy(() => import("./pages/tickets/TicketDetailPage"));
+const TicketSettingsPage = lazy(() => import("./pages/tickets/TicketSettingsPage"));
+const TicketReportsPage = lazy(() => import("./pages/tickets/TicketReportsPage"));
+const MyExpensesPage = lazy(() => import("./pages/expenses/MyExpensesPage"));
+const ExpenseClaimFormPage = lazy(() => import("./pages/expenses/ExpenseClaimFormPage"));
+const ExpenseDetailPage = lazy(() => import("./pages/expenses/ExpenseDetailPage"));
+const AllowanceSettingsPage = lazy(() => import("./pages/expenses/AllowanceSettingsPage"));
+const ApprovalQueuePage = lazy(() => import("./pages/expenses/ApprovalQueuePage"));
+const FinanceReviewPage = lazy(() => import("./pages/expenses/FinanceReviewPage"));
+const ReimbursementStatusPage = lazy(() => import("./pages/expenses/ReimbursementStatusPage"));
+const ExpenseReportsPage = lazy(() => import("./pages/expenses/ExpenseReportsPage"));
+const DocumentCenterPage = lazy(() => import("./pages/documents/DocumentCenterPage"));
+const DocumentDetailPage = lazy(() => import("./pages/documents/DocumentDetailPage"));
+const ClassificationPoliciesPage = lazy(() => import("./pages/documents/ClassificationPoliciesPage"));
+const AccessRequestsPage = lazy(() => import("./pages/documents/AccessRequestsPage"));
+const SharedDocumentPage = lazy(() => import("./pages/documents/SharedDocumentPage"));
+const SecureViewerPage = lazy(() => import("./pages/documents/SecureViewerPage"));
+const WatermarkSettingsPage = lazy(() => import("./pages/documents/WatermarkSettingsPage"));
+const DocumentApprovalsPage = lazy(() => import("./pages/documents/DocumentApprovalsPage"));
+const RetentionGovernancePage = lazy(() => import("./pages/documents/RetentionGovernancePage"));
+const DocumentAuditCenterPage = lazy(() => import("./pages/documents/DocumentAuditCenterPage"));
+const DlpSecurityAlertsPage = lazy(() => import("./pages/documents/DlpSecurityAlertsPage"));
+const DocumentReportsPage = lazy(() => import("./pages/documents/DocumentReportsPage"));
+const WorkflowInboxPage = lazy(() => import("./pages/workflows/WorkflowInboxPage"));
+const WorkflowDesignerPage = lazy(() => import("./pages/workflows/WorkflowDesignerPage"));
+const WorkflowRequestDetailPage = lazy(() => import("./pages/workflows/WorkflowRequestDetailPage"));
+const WorkflowTemplatesPage = lazy(() => import("./pages/workflows/WorkflowTemplatesPage"));
+const WorkflowDelegationsPage = lazy(() => import("./pages/workflows/WorkflowDelegationsPage"));
+const WorkflowReportsPage = lazy(() => import("./pages/workflows/WorkflowReportsPage"));
+const PerformanceDashboardPage = lazy(() => import("./pages/performance/PerformanceDashboardPage"));
+const GoalsOkrsPage = lazy(() => import("./pages/performance/GoalsOkrsPage"));
+const KpiLibraryPage = lazy(() => import("./pages/performance/KpiLibraryPage"));
+const ReviewCycleSetupPage = lazy(() => import("./pages/performance/ReviewCycleSetupPage"));
+const SelfAssessmentPage = lazy(() => import("./pages/performance/SelfAssessmentPage"));
+const ManagerReviewPage = lazy(() => import("./pages/performance/ManagerReviewPage"));
+const PeerFeedbackPage = lazy(() => import("./pages/performance/PeerFeedbackPage"));
+const SkillsProfilePage = lazy(() => import("./pages/performance/SkillsProfilePage"));
+const DevelopmentPlanPage = lazy(() => import("./pages/performance/DevelopmentPlanPage"));
+const PerformanceReportsPage = lazy(() => import("./pages/performance/PerformanceReportsPage"));
+const AnalyticsDashboardPage = lazy(() => import("./pages/analytics/AnalyticsDashboardPage"));
+const ScheduledReportsPage = lazy(() => import("./pages/analytics/ScheduledReportsPage"));
 import ProtectedRoute from "./components/ProtectedRoute";
 import { DashboardLayout } from "./components/Sidebar";
 import NotFound from "./pages/NotFound";
 
+const RouteLoadingFallback = () => (
+    <div className="min-h-[50vh] w-full flex items-center justify-center">
+        <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+    </div>
+);
+
 export default function AppRoutes() {
     return (
+        <Suspense fallback={<RouteLoadingFallback />}>
         <Routes>
             <Route
                 path="/"
@@ -400,7 +408,7 @@ export default function AppRoutes() {
                         />
                     </Route>
 
-                    <Route element={<ProtectedRoute allowedRole="admin" />}>
+                    <Route element={<ProtectedRoute allowedRole="admin" requiredMaster="organization_master" requiredAction="read" />}>
                         <Route
                             path="/admin/organization"
                             element={<OrganizationMaster />}
@@ -486,5 +494,6 @@ export default function AppRoutes() {
                 element={<NotFound />}
             />
         </Routes>
+        </Suspense>
     );
 }
