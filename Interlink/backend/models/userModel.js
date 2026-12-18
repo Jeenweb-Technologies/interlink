@@ -165,16 +165,20 @@ const createUser = async (
     return result;
 };
 
-const findUserByEmail = async (email) => {
+const findUserByEmail = async (email, excludeUserId = null) => {
+    const cleanEmail = String(email || "").trim();
+    if (!cleanEmail) return null;
 
-    const query = `
-        SELECT * FROM users
-        WHERE email = ?
-    `;
+    let query = `SELECT * FROM users WHERE email = ?`;
+    const params = [cleanEmail];
+    if (excludeUserId !== null && excludeUserId !== undefined) {
+        query += ` AND id != ?`;
+        params.push(Number(excludeUserId));
+    }
+    query += ` LIMIT 1`;
 
-    const [rows] = await db.execute(query, [email]);
-
-    return rows[0];
+    const [rows] = await db.execute(query, params);
+    return rows[0] || null;
 };
 
 const findUserByUsername = async (username) => {
