@@ -129,17 +129,30 @@ export default function TasksPage() {
     const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
     const [selectedTaskIdForDetail, setSelectedTaskIdForDetail] = useState(null);
 
-    // Sync URL ?taskId=... and ?openCreate=true with drawer states
+    // Sync URL ?taskId=..., ?view=..., ?projectId=..., ?due=..., and ?openCreate=true with states
     useEffect(() => {
         const qTaskId = searchParams.get("taskId");
         if (qTaskId) {
             setSelectedTaskIdForDetail(Number(qTaskId));
         }
+        const qView = searchParams.get("view");
+        if (qView && ["dashboard", "list", "kanban", "calendar", "gantt"].includes(qView)) {
+            setActiveView(qView);
+        }
+        const qProj = searchParams.get("projectId");
+        if (qProj) {
+            setSelectedProject(qProj);
+        }
+        const qDue = searchParams.get("due");
+        if (qDue && ["overdue", "today", "upcoming", "no_date"].includes(qDue)) {
+            setDueFilter(qDue);
+        }
         const openCreate = searchParams.get("openCreate");
         if (openCreate === "true" && canCreateTask) {
             setCreateDrawerOpen(true);
-            searchParams.delete("openCreate");
-            setSearchParams(searchParams, { replace: true });
+            const next = new URLSearchParams(searchParams);
+            next.delete("openCreate");
+            setSearchParams(next, { replace: true });
         }
     }, [searchParams, setSearchParams, canCreateTask]);
 

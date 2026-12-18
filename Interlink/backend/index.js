@@ -8,8 +8,14 @@ const path = require("path");
 const uploadConfig = require("./config/uploadConfig.js");
 const db = require("./config/db.js");
 const { connectDB } = require("./config/db.js");
+const { isMultiTenantDbEnabled, connectMasterDB } = require("./config/masterDb.js");
+const { initMasterTables } = require("./models/masterModel.js");
+const { initTenantSchema } = require("./services/tenantSchemaService.js");
+const { migrateAllTenants } = require("./services/tenantMigrationRunner.js");
 const { initSocket } = require("./socket.js");
 const { verifyToken, requireModule } = require("./middleware/authMiddleware.js");
+const { tenantMiddleware } = require("./middleware/tenantMiddleware.js");
+const { getRootDomain } = require("./utils/tenantSlug.js");
 
 // Routes
 const authRoutes = require("./routes/authRoutes.js");
@@ -76,12 +82,20 @@ const { startReminderDaemon } = require("./services/reminderDaemon.js");
 
 
 const app = express();
+app.set("trust proxy", 1);
+
+const rootDomain = getRootDomain();
+const escapedRootDomain = rootDomain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const wildcardDomainRegex = new RegExp(`^https?:\\/\\/([a-z0-9-]+\\.)?${escapedRootDomain}(:\\d+)?$`, "i");
+const localhostWildcardRegex = /^https?:\/\/([a-z0-9-]+\.)?(localhost|127\.0\.0\.1)(:\d+)?$/i;
 
 const allowedOrigins = [
     "https://myinterlink.in",
     "http://myinterlink.in",
     "https://www.myinterlink.in",
     "http://www.myinterlink.in",
+    "https://interlink.jeenhost.in",
+    "http://interlink.jeenhost.in",
     "http://localhost:5173",
     "http://localhost:5174",
     "http://localhost:5175",
@@ -94,7 +108,11 @@ app.use(cors({
         if (!origin) return callback(null, true);
         const cleanOrigin = origin.replace(/\/+$/, "");
         const allowedClean = allowedOrigins.map(o => o.replace(/\/+$/, ""));
-        if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(cleanOrigin) || allowedClean.includes(cleanOrigin)) {
+        if (
+            localhostWildcardRegex.test(cleanOrigin) ||
+            wildcardDomainRegex.test(cleanOrigin) ||
+            allowedClean.includes(cleanOrigin)
+        ) {
             return callback(null, true);
         }
         return callback(new Error("Not allowed by CORS"));
@@ -108,6 +126,9 @@ app.use(cors({
         "device-id",
         "x-company-id",
         "company-id",
+        "x-tenant-slug",
+        "X-Tenant-Slug",
+        "tenant-slug",
         "x-viewer-token",
         "X-Viewer-Token",
         "x-share-token",
@@ -118,11 +139,29 @@ app.use(cors({
 }));
 app.use(express.json());
 app.use(cookieParser());
+app.use(tenantMiddleware);
 
-// Serve uploaded files statically if set to express
+// Serve uploaded files statically if set to express (checks per-tenant subfolder first)
 if (uploadConfig.serveMethod === "express") {
     console.log(`Serving uploaded files statically from: ${uploadConfig.uploadDir}`);
-    app.use("/uploads", express.static(uploadConfig.uploadDir));
+    const fs = require("fs");
+    app.use(["/uploads", "/api/uploads"], (req, res, next) => {
+        if (req.tenant?.id) {
+            const safeRel = path.basename(req.path || "");
+            if (safeRel) {
+                const tenantFile = path.join(uploadConfig.uploadDir, `tenant_${Number(req.tenant.id)}`, safeRel);
+                if (fs.existsSync(tenantFile)) {
+                    return res.sendFile(tenantFile);
+                }
+            }
+        }
+        return next();
+    });
+    app.use(["/uploads", "/api/uploads"], express.static(uploadConfig.uploadDir));
+    app.use(["/uploads", "/api/uploads"], (req, res) => {
+        console.warn(`[Uploads] Not found: ${req.originalUrl} (looked in ${uploadConfig.uploadDir}, tenant=${req.tenant?.slug || "none"})`);
+        res.status(404).json({ success: false, message: "Uploaded file not found", uploadDir: process.env.NODE_ENV === "production" ? undefined : uploadConfig.uploadDir });
+    });
 }
 
 // HTTP Method Override middleware for environments that block PUT and DELETE requests
@@ -144,7 +183,29 @@ app.get(["/", "/api", "/api/health", "/health"], (req, res) => {
         success: true,
         status: "ok",
         message: "Interlink API is running",
+        tenant: req.tenant ? { id: req.tenant.id, slug: req.tenant.slug, name: req.tenant.name } : null,
+        isRootDomain: Boolean(req.isRootDomain),
         timestamp: new Date().toISOString()
+    });
+});
+
+// Reject unknown tenant subdomains cleanly before hitting business routes
+app.use((req, res, next) => {
+    if (!req.tenantMissing) return next();
+    const p = req.path || "";
+    if (
+        p.startsWith("/api/auth/tenant-info") ||
+        p.startsWith("/auth/tenant-info") ||
+        p.startsWith("/api/auth/find-workspace") ||
+        p.startsWith("/auth/find-workspace") ||
+        (p.startsWith("/uploads") || p.startsWith("/api/uploads"))
+    ) {
+        return next();
+    }
+    return res.status(404).json({
+        success: false,
+        code: "TENANT_NOT_FOUND",
+        message: `Workspace "${req.requestedTenantSlug}" was not found.`
     });
 });
 
@@ -200,64 +261,36 @@ const startServer = () => {
             // Asynchronously initialize database tables once server is listening
             (async () => {
                 try {
-                    const isConnected = await connectDB();
-                    if (isConnected) {
-                        console.log("Initializing database tables with safe foreign key checks...");
-                        await db.execute("SET FOREIGN_KEY_CHECKS = 0");
-
-                        // 1. Core Users table - MUST BE INITIALIZED FIRST so foreign keys resolve
-                        await initUserModel();
-
-                        // 2. Base Organization & Companies tables (organizations, companies, user_companies)
-                        await initCompanyModel();
-
-                        // 3. User Types & Permissions (user_types, user_type_permissions)
-                        await createUserTypesTable();
-                        await createUserTypePermissionsTable();
-
-                        // 4. Departments & User-Departments Junction (departments, user_departments)
-                        await createDepartmentTables();
-
-                        // 5. System Devices & Audit Logging (audit_logs, user_devices)
-                        await createAuditLogsTable();
-                        await createUserDevicesTable();
-
-                        // 6. Collaboration & Workspaces (projects, tasks, chat, notes, meetings)
-                        await createProjectTables();
-                        await createTaskTables();
-                        await createChatTables();
-                        await createNoteTables();
-                        await createMeetingTables();
-
-                        // 7. Operations & HR (attendance, timesheets, calendar, reminders)
-                        await initAttendanceTables();
-                        await initTimesheetTables();
-                        await initCalendarTables();
-                        await initReminderTables();
-                        await initAnnouncementTables();
-                        await initPollTables();
-                        await initNotificationTables();
-                        await initKnowledgeBaseTables();
-                        await initTicketTables();
-                        await initExpenseTables();
-                        await initDocumentTables();
-                        await initDocGovernanceTables();
-                        await initDocLifecycleTables();
-                        await initDocAuditDlpTables();
-                        await initWorkflowTables();
-                        await initPerformanceTables();
-                        await initAnalyticsTables();
-                        await initDashboardTables();
-                        await initMailTables();
-
-                        await db.execute("SET FOREIGN_KEY_CHECKS = 1");
-                        console.log("All database tables are initialized and ready.");
-
-                        // Start background reminder scheduler ONLY after database tables are ready
-                        startReminderDaemon(io);
-                    } else {
-                        console.warn("[Database] Could not connect to MySQL on boot. Please verify database credentials in .env");
+                    if (isMultiTenantDbEnabled()) {
+                        const masterConnected = await connectMasterDB();
+                        if (masterConnected) {
+                            await initMasterTables();
+                            if (String(process.env.AUTO_MIGRATE_TENANTS_ON_BOOT || "true").toLowerCase() !== "false") {
+                                await migrateAllTenants({ ensureBaseSchema: false }).catch((mErr) => {
+                                    console.warn("[TenantMigration] Boot migration warning:", mErr.message);
+                                });
+                            }
+                        } else {
+                            console.warn("[MasterDB] Could not connect to Master MySQL on boot.");
+                        }
                     }
+
+                    const shouldInitLegacy = !isMultiTenantDbEnabled() ||
+                        (Boolean(process.env.DB_NAME) && String(process.env.DB_STRICT_TENANT || "").toLowerCase() !== "true");
+
+                    if (shouldInitLegacy) {
+                        const isConnected = await connectDB();
+                        if (isConnected) {
+                            console.log("Initializing database tables with safe foreign key checks...");
+                            await initTenantSchema();
+                            console.log("All database tables are initialized and ready.");
+                        } else {
+                            console.warn("[Database] Could not connect to MySQL on boot. Please verify database credentials in .env");
+                        }
+                    }
+
+                    // Start background reminder scheduler ONLY after database tables are ready
+                    startReminderDaemon(io);
                 } catch (dbInitErr) {
                     console.error("Database initialization warning:", dbInitErr.message);
                     try { await db.execute("SET FOREIGN_KEY_CHECKS = 1"); } catch (_) { }

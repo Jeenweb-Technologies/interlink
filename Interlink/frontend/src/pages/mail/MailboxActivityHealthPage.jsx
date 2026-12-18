@@ -173,7 +173,7 @@ export default function MailboxActivityHealthPage() {
                 ) : (
                     <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
                         <table className="w-full text-xs">
-                            <thead className="bg-[#F6F8FB] text-[#17365D] border-b border-[#E2E8F0]">
+                            <thead className="org-themed-thead bg-[#F6F8FB] text-[#17365D] border-b border-[#E2E8F0]">
                                 <tr>
                                     <th className="p-3 text-left">Timestamp</th>
                                     <th className="p-3 text-left">Category</th>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
     getNotes,
@@ -12,13 +13,17 @@ import NoteHistoryDrawer from "../../components/notes/NoteHistoryDrawer";
 import NoteConflictModal from "../../components/notes/NoteConflictModal";
 
 export default function NotesPage() {
+    const [searchParams, setSearchParams] = useSearchParams();
     // Current user id from localStorage or auth token
     const userStr = localStorage.getItem("user");
     const currentUser = userStr ? JSON.parse(userStr) : null;
     const currentUserId = currentUser?.id;
 
     // View state
-    const [scope, setScope] = useState("my_notes"); // 'my_notes' | 'shared_with_me' | 'archived'
+    const [scope, setScope] = useState(() => {
+        const sc = searchParams.get("scope");
+        return ["my_notes", "shared_with_me", "archived"].includes(sc) ? sc : "my_notes";
+    }); // 'my_notes' | 'shared_with_me' | 'archived'
     const [viewMode, setViewMode] = useState("grid"); // 'grid' | 'list'
     const [searchQuery, setSearchQuery] = useState("");
     const [selectedPriority, setSelectedPriority] = useState("all");
@@ -32,6 +37,28 @@ export default function NotesPage() {
     // Modals state
     const [editorOpen, setEditorOpen] = useState(false);
     const [editingNoteId, setEditingNoteId] = useState(null);
+
+    useEffect(() => {
+        const sc = searchParams.get("scope");
+        if (sc && ["my_notes", "shared_with_me", "archived"].includes(sc)) {
+            setScope(sc);
+        }
+        const nId = searchParams.get("noteId");
+        const openCreate = searchParams.get("openCreate");
+        if (nId) {
+            setEditingNoteId(Number(nId));
+            setEditorOpen(true);
+            const next = new URLSearchParams(searchParams);
+            next.delete("noteId");
+            setSearchParams(next, { replace: true });
+        } else if (openCreate === "true") {
+            setEditingNoteId(null);
+            setEditorOpen(true);
+            const next = new URLSearchParams(searchParams);
+            next.delete("openCreate");
+            setSearchParams(next, { replace: true });
+        }
+    }, [searchParams, setSearchParams]);
 
     const [shareOpen, setShareOpen] = useState(false);
     const [sharingNoteId, setSharingNoteId] = useState(null);

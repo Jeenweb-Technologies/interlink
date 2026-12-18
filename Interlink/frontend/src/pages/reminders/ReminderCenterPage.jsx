@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
     getReminders,
@@ -56,6 +57,7 @@ const formatReminderDateTime = (dateVal) => {
 };
 
 export default function ReminderCenterPage() {
+    const [searchParams] = useSearchParams();
     const user = useMemo(() => {
         try {
             return JSON.parse(localStorage.getItem("user") || "{}");
@@ -65,9 +67,19 @@ export default function ReminderCenterPage() {
     }, []);
 
     // Filter states
-    const [activeTab, setActiveTab] = useState("all"); // 'all', 'overdue', 'today', 'upcoming', 'snoozed', 'completed'
+    const [activeTab, setActiveTab] = useState(() => {
+        const t = searchParams.get("tab");
+        return ["all", "overdue", "today", "upcoming", "snoozed", "completed"].includes(t) ? t : "all";
+    }); // 'all', 'overdue', 'today', 'upcoming', 'snoozed', 'completed'
     const [sourceTypeFilter, setSourceTypeFilter] = useState("all");
     const [searchQuery, setSearchQuery] = useState("");
+
+    useEffect(() => {
+        const t = searchParams.get("tab");
+        if (t && ["all", "overdue", "today", "upcoming", "snoozed", "completed"].includes(t)) {
+            setActiveTab(t);
+        }
+    }, [searchParams]);
 
     // Reminders data & metrics
     const [reminders, setReminders] = useState([]);

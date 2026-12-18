@@ -298,7 +298,7 @@ export default function MyExpensesPage() {
                 ) : (
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[11px]">
+                            <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[11px]">
                                 <tr>
                                     <th className="px-4 py-3 font-bold">Claim</th>
                                     <th className="px-4 py-3 font-bold">Lines / Receipts</th>

@@ -1,11 +1,69 @@
+const fs = require("fs");
+const path = require("path");
+const Jimp = require("jimp");
 const db = require("../config/db.js");
+const { uploadDir, removeUploadFile } = require("../config/uploadConfig.js");
 const {
+    findOrganizationById,
+    updateOrganizationBranding,
     findCompaniesByOrgId,
     findCompanyById,
     createCompanyRecord,
     getUserCompanies,
     checkUserCompanyAccess
 } = require("../models/companyModel.js");
+const { isMultiTenantDbEnabled } = require("../config/masterDb.js");
+const { updateMasterTenantBranding } = require("../models/masterModel.js");
+const { invalidateTenantCache } = require("../middleware/tenantMiddleware.js");
+
+const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+const ALLOWED_LOGO_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+
+const sanitizeHex = (val, fallback) => {
+    if (typeof val === "string" && HEX_COLOR_RE.test(val.trim())) {
+        return val.trim().toUpperCase();
+    }
+    return fallback;
+};
+
+const sanitizeThemeConfig = (raw) => {
+    if (!raw) return null;
+    let parsed = raw;
+    if (typeof raw === "string") {
+        try {
+            parsed = JSON.parse(raw);
+        } catch {
+            return null;
+        }
+    }
+    if (typeof parsed !== "object" || parsed === null) return null;
+
+    const s = parsed.sidebar && typeof parsed.sidebar === "object" ? parsed.sidebar : {};
+    const d = parsed.datatable && typeof parsed.datatable === "object" ? parsed.datatable : {};
+
+    return {
+        sidebar: {
+            preset: typeof s.preset === "string" ? s.preset.slice(0, 40) : "interlink-navy",
+            leftBg: sanitizeHex(s.leftBg, "#071328"),
+            rightBg: sanitizeHex(s.rightBg, "#0B1931"),
+            leftIconColor: sanitizeHex(s.leftIconColor, "#CBD5E1"),
+            rightIconColor: sanitizeHex(s.rightIconColor, "#E2E8F0"),
+            accent: sanitizeHex(s.accent, "#2563EB"),
+            text: sanitizeHex(s.text, "#E2E8F0"),
+        },
+        datatable: {
+            preset: typeof d.preset === "string" ? d.preset.slice(0, 40) : "interlink-navy",
+            headerBg: sanitizeHex(d.headerBg, "#17365D"),
+            headerText: sanitizeHex(d.headerText, "#FFFFFF"),
+            headerBorder: sanitizeHex(d.headerBorder, "#102642"),
+            accent: sanitizeHex(d.accent, "#17365D"),
+        },
+    };
+};
+
+const removeLocalLogoFile = (logoUrl, tenantId = null) => {
+    removeUploadFile(logoUrl, tenantId);
+};
 
 // 1. Get all companies under the authenticated user's organization
 const getCompanies = async (req, res) => {
@@ -260,11 +318,197 @@ const deleteCompany = async (req, res) => {
     }
 };
 
+// 7. Get organization branding & theme for the authenticated user's organization
+const getOrganizationBranding = async (req, res) => {
+    try {
+        const organizationId = req.user?.organization_id || 1;
+        const organization = await findOrganizationById(organizationId);
+        if (!organization) {
+            return res.status(404).json({
+                success: false,
+                message: "Organization not found"
+            });
+        }
+        return res.status(200).json({
+            success: true,
+            organization: {
+                id: organization.id,
+                name: organization.name,
+                slug: organization.slug || null,
+                email: organization.email,
+                logo_url: organization.logo_url || null,
+                login_logo_url: organization.login_logo_url || null,
+                login_image_url: organization.login_image_url || null,
+                theme_config: organization.theme_config || null
+            }
+        });
+    } catch (error) {
+        console.error("Error in getOrganizationBranding:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to fetch organization branding",
+            error: error.message
+        });
+    }
+};
+
+// 8. Update organization name, logos, login image, and theme (admin or users with organization_master update permission)
+const BRANDING_IMAGE_FIELDS = [
+    { field: "logo", column: "logo_url", removeKey: "remove_logo", label: "Sidebar logo", maxDim: 512 },
+    { field: "login_logo", column: "login_logo_url", removeKey: "remove_login_logo", label: "Login page logo", maxDim: 640 },
+    { field: "login_image", column: "login_image_url", removeKey: "remove_login_image", label: "Login page image", maxDim: 1100 }
+];
+
+// Server-side resize/compress fallback for large PNG/JPG uploads
+const optimizeBrandingImageOnDisk = async (file, maxDim) => {
+    try {
+        const ext = path.extname(file.path || file.originalname || "").toLowerCase();
+        if (![".png", ".jpg", ".jpeg"].includes(ext) || !file.path) return;
+        const img = await Jimp.read(file.path);
+        const w = img.bitmap.width;
+        const h = img.bitmap.height;
+        const needsResize = w > maxDim || h > maxDim;
+        if (!needsResize && file.size <= 180 * 1024) return;
+        if (needsResize) {
+            img.scaleToFit(maxDim, maxDim);
+        }
+        if (ext === ".jpg" || ext === ".jpeg") {
+            img.quality(80);
+        }
+        await img.writeAsync(file.path);
+    } catch (err) {
+        console.warn("[Branding] Image optimization skipped:", err.message);
+    }
+};
+
+const serializeOrganizationBranding = (org) => ({
+    id: org.id,
+    name: org.name,
+    slug: org.slug || null,
+    email: org.email,
+    logo_url: org.logo_url || null,
+    login_logo_url: org.login_logo_url || null,
+    login_image_url: org.login_image_url || null,
+    theme_config: org.theme_config || null
+});
+
+const updateOrganizationBrandingHandler = async (req, res) => {
+    const uploaded = [];
+    for (const { field } of BRANDING_IMAGE_FIELDS) {
+        const f = req.files?.[field]?.[0];
+        if (f) uploaded.push(f);
+    }
+    const cleanupUploads = (organizationId) => {
+        uploaded.forEach((f) => removeLocalLogoFile(`/uploads/${f.filename}`, organizationId));
+    };
+
+    try {
+        const organizationId = req.user?.organization_id || 1;
+
+        const existingOrg = await findOrganizationById(organizationId);
+        if (!existingOrg) {
+            cleanupUploads(organizationId);
+            return res.status(404).json({
+                success: false,
+                message: "Organization not found"
+            });
+        }
+
+        const { name, theme_config, reset_theme } = req.body;
+        const trimmedName = typeof name === "string" ? name.trim() : "";
+        if (!trimmedName) {
+            cleanupUploads(organizationId);
+            return res.status(400).json({
+                success: false,
+                message: "Organization name is required"
+            });
+        }
+
+        // Validate every uploaded image before touching anything
+        for (const { field, label } of BRANDING_IMAGE_FIELDS) {
+            const file = req.files?.[field]?.[0];
+            if (!file) continue;
+            const ext = path.extname(file.originalname || "").toLowerCase();
+            if (!ALLOWED_LOGO_EXTS.has(ext) || !String(file.mimetype || "").startsWith("image/")) {
+                cleanupUploads(organizationId);
+                return res.status(400).json({
+                    success: false,
+                    message: `${label} must be a PNG, JPG, WEBP, or GIF image.`
+                });
+            }
+        }
+
+        const nextImages = {};
+        for (const { field, column, removeKey, maxDim } of BRANDING_IMAGE_FIELDS) {
+            const file = req.files?.[field]?.[0];
+            const existing = existingOrg[column] || null;
+            const removeFlag = req.body[removeKey] === true || req.body[removeKey] === "true";
+            if (file) {
+                await optimizeBrandingImageOnDisk(file, maxDim);
+                if (existing) removeLocalLogoFile(existing, organizationId);
+                nextImages[column] = `/uploads/${file.filename}`;
+            } else if (removeFlag) {
+                if (existing) removeLocalLogoFile(existing, organizationId);
+                nextImages[column] = null;
+            } else {
+                nextImages[column] = existing;
+            }
+        }
+
+        let nextThemeConfig = existingOrg.theme_config || null;
+        if (reset_theme === true || reset_theme === "true") {
+            nextThemeConfig = null;
+        } else if (theme_config !== undefined) {
+            const sanitized = sanitizeThemeConfig(theme_config);
+            if (!sanitized) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid theme configuration payload"
+                });
+            }
+            nextThemeConfig = sanitized;
+        }
+
+        const payload = {
+            name: trimmedName.slice(0, 150),
+            logo_url: nextImages.logo_url,
+            login_logo_url: nextImages.login_logo_url,
+            login_image_url: nextImages.login_image_url,
+            theme_config: nextThemeConfig
+        };
+
+        const updatedOrg = await updateOrganizationBranding(organizationId, payload);
+
+        if (isMultiTenantDbEnabled()) {
+            await updateMasterTenantBranding(organizationId, payload).catch((err) => {
+                console.warn("[Branding] Failed syncing branding to master tenants table:", err.message);
+            });
+        }
+
+        invalidateTenantCache(updatedOrg?.slug || existingOrg?.slug);
+
+        return res.status(200).json({
+            success: true,
+            message: "Organization branding & theme updated successfully",
+            organization: serializeOrganizationBranding(updatedOrg)
+        });
+    } catch (error) {
+        console.error("Error in updateOrganizationBrandingHandler:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to update organization branding",
+            error: error.message
+        });
+    }
+};
+
 module.exports = {
     getCompanies,
     createCompany,
     getCompanyDetails,
     switchActiveCompany,
     updateCompany,
-    deleteCompany
+    deleteCompany,
+    getOrganizationBranding,
+    updateOrganizationBrandingHandler
 };

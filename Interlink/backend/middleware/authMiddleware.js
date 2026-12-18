@@ -1,5 +1,7 @@
 const jwt = require("jsonwebtoken");
 const db = require("../config/db.js");
+const { isMultiTenantDbEnabled } = require("../config/masterDb.js");
+const { findPlatformUserById } = require("../models/masterModel.js");
 const { getModuleForMaster } = require("../config/moduleRegistry.js");
 const { isModuleEnabledForOrg } = require("../services/moduleService.js");
 
@@ -22,6 +24,45 @@ const verifyToken = async (req, res, next) => {
 
     try {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+        if (req.tenantMissing) {
+            return res.status(404).json({
+                success: false,
+                code: "TENANT_NOT_FOUND",
+                message: `Workspace "${req.requestedTenantSlug}" was not found.`
+            });
+        }
+
+        // Handle platform developer sessions stored in master.platform_users
+        if (decoded.scope === "platform" && isMultiTenantDbEnabled()) {
+            if (req.tenant) {
+                return res.status(403).json({
+                    success: false,
+                    code: "DEVELOPER_ROOT_ONLY",
+                    message: "Platform developer sessions are restricted to the root portal."
+                });
+            }
+            const pUser = await findPlatformUserById(decoded.id);
+            if (!pUser || !pUser.active) {
+                return res.status(401).json({
+                    success: false,
+                    message: "Account is deactivated or no longer exists."
+                });
+            }
+            req.user = {
+                ...decoded,
+                id: pUser.id,
+                name: pUser.name,
+                username: pUser.username,
+                role: pUser.role || "super_admin",
+                scope: "platform",
+                organization_id: 0,
+                tenant_id: 0,
+                company_id: 0
+            };
+            return next();
+        }
+
         const [rows] = await db.execute(
             "SELECT id, name, username, role, organization_id, company_id, active FROM users WHERE id = ?",
             [decoded.id]
@@ -35,17 +76,44 @@ const verifyToken = async (req, res, next) => {
         }
 
         const dbUser = rows[0];
+        const userOrgId = Number(dbUser.organization_id || 1);
+
+        // Enforce strict tenant boundary when request hits a tenant subdomain (or x-tenant-slug)
+        if (req.tenant) {
+            if (isPlatformDeveloperRole(dbUser.role)) {
+                return res.status(403).json({
+                    success: false,
+                    code: "DEVELOPER_ROOT_ONLY",
+                    message: "Platform developer sessions are restricted to the root portal."
+                });
+            }
+            if (userOrgId !== Number(req.tenant.id)) {
+                return res.status(403).json({
+                    success: false,
+                    code: "TENANT_MISMATCH",
+                    message: "Your session does not belong to this workspace."
+                });
+            }
+            if (req.tenant.status && req.tenant.status !== "approved") {
+                return res.status(403).json({
+                    success: false,
+                    code: req.tenant.status === "suspended" ? "ORG_SUSPENDED" : "ORG_NOT_ACTIVE",
+                    message: `Organization "${req.tenant.name}" is currently ${req.tenant.status}.`
+                });
+            }
+        }
+
         req.user = {
             ...decoded,
             id: dbUser.id,
             name: dbUser.name,
             username: dbUser.username,
             role: dbUser.role || decoded.role,
-            organization_id: dbUser.organization_id || 1,
+            organization_id: userOrgId,
+            tenant_id: userOrgId,
+            tenant_slug: req.tenant?.slug || decoded.tenant_slug || null,
             company_id: dbUser.company_id || 1
         };
-
-        req.user.tenant_id = req.user.organization_id;
 
         // Allow frontend header override ONLY for platform admins/developers or admins within their organization
         const headerCompId = req.headers["x-company-id"] || req.headers["company-id"];

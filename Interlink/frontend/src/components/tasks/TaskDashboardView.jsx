@@ -229,7 +229,12 @@ export default function TaskDashboardView({
 
                 <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs border-collapse">
-                        <thead className="bg-[#17365D] text-white">
+                        <thead
+                            style={{
+                                backgroundColor: "var(--org-table-header-bg, #17365D)",
+                                color: "var(--org-table-header-text, #FFFFFF)",
+                            }}
+                        >
                             <tr>
                                 <th className="py-2.5 px-4 font-semibold uppercase tracking-wider">Project</th>
                                 <th className="py-2.5 px-3 font-semibold uppercase tracking-wider">Status</th>
@@ -339,7 +344,12 @@ export default function TaskDashboardView({
 
                 <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs border-collapse">
-                        <thead className="bg-[#17365D] text-white">
+                        <thead
+                            style={{
+                                backgroundColor: "var(--org-table-header-bg, #17365D)",
+                                color: "var(--org-table-header-text, #FFFFFF)",
+                            }}
+                        >
                             <tr>
                                 <th className="py-2.5 px-4 font-semibold uppercase tracking-wider">Team Member</th>
                                 <th className="py-2.5 px-3 font-semibold uppercase tracking-wider text-center">Active Tasks</th>

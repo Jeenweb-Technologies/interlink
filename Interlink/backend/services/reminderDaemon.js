@@ -13,8 +13,35 @@ const { runWorkflowSlaSweep } = require("./workflowSlaService.js");
 const { runScheduledReportsSweep } = require("./scheduledReportService.js");
 const { runMailSyncAndRetentionSweep } = require("./mailDaemon.js");
 const { runMeetingLifecycleSweep } = require("./meetingLifecycleService.js");
+const { isMultiTenantDbEnabled } = require("../config/masterDb.js");
+const { getActiveMasterTenants, upsertTenantStatsCache } = require("../models/masterModel.js");
+const { runWithTenant } = require("../config/tenantPoolManager.js");
 
 let daemonInterval = null;
+const tenantSweepTimestamps = new Map();
+
+async function refreshTenantStatsSnapshot(tenantId) {
+    try {
+        const [[compRow]] = await db.execute("SELECT COUNT(*) AS cnt FROM companies");
+        const [[userRow]] = await db.execute("SELECT COUNT(*) AS cnt FROM users");
+        const [[projRow]] = await db.execute("SELECT COUNT(*) AS cnt FROM projects WHERE deleted_at IS NULL");
+        const [[primaryComp]] = await db.execute("SELECT name FROM companies ORDER BY id ASC LIMIT 1");
+        const [[adminRow]] = await db.execute(
+            "SELECT name, username, email, mob_no, active FROM users WHERE role = 'admin' ORDER BY active DESC, id ASC LIMIT 1"
+        );
+        await upsertTenantStatsCache(tenantId, {
+            companies_count: compRow?.cnt || 0,
+            users_count: userRow?.cnt || 0,
+            projects_count: projRow?.cnt || 0,
+            primary_company_name: primaryComp?.name || null,
+            admin_name: adminRow?.name || null,
+            admin_username: adminRow?.username || null,
+            admin_email: adminRow?.email || null,
+            admin_phone: adminRow?.mob_no || null,
+            admin_active: adminRow?.active
+        });
+    } catch (_) {}
+}
 
 /**
  * Start precision scheduler daemon for background reminders & escalations
@@ -26,7 +53,7 @@ const startReminderDaemon = (io) => {
 
     console.log("[ReminderDaemon] Precision scheduler started (interval: 30s).");
 
-    const processTick = async () => {
+    const runSingleTenantTick = async (tenant = null) => {
         try {
             // 1. Process Due Reminders
             const dueReminders = await getDueRemindersForWorker(50);
@@ -138,25 +165,57 @@ const startReminderDaemon = (io) => {
                     }
                 }
             }
-            // 3. Throttled hourly Knowledge Base stale-content scan
-            await runKbStaleContentScan(io, false);
-            // 4. Throttled 60s Ticket SLA warning, breach & auto-escalation sweep
-            await runTicketSlaSweep(io, false);
-            // 5. Throttled 5m Document retention, expiry & legal-hold-safe sweep
-            await runDocumentGovernanceSweep(io, false);
-            // 6. Throttled 60s Workflow SLA warning & escalation sweep
-            await runWorkflowSlaSweep(io, false);
-            // 7. Throttled 60s Scheduled Reports delivery sweep
-            await runScheduledReportsSweep(io, false);
-            // 8. Throttled 60s Mailbox sync & body-cache retention sweep
-            await runMailSyncAndRetentionSweep(io, false);
-            // 9. Throttled 60s Meeting Green Room & scheduled window expiration sweep
-            await runMeetingLifecycleSweep(io, false);
+            // Per-tenant throttled sweeps so Tenant 1 never suppresses Tenant 2
+            const nowMs = Date.now();
+            const tidKey = tenant?.id || 0;
+            const stamps = tenantSweepTimestamps.get(tidKey) || { last60s: 0, last5m: 0, last1h: 0, lastStats: 0 };
+            const due60s = nowMs - stamps.last60s >= 60 * 1000;
+            const due5m = nowMs - stamps.last5m >= 5 * 60 * 1000;
+            const due1h = nowMs - stamps.last1h >= 60 * 60 * 1000;
+            const dueStats = nowMs - stamps.lastStats >= 5 * 60 * 1000;
+
+            if (due1h) {
+                stamps.last1h = nowMs;
+                await runKbStaleContentScan(io, true);
+            }
+            if (due60s) {
+                stamps.last60s = nowMs;
+                await runTicketSlaSweep(io, true);
+                await runWorkflowSlaSweep(io, true);
+                await runScheduledReportsSweep(io, true);
+                await runMailSyncAndRetentionSweep(io, true);
+                await runMeetingLifecycleSweep(io, true);
+            }
+            if (due5m) {
+                stamps.last5m = nowMs;
+                await runDocumentGovernanceSweep(io, true);
+            }
+            if (tenant?.id && dueStats) {
+                stamps.lastStats = nowMs;
+                await refreshTenantStatsSnapshot(tenant.id);
+            }
+            tenantSweepTimestamps.set(tidKey, stamps);
         } catch (err) {
             if (err.code === 'ER_NO_SUCH_TABLE') {
                 return; // Suppress logs while tables are being established
             }
-            console.error("[ReminderDaemon] Error in processing cycle:", err.message);
+            console.error(`[ReminderDaemon] Error${tenant ? ` (${tenant.slug})` : ""} in processing cycle:`, err.message);
+        }
+    };
+
+    const processTick = async () => {
+        if (!isMultiTenantDbEnabled()) {
+            return runSingleTenantTick(null);
+        }
+        try {
+            const tenants = await getActiveMasterTenants();
+            for (const tenant of tenants) {
+                await runWithTenant(tenant, () => runSingleTenantTick(tenant)).catch((err) => {
+                    console.warn(`[ReminderDaemon] Skipping tenant ${tenant.slug}:`, err.message);
+                });
+            }
+        } catch (err) {
+            console.error("[ReminderDaemon] Failed listing active tenants:", err.message);
         }
     };
 

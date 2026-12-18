@@ -12,10 +12,67 @@ const {
     setOrganizationModules,
     getModulesMapForOrgs
 } = require("../services/moduleService.js");
+const { isOrganizationSlugAvailable } = require("../models/companyModel.js");
+const { isMultiTenantDbEnabled, getMasterDb } = require("../config/masterDb.js");
+const { getTenantPoolStats, closeTenantPool, runWithTenant } = require("../config/tenantPoolManager.js");
+const { isMasterSlugAvailable, logPlatformAudit, findMasterTenantById } = require("../models/masterModel.js");
+const {
+    provisionMultiDbOrganization,
+    startProvisioningJob,
+    getProvisioningJob,
+    testExternalDatabase
+} = require("../services/provisioningService.js");
+const { migrateAllTenants } = require("../services/tenantMigrationRunner.js");
+const { invalidateTenantCache } = require("../middleware/tenantMiddleware.js");
+const {
+    validateTenantSlug,
+    generateCandidateSlug,
+    buildTenantUrl,
+    normalizeSlugInput
+} = require("../utils/tenantSlug.js");
 
 // 1. Get Platform Developer Statistics
 const getDeveloperStats = async (req, res) => {
     try {
+        if (isMultiTenantDbEnabled()) {
+            const master = getMasterDb();
+            const [orgCounts] = await master.execute(`
+                SELECT 
+                    COUNT(*) as total_orgs,
+                    SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending_orgs,
+                    SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) as approved_orgs,
+                    SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) as rejected_orgs,
+                    SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END) as suspended_orgs,
+                    SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed_orgs
+                FROM tenants
+            `);
+            const [cacheSums] = await master.execute(`
+                SELECT 
+                    COALESCE(SUM(users_count), 0) as total_users,
+                    COALESCE(SUM(companies_count), 0) as total_companies,
+                    COALESCE(SUM(projects_count), 0) as total_projects
+                FROM tenant_stats_cache
+            `);
+
+            return res.status(200).json({
+                success: true,
+                multiDbMode: true,
+                egressIp: (process.env.INTERLINK_EGRESS_IP || "").trim() || null,
+                poolStats: getTenantPoolStats(),
+                stats: {
+                    total_orgs: Number(orgCounts[0].total_orgs || 0),
+                    pending_orgs: Number(orgCounts[0].pending_orgs || 0),
+                    approved_orgs: Number(orgCounts[0].approved_orgs || 0),
+                    rejected_orgs: Number(orgCounts[0].rejected_orgs || 0),
+                    suspended_orgs: Number(orgCounts[0].suspended_orgs || 0),
+                    failed_orgs: Number(orgCounts[0].failed_orgs || 0),
+                    total_users: Number(cacheSums[0].total_users || 0),
+                    total_companies: Number(cacheSums[0].total_companies || 0),
+                    total_projects: Number(cacheSums[0].total_projects || 0)
+                }
+            });
+        }
+
         const [orgCounts] = await db.execute(`
             SELECT 
                 COUNT(*) as total_orgs,
@@ -58,10 +115,54 @@ const getAllOrganizations = async (req, res) => {
     try {
         const { status } = req.query;
 
+        if (isMultiTenantDbEnabled()) {
+            const master = getMasterDb();
+            let sql = `
+                SELECT
+                    t.id, t.name, t.slug, t.contact_email AS email, t.status, t.plan,
+                    t.deployment_type, t.db_host, t.db_port, t.db_name, t.db_ssl_mode, t.schema_version, t.last_error, t.created_at,
+                    COALESCE(sc.primary_company_name, CONCAT(t.name, ' Main')) AS primary_company_name,
+                    COALESCE(sc.companies_count, 0) AS companies_count,
+                    COALESCE(sc.users_count, 0) AS users_count,
+                    COALESCE(sc.projects_count, 0) AS projects_count,
+                    sc.admin_name, sc.admin_username, sc.admin_email, sc.admin_phone, sc.admin_active
+                FROM tenants t
+                LEFT JOIN tenant_stats_cache sc ON sc.tenant_id = t.id
+            `;
+            const params = [];
+            if (status && status !== "all") {
+                sql += " WHERE t.status = ?";
+                params.push(status);
+            }
+            sql += " ORDER BY CASE WHEN t.status = 'pending' THEN 0 WHEN t.status = 'failed' THEN 1 ELSE 2 END, t.created_at DESC";
+
+            const [tenants] = await master.execute(sql, params);
+            const tenantIds = tenants.map((t) => t.id);
+            const modulesMap = await getModulesMapForOrgs(tenantIds);
+
+            const enriched = tenants.map((t) => {
+                const enabled = modulesMap[t.id] || [...ALL_MODULE_KEYS];
+                return {
+                    ...t,
+                    tenant_url: t.slug ? buildTenantUrl(t.slug) : null,
+                    enabled_modules: enabled,
+                    enabled_modules_count: enabled.length,
+                    total_modules_count: ALL_MODULE_KEYS.length
+                };
+            });
+
+            return res.status(200).json({
+                success: true,
+                multiDbMode: true,
+                organizations: enriched
+            });
+        }
+
         let query = `
             SELECT 
                 o.id,
                 o.name,
+                o.slug,
                 o.email,
                 COALESCE(o.status, 'pending') as status,
                 o.created_at,
@@ -100,6 +201,7 @@ const getAllOrganizations = async (req, res) => {
             const enabled = modulesMap[o.id] || [...ALL_MODULE_KEYS];
             return {
                 ...o,
+                tenant_url: o.slug ? buildTenantUrl(o.slug) : null,
                 enabled_modules: enabled,
                 enabled_modules_count: enabled.length,
                 total_modules_count: ALL_MODULE_KEYS.length
@@ -133,8 +235,61 @@ const updateOrganizationStatus = async (req, res) => {
             });
         }
 
+        if (isMultiTenantDbEnabled()) {
+            const master = getMasterDb();
+            const tenant = await findMasterTenantById(id);
+            if (!tenant) {
+                return res.status(404).json({ success: false, message: "Organization not found" });
+            }
+            await master.execute("UPDATE tenants SET status = ? WHERE id = ?", [status, id]);
+            invalidateTenantCache(tenant.slug);
+            if (status === "suspended" || status === "rejected") {
+                await closeTenantPool(id).catch(() => {});
+            }
+            if (tenant.db_name && tenant.db_user) {
+                await runWithTenant(tenant, async () => {
+                    await db.execute("UPDATE organizations SET status = ? WHERE id = ?", [status, id]).catch(() => {});
+                }).catch(() => {});
+            }
+            await logPlatformAudit({
+                actorId: req.user?.id,
+                actorName: req.user?.name || req.user?.username || "Developer",
+                action: `TENANT_STATUS_${status.toUpperCase()}`,
+                targetTenantId: Number(id),
+                details: { previousStatus: tenant.status, newStatus: status },
+                ipAddress: req.ip
+            });
+            return res.status(200).json({
+                success: true,
+                message: `Organization "${tenant.name}" has been ${status} successfully.`,
+                status
+            });
+        }
+
         // Get current organization info
-        const [orgRows] = await db.execute("SELECT id, name, status FROM organizations WHERE id = ?", [id]);
+        if (isMultiTenantDbEnabled()) {
+            const tenant = await findMasterTenantById(id);
+            if (!tenant) {
+                return res.status(404).json({ success: false, message: "Organization not found" });
+            }
+            const previousModules = await getEnabledModulesForOrg(id);
+            const updatedModules = await setOrganizationModules(id, modules);
+            await logPlatformAudit({
+                actorId: req.user?.id,
+                actorName: req.user?.name || req.user?.username || "Developer",
+                action: "TENANT_MODULES_UPDATED",
+                targetTenantId: Number(id),
+                details: { previousModules, updatedModules },
+                ipAddress: req.ip
+            });
+            return res.status(200).json({
+                success: true,
+                message: `Updated module access for "${tenant.name}".`,
+                modules: updatedModules
+            });
+        }
+
+        const [orgRows] = await db.execute("SELECT id, name, slug, status FROM organizations WHERE id = ?", [id]);
         if (orgRows.length === 0) {
             return res.status(404).json({
                 success: false,
@@ -156,6 +311,7 @@ const updateOrganizationStatus = async (req, res) => {
             "UPDATE organizations SET status = ? WHERE id = ?",
             [status, id]
         );
+        invalidateTenantCache(org.slug);
 
         // Ensure legacy suspended/pending orgs with an inactive primary admin can log in upon approval,
         // without reactivating manually deactivated employees or touching platform developer accounts.
@@ -214,11 +370,98 @@ const updateOrganizationStatus = async (req, res) => {
 
 // 4. Create Organization for Client (Developer Provisioning)
 const createOrganization = async (req, res) => {
+    // Allow long-running remote MySQL schema creation without Node HTTP socket timeout
+    if (typeof req.setTimeout === "function") req.setTimeout(300000);
+    if (typeof res.setTimeout === "function") res.setTimeout(300000);
+
+    if (isMultiTenantDbEnabled()) {
+        try {
+            const {
+                orgName,
+                slug,
+                companyName,
+                name,
+                username,
+                email,
+                password,
+                mob_no,
+                status = "approved",
+                modules,
+                dbMode = "managed",
+                externalDb = null,
+                async: isAsync = false
+            } = req.body;
+
+            if (!orgName || !name || !email || !password) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Organization name, administrator name, email, and password are required"
+                });
+            }
+
+            if (isAsync === true || isAsync === "true" || req.query.async === "true") {
+                const job = startProvisioningJob({
+                    orgName,
+                    slug,
+                    companyName,
+                    name,
+                    username,
+                    email,
+                    password,
+                    mob_no,
+                    status,
+                    modules,
+                    dbMode,
+                    externalDb,
+                    actor: req.user,
+                    ipAddress: req.ip
+                });
+                return res.status(202).json({
+                    success: true,
+                    async: true,
+                    jobId: job.jobId,
+                    job
+                });
+            }
+
+            const result = await provisionMultiDbOrganization({
+                orgName,
+                slug,
+                companyName,
+                name,
+                username,
+                email,
+                password,
+                mob_no,
+                status,
+                modules,
+                dbMode,
+                externalDb,
+                actor: req.user,
+                ipAddress: req.ip
+            });
+
+            return res.status(201).json({
+                success: true,
+                message: `Organization "${orgName.trim()}" and its isolated database were provisioned successfully!`,
+                ...result
+            });
+        } catch (err) {
+            console.error("Error in createOrganization (Multi-DB):", err);
+            return res.status(err.statusCode || 500).json({
+                success: false,
+                message: err.message || "Failed to provision organization",
+                error: err.message
+            });
+        }
+    }
+
     const conn = await db.getConnection();
     let txActive = false;
     try {
         const {
             orgName,
+            slug,
             companyName,
             name,
             username,
@@ -236,17 +479,45 @@ const createOrganization = async (req, res) => {
             });
         }
 
+        // Resolve & validate tenant subdomain slug
+        let finalSlug;
+        if (slug !== undefined && String(slug).trim() !== "") {
+            const slugCheck = validateTenantSlug(slug);
+            if (!slugCheck.valid) {
+                return res.status(400).json({
+                    success: false,
+                    message: slugCheck.error
+                });
+            }
+            const available = await isOrganizationSlugAvailable(slugCheck.slug);
+            if (!available) {
+                return res.status(409).json({
+                    success: false,
+                    message: `Subdomain "${slugCheck.slug}" is already taken. Please choose another.`
+                });
+            }
+            finalSlug = slugCheck.slug;
+        } else {
+            const baseCandidate = generateCandidateSlug(orgName);
+            let candidate = baseCandidate;
+            let suffix = 1;
+            while (!(await isOrganizationSlugAvailable(candidate))) {
+                candidate = `${baseCandidate.slice(0, 56)}-${suffix++}`;
+            }
+            finalSlug = candidate;
+        }
+
         const finalUsername = (username && username.trim()) ? username.trim() : email.trim().split("@")[0];
 
-        // Check if user already exists
+        // Check if email already exists globally (usernames are scoped per organization)
         const [existingUsers] = await db.execute(
-            "SELECT id FROM users WHERE username = ? OR email = ? LIMIT 1",
-            [finalUsername, email.trim()]
+            "SELECT id FROM users WHERE email = ? LIMIT 1",
+            [email.trim()]
         );
         if (existingUsers.length > 0) {
             return res.status(400).json({
                 success: false,
-                message: "Username or email is already registered to another account"
+                message: "Email is already registered to another account"
             });
         }
 
@@ -279,8 +550,8 @@ const createOrganization = async (req, res) => {
         let orgId;
         try {
             const [orgResult] = await conn.execute(
-                "INSERT INTO organizations (name, email, status) VALUES (?, ?, ?)",
-                [orgName.trim(), email.trim(), orgStatus]
+                "INSERT INTO organizations (name, slug, email, status) VALUES (?, ?, ?, ?)",
+                [orgName.trim(), finalSlug, email.trim(), orgStatus]
             );
             orgId = orgResult.insertId;
         } catch (orgErr) {
@@ -301,7 +572,7 @@ const createOrganization = async (req, res) => {
         try {
             const [compResult] = await conn.execute(
                 "INSERT INTO companies (organization_id, name, email, phone) VALUES (?, ?, ?, ?)",
-                [orgId, compName, email.trim(), mob_no ? mob_no.trim() : null]
+                [orgId, compName, email.trim(), cleanMobNo]
             );
             companyId = compResult.insertId;
         } catch (compErr) {
@@ -324,8 +595,8 @@ const createOrganization = async (req, res) => {
             INSERT INTO users (
                 name, username, email, password, role,
                 organization_id, company_id,
-                mob_no, device_verification_required, is_approved, active
-            ) VALUES (?, ?, ?, ?, 'admin', ?, ?, ?, 0, 1, ?)
+                mob_no, device_verification_required, active
+            ) VALUES (?, ?, ?, ?, 'admin', ?, ?, ?, 0, ?)
         `, [
             name.trim(),
             finalUsername,
@@ -352,6 +623,8 @@ const createOrganization = async (req, res) => {
 
         await conn.commit();
         txActive = false;
+        invalidateTenantCache(finalSlug);
+        const tenantUrl = buildTenantUrl(finalSlug);
 
         // 6. Audit Log
         try {
@@ -365,6 +638,8 @@ const createOrganization = async (req, res) => {
                 JSON.stringify({
                     orgId,
                     orgName: orgName.trim(),
+                    slug: finalSlug,
+                    tenantUrl,
                     companyId,
                     companyName: compName,
                     adminId: newUserId,
@@ -384,6 +659,8 @@ const createOrganization = async (req, res) => {
             organization: {
                 id: orgId,
                 name: orgName.trim(),
+                slug: finalSlug,
+                tenant_url: tenantUrl,
                 email: email.trim(),
                 status: orgStatus,
                 primary_company_name: compName,
@@ -401,6 +678,8 @@ const createOrganization = async (req, res) => {
             },
             credentials: {
                 orgName: orgName.trim(),
+                slug: finalSlug,
+                tenantUrl,
                 adminName: name.trim(),
                 email: email.trim(),
                 username: finalUsername,
@@ -442,6 +721,28 @@ const updateOrganizationModules = async (req, res) => {
             return res.status(400).json({
                 success: false,
                 message: "modules must be an array of module keys"
+            });
+        }
+
+        if (isMultiTenantDbEnabled()) {
+            const tenant = await findMasterTenantById(id);
+            if (!tenant) {
+                return res.status(404).json({ success: false, message: "Organization not found" });
+            }
+            const previousModules = await getEnabledModulesForOrg(id);
+            const updatedModules = await setOrganizationModules(id, modules);
+            await logPlatformAudit({
+                actorId: req.user?.id,
+                actorName: req.user?.name || req.user?.username || "Developer",
+                action: "TENANT_MODULES_UPDATED",
+                targetTenantId: Number(id),
+                details: { previousModules, updatedModules },
+                ipAddress: req.ip
+            });
+            return res.status(200).json({
+                success: true,
+                message: `Updated module access for "${tenant.name}".`,
+                modules: updatedModules
             });
         }
 
@@ -489,11 +790,123 @@ const updateOrganizationModules = async (req, res) => {
     }
 };
 
+// 7. Check Workspace Subdomain Availability
+const checkSlugAvailability = async (req, res) => {
+    try {
+        const rawSlug = req.query.slug || "";
+        const normalized = normalizeSlugInput(rawSlug);
+        const validation = validateTenantSlug(normalized);
+        if (!validation.valid) {
+            return res.status(200).json({
+                success: true,
+                available: false,
+                slug: validation.slug,
+                message: validation.error
+            });
+        }
+
+        const available = isMultiTenantDbEnabled()
+            ? await isMasterSlugAvailable(validation.slug)
+            : await isOrganizationSlugAvailable(validation.slug);
+        return res.status(200).json({
+            success: true,
+            available,
+            slug: validation.slug,
+            tenantUrl: buildTenantUrl(validation.slug),
+            message: available
+                ? `${validation.slug}.${process.env.ROOT_DOMAIN || "myinterlink.in"} is available`
+                : `"${validation.slug}" is already taken.`
+        });
+    } catch (error) {
+        console.error("Error in checkSlugAvailability:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to check subdomain availability"
+        });
+    }
+};
+
+// 8. Run Schema Migrations Across Active Tenant DBs
+const runTenantMigrationsController = async (req, res) => {
+    try {
+        if (!isMultiTenantDbEnabled()) {
+            return res.status(400).json({
+                success: false,
+                message: "Multi-tenant database mode is not enabled."
+            });
+        }
+        const ensureBaseSchema = req.body?.ensureBaseSchema === true || req.body?.ensureBaseSchema === "true";
+        const result = await migrateAllTenants({ ensureBaseSchema });
+        return res.status(200).json({
+            success: true,
+            ...result
+        });
+    } catch (error) {
+        console.error("Error in runTenantMigrationsController:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to run tenant migrations",
+            error: error.message
+        });
+    }
+};
+
+// 9. Test External Remote MySQL Database Connection & Privileges (Option A BYODB)
+const testExternalDbController = async (req, res) => {
+    try {
+        if (!isMultiTenantDbEnabled()) {
+            return res.status(400).json({
+                success: false,
+                message: "Multi-tenant database mode is not enabled."
+            });
+        }
+        const { dbHost, dbPort = 3306, dbName, dbUser, dbPassword, dbSslMode = "auto" } = req.body || {};
+        const result = await testExternalDatabase({
+            dbHost,
+            dbPort,
+            dbName,
+            dbUser,
+            dbPassword,
+            dbSslMode
+        });
+        return res.status(200).json({
+            ...result,
+            egressIp: (process.env.INTERLINK_EGRESS_IP || "").trim() || null,
+            message: `Connected to ${result.host}:${result.port}/${result.dbName} (${result.serverVersion}, ${result.latencyMs}ms, SSL: ${result.resolvedSslMode}).`
+        });
+    } catch (error) {
+        return res.status(error.statusCode || 400).json({
+            success: false,
+            egressIp: (process.env.INTERLINK_EGRESS_IP || "").trim() || null,
+            message: error.message || "Failed to connect to remote MySQL database"
+        });
+    }
+};
+
+// 10. Poll Async Provisioning Job Status
+const getProvisioningJobStatusController = async (req, res) => {
+    const job = getProvisioningJob(req.params.jobId);
+    if (!job) {
+        return res.status(404).json({
+            success: false,
+            message: "Provisioning job not found or expired."
+        });
+    }
+    return res.status(200).json({
+        success: true,
+        job
+    });
+};
+
 module.exports = {
     getDeveloperStats,
     getAllOrganizations,
     updateOrganizationStatus,
     createOrganization,
     getAvailableModules,
-    updateOrganizationModules
+    updateOrganizationModules,
+    checkSlugAvailability,
+    runTenantMigrationsController,
+    testExternalDbController,
+    getProvisioningJobStatusController
 };

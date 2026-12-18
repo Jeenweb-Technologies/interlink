@@ -910,7 +910,7 @@ const getOnlineUsersController = async (req, res) => {
         if (!settings.presence_enabled) {
             return res.status(200).json({ success: true, presenceEnabled: false, userIds: [] });
         }
-        return res.status(200).json({ success: true, presenceEnabled: true, userIds: getOnlineUserIds(companyId) });
+        return res.status(200).json({ success: true, presenceEnabled: true, userIds: await getOnlineUserIds(companyId) });
     } catch (err) {
         return res.status(500).json({ success: false, message: "Failed to fetch online presence" });
     }

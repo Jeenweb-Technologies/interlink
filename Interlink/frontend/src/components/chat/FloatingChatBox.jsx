@@ -11,6 +11,7 @@ import {
 } from "../../utils/chatHelpers";
 import DiagonalWatermarkOverlay from "./DiagonalWatermarkOverlay";
 import ForwardMessageModal from "./ForwardMessageModal";
+import ConvertToTaskModal from "./ConvertToTaskModal";
 import FilePreviewModal from "../FilePreviewModal";
 
 function FloatingMediaThumb({ messageId, fileUrl, fileName, isImage, isAudio, onOpenPreview }) {
@@ -179,6 +180,7 @@ export default function FloatingChatBox({ chatSlot }) {
     const [menuOpen, setMenuOpen] = useState(false);
     const [previewFile, setPreviewFile] = useState(null);
     const [forwardingMsg, setForwardingMsg] = useState(null);
+    const [taskTargetMsg, setTaskTargetMsg] = useState(null);
     const [replyingToMsg, setReplyingToMsg] = useState(null);
     const [editingMsg, setEditingMsg] = useState(null);
     const [showComposerEmojiPicker, setShowComposerEmojiPicker] = useState(false);
@@ -1155,6 +1157,15 @@ export default function FloatingChatBox({ chatSlot }) {
                                                         ></i>
                                                     </button>
 
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setTaskTargetMsg(msg)}
+                                                        className="hover:text-emerald-600 transition-colors cursor-pointer"
+                                                        title="Convert message to Task"
+                                                    >
+                                                        <i className="fa-solid fa-list-check text-[10px]"></i>
+                                                    </button>
+
                                                     {canEditThis && (
                                                         <button
                                                             type="button"
@@ -1438,6 +1449,14 @@ export default function FloatingChatBox({ chatSlot }) {
                     message={forwardingMsg}
                     conversations={Object.values(conversationsById || {})}
                     onClose={() => setForwardingMsg(null)}
+                />
+            )}
+
+            {taskTargetMsg && (
+                <ConvertToTaskModal
+                    message={taskTargetMsg}
+                    conversation={conv}
+                    onClose={() => setTaskTargetMsg(null)}
                 />
             )}
 

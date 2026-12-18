@@ -340,7 +340,7 @@ export default function FloatingBookmarksPopup({
 
     return (
         <>
-            <div className="fixed bottom-0 right-3 lg:right-[62px] w-[calc(100vw-24px)] sm:w-[395px] h-[515px] max-h-[82vh] bg-white rounded-t-2xl shadow-2xl border border-slate-200 z-[75] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-150">
+            <div className="fixed bottom-0 right-3 lg:right-[80px] w-[calc(100vw-24px)] sm:w-[395px] h-[515px] max-h-[82vh] bg-white rounded-t-2xl shadow-2xl border border-slate-200 z-[75] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-150">
                 {/* Popup Header (matches FloatingChatBox design language) */}
                 <div className="h-[54px] px-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
                     <div className="flex items-center gap-2.5 min-w-0">

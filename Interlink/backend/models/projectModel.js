@@ -1,8 +1,16 @@
 const db = require("../config/db.js");
 
-// Helper to safely add column if it doesn't already exist
+// Helper to safely add column if it doesn't already exist (skips cleanly if table doesn't exist yet)
 const ensureColumn = async (tableName, columnName, columnDef) => {
     try {
+        const [tables] = await db.execute(`
+            SELECT TABLE_NAME
+            FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = ?
+        `, [tableName]);
+        if (tables.length === 0) return;
+
         const [rows] = await db.execute(`
             SELECT COLUMN_NAME 
             FROM INFORMATION_SCHEMA.COLUMNS 
@@ -16,7 +24,9 @@ const ensureColumn = async (tableName, columnName, columnDef) => {
             console.log(`Added column ${columnName} to ${tableName}`);
         }
     } catch (err) {
-        console.error(`Error ensuring column ${columnName} in ${tableName}:`, err.message);
+        if (!err.message.includes("Duplicate column name")) {
+            console.error(`Error ensuring column ${columnName} in ${tableName}:`, err.message);
+        }
     }
 };
 

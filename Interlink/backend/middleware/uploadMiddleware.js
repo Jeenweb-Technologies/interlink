@@ -1,6 +1,8 @@
 const multer = require("multer");
 const path = require("path");
-const { uploadDir } = require("../config/uploadConfig");
+const { uploadDir, getTenantUploadDir } = require("../config/uploadConfig");
+const { isMultiTenantDbEnabled } = require("../config/masterDb");
+const { getCurrentTenant } = require("../config/tenantContext");
 
 const BLOCKED_PUBLIC_UPLOAD_EXTS = new Set([
     ".exe", ".dll", ".bat", ".cmd", ".sh", ".ps1", ".vbs", ".vbe",
@@ -9,13 +11,20 @@ const BLOCKED_PUBLIC_UPLOAD_EXTS = new Set([
     ".html", ".htm", ".xhtml", ".svg"
 ]);
 
+// Files are stored under uploads/tenant_<id>/ and file.filename includes that
+// prefix ("tenant_<id>/name.ext"), so every stored URL (`/uploads/${file.filename}`)
+// is self-describing and resolves from ANY host (subdomain, root domain, API domain).
 const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, uploadDir);
-    },
+    destination: (req, file, cb) => cb(null, uploadDir),
     filename: (req, file, cb) => {
+        const tenantId = req?.tenant?.id || getCurrentTenant()?.id || req?.user?.organization_id || null;
         const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-        cb(null, file.fieldname + "-" + uniqueSuffix + path.extname(file.originalname));
+        const name = file.fieldname + "-" + uniqueSuffix + path.extname(file.originalname);
+        if (isMultiTenantDbEnabled() && tenantId) {
+            getTenantUploadDir(tenantId); // ensures the folder exists
+            return cb(null, `tenant_${Number(tenantId)}/${name}`);
+        }
+        cb(null, name);
     }
 });
 

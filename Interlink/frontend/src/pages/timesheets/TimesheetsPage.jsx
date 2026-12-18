@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
     getCurrentTimesheet,
@@ -50,11 +50,22 @@ const formatDisplayDate = (dateStr, options = { weekday: "short", month: "short"
 
 export default function TimesheetsPage() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const user = useMemo(() => JSON.parse(localStorage.getItem("user") || "{}"), []);
     const isAdmin = user.role === "admin" || user.role === "super admin";
 
     // Primary Tab: "weekly" | "approvals" | "reports"
-    const [activeTab, setActiveTab] = useState("weekly");
+    const [activeTab, setActiveTab] = useState(() => {
+        const t = searchParams.get("tab");
+        return ["weekly", "approvals", "reports"].includes(t) ? t : "weekly";
+    });
+
+    useEffect(() => {
+        const t = searchParams.get("tab");
+        if (t && ["weekly", "approvals", "reports"].includes(t)) {
+            setActiveTab(t);
+        }
+    }, [searchParams]);
 
     // Week selector state (date string in that week)
     const [currentWeekDate, setCurrentWeekDate] = useState(getTodayDateStr);
@@ -594,7 +605,7 @@ export default function TimesheetsPage() {
                             ) : (
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-xs border-collapse">
-                                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                        <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                             <tr>
                                                 <th className="px-5 py-3">Date</th>
                                                 <th className="px-4 py-3">Project & Task</th>
@@ -707,7 +718,7 @@ export default function TimesheetsPage() {
                         ) : (
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-xs border-collapse">
-                                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                    <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                         <tr>
                                             <th className="px-4 py-3">Employee</th>
                                             <th className="px-4 py-3">Period</th>
@@ -861,7 +872,7 @@ export default function TimesheetsPage() {
                             ) : (
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-xs border-collapse">
-                                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                        <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                             <tr>
                                                 <th className="px-4 py-2.5">Date</th>
                                                 <th className="px-4 py-2.5">Employee</th>

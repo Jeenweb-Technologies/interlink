@@ -482,7 +482,7 @@ export default function AttendanceAdminPanel({ currentUser, departments, prevent
                         ) : (
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-xs border-collapse">
-                                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                    <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                         <tr>
                                             <th className="px-4 py-2.5">Employee</th>
                                             <th className="px-4 py-2.5">Work Date</th>
@@ -545,7 +545,7 @@ export default function AttendanceAdminPanel({ currentUser, departments, prevent
                     ) : (
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-xs border-collapse">
-                                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                     <tr>
                                         <th className="px-4 py-2.5">Employee</th>
                                         <th className="px-4 py-2.5">Type</th>
@@ -786,7 +786,7 @@ export default function AttendanceAdminPanel({ currentUser, departments, prevent
                         {assignments.length > 0 && (
                             <div className="overflow-x-auto pt-2">
                                 <table className="w-full text-left text-xs border-collapse">
-                                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                    <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                         <tr>
                                             <th className="px-4 py-2">Employee</th>
                                             <th className="px-4 py-2">Department</th>
@@ -1096,7 +1096,7 @@ export default function AttendanceAdminPanel({ currentUser, departments, prevent
                             ) : (
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-xs border-collapse">
-                                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
+                                        <thead className="org-themed-thead bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
                                             <tr>
                                                 <th className="px-4 py-2.5">Date</th>
                                                 <th className="px-4 py-2.5">Employee</th>
