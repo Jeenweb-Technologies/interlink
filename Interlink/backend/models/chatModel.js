@@ -1,4 +1,5 @@
 const db = require("../config/db.js");
+const { getCurrentTenant } = require("../config/tenantContext.js");
 
 // Safe column addition helper
 const ensureColumn = async (tableName, columnName, columnDef) => {
@@ -25,6 +26,32 @@ const ensureColumn = async (tableName, columnName, columnDef) => {
 const isUserGlobalAdminRole = (role) => {
     const r = (role || "").toLowerCase();
     return r === "admin" || r === "super admin" || r === "super_admin" || r === "developer";
+};
+
+const ensuredPermissionSchemaPromises = new Map();
+
+/**
+ * Lazily ensure newly added chat permission columns exist on existing tenant DBs.
+ * Cached per tenant per process so steady-state requests incur zero extra queries.
+ */
+const ensureChatPermissionColumns = async () => {
+    const tenant = getCurrentTenant();
+    const cacheKey = tenant ? `tenant_${tenant.id || tenant.slug || tenant.db_name}` : "default";
+    if (!ensuredPermissionSchemaPromises.has(cacheKey)) {
+        const promise = (async () => {
+            await ensureColumn("chat_user_type_permissions", "can_send_messages", "BOOLEAN DEFAULT TRUE");
+            await ensureColumn("chat_user_type_permissions", "can_download_files", "BOOLEAN DEFAULT TRUE");
+            await ensureColumn("chat_user_department_permissions", "can_send_messages", "BOOLEAN DEFAULT NULL");
+            await ensureColumn("chat_user_department_permissions", "can_download_files", "BOOLEAN DEFAULT NULL");
+            await ensureColumn("chat_department_permissions", "can_send_messages", "BOOLEAN DEFAULT NULL");
+            await ensureColumn("chat_department_permissions", "can_download_files", "BOOLEAN DEFAULT NULL");
+        })().catch((err) => {
+            ensuredPermissionSchemaPromises.delete(cacheKey);
+            throw err;
+        });
+        ensuredPermissionSchemaPromises.set(cacheKey, promise);
+    }
+    return ensuredPermissionSchemaPromises.get(cacheKey);
 };
 
 /**
@@ -464,6 +491,7 @@ const getUserEffectiveDepartmentIds = async (userId) => {
  * Global Settings -> User Type Role -> Department Rules -> User Overrides
  */
 const getMyUserChatPermissions = async (userId, companyId = null) => {
+    await ensureChatPermissionColumns();
     const [userRows] = await db.execute(
         "SELECT id, role, user_type_id, company_id, department_id FROM users WHERE id = ?",
         [userId]
@@ -1917,6 +1945,7 @@ const getAttachmentAccessInfo = async (messageId, userId, companyId = 1) => {
  * Fetch permissions per user type (including master chat permissions & active override counts)
  */
 const getChatUserTypePermissions = async (companyId = 1) => {
+    await ensureChatPermissionColumns();
     const [rows] = await db.execute(`
         SELECT 
             ut.id AS user_type_id,
@@ -1960,6 +1989,7 @@ const getChatUserTypePermissions = async (companyId = 1) => {
  * Save user type chat permission
  */
 const saveChatUserTypePermission = async (companyId = 1, userTypeId, perms) => {
+    await ensureChatPermissionColumns();
     await db.execute(`
         INSERT INTO chat_user_type_permissions (company_id, user_type_id, can_send_messages, can_direct_chat, can_create_group, can_create_broadcast, can_send_files, can_download_files)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -1988,6 +2018,7 @@ const saveChatUserTypePermission = async (companyId = 1, userTypeId, perms) => {
  * Fetch all departments with their Chat Governance Rules (within-dept chat, cross-dept scope & capability defaults)
  */
 const getAllDepartmentChatPermissions = async (companyId = 1) => {
+    await ensureChatPermissionColumns();
     const query = `
         SELECT
             d.id AS department_id,
@@ -2037,6 +2068,7 @@ const getAllDepartmentChatPermissions = async (companyId = 1) => {
  * Save / Update Department-Level Chat Governance Rules
  */
 const saveDepartmentChatPermission = async (companyId = 1, departmentId, data = {}) => {
+    await ensureChatPermissionColumns();
     const {
         allow_internal_chat = true,
         cross_dept_scope = 'NONE',
@@ -2102,6 +2134,7 @@ const saveDepartmentChatPermission = async (companyId = 1, departmentId, data = 
  * Accurately resolves multi-department memberships (user_departments) and multi-company access (user_companies).
  */
 const getAllUserChatPermissions = async (companyId = 1) => {
+    await ensureChatPermissionColumns();
     const query = `
         SELECT 
             u.id AS user_id, 
@@ -2312,6 +2345,7 @@ const getAllUserChatPermissions = async (companyId = 1) => {
  * Save / Update User specific Chat & Department Scope permission (INHERIT_DEPT + null = inherit Role/Dept)
  */
 const saveUserChatPermission = async (companyId = 1, userId, data) => {
+    await ensureChatPermissionColumns();
     const {
         chat_scope = 'INHERIT_DEPT',
         allowed_department_ids = [],
