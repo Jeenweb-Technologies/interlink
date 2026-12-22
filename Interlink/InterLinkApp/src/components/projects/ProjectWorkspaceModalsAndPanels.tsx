@@ -63,7 +63,7 @@ import {
   uploadProjectDocumentApi,
 } from '../../api/projectApi';
 import { MeetingItem } from '../../api/meetingApi';
-import { getApiBaseUrl } from '../../api/apiClient';
+import { getApiBaseUrl, resolveTenantMediaUrl } from '../../api/apiClient';
 import { DateTimePickerField } from '../common/DateTimePickerField';
 
 const fmtCurr = (v: number | string | undefined, currency = 'INR') => {
@@ -307,7 +307,12 @@ export const ProjectDocumentsPanel: React.FC<{
       if (!url && doc.file_path) {
         const base = await getApiBaseUrl();
         const origin = base.replace(/\/api\/?$/, '');
-        url = `${origin}/uploads/${doc.file_path}`;
+        const cleanFilePath = String(doc.file_path).replace(/^\/?(api\/)?uploads\//, '');
+        url = resolveTenantMediaUrl(`/uploads/${cleanFilePath}`, origin);
+      } else if (url && !/^https?:\/\//i.test(url)) {
+        const base = await getApiBaseUrl();
+        const origin = base.replace(/\/api\/?$/, '');
+        url = resolveTenantMediaUrl(url, origin);
       }
       if (url) await Linking.openURL(url);
     } catch {

@@ -1,4 +1,4 @@
-import { apiRequest, ApiResponse, getApiBaseUrl } from './apiClient';
+import { apiRequest, ApiResponse, getApiBaseUrl, resolveTenantMediaUrl } from './apiClient';
 
 export interface AnnouncementAttachment {
   name: string;
@@ -127,7 +127,7 @@ export const resolveAnnouncementAttachmentUrl = async (url?: string): Promise<st
   if (/^https?:\/\//i.test(url)) return url;
   const apiBase = await getApiBaseUrl();
   const rootBase = apiBase.replace(/\/api\/?$/, '');
-  return `${rootBase}${url.startsWith('/') ? url : `/${url}`}`;
+  return resolveTenantMediaUrl(url, rootBase);
 };
 
 export const getAnnouncements = async (

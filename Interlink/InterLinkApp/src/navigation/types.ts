@@ -3,6 +3,7 @@ import { NavigatorScreenParams } from '@react-navigation/native';
 export type AuthStackParamList = {
   Landing: undefined;
   Login: undefined;
+  WorkspaceLogin: undefined;
   DeviceRegistration: {
     username: string;
     password: string;
@@ -27,9 +28,9 @@ export type MasterStackParamList = {
 
 export type MainTabParamList = {
   HomeTab: undefined;
-  ChatTab: undefined;
+  ProjectsTab: undefined;
   AddActionTab?: undefined;
-  MasterTab: undefined;
+  ChatTab: undefined;
   ProfileTab: undefined;
 };
 

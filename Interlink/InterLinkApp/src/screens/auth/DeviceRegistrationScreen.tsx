@@ -11,10 +11,13 @@ import { requestDeviceRegistration } from '../../api/authApi';
 import { getDeviceId } from '../../utils/device';
 import { AuthStackParamList } from '../../navigation/types';
 
+import { useAuthStore } from '../../store/authStore';
+
 type Props = NativeStackScreenProps<AuthStackParamList, 'DeviceRegistration'>;
 
 export const DeviceRegistrationScreen: React.FC<Props> = ({ route, navigation }) => {
   const { username, password } = route.params;
+  const { tenant, tenantSlug } = useAuthStore();
   const [deviceId, setDeviceId] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -90,6 +93,17 @@ export const DeviceRegistrationScreen: React.FC<Props> = ({ route, navigation })
         </Text>
 
         <View style={styles.infoBox}>
+          {tenant?.name || tenantSlug ? (
+            <>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Workspace</Text>
+                <Text style={styles.infoValue}>
+                  {tenant?.name || tenantSlug}
+                </Text>
+              </View>
+              <View style={styles.divider} />
+            </>
+          ) : null}
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Account</Text>
             <Text style={styles.infoValue}>{username}</Text>
@@ -115,7 +129,7 @@ export const DeviceRegistrationScreen: React.FC<Props> = ({ route, navigation })
 
         <Button
           title="Back to Sign In"
-          onPress={() => navigation.navigate('Login')}
+          onPress={() => navigation.navigate(tenantSlug ? 'WorkspaceLogin' : 'Login')}
           variant="ghost"
           size="sm"
           leftIcon={<ArrowLeft size={16} color={theme.colors.blue} />}

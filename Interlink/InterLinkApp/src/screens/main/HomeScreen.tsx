@@ -15,14 +15,21 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Stop, Rect, Path } from 'react-native-svg';
 import {
   Activity,
+  AlertTriangle,
   Bell,
   BellOff,
+  BookOpen,
   Building,
   Calendar,
   Check,
+  CheckCircle2,
   ChevronDown,
+  Clock,
   FolderKanban,
   Info,
+  LayoutGrid,
+  MessageSquare,
+  Newspaper,
   PieChart,
   Flag,
   CheckSquare,
@@ -32,8 +39,11 @@ import {
   Pin,
   FileText,
   Paperclip,
+  RefreshCw,
   Share2,
+  ShieldAlert,
   Trash2,
+  UserCheck,
   Users,
   Video,
   X,
@@ -67,9 +77,13 @@ import {
   NoteItem,
 } from '../../api/noteApi';
 import {
-  fetchTicketQueueSummary,
-  TicketQueueSummaryCounts,
-} from '../../api/ticketApi';
+  getReminderMetrics,
+  ReminderMetrics,
+} from '../../api/reminderApi';
+import {
+  getAnnouncementStats,
+  AnnouncementStats,
+} from '../../api/announcementApi';
 import {
   listExpenseClaims,
   getMyAllowances,
@@ -180,13 +194,31 @@ export const HomeScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const { user, activeCompanyId, activeCompany, switchCompany: storeSwitchCompany } =
     useAuthStore();
-  const { hasPermission } = usePermissionStore();
+  const {
+    hasPermission,
+    fetchPermissions,
+    loading: permLoading,
+    hasLoaded: permHasLoaded,
+  } = usePermissionStore();
 
   const canReadProjects = hasPermission('projects', 'read');
   const canReadTasks = hasPermission('tasks', 'read');
-  const canReadTickets = hasPermission('tickets', 'read');
   const canReadNotes = hasPermission('notes', 'read');
   const canReadExpenses = hasPermission('expenses', 'read');
+  const canReadReminders = hasPermission('reminders', 'read');
+  const canReadAnnouncements = hasPermission('announcements', 'read');
+  const canReadChat = hasPermission('chat', 'read');
+  const canReadMeetings = hasPermission('meetings', 'read');
+  const canReadCalendar = hasPermission('calendar', 'read');
+  const canReadKb = hasPermission('knowledge_base', 'read');
+
+  const hasAnyDashboardSection =
+    canReadProjects ||
+    canReadTasks ||
+    canReadNotes ||
+    canReadExpenses ||
+    canReadReminders ||
+    canReadAnnouncements;
 
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [isCompanyModalOpen, setIsCompanyModalOpen] = useState(false);
@@ -209,7 +241,19 @@ export const HomeScreen: React.FC = () => {
 
   const [metrics, setMetrics] = useState<PortfolioMetricsData | null>(null);
   const [taskDashboard, setTaskDashboard] = useState<TaskDashboardData | null>(null);
-  const [ticketSummary, setTicketSummary] = useState<TicketQueueSummaryCounts>({});
+  const [reminderMetrics, setReminderMetrics] = useState<ReminderMetrics>({
+    overdue_count: 0,
+    today_count: 0,
+    snoozed_count: 0,
+    upcoming_count: 0,
+  });
+  const [announcementStats, setAnnouncementStats] = useState<AnnouncementStats>({
+    total_active: 0,
+    pinned_count: 0,
+    unacknowledged_count: 0,
+    urgent_count: 0,
+    archived_count: 0,
+  });
   const [expenseClaims, setExpenseClaims] = useState<ExpenseClaim[]>([]);
   const [expenseAllowances, setExpenseAllowances] = useState<AllowanceProfile | null>(null);
   const [notes, setNotes] = useState<NoteItem[]>([]);
@@ -246,7 +290,8 @@ export const HomeScreen: React.FC = () => {
           notesRes,
           compRes,
           notifRes,
-          ticketSumRes,
+          reminderRes,
+          annStatsRes,
           expClaimsRes,
           expAllowRes,
         ] = await Promise.all([
@@ -255,7 +300,8 @@ export const HomeScreen: React.FC = () => {
           canReadNotes ? fetchNotes({ scope: 'my_notes' }).catch(() => null) : Promise.resolve(null),
           fetchCompanies().catch(() => null),
           fetchNotificationsApi(25).catch(() => null),
-          canReadTickets ? fetchTicketQueueSummary(compId).catch(() => null) : Promise.resolve(null),
+          canReadReminders ? getReminderMetrics().catch(() => null) : Promise.resolve(null),
+          canReadAnnouncements ? getAnnouncementStats().catch(() => null) : Promise.resolve(null),
           canReadExpenses ? listExpenseClaims({ scope: 'mine' }).catch(() => null) : Promise.resolve(null),
           canReadExpenses ? getMyAllowances().catch(() => null) : Promise.resolve(null),
         ]);
@@ -292,10 +338,29 @@ export const HomeScreen: React.FC = () => {
             Number(notifRes.unreadCount) || 0
           );
         }
-        if (ticketSumRes?.success) {
-          setTicketSummary(ticketSumRes.summary || {});
+        if (reminderRes?.success && reminderRes.data) {
+          setReminderMetrics(reminderRes.data);
         } else {
-          setTicketSummary({});
+          setReminderMetrics({
+            overdue_count: 0,
+            today_count: 0,
+            snoozed_count: 0,
+            upcoming_count: 0,
+          });
+        }
+        if (annStatsRes?.success) {
+          const s = (annStatsRes as any).stats || (annStatsRes.data as any)?.stats;
+          if (s) {
+            setAnnouncementStats(s);
+          }
+        } else {
+          setAnnouncementStats({
+            total_active: 0,
+            pinned_count: 0,
+            unacknowledged_count: 0,
+            urgent_count: 0,
+            archived_count: 0,
+          });
         }
         if (expClaimsRes?.success) {
           const list = expClaimsRes.claims || (expClaimsRes.data as any)?.claims || [];
@@ -322,7 +387,8 @@ export const HomeScreen: React.FC = () => {
       canReadProjects,
       canReadTasks,
       canReadNotes,
-      canReadTickets,
+      canReadReminders,
+      canReadAnnouncements,
       canReadExpenses,
     ]
   );
@@ -400,9 +466,10 @@ export const HomeScreen: React.FC = () => {
     }, [loadData, currentCompanyId])
   );
 
-  const onRefresh = () => {
+  const onRefresh = async () => {
     setRefreshing(true);
-    loadData(currentCompanyId);
+    await fetchPermissions();
+    await loadData(currentCompanyId);
   };
 
   const handleSelectCompany = async (comp: CompanyItem) => {
@@ -436,8 +503,12 @@ export const HomeScreen: React.FC = () => {
     navigation.navigate('NotesScratchpadScreen');
   };
 
-  const goToTickets = () => {
-    navigation.navigate('SupportTicketsScreen');
+  const goToReminders = () => {
+    navigation.navigate('ReminderCenterScreen');
+  };
+
+  const goToAnnouncements = () => {
+    navigation.navigate('AnnouncementsScreen');
   };
 
   const goToExpenses = () => {
@@ -459,44 +530,6 @@ export const HomeScreen: React.FC = () => {
       .reduce((s, c) => s + Number(c.approved_base_amount || c.total_base_amount || 0), 0);
     return { baseCurr, pendingTotal, approvedUnpaid, paidTotal };
   }, [expenseClaims, expenseAllowances]);
-
-  const ticketKpiCards = [
-    {
-      label: 'Unassigned',
-      value: Number(ticketSummary.unassigned || 0),
-      color: '#D97706',
-      bg: '#FFFBEB',
-      border: '#FDE68A',
-    },
-    {
-      label: 'Open',
-      value: Number(ticketSummary.open_count || 0),
-      color: '#2878C7',
-      bg: '#EFF6FF',
-      border: '#BFDBFE',
-    },
-    {
-      label: 'Pending',
-      value: Number(ticketSummary.pending_count || 0),
-      color: '#B45309',
-      bg: '#FEF3C7',
-      border: '#FCD34D',
-    },
-    {
-      label: 'Resolved',
-      value: Number(ticketSummary.resolved_count || 0),
-      color: '#15803D',
-      bg: '#ECFDF5',
-      border: '#A7F3D0',
-    },
-    {
-      label: 'SLA Breached',
-      value: Number(ticketSummary.sla_breached_count || 0),
-      color: '#BE123C',
-      bg: '#FFF1F2',
-      border: '#FECDD3',
-    },
-  ];
 
   // Extract metrics matching http://localhost:5173/projects
   const summary = metrics?.summary || {};
@@ -634,6 +667,175 @@ export const HomeScreen: React.FC = () => {
           </TouchableOpacity>
 
           <View style={styles.bodyContent}>
+          {!hasAnyDashboardSection && !permHasLoaded && (permLoading || loading) ? (
+            <View style={styles.restrictedLoadingCard}>
+              <ActivityIndicator size="small" color="#2878C7" />
+              <Text style={styles.restrictedLoadingText}>
+                Checking your workspace permissions...
+              </Text>
+            </View>
+          ) : !hasAnyDashboardSection ? (
+            <View style={styles.restrictedWrap}>
+              {/* Access Notice Hero Card */}
+              <View style={styles.restrictedHeroCard}>
+                <View style={styles.restrictedIconOuter}>
+                  <View style={styles.restrictedIconInner}>
+                    <ShieldAlert size={30} color="#E11D48" strokeWidth={2.2} />
+                  </View>
+                </View>
+
+                <View style={styles.restrictedMetaRow}>
+                  <View style={styles.restrictedRolePill}>
+                    <Text style={styles.restrictedRoleText}>
+                      {(user?.role || 'Staff').toUpperCase()}
+                    </Text>
+                  </View>
+                  {Boolean(currentCompanyObj?.name) && (
+                    <View style={styles.restrictedWorkspacePill}>
+                      <Building size={11} color="#2878C7" />
+                      <Text style={styles.restrictedWorkspaceText} numberOfLines={1}>
+                        {currentCompanyObj?.name}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                <Text style={styles.restrictedTitle}>No Dashboard Permission</Text>
+                <Text style={styles.restrictedSubtitle}>
+                  Your role doesn't currently have read access to Projects, Tasks, Notes,
+                  Expenses, Reminders, or Announcements in{' '}
+                  <Text style={styles.restrictedHighlight}>
+                    {currentCompanyObj?.name || 'this workspace'}
+                  </Text>
+                  . Contact your administrator to enable module access.
+                </Text>
+
+                <View style={styles.restrictedBtnRow}>
+                  <TouchableOpacity
+                    style={styles.restrictedPrimaryBtn}
+                    activeOpacity={0.85}
+                    disabled={permLoading || refreshing}
+                    onPress={onRefresh}
+                  >
+                    <RefreshCw size={15} color="#FFFFFF" />
+                    <Text style={styles.restrictedPrimaryBtnText}>
+                      {permLoading || refreshing ? 'Checking...' : 'Refresh Access'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.restrictedSecondaryBtn}
+                    activeOpacity={0.8}
+                    onPress={handleOpenNotifications}
+                  >
+                    <Bell size={15} color="#17365D" />
+                    <Text style={styles.restrictedSecondaryBtnText}>
+                      Alerts{unreadNotifCount > 0 ? ` (${unreadNotifCount})` : ''}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Available Quick Access */}
+              <View style={styles.restrictedQuickSection}>
+                <Text style={styles.restrictedQuickHeading}>Available Quick Access</Text>
+                <View style={styles.restrictedQuickGrid}>
+                  {canReadChat && (
+                    <TouchableOpacity
+                      style={styles.restrictedQuickCard}
+                      activeOpacity={0.8}
+                      onPress={() => navigation.navigate('ChatTab')}
+                    >
+                      <View style={[styles.restrictedQuickIcon, { backgroundColor: '#EFF6FF' }]}>
+                        <MessageSquare size={18} color="#2563EB" />
+                      </View>
+                      <Text style={styles.restrictedQuickTitle}>Team Chat</Text>
+                      <Text style={styles.restrictedQuickSub} numberOfLines={1}>
+                        Messages & channels
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {canReadCalendar && (
+                    <TouchableOpacity
+                      style={styles.restrictedQuickCard}
+                      activeOpacity={0.8}
+                      onPress={() => navigation.navigate('CalendarScreen')}
+                    >
+                      <View style={[styles.restrictedQuickIcon, { backgroundColor: '#ECFDF5' }]}>
+                        <Calendar size={18} color="#059669" />
+                      </View>
+                      <Text style={styles.restrictedQuickTitle}>Calendar</Text>
+                      <Text style={styles.restrictedQuickSub} numberOfLines={1}>
+                        Schedule & events
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {canReadMeetings && (
+                    <TouchableOpacity
+                      style={styles.restrictedQuickCard}
+                      activeOpacity={0.8}
+                      onPress={() => navigation.navigate('MeetingsScreen')}
+                    >
+                      <View style={[styles.restrictedQuickIcon, { backgroundColor: '#F5F3FF' }]}>
+                        <Video size={18} color="#7C3AED" />
+                      </View>
+                      <Text style={styles.restrictedQuickTitle}>Meetings</Text>
+                      <Text style={styles.restrictedQuickSub} numberOfLines={1}>
+                        Join or review calls
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {canReadKb && (
+                    <TouchableOpacity
+                      style={styles.restrictedQuickCard}
+                      activeOpacity={0.8}
+                      onPress={() => navigation.navigate('KnowledgeBaseScreen')}
+                    >
+                      <View style={[styles.restrictedQuickIcon, { backgroundColor: '#FFFBEB' }]}>
+                        <BookOpen size={18} color="#D97706" />
+                      </View>
+                      <Text style={styles.restrictedQuickTitle}>Knowledge Base</Text>
+                      <Text style={styles.restrictedQuickSub} numberOfLines={1}>
+                        Guides & SOPs
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  <TouchableOpacity
+                    style={styles.restrictedQuickCard}
+                    activeOpacity={0.8}
+                    onPress={() => navigation.navigate('AddMenuScreen')}
+                  >
+                    <View style={[styles.restrictedQuickIcon, { backgroundColor: '#F1F5F9' }]}>
+                      <LayoutGrid size={18} color="#17365D" />
+                    </View>
+                    <Text style={styles.restrictedQuickTitle}>All Modules</Text>
+                    <Text style={styles.restrictedQuickSub} numberOfLines={1}>
+                      Browse allowed tools
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.restrictedQuickCard}
+                    activeOpacity={0.8}
+                    onPress={() => navigation.navigate('ProfileTab')}
+                  >
+                    <View style={[styles.restrictedQuickIcon, { backgroundColor: '#EFF6FF' }]}>
+                      <UserCheck size={18} color="#17365D" />
+                    </View>
+                    <Text style={styles.restrictedQuickTitle}>My Profile</Text>
+                    <Text style={styles.restrictedQuickSub} numberOfLines={1}>
+                      Role & account info
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          ) : null}
+
           {/* Project Section Title */}
           {canReadProjects && (
             <>
@@ -841,56 +1043,6 @@ export const HomeScreen: React.FC = () => {
           </View>
         </View>
         )}
-
-        {/* Section: Support Tickets (5 KPI Cards Horizontal) */}
-        {canReadTickets && (
-        <View style={styles.ticketsSection}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Support Tickets</Text>
-            <TouchableOpacity
-              onPress={goToTickets}
-              activeOpacity={0.7}
-              style={styles.arrowIconBtn}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            >
-              <ChevronRight size={22} color="#17365D" strokeWidth={2.4} />
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.ticketKpiRow}
-          >
-            {ticketKpiCards.map((k) => (
-              <TouchableOpacity
-                key={k.label}
-                style={[
-                  styles.ticketKpiCard,
-                  {
-                    borderColor: k.border,
-                    borderLeftColor: k.color,
-                  },
-                ]}
-                onPress={goToTickets}
-                activeOpacity={0.8}
-              >
-                <View style={[styles.ticketKpiBadge, { backgroundColor: k.bg }]}>
-                  <View style={[styles.ticketKpiDot, { backgroundColor: k.color }]} />
-                  <Text style={[styles.ticketKpiLabel, { color: k.color }]} numberOfLines={1}>
-                    {k.label}
-                  </Text>
-                </View>
-                <Text style={[styles.ticketKpiValue, { color: k.color }]}>
-                  {k.value}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-        )}
-
-       
 
         {/* Section: Notes (Max 2 cards) */}
         {canReadNotes && (
@@ -1181,6 +1333,209 @@ export const HomeScreen: React.FC = () => {
                       : 'Not Approved'}
                   </Text>
                 </View>
+              </View>
+            </TouchableOpacity>
+          </View>
+        </View>
+        )}
+
+        {/* Section: Reminders (4 KPI Cards matching ReminderCenterScreen) */}
+        {canReadReminders && (
+        <View style={styles.moduleKpiSection}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Reminders</Text>
+            <TouchableOpacity
+              onPress={goToReminders}
+              activeOpacity={0.7}
+              style={styles.arrowIconBtn}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <ChevronRight size={22} color="#17365D" strokeWidth={2.4} />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.moduleKpiGrid}>
+            <TouchableOpacity
+              style={styles.moduleKpiCard}
+              onPress={goToReminders}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.moduleKpiIconBox, { backgroundColor: '#FEF2F2' }]}>
+                <AlertTriangle size={16} color="#DC2626" />
+              </View>
+              <View style={styles.moduleKpiTextWrap}>
+                <Text style={[styles.moduleKpiValue, { color: '#DC2626' }]}>
+                  {Number(reminderMetrics.overdue_count || 0)}
+                </Text>
+                <Text style={styles.moduleKpiLabel} numberOfLines={1}>
+                  Overdue
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.moduleKpiCard}
+              onPress={goToReminders}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.moduleKpiIconBox, { backgroundColor: '#EFF6FF' }]}>
+                <Clock size={16} color="#2563EB" />
+              </View>
+              <View style={styles.moduleKpiTextWrap}>
+                <Text style={[styles.moduleKpiValue, { color: '#2563EB' }]}>
+                  {Number(reminderMetrics.today_count || 0)}
+                </Text>
+                <Text style={styles.moduleKpiLabel} numberOfLines={1}>
+                  Today
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.moduleKpiCard}
+              onPress={goToReminders}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.moduleKpiIconBox, { backgroundColor: '#FFFBEB' }]}>
+                <Bell size={16} color="#D97706" />
+              </View>
+              <View style={styles.moduleKpiTextWrap}>
+                <Text style={[styles.moduleKpiValue, { color: '#D97706' }]}>
+                  {Number(reminderMetrics.snoozed_count || 0)}
+                </Text>
+                <Text style={styles.moduleKpiLabel} numberOfLines={1}>
+                  Snoozed
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.moduleKpiCard}
+              onPress={goToReminders}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.moduleKpiIconBox, { backgroundColor: '#ECFDF5' }]}>
+                <Calendar size={16} color="#16A34A" />
+              </View>
+              <View style={styles.moduleKpiTextWrap}>
+                <Text style={[styles.moduleKpiValue, { color: '#16A34A' }]}>
+                  {Number(reminderMetrics.upcoming_count || 0)}
+                </Text>
+                <Text style={styles.moduleKpiLabel} numberOfLines={1}>
+                  Upcoming
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+        </View>
+        )}
+
+        {/* Section: Announcements (4 KPI Cards matching AnnouncementsScreen) */}
+        {canReadAnnouncements && (
+        <View style={styles.moduleKpiSection}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Announcements</Text>
+            <TouchableOpacity
+              onPress={goToAnnouncements}
+              activeOpacity={0.7}
+              style={styles.arrowIconBtn}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <ChevronRight size={22} color="#17365D" strokeWidth={2.4} />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.moduleKpiGrid}>
+            <TouchableOpacity
+              style={styles.moduleKpiCard}
+              onPress={goToAnnouncements}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.moduleKpiIconBox, { backgroundColor: '#EFF6FF' }]}>
+                <Newspaper size={16} color="#1D4ED8" />
+              </View>
+              <View style={styles.moduleKpiTextWrap}>
+                <Text style={styles.moduleKpiValue}>
+                  {Number(announcementStats.total_active || 0)}
+                </Text>
+                <Text style={styles.moduleKpiLabel} numberOfLines={1}>
+                  Active Notices
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.moduleKpiCard}
+              onPress={goToAnnouncements}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.moduleKpiIconBox, { backgroundColor: '#FFFBEB' }]}>
+                <Pin size={16} color="#B45309" />
+              </View>
+              <View style={styles.moduleKpiTextWrap}>
+                <Text style={styles.moduleKpiValue}>
+                  {Number(announcementStats.pinned_count || 0)}
+                </Text>
+                <Text style={styles.moduleKpiLabel} numberOfLines={1}>
+                  Pinned Bulletins
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.moduleKpiCard,
+                Number(announcementStats.unacknowledged_count || 0) > 0 &&
+                  styles.moduleKpiCardHighlight,
+              ]}
+              onPress={goToAnnouncements}
+              activeOpacity={0.8}
+            >
+              <View
+                style={[
+                  styles.moduleKpiIconBox,
+                  {
+                    backgroundColor:
+                      Number(announcementStats.unacknowledged_count || 0) > 0
+                        ? '#D97706'
+                        : '#F1F5F9',
+                  },
+                ]}
+              >
+                <CheckCircle2
+                  size={16}
+                  color={
+                    Number(announcementStats.unacknowledged_count || 0) > 0
+                      ? '#FFFFFF'
+                      : '#475569'
+                  }
+                />
+              </View>
+              <View style={styles.moduleKpiTextWrap}>
+                <Text style={styles.moduleKpiValue}>
+                  {Number(announcementStats.unacknowledged_count || 0)}
+                </Text>
+                <Text style={styles.moduleKpiLabel} numberOfLines={1}>
+                  Needs Confirmation
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.moduleKpiCard}
+              onPress={goToAnnouncements}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.moduleKpiIconBox, { backgroundColor: '#FFF1F2' }]}>
+                <AlertTriangle size={16} color="#BE123C" />
+              </View>
+              <View style={styles.moduleKpiTextWrap}>
+                <Text style={styles.moduleKpiValue}>
+                  {Number(announcementStats.urgent_count || 0)}
+                </Text>
+                <Text style={styles.moduleKpiLabel} numberOfLines={1}>
+                  Urgent Updates
+                </Text>
               </View>
             </TouchableOpacity>
           </View>
@@ -2311,57 +2666,63 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#475569',
   },
-  ticketsSection: {
+  moduleKpiSection: {
     gap: 12,
     marginBottom: 24,
   },
-  ticketKpiRow: {
+  moduleKpiGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
-    paddingRight: 4,
   },
-  ticketKpiCard: {
+  moduleKpiCard: {
+    width: '48.4%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderLeftWidth: 4,
-    borderRadius: 15,
-    paddingHorizontal: 13,
+    borderRadius: 16,
+    paddingHorizontal: 12,
     paddingVertical: 12,
-    minWidth: 118,
     ...Platform.select({
       ios: {
-        shadowColor: '#eceef0ff',
+        shadowColor: '#0F172A',
         shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.06,
-        shadowRadius: 7,
+        shadowOpacity: 0.05,
+        shadowRadius: 6,
       },
       android: {
         elevation: 2,
       },
     }),
   },
-  ticketKpiBadge: {
-    flexDirection: 'row',
+  moduleKpiCardHighlight: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  moduleKpiIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 5,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 999,
+    justifyContent: 'center',
   },
-  ticketKpiDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+  moduleKpiTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
-  ticketKpiLabel: {
-    fontSize: 10.5,
-    fontWeight: '700',
+  moduleKpiValue: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: '#0F172A',
   },
-  ticketKpiValue: {
-    fontSize: 22,
-    fontWeight: '800',
-    marginTop: 8,
+  moduleKpiLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748B',
+    marginTop: 1,
   },
   seeMoreBtn: {
     flexDirection: 'row',
@@ -2448,5 +2809,208 @@ const styles = StyleSheet.create({
   expenseAllowChipText: {
     fontSize: 10,
     fontWeight: '700',
+  },
+  restrictedLoadingCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingVertical: 28,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginTop: 6,
+  },
+  restrictedLoadingText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  restrictedWrap: {
+    gap: 18,
+    paddingTop: 2,
+    paddingBottom: 12,
+  },
+  restrictedHeroCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 20,
+    paddingVertical: 22,
+    alignItems: 'center',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 10,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  restrictedIconOuter: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#FFF1F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  restrictedIconInner: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: '#FFE4E6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  restrictedMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  restrictedRolePill: {
+    backgroundColor: '#17365D',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  restrictedRoleText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 0.5,
+  },
+  restrictedWorkspacePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    maxWidth: 180,
+  },
+  restrictedWorkspaceText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
+  restrictedTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0F172A',
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  restrictedSubtitle: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#64748B',
+    textAlign: 'center',
+    marginBottom: 18,
+  },
+  restrictedHighlight: {
+    fontWeight: '700',
+    color: '#17365D',
+  },
+  restrictedBtnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+  },
+  restrictedPrimaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: '#17365D',
+    paddingVertical: 12,
+    borderRadius: 13,
+  },
+  restrictedPrimaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  restrictedSecondaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingVertical: 12,
+    borderRadius: 13,
+  },
+  restrictedSecondaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#17365D',
+  },
+  restrictedQuickSection: {
+    gap: 10,
+  },
+  restrictedQuickHeading: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+    paddingHorizontal: 2,
+  },
+  restrictedQuickGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  restrictedQuickCard: {
+    width: '48.4%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 13,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.04,
+        shadowRadius: 6,
+      },
+      android: {
+        elevation: 1,
+      },
+    }),
+  },
+  restrictedQuickIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 9,
+  },
+  restrictedQuickTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  restrictedQuickSub: {
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 2,
   },
 });

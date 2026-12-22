@@ -1,9 +1,20 @@
-import { apiRequest, ApiResponse } from './apiClient';
+import {
+  apiRequest,
+  ApiResponse,
+  TenantInfo,
+  getRootOrigin,
+  setRootOrigin,
+  getApiBaseUrl,
+  normalizeOrigin,
+  normalizeTenantSlug,
+  ROOT_DOMAIN,
+} from './apiClient';
 
 export interface LoginPayload {
   username: string;
   password: string;
   deviceId?: string;
+  portal?: 'developer';
 }
 
 export interface UserCompany {
@@ -19,6 +30,7 @@ export interface UserData {
   username: string;
   email: string;
   role: string;
+  scope?: string;
   mob_no?: string;
   designation?: string;
   employee_code?: string;
@@ -30,9 +42,34 @@ export interface UserData {
   organization_name?: string | null;
   company_name?: string | null;
   organization_id?: number;
+  tenant_id?: number;
+  tenant_slug?: string | null;
+  tenant_url?: string | null;
   company_id?: number;
   companies?: UserCompany[];
   modules?: string[];
+  enabledModules?: string[];
+  device_verification_required?: boolean;
+}
+
+export interface WorkspaceSummary {
+  id: number;
+  name: string;
+  slug: string;
+  status: string;
+  logo_url?: string | null;
+  url?: string | null;
+}
+
+export interface FindWorkspaceResponse extends ApiResponse {
+  workspace?: WorkspaceSummary;
+}
+
+export interface TenantInfoResponse extends ApiResponse {
+  isRootDomain?: boolean;
+  tenant?: TenantInfo | null;
+  slug?: string | null;
+  resolvedOrigin?: string;
 }
 
 export interface ProfileDetails {
@@ -84,13 +121,108 @@ export interface LoginResponseData {
 }
 
 /**
- * Login user with username, password, and deviceId
+ * Look up a workspace by subdomain slug on the root domain (`myinterlink.in`).
+ * Automatically falls back to http:// if https:// fails with a network/TLS error.
+ */
+export const findWorkspace = async (slug: string): Promise<FindWorkspaceResponse> => {
+  const cleanSlug = normalizeTenantSlug(slug);
+  const endpoint = `/auth/find-workspace?slug=${encodeURIComponent(cleanSlug)}`;
+  const res = await apiRequest(endpoint, {
+    method: 'GET',
+    useRoot: true,
+    skipWorkspaceErrorInterceptor: true,
+  });
+
+  if (res.status === 'NETWORK_ERROR') {
+    const currentRoot = await getRootOrigin();
+    if (currentRoot.startsWith('https://')) {
+      const fallbackRoot = `http://${ROOT_DOMAIN}`;
+      const fallbackRes = await apiRequest(endpoint, {
+        method: 'GET',
+        useRoot: true,
+        baseUrlOverride: `${fallbackRoot}/api`,
+        skipWorkspaceErrorInterceptor: true,
+      });
+      if (fallbackRes.status !== 'NETWORK_ERROR') {
+        await setRootOrigin(fallbackRoot);
+      }
+      return fallbackRes;
+    }
+  }
+
+  return res;
+};
+
+/**
+ * Fetch branding & status metadata for the active subdomain (or explicit origin override).
+ */
+export const getTenantInfo = async (
+  originOverride?: string | null,
+  slugHeader?: string | null
+): Promise<TenantInfoResponse> => {
+  const cleanOverride = originOverride ? normalizeOrigin(originOverride) : null;
+  const activeBase = cleanOverride
+    ? `${cleanOverride}/api`
+    : await getApiBaseUrl();
+  const activeOrigin = normalizeOrigin(activeBase);
+  const cleanSlugHeader = slugHeader ? normalizeTenantSlug(slugHeader) : null;
+  const reqHeaders = cleanSlugHeader ? { 'x-tenant-slug': cleanSlugHeader } : undefined;
+
+  const res = await apiRequest('/auth/tenant-info', {
+    method: 'GET',
+    baseUrlOverride: activeBase,
+    headers: reqHeaders,
+    skipWorkspaceErrorInterceptor: true,
+  });
+
+  if (res.status === 'NETWORK_ERROR' && activeOrigin.startsWith('https://')) {
+    const fallbackOrigin = activeOrigin.replace(/^https:\/\//i, 'http://');
+    const fallbackRes = await apiRequest('/auth/tenant-info', {
+      method: 'GET',
+      baseUrlOverride: `${fallbackOrigin}/api`,
+      headers: reqHeaders,
+      skipWorkspaceErrorInterceptor: true,
+    });
+    if (fallbackRes.status !== 'NETWORK_ERROR') {
+      return { ...fallbackRes, resolvedOrigin: fallbackOrigin };
+    }
+    return fallbackRes;
+  }
+
+  return { ...res, resolvedOrigin: activeOrigin };
+};
+
+/**
+ * Login user with username, password, deviceId, and optional platform developer flag
  */
 export const loginUser = async (data: LoginPayload): Promise<ApiResponse<LoginResponseData>> => {
-  return apiRequest('/auth/login', {
+  const isDeveloperLogin = data.portal === 'developer';
+  const res = await apiRequest('/auth/login', {
     method: 'POST',
     body: data,
+    useRoot: isDeveloperLogin,
+    skipWorkspaceErrorInterceptor: true,
   });
+
+  if (res.status === 'NETWORK_ERROR') {
+    const currentBase = await getApiBaseUrl({ useRoot: isDeveloperLogin });
+    if (currentBase.startsWith('https://')) {
+      const fallbackBase = currentBase.replace(/^https:\/\//i, 'http://');
+      const fallbackRes = await apiRequest('/auth/login', {
+        method: 'POST',
+        body: data,
+        useRoot: isDeveloperLogin,
+        baseUrlOverride: fallbackBase,
+        skipWorkspaceErrorInterceptor: true,
+      });
+      if (fallbackRes.status !== 'NETWORK_ERROR' && isDeveloperLogin) {
+        await setRootOrigin(normalizeOrigin(fallbackBase));
+      }
+      return fallbackRes;
+    }
+  }
+
+  return res;
 };
 
 /**

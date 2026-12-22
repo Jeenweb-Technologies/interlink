@@ -42,7 +42,7 @@ const RING_DURATION_MS = 36000;
 const VIBRATE_PATTERN = [0, 550, 350, 550, 1200];
 
 export const MeetingInviteManager: React.FC<MeetingInviteManagerProps> = ({ navigationRef }) => {
-  const { isAuthenticated, user, activeCompanyId } = useAuthStore();
+  const { isAuthenticated, user, activeCompanyId, tenantOrigin } = useAuthStore();
   const { hasPermission, isAdmin: isPermAdmin } = usePermissionStore();
   const canMeetings =
     isAuthenticated &&
@@ -199,7 +199,7 @@ export const MeetingInviteManager: React.FC<MeetingInviteManagerProps> = ({ navi
         socketRef.current = null;
       }
     };
-  }, [isAuthenticated, user?.id, activeCompanyId, canMeetings, startRinging, stopRinging]);
+  }, [isAuthenticated, user?.id, activeCompanyId, tenantOrigin, canMeetings, startRinging, stopRinging]);
 
   const handleAcceptJoin = async (invite: IncomingMeetingInvite) => {
     stopRinging();

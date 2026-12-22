@@ -6,21 +6,22 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Socket } from 'socket.io-client';
 import {
   Home,
+  FolderKanban,
   MessageSquare,
-  Database,
   UserCheck,
   Plus,
 } from 'lucide-react-native';
 import { HomeScreen } from '../screens/main/HomeScreen';
+import { ProjectsScreen } from '../screens/main/ProjectsScreen';
 import { ChatScreen } from '../screens/chat/ChatScreen';
 import { ProfileScreen } from '../screens/main/ProfileScreen';
-import { MasterNavigator } from './MasterNavigator';
 import { MainTabParamList } from './types';
 import { theme } from '../constants/theme';
 import { useAuthStore } from '../store/authStore';
 import { usePermissionStore } from '../store/permissionStore';
 import { useChatStore } from '../store/chatStore';
 import { createChatSocket } from '../utils/chatSocket';
+import { navigateToNotificationDeepLink } from '../utils/pushNotifications';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
@@ -39,7 +40,7 @@ const CenterAddButton: React.FC<CenterButtonProps> = ({ style }) => {
           navigation.navigate('AddMenuScreen');
         }}
         activeOpacity={0.82}
-        accessibilityLabel="Quick Actions"
+        accessibilityLabel="Modules"
       >
         <View style={styles.centerButtonInner}>
           <Plus size={22} color="#FFFFFF" strokeWidth={2.8} />
@@ -82,9 +83,9 @@ const renderChatIcon = ({ color, size, focused }: { color: string; size: number;
   <ChatTabIcon color={color} size={size} focused={focused} />
 );
 
-const renderMasterIcon = ({ color, size, focused }: { color: string; size: number; focused: boolean }) => (
+const renderProjectsIcon = ({ color, size, focused }: { color: string; size: number; focused: boolean }) => (
   <View style={focused ? styles.activeIconWrap : undefined}>
-    <Database size={size} color={color} />
+    <FolderKanban size={size} color={color} />
   </View>
 );
 
@@ -95,11 +96,34 @@ const renderProfileIcon = ({ color, size, focused }: { color: string; size: numb
 );
 
 export const MainTabNavigator: React.FC = () => {
+  const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const { user, activeCompanyId, isAuthenticated } = useAuthStore();
   const { hasPermission, isAdmin: isPermAdmin } = usePermissionStore();
   const refreshUnreadCount = useChatStore((s) => s.refreshUnreadCount);
   const resetUnreadCount = useChatStore((s) => s.resetUnreadCount);
+  const pendingNotificationConvId = useChatStore((s) => s.pendingNotificationConvId);
+  const pendingDeepLink = useChatStore((s) => s.pendingDeepLink);
+  const setPendingDeepLink = useChatStore((s) => s.setPendingDeepLink);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    if (pendingNotificationConvId) {
+      navigation.navigate('ChatTab');
+      return;
+    }
+    if (pendingDeepLink) {
+      const link = pendingDeepLink;
+      setPendingDeepLink(null);
+      navigateToNotificationDeepLink(link, navigation);
+    }
+  }, [
+    isAuthenticated,
+    pendingNotificationConvId,
+    pendingDeepLink,
+    setPendingDeepLink,
+    navigation,
+  ]);
 
   const isAdmin =
     user?.role === 'admin' ||
@@ -205,12 +229,11 @@ export const MainTabNavigator: React.FC = () => {
       />
 
       <Tab.Screen
-        name="ChatTab"
-        component={ChatScreen}
+        name="ProjectsTab"
+        component={ProjectsScreen}
         options={{
-          tabBarLabel: 'Chat',
-          tabBarIcon: renderChatIcon,
-          tabBarHideOnKeyboard: true,
+          tabBarLabel: 'Project',
+          tabBarIcon: renderProjectsIcon,
         }}
       />
 
@@ -229,11 +252,12 @@ export const MainTabNavigator: React.FC = () => {
       />
 
       <Tab.Screen
-        name="MasterTab"
-        component={MasterNavigator}
+        name="ChatTab"
+        component={ChatScreen}
         options={{
-          tabBarLabel: 'Master',
-          tabBarIcon: renderMasterIcon,
+          tabBarLabel: 'Chat',
+          tabBarIcon: renderChatIcon,
+          tabBarHideOnKeyboard: true,
         }}
       />
 

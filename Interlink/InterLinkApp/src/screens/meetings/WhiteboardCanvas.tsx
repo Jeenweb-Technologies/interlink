@@ -46,7 +46,7 @@ import {
   getMeetingWhiteboard,
   uploadWhiteboardImage,
 } from '../../api/meetingApi';
-import { BASE_URL } from '../../api/apiClient';
+import { resolveTenantMediaUrl } from '../../api/apiClient';
 import { getMeetingSocket } from '../../utils/meetingSocket';
 import { theme } from '../../constants/theme';
 
@@ -147,8 +147,7 @@ const resolveWhiteboardImageUri = (src?: string): string => {
   ) {
     return src;
   }
-  const backendOrigin = BASE_URL.replace(/\/api\/?$/, '');
-  return `${backendOrigin}${src.startsWith('/') ? '' : '/'}${src}`;
+  return resolveTenantMediaUrl(src);
 };
 
 const parsePathPoints = (d?: string): number[] => {

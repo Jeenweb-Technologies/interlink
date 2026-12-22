@@ -40,7 +40,16 @@ export interface ChatMessage {
   file_size?: number;
   file_mime?: string;
   is_announcement?: boolean;
+  is_pinned?: boolean;
+  is_edited?: boolean;
+  is_deleted?: boolean;
+  bookmarked_by_me?: boolean;
   parent_message_id?: number;
+  parent_sender_name?: string;
+  parent_message_text?: string;
+  parent_file_name?: string;
+  parent_is_deleted?: boolean;
+  metadata?: any;
   reactions?: Array<{ emoji: string; count: number; users: number[] }>;
   created_at: string;
   is_read?: boolean;
@@ -56,6 +65,7 @@ export interface ChatSettings {
   max_file_size_mb: number;
   cross_department_chat?: boolean;
   read_receipts_enabled: boolean;
+  chat_watermark_enabled?: boolean;
   typing_indicators_enabled?: boolean;
   message_retention_days?: number;
   legal_hold_enabled?: boolean;
@@ -103,6 +113,17 @@ export interface ChatDirectoryUser {
   company_id?: number;
   user_type?: string;
   active?: boolean;
+  [key: string]: any;
+}
+
+export interface ChatParticipant {
+  id: number;
+  user_id?: number;
+  name: string;
+  email?: string;
+  role?: string;
+  department_name?: string;
+  status?: string;
   [key: string]: any;
 }
 
@@ -161,6 +182,12 @@ export const postChatMessage = async (
       else if (ext === 'gif') mimeType = 'image/gif';
       else if (ext === 'webp') mimeType = 'image/webp';
       else if (ext === 'pdf') mimeType = 'application/pdf';
+      else if (ext === 'm4a' || ext === 'mp4') mimeType = 'audio/mp4';
+      else if (ext === 'aac') mimeType = 'audio/aac';
+      else if (ext === 'mp3') mimeType = 'audio/mpeg';
+      else if (ext === 'wav') mimeType = 'audio/wav';
+      else if (ext === 'ogg') mimeType = 'audio/ogg';
+      else if (ext === 'webm') mimeType = 'audio/webm';
       else if (ext === 'doc') mimeType = 'application/msword';
       else if (ext === 'docx') mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
       else if (ext === 'xls') mimeType = 'application/vnd.ms-excel';
@@ -251,6 +278,85 @@ export const toggleReaction = async (
   return apiRequest(`/chat/messages/${messageId}/reaction`, {
     method: 'POST',
     body: { emoji, conversationId },
+  });
+};
+
+/**
+ * Edit an existing chat message
+ */
+export const editChatMessage = async (
+  messageId: number,
+  messageText: string
+): Promise<ApiResponse> => {
+  return apiRequest(`/chat/messages/${messageId}`, {
+    method: 'PUT',
+    body: { messageText },
+  });
+};
+
+/**
+ * Delete a chat message
+ */
+export const deleteChatMessage = async (messageId: number): Promise<ApiResponse> => {
+  return apiRequest(`/chat/messages/${messageId}`, {
+    method: 'DELETE',
+  });
+};
+
+/**
+ * Pin or unpin a chat message
+ */
+export const togglePinChatMessage = async (
+  messageId: number
+): Promise<ApiResponse<{ result?: { isPinned?: boolean } }>> => {
+  return apiRequest(`/chat/messages/${messageId}/pin`, {
+    method: 'POST',
+  });
+};
+
+/**
+ * Toggle personal bookmark on a chat message
+ */
+export const toggleBookmarkChatMessage = async (
+  messageId: number
+): Promise<ApiResponse<{ bookmarked?: boolean }>> => {
+  return apiRequest(`/chat/messages/${messageId}/bookmark`, {
+    method: 'POST',
+  });
+};
+
+/**
+ * Forward a chat message to one or more conversations
+ */
+export const forwardChatMessageApi = async (
+  messageId: number,
+  targetConversationIds: number[]
+): Promise<ApiResponse<{ forwardedMessages?: ChatMessage[]; failedTargets?: any[] }>> => {
+  return apiRequest(`/chat/messages/${messageId}/forward`, {
+    method: 'POST',
+    body: { targetConversationIds },
+  });
+};
+
+/**
+ * Report a chat message for moderation review
+ */
+export const reportChatMessage = async (
+  messageId: number,
+  reason: string
+): Promise<ApiResponse> => {
+  return apiRequest(`/chat/messages/${messageId}/report`, {
+    method: 'POST',
+    body: { reason },
+  });
+};
+
+/**
+ * Fetch current user's effective chat permissions & policies
+ */
+export const getMyChatPermissions = async (): Promise<ApiResponse<ChatSettings>> => {
+  return apiRequest('/chat/my-permissions', {
+    method: 'GET',
   });
 };
 
@@ -353,5 +459,29 @@ export const saveUserChatPermission = async (
     method: 'PUT',
     body: data,
     headers: companyId ? { 'x-company-id': String(companyId), 'company-id': String(companyId) } : undefined,
+  });
+};
+
+/**
+ * Fetch participants of a group or broadcast channel
+ */
+export const getChannelParticipantsApi = async (
+  conversationId: number
+): Promise<ApiResponse<{ participants: ChatParticipant[] }>> => {
+  return apiRequest(`/chat/conversations/${conversationId}/participants`, {
+    method: 'GET',
+  });
+};
+
+/**
+ * Update per-user conversation preferences (pin / mute)
+ */
+export const updateConversationPreferencesApi = async (
+  conversationId: number,
+  preferences: { is_pinned?: boolean; is_muted?: boolean }
+): Promise<ApiResponse<{ result?: any }>> => {
+  return apiRequest(`/chat/conversations/${conversationId}/preferences`, {
+    method: 'POST',
+    body: preferences,
   });
 };

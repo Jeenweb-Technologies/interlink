@@ -54,7 +54,7 @@ const formatDateOnly = (val?: string | null): string => {
 export const ProfileScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
-  const { user, logout, activeCompany, updateUserProfile } = useAuthStore();
+  const { user, logout, switchWorkspace, tenantSlug, activeCompany, updateUserProfile } = useAuthStore();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(0);
 
@@ -192,6 +192,30 @@ export const ProfileScreen: React.FC = () => {
     } finally {
       setIsLoggingOut(false);
     }
+  };
+
+  const handleSwitchWorkspace = () => {
+    Alert.alert(
+      'Switch Workspace',
+      tenantSlug
+        ? `Sign out of ${tenantSlug}.myinterlink.in and choose another workspace?`
+        : 'Sign out and choose another workspace?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Switch Workspace',
+          onPress: async () => {
+            try {
+              setIsLoggingOut(true);
+              await switchWorkspace();
+            } finally {
+              setIsLoggingOut(false);
+            }
+          },
+        },
+      ],
+      { cancelable: true }
+    );
   };
 
   const handleLogout = () => {
@@ -547,6 +571,9 @@ export const ProfileScreen: React.FC = () => {
                       ? `${effectiveUser.organization_name} · ${resolvedWorkspace}`
                       : resolvedWorkspace}
                   </Text>
+                  {tenantSlug ? (
+                    <Text style={styles.workspaceDomainMeta}>{tenantSlug}.myinterlink.in</Text>
+                  ) : null}
                 </View>
               </View>
             </View>
@@ -664,6 +691,19 @@ export const ProfileScreen: React.FC = () => {
           </View>
 
           <View style={styles.contentLower}>
+            {/* Switch Workspace Button (Organization Subdomain) */}
+            {tenantSlug && user?.scope !== 'platform' ? (
+              <TouchableOpacity
+                style={styles.switchWorkspaceBtn}
+                onPress={handleSwitchWorkspace}
+                activeOpacity={0.75}
+                disabled={isLoggingOut}
+              >
+                <Globe size={17} color="#2878C7" strokeWidth={2.2} />
+                <Text style={styles.switchWorkspaceBtnText}>Switch Workspace Domain</Text>
+              </TouchableOpacity>
+            ) : null}
+
             {/* 3. SIGN OUT BUTTON */}
             <TouchableOpacity
               style={styles.logoutBtn}
@@ -683,7 +723,7 @@ export const ProfileScreen: React.FC = () => {
 
             {/* Version Text */}
             <View style={styles.versionContainer}>
-              <Text style={styles.versionText}>Version: 01.15.12</Text>
+              <Text style={styles.versionText}>Version: 01.22.12</Text>
             </View>
           </View>
         </ScrollView>
@@ -986,6 +1026,29 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     paddingVertical: 14,
     gap: 8,
+  },
+  switchWorkspaceBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 16,
+    paddingVertical: 13,
+    gap: 8,
+    marginBottom: 10,
+  },
+  switchWorkspaceBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#2878C7',
+  },
+  workspaceDomainMeta: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#2878C7',
+    marginTop: 2,
   },
   logoutBtnText: {
     fontSize: 14,

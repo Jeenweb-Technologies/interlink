@@ -4,8 +4,12 @@ import { getConversations, ChatConversation } from '../api/chatApi';
 interface ChatBadgeState {
   unreadCount: number;
   activeConversationId: number | null;
+  pendingNotificationConvId: number | null;
+  pendingDeepLink: string | null;
   setUnreadCount: (count: number) => void;
   setActiveConversationId: (convId: number | null) => void;
+  setPendingNotificationConvId: (convId: number | null) => void;
+  setPendingDeepLink: (link: string | null) => void;
   refreshUnreadCount: () => Promise<void>;
   resetUnreadCount: () => void;
 }
@@ -21,12 +25,20 @@ const extractConversations = (res: any): ChatConversation[] => {
 export const useChatStore = create<ChatBadgeState>((set) => ({
   unreadCount: 0,
   activeConversationId: null,
+  pendingNotificationConvId: null,
+  pendingDeepLink: null,
 
   setUnreadCount: (count: number) =>
     set({ unreadCount: Math.max(0, Number(count) || 0) }),
 
   setActiveConversationId: (convId: number | null) =>
     set({ activeConversationId: convId != null ? Number(convId) : null }),
+
+  setPendingNotificationConvId: (convId: number | null) =>
+    set({ pendingNotificationConvId: convId != null && !Number.isNaN(Number(convId)) ? Number(convId) : null }),
+
+  setPendingDeepLink: (link: string | null) =>
+    set({ pendingDeepLink: link ? String(link) : null }),
 
   refreshUnreadCount: async () => {
     try {
@@ -44,5 +56,11 @@ export const useChatStore = create<ChatBadgeState>((set) => ({
     }
   },
 
-  resetUnreadCount: () => set({ unreadCount: 0, activeConversationId: null }),
+  resetUnreadCount: () =>
+    set({
+      unreadCount: 0,
+      activeConversationId: null,
+      pendingNotificationConvId: null,
+      pendingDeepLink: null,
+    }),
 }));

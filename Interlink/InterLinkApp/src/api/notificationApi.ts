@@ -45,3 +45,26 @@ export const deleteNotificationApi = async (
   apiRequest(`/notifications/${id}`, {
     method: 'DELETE',
   });
+
+export const registerDevicePushTokenApi = async (payload: {
+  fcmToken: string;
+  deviceId: string;
+  platform?: 'android' | 'ios';
+}): Promise<ApiResponse> =>
+  apiRequest('/notifications/device-token', {
+    method: 'POST',
+    body: {
+      fcmToken: payload.fcmToken,
+      deviceId: payload.deviceId,
+      platform: payload.platform || 'android',
+    },
+  });
+
+export const unregisterDevicePushTokenApi = async (payload: {
+  fcmToken?: string | null;
+  deviceId?: string | null;
+}): Promise<ApiResponse> =>
+  apiRequest('/notifications/device-token', {
+    method: 'DELETE',
+    body: payload,
+  });

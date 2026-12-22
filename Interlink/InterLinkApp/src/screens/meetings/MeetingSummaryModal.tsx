@@ -26,7 +26,7 @@ import {
   Layers,
 } from 'lucide-react-native';
 import { getMeetingSummary, MeetingSummaryData } from '../../api/meetingApi';
-import { BASE_URL } from '../../api/apiClient';
+import { resolveTenantMediaUrl } from '../../api/apiClient';
 import { theme } from '../../constants/theme';
 
 interface MeetingSummaryModalProps {
@@ -390,7 +390,6 @@ export const MeetingSummaryModal: React.FC<MeetingSummaryModalProps> = ({
                           const fitScale = Math.min(previewW / contentW, previewH / contentH, 1);
                           const offsetX = (previewW - contentW * fitScale) / 2 - (minX - pad) * fitScale;
                           const offsetY = (previewH - contentH * fitScale) / 2 - (minY - pad) * fitScale;
-                          const backendOrigin = BASE_URL.replace(/\/api\/?$/, '');
 
                           return (
                             <>
@@ -518,10 +517,7 @@ export const MeetingSummaryModal: React.FC<MeetingSummaryModalProps> = ({
                                   );
                                 }
                                 if (item.type === 'image' && item.src) {
-                                  const uri =
-                                    item.src.startsWith('http') || item.src.startsWith('data:')
-                                      ? item.src
-                                      : `${backendOrigin}${item.src.startsWith('/') ? '' : '/'}${item.src}`;
+                                  const uri = resolveTenantMediaUrl(item.src);
                                   return (
                                     <Image
                                       key={`wb-i-${i}`}

@@ -7,11 +7,13 @@ import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { useAuthStore } from '../../store/authStore';
 import { AuthStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'PendingApproval'>;
 
 export const PendingApprovalScreen: React.FC<Props> = ({ route, navigation }) => {
+  const { tenantSlug } = useAuthStore();
   const params = route.params || {};
   const title = params.title || 'Pending Approval';
   const message =
@@ -64,7 +66,7 @@ export const PendingApprovalScreen: React.FC<Props> = ({ route, navigation }) =>
 
         <Button
           title="Return to Sign In"
-          onPress={() => navigation.navigate('Login')}
+          onPress={() => navigation.navigate(tenantSlug ? 'WorkspaceLogin' : 'Login')}
           variant="primary"
           size="md"
           leftIcon={<ArrowLeft size={16} color={theme.colors.textWhite} />}
