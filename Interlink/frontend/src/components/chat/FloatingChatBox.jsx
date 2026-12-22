@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { fetchProtectedAttachmentBlobUrl } from "../../api/chatApi";
 import { useFloatingChat } from "../../context/FloatingChatContext";
+import { getDeviceId } from "../../utils/device";
 import {
     getChatDateKey,
     formatChatDateSeparator,
@@ -14,7 +15,7 @@ import ForwardMessageModal from "./ForwardMessageModal";
 import ConvertToTaskModal from "./ConvertToTaskModal";
 import FilePreviewModal from "../FilePreviewModal";
 
-function FloatingMediaThumb({ messageId, fileUrl, fileName, isImage, isAudio, onOpenPreview }) {
+function FloatingMediaThumb({ messageId, fileUrl, fileName, isImage, isAudio, canDownload = false, onOpenPreview }) {
     const isDirectHttp = Boolean(fileUrl && (fileUrl.startsWith("http://") || fileUrl.startsWith("https://")));
     const [mediaUrl, setMediaUrl] = useState(isDirectHttp ? fileUrl : null);
     const [loading, setLoading] = useState(!isDirectHttp);
@@ -70,7 +71,16 @@ function FloatingMediaThumb({ messageId, fileUrl, fileName, isImage, isAudio, on
     }
 
     if (isAudio) {
-        return <audio controls src={mediaUrl} className="w-full max-w-[210px] h-8" preload="metadata" />;
+        return (
+            <audio
+                controls
+                controlsList={canDownload ? undefined : "nodownload"}
+                onContextMenu={canDownload ? undefined : (e) => e.preventDefault()}
+                src={mediaUrl}
+                className="w-full max-w-[210px] h-8"
+                preload="metadata"
+            />
+        );
     }
 
     if (isImage) {
@@ -78,6 +88,8 @@ function FloatingMediaThumb({ messageId, fileUrl, fileName, isImage, isAudio, on
             <img
                 src={mediaUrl}
                 alt={fileName || "Attachment"}
+                draggable={canDownload}
+                onContextMenu={canDownload ? undefined : (e) => e.preventDefault()}
                 onClick={onOpenPreview}
                 className="max-h-40 max-w-full rounded-lg object-cover cursor-pointer border border-black/10 hover:opacity-95"
             />
@@ -188,6 +200,11 @@ export default function FloatingChatBox({ chatSlot }) {
     const [showPinnedStrip, setShowPinnedStrip] = useState(false);
     const [showSearchBar, setShowSearchBar] = useState(false);
     const [messageSearchQuery, setMessageSearchQuery] = useState("");
+    const [deviceId, setDeviceId] = useState("...");
+
+    useEffect(() => {
+        getDeviceId().then((id) => setDeviceId(id)).catch(() => setDeviceId("Web-Browser"));
+    }, []);
 
     const messagesEndRef = useRef(null);
     const scrollContainerRef = useRef(null);
@@ -211,17 +228,24 @@ export default function FloatingChatBox({ chatSlot }) {
     const readReceiptsEnabled = myChatPermissions?.read_receipts_enabled !== false;
     const watermarkEnabled = myChatPermissions?.chat_watermark_enabled !== false;
     const typingEnabled = myChatPermissions?.typing_indicators_enabled !== false;
-    const canSendFiles = isAdmin || myChatPermissions?.can_send_files !== false;
-    const canDownload = isAdmin
-        ? myChatPermissions?.allow_file_downloads !== false
-        : !myChatPermissions ||
-          (myChatPermissions.can_download_files !== false &&
-              myChatPermissions.allow_file_downloads !== false);
+    const canSendFiles = Boolean(myChatPermissions?.can_send_files);
+    const canDownload = Boolean(myChatPermissions?.can_download_files);
+    const canSendMessages = isAdmin
+        ? true
+        : Boolean(
+              myChatPermissions &&
+                  myChatPermissions.can_send_messages !== false &&
+                  myChatPermissions.can_write_chat !== false
+          );
+    const isBlockedDirect =
+        conv.type === "DIRECT" &&
+        !isAdmin &&
+        Boolean(myChatPermissions && myChatPermissions.can_direct_chat === false);
 
     const isRemovedParticipant = conv.participant_status === "REMOVED";
     const isReadOnlyBroadcast =
         Boolean(conv.is_admin_only) && !isAdmin && conv.user_role !== "ADMIN";
-    const canReply = !isRemovedParticipant && !isReadOnlyBroadcast;
+    const canReply = !isRemovedParticipant && !isReadOnlyBroadcast && canSendMessages && !isBlockedDirect;
 
     const subtitle = formatLastActiveSubtitle({
         conv,
@@ -767,8 +791,12 @@ export default function FloatingChatBox({ chatSlot }) {
                 <DiagonalWatermarkOverlay
                     enabled={watermarkEnabled}
                     companyName={activeCompanyName}
-                    userName={user.name}
-                    userEmail={user.email}
+                    userName={user.name || "Authorized User"}
+                    userHandle={user.username || ""}
+                    userId={user.id || ""}
+                    userEmail={user.email || ""}
+                    deviceId={deviceId}
+                    contextRef={conv ? `Conv #${conv.id} • ${displayName}` : "Interlink Chat"}
                 />
 
                 <div
@@ -960,6 +988,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                                                 fileName={msg.file_name}
                                                                 isImage={isImage}
                                                                 isAudio={isAudio}
+                                                                canDownload={canDownload}
                                                                 onOpenPreview={() =>
                                                                     setPreviewFile({
                                                                         messageId: msg.id,
@@ -1067,7 +1096,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                                             : "opacity-0 group-hover/msg:opacity-100"
                                                     }`}
                                                 >
-                                                    {QUICK_REACTION_EMOJIS.map((em) => (
+                                                    {canSendMessages && QUICK_REACTION_EMOJIS.map((em) => (
                                                         <button
                                                             key={em}
                                                             type="button"
@@ -1079,20 +1108,24 @@ export default function FloatingChatBox({ chatSlot }) {
                                                         </button>
                                                     ))}
 
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setReactionMenuMsgId((cur) =>
-                                                                cur === msg.id ? null : msg.id
-                                                            )
-                                                        }
-                                                        className="hover:text-amber-500 transition-colors cursor-pointer px-0.5"
-                                                        title="More reactions"
-                                                    >
-                                                        <i className="fa-regular fa-face-smile text-[10px]"></i>
-                                                    </button>
+                                                    {canSendMessages && (
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    setReactionMenuMsgId((cur) =>
+                                                                        cur === msg.id ? null : msg.id
+                                                                    )
+                                                                }
+                                                                className="hover:text-amber-500 transition-colors cursor-pointer px-0.5"
+                                                                title="More reactions"
+                                                            >
+                                                                <i className="fa-regular fa-face-smile text-[10px]"></i>
+                                                            </button>
 
-                                                    <span className="text-slate-200">|</span>
+                                                            <span className="text-slate-200">|</span>
+                                                        </>
+                                                    )}
 
                                                     {canReply && (
                                                         <button
@@ -1112,31 +1145,35 @@ export default function FloatingChatBox({ chatSlot }) {
                                                         </button>
                                                     )}
 
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setForwardingMsg(msg)}
-                                                        className="hover:text-[#2878C7] transition-colors cursor-pointer"
-                                                        title="Forward message"
-                                                    >
-                                                        <i className="fa-solid fa-share text-[10px]"></i>
-                                                    </button>
+                                                    {canSendMessages && !(msg.file_url && !canSendFiles) && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setForwardingMsg(msg)}
+                                                            className="hover:text-[#2878C7] transition-colors cursor-pointer"
+                                                            title="Forward message"
+                                                        >
+                                                            <i className="fa-solid fa-share text-[10px]"></i>
+                                                        </button>
+                                                    )}
 
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleTogglePinMessage(msg)}
-                                                        className="hover:text-amber-500 transition-colors cursor-pointer"
-                                                        title={
-                                                            msg.is_pinned
-                                                                ? "Unpin message"
-                                                                : "Pin message"
-                                                        }
-                                                    >
-                                                        <i
-                                                            className={`fa-solid fa-thumbtack text-[10px] ${
-                                                                msg.is_pinned ? "text-amber-500" : ""
-                                                            }`}
-                                                        ></i>
-                                                    </button>
+                                                    {canSendMessages && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleTogglePinMessage(msg)}
+                                                            className="hover:text-amber-500 transition-colors cursor-pointer"
+                                                            title={
+                                                                msg.is_pinned
+                                                                    ? "Unpin message"
+                                                                    : "Pin message"
+                                                            }
+                                                        >
+                                                            <i
+                                                                className={`fa-solid fa-thumbtack text-[10px] ${
+                                                                    msg.is_pinned ? "text-amber-500" : ""
+                                                                }`}
+                                                            ></i>
+                                                        </button>
+                                                    )}
 
                                                     <button
                                                         type="button"
@@ -1166,7 +1203,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                                         <i className="fa-solid fa-list-check text-[10px]"></i>
                                                     </button>
 
-                                                    {canEditThis && (
+                                                    {canSendMessages && canEditThis && (
                                                         <button
                                                             type="button"
                                                             onClick={() => handleStartEdit(msg)}
@@ -1177,7 +1214,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                                         </button>
                                                     )}
 
-                                                    {canDeleteThis && (
+                                                    {canSendMessages && canDeleteThis && (
                                                         <button
                                                             type="button"
                                                             onClick={() => handleDeleteMessage(msg)}
@@ -1272,9 +1309,13 @@ export default function FloatingChatBox({ chatSlot }) {
             {/* Footer Composer */}
             <div className="px-3 py-2.5 bg-white border-t border-slate-100 shrink-0 relative">
                 {!canReply ? (
-                    <div className="text-center text-[11px] text-slate-400 py-1.5 bg-slate-50 rounded-full border border-slate-200/70">
+                    <div className="text-center text-[11px] text-slate-500 py-1.5 px-3 bg-slate-50 rounded-full border border-slate-200/70">
                         {isRemovedParticipant
                             ? "You were removed from this conversation"
+                            : !canSendMessages
+                            ? "Read-Only access: Messaging is disabled for your account"
+                            : isBlockedDirect
+                            ? "Direct 1-on-1 messaging is disabled by workspace policy"
                             : "Only administrators can post in this channel"}
                     </div>
                 ) : (
@@ -1448,6 +1489,9 @@ export default function FloatingChatBox({ chatSlot }) {
                 <ForwardMessageModal
                     message={forwardingMsg}
                     conversations={Object.values(conversationsById || {})}
+                    canSendFiles={canSendFiles}
+                    canSendMessages={canSendMessages}
+                    isAdmin={isAdmin}
                     onClose={() => setForwardingMsg(null)}
                 />
             )}
@@ -1467,8 +1511,12 @@ export default function FloatingChatBox({ chatSlot }) {
                     watermarkEnabled={watermarkEnabled}
                     watermarkProps={{
                         companyName: activeCompanyName,
-                        userName: user.name,
-                        userEmail: user.email
+                        userName: user.name || "Authorized User",
+                        userHandle: user.username || "",
+                        userId: user.id || "",
+                        userEmail: user.email || "",
+                        deviceId,
+                        contextRef: previewFile.name
                     }}
                     onClose={() => setPreviewFile(null)}
                 />

@@ -115,7 +115,7 @@ const verifyToken = async (req, res, next) => {
             company_id: dbUser.company_id || 1
         };
 
-        // Allow frontend header override ONLY for platform admins/developers or admins within their organization
+        // Allow frontend header override ONLY for platform developers, admins within their org, or users assigned via user_companies
         const headerCompId = req.headers["x-company-id"] || req.headers["company-id"];
         if (headerCompId) {
             const parsed = parseInt(headerCompId, 10);
@@ -128,6 +128,18 @@ const verifyToken = async (req, res, next) => {
                         [parsed, req.user.organization_id]
                     );
                     if (compRows.length > 0) {
+                        req.user.company_id = parsed;
+                    }
+                } else {
+                    const [ucRows] = await db.execute(
+                        `SELECT uc.company_id
+                         FROM user_companies uc
+                         JOIN companies c ON c.id = uc.company_id
+                         WHERE uc.user_id = ? AND uc.company_id = ? AND c.organization_id = ?
+                         LIMIT 1`,
+                        [req.user.id, parsed, req.user.organization_id]
+                    );
+                    if (ucRows.length > 0) {
                         req.user.company_id = parsed;
                     }
                 }

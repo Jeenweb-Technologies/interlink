@@ -29,6 +29,7 @@ export default function FloatingBookmarksPopup({
             return {};
         }
     }, []);
+    const isAdmin = ["admin", "super admin", "super_admin"].includes(String(user.role || "").toLowerCase());
 
     const [bookmarks, setBookmarks] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -59,7 +60,18 @@ export default function FloatingBookmarksPopup({
         fetchBookmarks({ silent: true });
         const onUpdated = () => fetchBookmarks({ silent: true });
         window.addEventListener("chat_bookmarks_updated", onUpdated);
-        return () => window.removeEventListener("chat_bookmarks_updated", onUpdated);
+        const onPermsUpdated = () => {
+            getMyChatPermissions()
+                .then((res) => {
+                    if (res.data?.success) setPerms(res.data.permissions);
+                })
+                .catch(() => {});
+        };
+        window.addEventListener("chat_permissions_updated", onPermsUpdated);
+        return () => {
+            window.removeEventListener("chat_bookmarks_updated", onUpdated);
+            window.removeEventListener("chat_permissions_updated", onPermsUpdated);
+        };
     }, [fetchBookmarks]);
 
     useEffect(() => {
@@ -305,14 +317,16 @@ export default function FloatingBookmarksPopup({
 
                 {/* Action Strip */}
                 <div className="flex items-center justify-end gap-2 pt-1">
-                    <button
-                        type="button"
-                        onClick={() => setForwardingMsg(bm)}
-                        className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
-                    >
-                        <i className="fa-solid fa-share text-[9px]"></i>
-                        <span>Forward</span>
-                    </button>
+                    {perms?.can_send_messages !== false && !(bm.file_url && perms?.can_send_files === false) && (
+                        <button
+                            type="button"
+                            onClick={() => setForwardingMsg(bm)}
+                            className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                            <i className="fa-solid fa-share text-[9px]"></i>
+                            <span>Forward</span>
+                        </button>
+                    )}
                     {floatingChat?.canUseFloatingChat && !floatingChat?.isOnChatRoute && (
                         <button
                             type="button"
@@ -509,6 +523,9 @@ export default function FloatingBookmarksPopup({
                 <ForwardMessageModal
                     message={forwardingMsg}
                     conversations={conversations}
+                    canSendFiles={Boolean(perms?.can_send_files)}
+                    canSendMessages={isAdmin || perms?.can_send_messages !== false}
+                    isAdmin={isAdmin}
                     onClose={() => setForwardingMsg(null)}
                 />
             )}
@@ -516,7 +533,7 @@ export default function FloatingBookmarksPopup({
             {previewFile && (
                 <FilePreviewModal
                     file={previewFile}
-                    canDownload={perms?.can_download_files !== false}
+                    canDownload={Boolean(perms?.can_download_files)}
                     watermarkEnabled={perms?.chat_watermark_enabled !== false}
                     watermarkProps={{
                         userName: user.name,

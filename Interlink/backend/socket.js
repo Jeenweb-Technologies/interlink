@@ -311,6 +311,18 @@ const initSocket = (server, app) => {
                         if (compRows.length > 0) {
                             resolvedCompanyId = parsedCompId;
                         }
+                    } else {
+                        const [ucRows] = await db.execute(
+                            `SELECT uc.company_id
+                             FROM user_companies uc
+                             JOIN companies c ON c.id = uc.company_id
+                             WHERE uc.user_id = ? AND uc.company_id = ? AND c.organization_id = ?
+                             LIMIT 1`,
+                            [dbUser.id, parsedCompId, dbUser.organization_id || 1]
+                        );
+                        if (ucRows.length > 0) {
+                            resolvedCompanyId = parsedCompId;
+                        }
                     }
                 }
             }
@@ -386,22 +398,23 @@ const initSocket = (server, app) => {
         });
 
         if (userId) {
-            await runInSocketTenant(async () => {
-                const companyId = Number(socket.user.company_id || 1);
-                const orgId = Number(socket.user.organization_id || 1);
-                socket.join(`user_${userId}`);
-                socket.join(`company_${companyId}`);
-                socket.join(`org_${orgId}`);
-                const key = Number(userId);
-                const mapKey = `${presenceTid}:${key}`;
-                if (!onlineUserSockets.has(mapKey)) {
-                    onlineUserSockets.set(mapKey, new Set());
-                }
-                const set = onlineUserSockets.get(mapKey);
-                const wasLocallyOffline = set.size === 0;
-                set.add(socket.id);
-                onlineUserCompanyMap.set(mapKey, companyId);
+            const companyId = Number(socket.user.company_id || 1);
+            const orgId = Number(socket.user.organization_id || 1);
+            socket.join(`user_${userId}`);
+            socket.join(`company_${companyId}`);
+            socket.join(`org_${orgId}`);
+            const key = Number(userId);
+            const mapKey = `${presenceTid}:${key}`;
+            if (!onlineUserSockets.has(mapKey)) {
+                onlineUserSockets.set(mapKey, new Set());
+            }
+            const set = onlineUserSockets.get(mapKey);
+            const wasLocallyOffline = set.size === 0;
+            set.add(socket.id);
+            onlineUserCompanyMap.set(mapKey, companyId);
 
+            // Run async presence sync without delaying synchronous socket event listener registration
+            void runInSocketTenant(async () => {
                 try {
                     let wasOffline = wasLocallyOffline;
                     try {
@@ -426,7 +439,7 @@ const initSocket = (server, app) => {
                 } catch (_) {
                     socket.emit("online_users_list", { userIds: [] });
                 }
-            });
+            }).catch(() => {});
         }
 
         // Join conversation room (authenticated active participants only)
@@ -488,9 +501,23 @@ const initSocket = (server, app) => {
                 if (!(await isSocketModuleAllowed(socket, "chat"))) {
                     throw new Error("Chat module is not enabled for your organization");
                 }
-                const [activeRows] = await db.execute("SELECT active FROM users WHERE id = ?", [senderId]);
+                const [activeRows] = await db.execute("SELECT active, role, user_type_id FROM users WHERE id = ?", [senderId]);
                 if (!activeRows.length || !activeRows[0].active) {
                     throw new Error("Account is deactivated");
+                }
+                const senderRoleLower = String(activeRows[0].role || "").toLowerCase();
+                if (!["admin", "super admin", "super_admin", "developer"].includes(senderRoleLower)) {
+                    const utId = activeRows[0].user_type_id;
+                    if (!utId) {
+                        throw new Error("Access Denied. No role permissions assigned for Chat.");
+                    }
+                    const [utpRows] = await db.execute(
+                        "SELECT can_read, can_write FROM user_type_permissions WHERE user_type_id = ? AND master_name = 'chat' LIMIT 1",
+                        [utId]
+                    );
+                    if (!utpRows.length || !utpRows[0].can_read || !utpRows[0].can_write) {
+                        throw new Error("Access Denied. You do not have permission to send messages in Chat.");
+                    }
                 }
 
                 const companyId = Number(socket.user.company_id || 1);
