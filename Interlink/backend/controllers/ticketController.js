@@ -15,6 +15,8 @@ const { getUserAclContext, buildAclSqlFilter } = require("../models/knowledgeBas
 const { isModuleEnabledForOrg } = require("../services/moduleService.js");
 const { createAuditLog } = require("../models/auditLogModel.js");
 const { getIO } = require("../socket.js");
+const { persistUploadedFiles } = require("../middleware/uploadMiddleware.js");
+const storageService = require("../services/storageService.js");
 
 const isKbModuleEnabledForUser = async (reqUser) => {
     const roleLower = String(reqUser?.role || "").toLowerCase();
@@ -834,6 +836,7 @@ exports.createTicket = async (req, res) => {
 
         // Attachments (Multer req.files)
         if (Array.isArray(req.files) && req.files.length > 0) {
+            await persistUploadedFiles(req, req.files, "public");
             for (const f of req.files) {
                 await db.execute(
                     `INSERT INTO ticket_attachments (ticket_id, file_name, file_path, file_size, mime_type, uploaded_by)
@@ -1220,6 +1223,7 @@ exports.addTicketComment = async (req, res) => {
 
         // Optional comment attachments
         if (Array.isArray(req.files) && req.files.length > 0) {
+            await persistUploadedFiles(req, req.files, "public");
             for (const f of req.files) {
                 await db.execute(
                     `INSERT INTO ticket_attachments (ticket_id, comment_id, file_name, file_path, file_size, mime_type, uploaded_by)
@@ -1329,6 +1333,7 @@ exports.uploadTicketAttachments = async (req, res) => {
         const files = Array.isArray(req.files) ? req.files : [];
         if (files.length === 0) return res.status(400).json({ success: false, message: "No files uploaded." });
 
+        await persistUploadedFiles(req, files, "public");
         const inserted = [];
         for (const f of files) {
             const [ins] = await db.execute(
@@ -1376,6 +1381,13 @@ exports.deleteTicketAttachment = async (req, res) => {
         }
 
         await db.execute("DELETE FROM ticket_attachments WHERE id = ?", [attachmentId]);
+        if (att.file_path) {
+            await storageService.deleteObject({
+                tenant: req.tenant,
+                scope: "public",
+                key: att.file_path
+            }).catch(() => {});
+        }
         await logTicketAudit({
             ticketId,
             tenantId: att.tenant_id,

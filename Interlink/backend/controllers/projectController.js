@@ -2,6 +2,8 @@ const db = require("../config/db.js");
 const path = require("path");
 const fs = require("fs");
 const uploadConfig = require("../config/uploadConfig.js");
+const { persistUploadedFile, cleanupTempFile } = require("../middleware/uploadMiddleware.js");
+const storageService = require("../services/storageService.js");
 const { sendProjectEnrollmentEmail, sendProjectBroadcastEmail } = require("../services/emailService.js");
 
 const computeProjectProgress = ({ totalTasks = 0, completedTasks = 0, fallbackProgress = 0 }) => {
@@ -1794,16 +1796,15 @@ exports.uploadDocument = async (req, res) => {
 
         const access = await canAccessProject(req, id);
         if (!access.found || !access.allowed) {
-            if (req.file?.path && fs.existsSync(req.file.path)) {
-                fs.unlink(req.file.path, () => {});
-            }
+            cleanupTempFile(req.file);
             return res.status(access.found ? 403 : 404).json({
                 success: false,
                 message: access.found ? "Access denied to upload to this project" : "Project not found"
             });
         }
 
-        const relativePath = path.relative(uploadConfig.uploadDir, req.file.path).replace(/\\/g, "/");
+        const stored = await persistUploadedFile(req, req.file, "public");
+        const relativePath = stored.key;
 
         const [result] = await db.execute(`
             INSERT INTO project_documents (project_id, file_name, file_path, file_size, mime_type, category, uploaded_by)
@@ -1854,10 +1855,11 @@ exports.deleteDocument = async (req, res) => {
         await db.execute("DELETE FROM project_documents WHERE id = ?", [docId]);
 
         if (doc.file_path) {
-            const absPath = path.resolve(uploadConfig.uploadDir, doc.file_path);
-            if (absPath.startsWith(uploadConfig.uploadDir + path.sep) && fs.existsSync(absPath)) {
-                fs.unlink(absPath, () => {});
-            }
+            await storageService.deleteObject({
+                tenant: req.tenant,
+                scope: "public",
+                key: doc.file_path
+            }).catch(() => {});
         }
 
         res.json({ success: true, message: "Document deleted" });

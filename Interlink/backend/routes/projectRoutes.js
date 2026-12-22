@@ -1,38 +1,14 @@
 const express = require("express");
 const router = express.Router();
-const path = require("path");
-const multer = require("multer");
 const projectController = require("../controllers/projectController.js");
 const { verifyToken } = require("../middleware/authMiddleware.js");
-const uploadConfig = require("../config/uploadConfig.js");
+const uploadMiddleware = require("../middleware/uploadMiddleware.js");
 
 // Configure Multer for project documents
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, uploadConfig.uploadDir);
-    },
-    filename: (req, file, cb) => {
-        const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-        cb(null, "doc-" + uniqueSuffix + path.extname(file.originalname));
-    }
-});
-const BLOCKED_PROJECT_DOC_EXTS = new Set([
-    ".exe", ".dll", ".bat", ".cmd", ".sh", ".ps1", ".vbs", ".vbe",
-    ".js", ".jse", ".wsf", ".wsh", ".msi", ".msp", ".scr", ".pif",
-    ".com", ".jar", ".hta", ".cpl", ".reg", ".sys", ".drv",
-    ".html", ".htm", ".xhtml", ".svg"
-]);
-
-const upload = multer({
-    storage,
-    limits: { fileSize: 25 * 1024 * 1024 }, // 25MB max
-    fileFilter: (req, file, cb) => {
-        const ext = path.extname(String(file.originalname || "")).toLowerCase();
-        if (BLOCKED_PROJECT_DOC_EXTS.has(ext) || String(file.mimetype || "").toLowerCase() === "image/svg+xml") {
-            return cb(new Error(`File type "${ext || file.mimetype}" is blocked for security reasons.`));
-        }
-        cb(null, true);
-    }
+const upload = uploadMiddleware.createScopedMulter({
+    scope: "public",
+    prefix: "doc",
+    maxBytes: 25 * 1024 * 1024 // 25MB max
 });
 
 // Require authenticated user for all project endpoints

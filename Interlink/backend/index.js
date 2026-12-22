@@ -6,6 +6,7 @@ const cookieParser = require("cookie-parser");
 const http = require("http");
 const path = require("path");
 const uploadConfig = require("./config/uploadConfig.js");
+const storageService = require("./services/storageService.js");
 const db = require("./config/db.js");
 const { connectDB } = require("./config/db.js");
 const { isMultiTenantDbEnabled, connectMasterDB } = require("./config/masterDb.js");
@@ -146,12 +147,41 @@ if (uploadConfig.serveMethod === "express") {
     console.log(`Serving uploaded files statically from: ${uploadConfig.uploadDir}`);
     const fs = require("fs");
     app.use(["/uploads", "/api/uploads"], (req, res, next) => {
+        const rawRel = decodeURIComponent(req.path || "").replace(/^\/+/, "");
+        const hasTraversal = rawRel.split("/").some((p) => p === "..");
+        if (hasTraversal) {
+            return res.status(400).json({ success: false, message: "Invalid file path" });
+        }
+
         if (req.tenant?.id) {
             const safeRel = path.basename(req.path || "");
             if (safeRel) {
                 const tenantFile = path.join(uploadConfig.uploadDir, `tenant_${Number(req.tenant.id)}`, safeRel);
                 if (fs.existsSync(tenantFile)) {
                     return res.sendFile(tenantFile);
+                }
+            }
+        }
+
+        if (rawRel) {
+            const localRootFile = path.resolve(uploadConfig.uploadDir, rawRel);
+            if (localRootFile.startsWith(uploadConfig.uploadDir + path.sep) && fs.existsSync(localRootFile)) {
+                return res.sendFile(localRootFile);
+            }
+
+            if (storageService.isCpanelStorageTenant(req.tenant)) {
+                try {
+                    const signedUrl = storageService.getSignedDownloadUrl({
+                        tenant: req.tenant,
+                        scope: "public",
+                        key: rawRel,
+                        ttlSeconds: 300,
+                        disposition: "inline"
+                    });
+                    res.setHeader("Cache-Control", "private, max-age=120");
+                    return res.redirect(302, signedUrl);
+                } catch (err) {
+                    console.warn("[Uploads] External redirect failed:", err.message);
                 }
             }
         }

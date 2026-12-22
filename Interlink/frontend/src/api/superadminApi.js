@@ -39,3 +39,15 @@ export const runTenantMigrations = async (ensureBaseSchema = false) => {
 export const testExternalDb = async (payload) => {
     return apiClient.post("/superadmin/test-external-db", payload, { timeout: 60000 });
 };
+
+export const generateCpanelStorageScript = async (payload = {}) => {
+    return apiClient.post("/superadmin/generate-cpanel-storage-script", payload, { timeout: 30000 });
+};
+
+export const testExternalStorage = async (payload) => {
+    return apiClient.post("/superadmin/test-external-storage", payload, { timeout: 60000 });
+};
+
+export const updateOrganizationStorage = async (id, payload) => {
+    return apiClient.put(`/superadmin/organizations/${id}/storage`, payload, { timeout: 60000 });
+};

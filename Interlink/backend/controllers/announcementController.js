@@ -20,6 +20,7 @@ const {
 } = require("../models/announcementModel.js");
 const db = require("../config/db.js");
 const { getIO } = require("../socket.js");
+const { persistUploadedFiles } = require("../middleware/uploadMiddleware.js");
 
 const checkIsAdminOrManager = (user) => {
     if (!user) return false;
@@ -166,6 +167,7 @@ const create = async (req, res) => {
         }
 
         if (req.files && Array.isArray(req.files) && req.files.length > 0) {
+            await persistUploadedFiles(req, req.files, "public");
             req.files.forEach(file => {
                 attachments.push({
                     name: file.originalname,
@@ -293,6 +295,7 @@ const update = async (req, res) => {
         }
 
         if (req.files && Array.isArray(req.files) && req.files.length > 0) {
+            await persistUploadedFiles(req, req.files, "public");
             req.files.forEach(file => {
                 attachments.push({
                     name: file.originalname,

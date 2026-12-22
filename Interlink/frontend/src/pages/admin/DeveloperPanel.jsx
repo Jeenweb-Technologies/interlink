@@ -12,6 +12,9 @@ import {
     checkSlugAvailability,
     runTenantMigrations,
     testExternalDb,
+    generateCpanelStorageScript,
+    testExternalStorage,
+    updateOrganizationStorage,
     getProvisioningJobStatus
 } from "../../api/superadminApi";
 import { buildClientTenantUrl, getDisplayRootDomain } from "../../context/TenantContext";
@@ -61,6 +64,17 @@ export default function DeveloperPanel() {
     const [editingModules, setEditingModules] = useState([]);
     const [savingModules, setSavingModules] = useState(false);
 
+    // Manage Storage Modal State
+    const [storageModalOrg, setStorageModalOrg] = useState(null);
+    const [storageModalForm, setStorageModalForm] = useState({
+        storageMode: "local",
+        endpointUrl: "",
+        secret: "",
+        storageRoot: ""
+    });
+    const [storageModalTest, setStorageModalTest] = useState({ testing: false, ok: null, message: "" });
+    const [savingStorageModal, setSavingStorageModal] = useState(false);
+
     // Create Organization Modal State
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [createStep, setCreateStep] = useState(1);
@@ -95,12 +109,17 @@ export default function DeveloperPanel() {
         dbUser: "",
         dbPassword: "",
         dbSslMode: "auto",
+        storageMode: "local",
+        storageEndpointUrl: "",
+        storageSecret: "",
+        storageRoot: "",
         modules: [...allModuleKeys]
     }), [allModuleKeys]);
     const [form, setForm] = useState(initialForm);
     const [slugTouched, setSlugTouched] = useState(false);
     const [slugCheck, setSlugCheck] = useState({ checking: false, available: null, message: "" });
     const [extDbTest, setExtDbTest] = useState({ testing: false, ok: null, message: "" });
+    const [extStorageTest, setExtStorageTest] = useState({ testing: false, ok: null, message: "" });
     const [provisionProgress, setProvisionProgress] = useState(null); // { progress, stage, detail, error, elapsedSec }
     const provisionPollRef = useRef(null);
     const rootDomain = getDisplayRootDomain();
@@ -208,6 +227,7 @@ export default function DeveloperPanel() {
         setSlugTouched(false);
         setSlugCheck({ checking: false, available: null, message: "" });
         setExtDbTest({ testing: false, ok: null, message: "" });
+        setExtStorageTest({ testing: false, ok: null, message: "" });
         setProvisionProgress(null);
         setForm({ ...initialForm, modules: [...allModuleKeys] });
         setIsCreateModalOpen(true);
@@ -240,6 +260,110 @@ export default function DeveloperPanel() {
             const msg = err.response?.data?.message || "Could not connect to remote MySQL.";
             setExtDbTest({ testing: false, ok: false, message: msg });
             toast.error(msg);
+        }
+    };
+
+    const downloadPhpBridgeScript = async ({ secret, storageRoot, onSecret }) => {
+        try {
+            const res = await generateCpanelStorageScript({ secret, storageRoot });
+            const { secret: nextSecret, filename, script } = res.data || {};
+            if (nextSecret && onSecret) onSecret(nextSecret);
+            const blob = new Blob([script], { type: "application/x-php" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = filename || "interlink-storage.php";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            toast.success("Downloaded interlink-storage.php! Upload it to your cPanel web folder.");
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to generate PHP storage bridge.");
+        }
+    };
+
+    const handleTestExternalStorage = async () => {
+        if (!form.storageEndpointUrl.trim() || !form.storageSecret.trim()) {
+            toast.error("Enter the cPanel PHP endpoint URL and storage secret first.");
+            return;
+        }
+        setExtStorageTest({ testing: true, ok: null, message: "Testing cPanel storage bridge (write/read/delete)..." });
+        try {
+            const res = await testExternalStorage({
+                endpointUrl: form.storageEndpointUrl.trim(),
+                secret: form.storageSecret.trim()
+            });
+            setExtStorageTest({
+                testing: false,
+                ok: true,
+                message: res.data?.message || "cPanel storage bridge verified!"
+            });
+            toast.success("External cPanel storage verified!");
+        } catch (err) {
+            const msg = err.response?.data?.message || "Could not verify cPanel storage bridge.";
+            setExtStorageTest({ testing: false, ok: false, message: msg });
+            toast.error(msg);
+        }
+    };
+
+    const handleOpenStorageModal = (org) => {
+        setStorageModalOrg(org);
+        setStorageModalForm({
+            storageMode: org.storage_mode === "cpanel_php" ? "cpanel_php" : "local",
+            endpointUrl: org.storage_endpoint_url || "",
+            secret: "",
+            storageRoot: org.storage_base_path || ""
+        });
+        setStorageModalTest({ testing: false, ok: null, message: "" });
+    };
+
+    const handleTestStorageModal = async () => {
+        if (!storageModalForm.endpointUrl.trim() || !storageModalForm.secret.trim()) {
+            toast.error("Enter the cPanel PHP endpoint URL and storage secret first.");
+            return;
+        }
+        setStorageModalTest({ testing: true, ok: null, message: "Testing cPanel storage bridge..." });
+        try {
+            const res = await testExternalStorage({
+                endpointUrl: storageModalForm.endpointUrl.trim(),
+                secret: storageModalForm.secret.trim()
+            });
+            setStorageModalTest({
+                testing: false,
+                ok: true,
+                message: res.data?.message || "cPanel storage bridge verified!"
+            });
+            toast.success("cPanel storage verified!");
+        } catch (err) {
+            const msg = err.response?.data?.message || "Could not verify cPanel storage bridge.";
+            setStorageModalTest({ testing: false, ok: false, message: msg });
+            toast.error(msg);
+        }
+    };
+
+    const handleSaveStorageModal = async (e) => {
+        e.preventDefault();
+        if (!storageModalOrg) return;
+        if (storageModalForm.storageMode === "cpanel_php" && (!storageModalForm.endpointUrl.trim() || !storageModalForm.secret.trim())) {
+            toast.error("Endpoint URL and storage secret are required for cPanel storage.");
+            return;
+        }
+        setSavingStorageModal(true);
+        try {
+            const res = await updateOrganizationStorage(storageModalOrg.id, {
+                storageMode: storageModalForm.storageMode,
+                endpointUrl: storageModalForm.endpointUrl.trim(),
+                secret: storageModalForm.secret.trim(),
+                storageRoot: storageModalForm.storageRoot.trim()
+            });
+            toast.success(res.data?.message || "Storage configuration updated.");
+            setStorageModalOrg(null);
+            await loadData();
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to update storage configuration.");
+        } finally {
+            setSavingStorageModal(false);
         }
     };
 
@@ -357,6 +481,12 @@ export default function DeveloperPanel() {
                 return;
             }
         }
+        if (multiDbMode && form.storageMode === "cpanel_php") {
+            if (!form.storageEndpointUrl.trim() || !form.storageSecret.trim()) {
+                toast.error("Please enter the cPanel storage endpoint URL and secret key.");
+                return;
+            }
+        }
         setCreateStep(2);
     };
 
@@ -418,7 +548,17 @@ export default function DeveloperPanel() {
                             dbSslMode: form.dbSslMode
                         }
                     }
-                    : { dbMode: "managed" })
+                    : { dbMode: "managed" }),
+                ...(multiDbMode && form.storageMode === "cpanel_php"
+                    ? {
+                        storageMode: "cpanel_php",
+                        externalStorage: {
+                            endpointUrl: form.storageEndpointUrl.trim(),
+                            secret: form.storageSecret.trim(),
+                            storageRoot: form.storageRoot.trim() || undefined
+                        }
+                    }
+                    : { storageMode: "local" })
             };
 
             const res = await createOrganization(payload);
@@ -546,6 +686,24 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                 >
                                     {row.deployment_type === "external_mysql" ? `Ext DB: ${row.db_host}` : `DB: ${row.db_name}`}
                                 </span>
+                            )}
+                            {multiDbMode && row.db_name && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleOpenStorageModal(row)}
+                                    className={`border text-[10px] px-1.5 py-0.2 rounded font-semibold cursor-pointer transition-colors ${
+                                        row.storage_mode === "cpanel_php"
+                                            ? "bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100"
+                                            : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                                    }`}
+                                    title={
+                                        row.storage_mode === "cpanel_php"
+                                            ? `cPanel Storage: ${row.storage_endpoint_url}`
+                                            : "Click to configure external cPanel file storage"
+                                    }
+                                >
+                                    {row.storage_mode === "cpanel_php" ? "cPanel Files" : "Local Files"}
+                                </button>
                             )}
                         </div>
                     </div>
@@ -988,6 +1146,27 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                 <span className="text-slate-400">Current Status:</span>
                                 <span className="font-bold uppercase text-slate-800">{selectedOrg.status}</span>
                             </div>
+                            {multiDbMode && (
+                                <div className="flex justify-between items-center py-1 border-b border-slate-50">
+                                    <span className="text-slate-400">File Storage:</span>
+                                    <div className="flex items-center gap-2">
+                                        <span className="font-semibold text-slate-700">
+                                            {selectedOrg.storage_mode === "cpanel_php" ? "External cPanel Bridge" : "Managed Local"}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const org = selectedOrg;
+                                                setSelectedOrg(null);
+                                                handleOpenStorageModal(org);
+                                            }}
+                                            className="text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                                        >
+                                            Configure
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                             <div className="pt-2">
                                 <div className="flex items-center justify-between mb-2">
                                     <span className="text-slate-400">Assigned Modules ({(selectedOrg.enabled_modules || []).length}/{allModuleKeys.length}):</span>
@@ -1147,6 +1326,191 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                 )}
                             </button>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Manage Tenant External cPanel File Storage Modal */}
+            {storageModalOrg && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 overflow-y-auto animate-in fade-in duration-200">
+                    <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl w-full max-w-2xl p-6 sm:p-7 relative my-8 animate-in zoom-in-95 duration-150">
+                        <div className="flex items-start justify-between border-b border-slate-100 pb-4 mb-5">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-2xl bg-teal-600 text-white flex items-center justify-center shadow-md shadow-teal-500/25 shrink-0">
+                                    <i className="fa-solid fa-hard-drive text-base"></i>
+                                </div>
+                                <div>
+                                    <h3 className="text-lg font-black text-slate-900 tracking-tight">
+                                        File Storage — {storageModalOrg.name}
+                                    </h3>
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                        Route uploads, chat attachments, and EDMS vault files to the client&apos;s cPanel space.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setStorageModalOrg(null)}
+                                className="w-8 h-8 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                                <i className="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSaveStorageModal} className="space-y-4">
+                            <div className="flex p-1 rounded-xl bg-slate-100 border border-slate-200 w-fit">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setStorageModalForm((prev) => ({ ...prev, storageMode: "local" }));
+                                        setStorageModalTest({ testing: false, ok: null, message: "" });
+                                    }}
+                                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                        storageModalForm.storageMode === "local"
+                                            ? "bg-white text-slate-900 shadow-2xs"
+                                            : "text-slate-500 hover:text-slate-700"
+                                    }`}
+                                >
+                                    Managed Local Storage
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setStorageModalForm((prev) => ({ ...prev, storageMode: "cpanel_php" }))}
+                                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                        storageModalForm.storageMode === "cpanel_php"
+                                            ? "bg-white text-teal-700 shadow-2xs"
+                                            : "text-slate-500 hover:text-slate-700"
+                                    }`}
+                                >
+                                    External cPanel Storage
+                                </button>
+                            </div>
+
+                            {storageModalForm.storageMode === "cpanel_php" && (
+                                <div className="rounded-2xl border border-teal-200/80 bg-teal-50/40 p-4 space-y-3">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white/90 border border-teal-100 rounded-xl px-3 py-2.5 text-[11px] text-teal-950">
+                                        <span>
+                                            <strong>Step 1:</strong> Download <code className="font-mono font-bold">interlink-storage.php</code> and upload it to the client&apos;s cPanel <code className="font-mono">public_html/</code>. Files are stored outside <code className="font-mono">public_html</code>.
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                downloadPhpBridgeScript({
+                                                    secret: storageModalForm.secret.trim(),
+                                                    storageRoot: storageModalForm.storageRoot.trim(),
+                                                    onSecret: (s) => setStorageModalForm((prev) => ({ ...prev, secret: s }))
+                                                })
+                                            }
+                                            className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-white bg-teal-600 hover:bg-teal-700 shrink-0 cursor-pointer flex items-center gap-1.5"
+                                        >
+                                            <i className="fa-solid fa-download text-[10px]"></i>
+                                            <span>Download PHP Bridge</span>
+                                        </button>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                            cPanel Bridge URL <span className="text-red-500">*</span>
+                                        </label>
+                                        <input
+                                            type="url"
+                                            required
+                                            value={storageModalForm.endpointUrl}
+                                            onChange={(e) => {
+                                                setStorageModalForm((prev) => ({ ...prev, endpointUrl: e.target.value }));
+                                                setStorageModalTest({ testing: false, ok: null, message: "" });
+                                            }}
+                                            placeholder="https://files.clientdomain.com/interlink-storage.php"
+                                            className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                                        />
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                Storage Secret Key <span className="text-red-500">*</span>
+                                            </label>
+                                            <input
+                                                type="password"
+                                                required
+                                                value={storageModalForm.secret}
+                                                onChange={(e) => {
+                                                    setStorageModalForm((prev) => ({ ...prev, secret: e.target.value }));
+                                                    setStorageModalTest({ testing: false, ok: null, message: "" });
+                                                }}
+                                                placeholder="Auto-filled on Download PHP Bridge"
+                                                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                Custom cPanel Folder (optional)
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={storageModalForm.storageRoot}
+                                                onChange={(e) => setStorageModalForm((prev) => ({ ...prev, storageRoot: e.target.value }))}
+                                                placeholder="Default: ../interlink_storage"
+                                                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                        <button
+                                            type="button"
+                                            disabled={storageModalTest.testing}
+                                            onClick={handleTestStorageModal}
+                                            className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-teal-700 bg-white border border-teal-300 hover:bg-teal-50 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                                        >
+                                            <i className={`fa-solid ${storageModalTest.testing ? "fa-circle-notch fa-spin" : "fa-plug-circle-check"} text-[11px]`}></i>
+                                            <span>{storageModalTest.testing ? "Testing..." : "Test Storage"}</span>
+                                        </button>
+                                        {storageModalTest.message && (
+                                            <span
+                                                className={`text-[11px] font-semibold flex-1 text-right ${
+                                                    storageModalTest.ok === true
+                                                        ? "text-emerald-700"
+                                                        : storageModalTest.ok === false
+                                                        ? "text-rose-600"
+                                                        : "text-slate-500"
+                                                }`}
+                                            >
+                                                {storageModalTest.message}
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => setStorageModalOrg(null)}
+                                    disabled={savingStorageModal}
+                                    className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={savingStorageModal}
+                                    className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-teal-600 hover:bg-teal-700 shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                                >
+                                    {savingStorageModal ? (
+                                        <>
+                                            <i className="fa-solid fa-circle-notch fa-spin text-xs"></i>
+                                            <span>Verifying & Saving...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <i className="fa-solid fa-check text-xs"></i>
+                                            <span>Save Storage Settings</span>
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}
@@ -1764,6 +2128,146 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                                                         }`}
                                                                     >
                                                                         {extDbTest.message}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {/* File Storage Hosting Mode (Managed Local vs Client cPanel PHP Bridge) */}
+                                            {multiDbMode && (
+                                                <div className="sm:col-span-2 pt-2 border-t border-slate-100 space-y-3">
+                                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                                        <div>
+                                                            <label className="block text-xs font-bold text-slate-800">
+                                                                File Storage Hosting
+                                                            </label>
+                                                            <p className="text-[11px] text-slate-400">
+                                                                Store uploads, chat attachments &amp; EDMS vault on Interlink or client&apos;s cPanel.
+                                                            </p>
+                                                        </div>
+                                                        <div className="flex p-0.5 rounded-xl bg-slate-100 border border-slate-200 shrink-0">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setForm((prev) => ({ ...prev, storageMode: "local" }));
+                                                                    setExtStorageTest({ testing: false, ok: null, message: "" });
+                                                                }}
+                                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                                                    form.storageMode === "local"
+                                                                        ? "bg-white text-slate-900 shadow-2xs"
+                                                                        : "text-slate-500 hover:text-slate-700"
+                                                                }`}
+                                                            >
+                                                                Managed Storage
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setForm((prev) => ({ ...prev, storageMode: "cpanel_php" }))}
+                                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                                                    form.storageMode === "cpanel_php"
+                                                                        ? "bg-white text-teal-700 shadow-2xs"
+                                                                        : "text-slate-500 hover:text-slate-700"
+                                                                }`}
+                                                            >
+                                                                External cPanel Storage
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    {form.storageMode === "cpanel_php" && (
+                                                        <div className="rounded-2xl border border-teal-200/80 bg-teal-50/40 p-3.5 space-y-3">
+                                                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white/85 border border-teal-100 rounded-xl px-3 py-2 text-[11px] text-teal-950">
+                                                                <span>
+                                                                    <strong>Setup:</strong> Download <code className="font-mono font-bold">interlink-storage.php</code> and upload it to cPanel <code className="font-mono">public_html/</code>.
+                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        downloadPhpBridgeScript({
+                                                                            secret: form.storageSecret.trim(),
+                                                                            storageRoot: form.storageRoot.trim(),
+                                                                            onSecret: (s) => setForm((prev) => ({ ...prev, storageSecret: s }))
+                                                                        })
+                                                                    }
+                                                                    className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-white bg-teal-600 hover:bg-teal-700 shrink-0 cursor-pointer flex items-center gap-1.5"
+                                                                >
+                                                                    <i className="fa-solid fa-download text-[10px]"></i>
+                                                                    <span>Download PHP Bridge</span>
+                                                                </button>
+                                                            </div>
+
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                    cPanel Bridge URL <span className="text-red-500">*</span>
+                                                                </label>
+                                                                <input
+                                                                    type="url"
+                                                                    required={form.storageMode === "cpanel_php"}
+                                                                    value={form.storageEndpointUrl}
+                                                                    onChange={(e) => {
+                                                                        setForm((prev) => ({ ...prev, storageEndpointUrl: e.target.value }));
+                                                                        setExtStorageTest({ testing: false, ok: null, message: "" });
+                                                                    }}
+                                                                    placeholder="https://files.clientdomain.com/interlink-storage.php"
+                                                                    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                                                                />
+                                                            </div>
+
+                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        Storage Secret Key <span className="text-red-500">*</span>
+                                                                    </label>
+                                                                    <input
+                                                                        type="password"
+                                                                        required={form.storageMode === "cpanel_php"}
+                                                                        value={form.storageSecret}
+                                                                        onChange={(e) => {
+                                                                            setForm((prev) => ({ ...prev, storageSecret: e.target.value }));
+                                                                            setExtStorageTest({ testing: false, ok: null, message: "" });
+                                                                        }}
+                                                                        placeholder="Auto-filled on Download PHP Bridge"
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        Custom cPanel Folder (optional)
+                                                                    </label>
+                                                                    <input
+                                                                        type="text"
+                                                                        value={form.storageRoot}
+                                                                        onChange={(e) => setForm((prev) => ({ ...prev, storageRoot: e.target.value }))}
+                                                                        placeholder="Default: ../interlink_storage"
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                                                                    />
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={extStorageTest.testing}
+                                                                    onClick={handleTestExternalStorage}
+                                                                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-teal-700 bg-white border border-teal-300 hover:bg-teal-50 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                                                                >
+                                                                    <i className={`fa-solid ${extStorageTest.testing ? "fa-circle-notch fa-spin" : "fa-plug-circle-check"} text-[11px]`}></i>
+                                                                    <span>{extStorageTest.testing ? "Testing..." : "Test Storage"}</span>
+                                                                </button>
+                                                                {extStorageTest.message && (
+                                                                    <span
+                                                                        className={`text-[11px] font-semibold flex-1 text-right ${
+                                                                            extStorageTest.ok === true
+                                                                                ? "text-emerald-700"
+                                                                                : extStorageTest.ok === false
+                                                                                ? "text-rose-600"
+                                                                                : "text-slate-500"
+                                                                        }`}
+                                                                    >
+                                                                        {extStorageTest.message}
                                                                     </span>
                                                                 )}
                                                             </div>

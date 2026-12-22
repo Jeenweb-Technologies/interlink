@@ -15,13 +15,19 @@ const {
 const { isOrganizationSlugAvailable } = require("../models/companyModel.js");
 const { isMultiTenantDbEnabled, getMasterDb } = require("../config/masterDb.js");
 const { getTenantPoolStats, closeTenantPool, runWithTenant } = require("../config/tenantPoolManager.js");
-const { isMasterSlugAvailable, logPlatformAudit, findMasterTenantById } = require("../models/masterModel.js");
+const { isMasterSlugAvailable, logPlatformAudit, findMasterTenantById, updateMasterTenantStorage } = require("../models/masterModel.js");
 const {
     provisionMultiDbOrganization,
     startProvisioningJob,
     getProvisioningJob,
     testExternalDatabase
 } = require("../services/provisioningService.js");
+const {
+    generateStorageSecret,
+    generateCpanelStorageScript,
+    testExternalStorage
+} = require("../services/storageService.js");
+const { encryptText } = require("../utils/encryption.js");
 const { migrateAllTenants } = require("../services/tenantMigrationRunner.js");
 const { invalidateTenantCache } = require("../middleware/tenantMiddleware.js");
 const {
@@ -120,7 +126,9 @@ const getAllOrganizations = async (req, res) => {
             let sql = `
                 SELECT
                     t.id, t.name, t.slug, t.contact_email AS email, t.status, t.plan,
-                    t.deployment_type, t.db_host, t.db_port, t.db_name, t.db_ssl_mode, t.schema_version, t.last_error, t.created_at,
+                    t.deployment_type, t.db_host, t.db_port, t.db_name, t.db_ssl_mode,
+                    t.storage_mode, t.storage_endpoint_url, t.storage_base_path,
+                    t.schema_version, t.last_error, t.created_at,
                     COALESCE(sc.primary_company_name, CONCAT(t.name, ' Main')) AS primary_company_name,
                     COALESCE(sc.companies_count, 0) AS companies_count,
                     COALESCE(sc.users_count, 0) AS users_count,
@@ -389,6 +397,8 @@ const createOrganization = async (req, res) => {
                 modules,
                 dbMode = "managed",
                 externalDb = null,
+                storageMode = "local",
+                externalStorage = null,
                 async: isAsync = false
             } = req.body;
 
@@ -413,6 +423,8 @@ const createOrganization = async (req, res) => {
                     modules,
                     dbMode,
                     externalDb,
+                    storageMode,
+                    externalStorage,
                     actor: req.user,
                     ipAddress: req.ip
                 });
@@ -437,6 +449,8 @@ const createOrganization = async (req, res) => {
                 modules,
                 dbMode,
                 externalDb,
+                storageMode,
+                externalStorage,
                 actor: req.user,
                 ipAddress: req.ip
             });
@@ -898,6 +912,112 @@ const getProvisioningJobStatusController = async (req, res) => {
     });
 };
 
+// 11. Generate cPanel Storage Bridge PHP Script + Secret
+const generateCpanelStorageScriptController = async (req, res) => {
+    try {
+        const { secret, storageRoot = "" } = req.body || {};
+        const generated = generateCpanelStorageScript({
+            secret: secret && String(secret).trim().length >= 16 ? String(secret).trim() : generateStorageSecret(),
+            storageRoot
+        });
+        return res.status(200).json({
+            success: true,
+            secret: generated.secret,
+            filename: generated.filename,
+            script: generated.script
+        });
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message || "Failed to generate cPanel storage bridge script."
+        });
+    }
+};
+
+// 12. Test External cPanel Storage Bridge Connection
+const testExternalStorageController = async (req, res) => {
+    try {
+        const { endpointUrl, secret } = req.body || {};
+        const result = await testExternalStorage({ endpointUrl, secret });
+        return res.status(200).json({
+            ...result,
+            message: `Verified cPanel storage at ${result.endpointUrl} (PHP ${result.phpVersion}, ${result.latencyMs}ms).`
+        });
+    } catch (error) {
+        return res.status(error.statusCode || 400).json({
+            success: false,
+            message: error.message || "Failed to connect to cPanel storage bridge."
+        });
+    }
+};
+
+// 13. Update Storage Configuration for an Existing Tenant
+const updateOrganizationStorageController = async (req, res) => {
+    try {
+        if (!isMultiTenantDbEnabled()) {
+            return res.status(400).json({
+                success: false,
+                message: "Multi-tenant mode is required to configure per-tenant external storage."
+            });
+        }
+        const { id } = req.params;
+        const tenant = await findMasterTenantById(id);
+        if (!tenant) {
+            return res.status(404).json({ success: false, message: "Organization not found." });
+        }
+
+        const { storageMode = "local", endpointUrl = "", secret = "", storageRoot = "" } = req.body || {};
+        const mode = String(storageMode).toLowerCase() === "cpanel_php" ? "cpanel_php" : "local";
+
+        if (mode === "cpanel_php") {
+            if (!endpointUrl || !secret) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Endpoint URL and storage secret are required for cPanel storage."
+                });
+            }
+            const verified = await testExternalStorage({ endpointUrl, secret });
+            await updateMasterTenantStorage(id, {
+                storage_mode: "cpanel_php",
+                storage_endpoint_url: verified.endpointUrl,
+                storage_secret_encrypted: encryptText(String(secret).trim()),
+                storage_base_path: storageRoot ? String(storageRoot).trim().slice(0, 255) : null
+            });
+        } else {
+            await updateMasterTenantStorage(id, {
+                storage_mode: "local",
+                storage_endpoint_url: null,
+                storage_secret_encrypted: null,
+                storage_base_path: null
+            });
+        }
+
+        invalidateTenantCache(tenant.slug);
+        await logPlatformAudit({
+            actorId: req.user?.id,
+            actorName: req.user?.name || req.user?.username || "Developer",
+            action: "TENANT_STORAGE_UPDATED",
+            targetTenantId: Number(id),
+            details: { storage_mode: mode, endpointUrl: mode === "cpanel_php" ? endpointUrl : null },
+            ipAddress: req.ip
+        });
+
+        return res.status(200).json({
+            success: true,
+            storage_mode: mode,
+            storage_endpoint_url: mode === "cpanel_php" ? endpointUrl : null,
+            message: mode === "cpanel_php"
+                ? "External cPanel storage enabled and verified."
+                : "Switched back to managed local storage."
+        });
+    } catch (error) {
+        return res.status(error.statusCode || 400).json({
+            success: false,
+            message: error.message || "Failed to update organization storage settings."
+        });
+    }
+};
+
 module.exports = {
     getDeveloperStats,
     getAllOrganizations,
@@ -908,5 +1028,8 @@ module.exports = {
     checkSlugAvailability,
     runTenantMigrationsController,
     testExternalDbController,
-    getProvisioningJobStatusController
+    getProvisioningJobStatusController,
+    generateCpanelStorageScriptController,
+    testExternalStorageController,
+    updateOrganizationStorageController
 };
