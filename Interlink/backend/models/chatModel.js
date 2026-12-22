@@ -202,6 +202,7 @@ const createChatTables = async () => {
             id INT AUTO_INCREMENT PRIMARY KEY,
             company_id INT DEFAULT 1,
             user_type_id INT NOT NULL,
+            can_send_messages BOOLEAN DEFAULT TRUE,
             can_direct_chat BOOLEAN DEFAULT TRUE,
             can_create_group BOOLEAN DEFAULT TRUE,
             can_create_broadcast BOOLEAN DEFAULT FALSE,
@@ -210,6 +211,7 @@ const createChatTables = async () => {
             UNIQUE KEY uq_cutp (company_id, user_type_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
+    await ensureColumn("chat_user_type_permissions", "can_send_messages", "BOOLEAN DEFAULT TRUE");
     await ensureColumn("chat_user_type_permissions", "can_download_files", "BOOLEAN DEFAULT TRUE");
 
     // 6. User Specific Department Communication Permissions Table
@@ -220,6 +222,7 @@ const createChatTables = async () => {
             user_id INT NOT NULL,
             chat_scope ENUM('INHERIT_DEPT', 'DEPARTMENT_ONLY', 'MULTI_DEPARTMENT', 'COMPANY_WIDE') NOT NULL DEFAULT 'INHERIT_DEPT',
             allowed_department_ids JSON DEFAULT NULL,
+            can_send_messages BOOLEAN DEFAULT NULL,
             can_direct_chat BOOLEAN DEFAULT NULL,
             can_create_group BOOLEAN DEFAULT NULL,
             can_create_broadcast BOOLEAN DEFAULT NULL,
@@ -232,11 +235,13 @@ const createChatTables = async () => {
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
+    await ensureColumn("chat_user_department_permissions", "can_send_messages", "BOOLEAN DEFAULT NULL");
     await ensureColumn("chat_user_department_permissions", "can_download_files", "BOOLEAN DEFAULT NULL");
     try {
         await db.execute(`
             ALTER TABLE chat_user_department_permissions
             MODIFY COLUMN chat_scope ENUM('INHERIT_DEPT', 'DEPARTMENT_ONLY', 'MULTI_DEPARTMENT', 'COMPANY_WIDE') NOT NULL DEFAULT 'INHERIT_DEPT',
+            MODIFY COLUMN can_send_messages BOOLEAN NULL DEFAULT NULL,
             MODIFY COLUMN can_direct_chat BOOLEAN NULL DEFAULT NULL,
             MODIFY COLUMN can_create_group BOOLEAN NULL DEFAULT NULL,
             MODIFY COLUMN can_create_broadcast BOOLEAN NULL DEFAULT NULL,
@@ -254,6 +259,7 @@ const createChatTables = async () => {
             allow_internal_chat BOOLEAN DEFAULT TRUE,
             cross_dept_scope ENUM('NONE', 'SELECTED', 'ALL') NOT NULL DEFAULT 'NONE',
             allowed_department_ids JSON DEFAULT NULL,
+            can_send_messages BOOLEAN DEFAULT NULL,
             can_direct_chat BOOLEAN DEFAULT NULL,
             can_create_group BOOLEAN DEFAULT NULL,
             can_create_broadcast BOOLEAN DEFAULT NULL,
@@ -266,6 +272,7 @@ const createChatTables = async () => {
             FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
+    await ensureColumn("chat_department_permissions", "can_send_messages", "BOOLEAN DEFAULT NULL");
 
     // 7. Announcement Acknowledgements Table
     await db.execute(`
@@ -456,14 +463,13 @@ const getUserEffectiveDepartmentIds = async (userId) => {
  * Compute active user effective chat permissions by merging:
  * Global Settings -> User Type Role -> Department Rules -> User Overrides
  */
-const getMyUserChatPermissions = async (userId, companyId = 1) => {
-    const globalSettings = await getChatSettings(companyId);
-
+const getMyUserChatPermissions = async (userId, companyId = null) => {
     const [userRows] = await db.execute(
-        "SELECT id, role, user_type_id, department_id FROM users WHERE id = ?",
+        "SELECT id, role, user_type_id, company_id, department_id FROM users WHERE id = ?",
         [userId]
     );
     if (userRows.length === 0) {
+        const globalSettings = await getChatSettings(Number(companyId || 1));
         return {
             is_admin: false,
             ...globalSettings,
@@ -472,6 +478,7 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
             chat_scope: "DEPARTMENT_ONLY",
             raw_chat_scope: "INHERIT_DEPT",
             allowed_department_ids: [],
+            can_send_messages: false,
             can_direct_chat: false,
             can_create_group: false,
             can_create_broadcast: false,
@@ -481,24 +488,31 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
     }
 
     const u = userRows[0];
+    const effectiveCompanyId = Number(companyId || u.company_id || 1);
+    const userPrimaryCompanyId = Number(u.company_id || effectiveCompanyId || 1);
+    const globalSettings = await getChatSettings(effectiveCompanyId);
     const isGlobalAdmin = isUserGlobalAdminRole(u.role);
     const deptIds = await getUserEffectiveDepartmentIds(userId);
 
     if (isGlobalAdmin) {
         return {
             is_admin: true,
+            user_company_id: userPrimaryCompanyId,
             department_id: u.department_id || deptIds[0] || null,
             department_ids: deptIds,
             allow_internal_chat: true,
             chat_scope: "COMPANY_WIDE",
             raw_chat_scope: "COMPANY_WIDE",
             allowed_department_ids: [],
+            can_send_messages: true,
             can_direct_chat: true,
             can_create_group: globalSettings.allow_group_creation !== "DISABLED",
             can_create_broadcast: globalSettings.allow_broadcast_creation !== "DISABLED",
             can_send_files: globalSettings.allow_file_sharing,
             can_download_files: globalSettings.allow_file_downloads,
+            allow_file_sharing: globalSettings.allow_file_sharing,
             allow_file_downloads: globalSettings.allow_file_downloads,
+            allow_direct_messaging: globalSettings.allow_direct_messaging,
             max_file_size_mb: globalSettings.max_file_size_mb,
             read_receipts_enabled: globalSettings.read_receipts_enabled,
             typing_indicators_enabled: globalSettings.typing_indicators_enabled,
@@ -513,41 +527,84 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
         };
     }
 
-    const [udpRows] = await db.execute(
+    let [udpRows] = await db.execute(
         "SELECT * FROM chat_user_department_permissions WHERE user_id = ? AND company_id = ?",
-        [userId, companyId]
+        [userId, effectiveCompanyId]
     );
-    const [utpRows] = u.user_type_id
-        ? await db.execute(
-            "SELECT * FROM chat_user_type_permissions WHERE user_type_id = ? AND company_id = ?",
-            [u.user_type_id, companyId]
-        )
-        : [[]];
+    if (udpRows.length === 0) {
+        // chat_user_department_permissions has UNIQUE(user_id), so look up user-level override safely
+        [udpRows] = await db.execute(
+            "SELECT * FROM chat_user_department_permissions WHERE user_id = ?",
+            [userId]
+        );
+    }
+
+    let utpRows = [];
+    if (u.user_type_id) {
+        const companyCandidates = [...new Set([effectiveCompanyId, userPrimaryCompanyId, 1])];
+        for (const cid of companyCandidates) {
+            const [rows] = await db.execute(
+                "SELECT * FROM chat_user_type_permissions WHERE user_type_id = ? AND company_id = ? LIMIT 1",
+                [u.user_type_id, cid]
+            );
+            if (rows.length > 0) {
+                utpRows = rows;
+                break;
+            }
+        }
+    }
+
+    // Respect coarse User Type Master `chat` module read/write permission when present
+    let masterChatRead = true;
+    let masterChatWrite = true;
+    if (u.user_type_id) {
+        try {
+            const [utMasterRows] = await db.execute(
+                "SELECT can_read, can_write FROM user_type_permissions WHERE user_type_id = ? AND master_name = 'chat' LIMIT 1",
+                [u.user_type_id]
+            );
+            if (utMasterRows.length > 0) {
+                masterChatRead = Boolean(utMasterRows[0].can_read);
+                masterChatWrite = Boolean(utMasterRows[0].can_write);
+            }
+        } catch (_) {}
+    }
 
     let cdpRows = [];
     if (deptIds.length > 0) {
         const ph = deptIds.map(() => "?").join(",");
         const [rows] = await db.execute(
             `SELECT * FROM chat_department_permissions WHERE company_id = ? AND department_id IN (${ph})`,
-            [companyId, ...deptIds]
+            [effectiveCompanyId, ...deptIds]
         );
         cdpRows = rows;
+        if (cdpRows.length === 0) {
+            const [fallbackRows] = await db.execute(
+                `SELECT cdp.* FROM chat_department_permissions cdp
+                 JOIN departments d ON d.id = cdp.department_id
+                 WHERE cdp.department_id IN (${ph}) AND cdp.company_id = d.company_id`,
+                [...deptIds]
+            );
+            cdpRows = fallbackRows;
+        }
     }
 
     const udp = udpRows[0] || null;
     const utp = utpRows[0] || null;
 
-    // Resolution order: User Override -> Department Rule -> User Type Role -> Default
+    // Resolution order: User Override -> Department Rule (strictest when multi-dept) -> User Type Role -> Default
     const resolveCap = (field, defaultVal) => {
         if (udp && udp[field] !== undefined && udp[field] !== null) return Boolean(udp[field]);
         const deptOverrides = cdpRows.filter(d => d[field] !== undefined && d[field] !== null);
         if (deptOverrides.length > 0) {
-            return deptOverrides.some(d => Boolean(d[field]));
+            return deptOverrides.every(d => Boolean(d[field]));
         }
         if (utp && utp[field] !== undefined && utp[field] !== null) return Boolean(utp[field]);
         return defaultVal;
     };
 
+    const userCanSendMessages = resolveCap("can_send_messages", true);
+    const effectiveCanSendMessages = Boolean(masterChatRead && masterChatWrite && userCanSendMessages);
     const userCanDirect = resolveCap("can_direct_chat", true);
     const userCanGroup = resolveCap("can_create_group", true);
     const userCanBroadcast = resolveCap("can_create_broadcast", false);
@@ -598,6 +655,7 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
 
     return {
         is_admin: false,
+        user_company_id: userPrimaryCompanyId,
         department_id: u.department_id || deptIds[0] || null,
         department_ids: deptIds,
         internal_allowed_department_ids: internalAllowedDeptIds,
@@ -605,12 +663,15 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
         raw_chat_scope: rawScope,
         chat_scope: effectiveScope,
         allowed_department_ids: effectiveAllowedCrossDepts,
-        can_direct_chat: globalSettings.allow_direct_messaging && userCanDirect,
-        can_create_group: globalSettings.allow_group_creation === "ALL" && userCanGroup,
-        can_create_broadcast: globalSettings.allow_broadcast_creation === "ALL" && userCanBroadcast,
-        can_send_files: globalSettings.allow_file_sharing && userCanSendFiles,
-        can_download_files: globalSettings.allow_file_downloads && userCanDownload,
+        can_send_messages: effectiveCanSendMessages,
+        can_direct_chat: effectiveCanSendMessages && globalSettings.allow_direct_messaging && userCanDirect,
+        can_create_group: effectiveCanSendMessages && globalSettings.allow_group_creation === "ALL" && userCanGroup,
+        can_create_broadcast: effectiveCanSendMessages && globalSettings.allow_broadcast_creation === "ALL" && userCanBroadcast,
+        can_send_files: effectiveCanSendMessages && globalSettings.allow_file_sharing && userCanSendFiles,
+        can_download_files: masterChatRead && globalSettings.allow_file_downloads && userCanDownload,
+        allow_file_sharing: globalSettings.allow_file_sharing,
         allow_file_downloads: globalSettings.allow_file_downloads,
+        allow_direct_messaging: globalSettings.allow_direct_messaging,
         max_file_size_mb: globalSettings.max_file_size_mb,
         read_receipts_enabled: globalSettings.read_receipts_enabled,
         typing_indicators_enabled: globalSettings.typing_indicators_enabled,
@@ -631,8 +692,15 @@ const getMyUserChatPermissions = async (userId, companyId = 1) => {
 const assertCanDirectChatTarget = async (senderId, targetUserId, companyId = 1, senderEffectivePerms = null) => {
     const perms = senderEffectivePerms || await getMyUserChatPermissions(senderId, companyId);
     if (perms.is_admin) return true;
+    if (perms.can_send_messages === false) {
+        const err = new Error("Your account has Read-Only chat access. Sending messages is disabled by administrator policy.");
+        err.statusCode = 403;
+        throw err;
+    }
     if (!perms.can_direct_chat) {
-        throw new Error("Direct 1-on-1 messaging is disabled by workspace policy or your account permissions.");
+        const err = new Error("Direct 1-on-1 messaging is disabled by workspace policy or your account permissions.");
+        err.statusCode = 403;
+        throw err;
     }
 
     const [targetRows] = await db.execute("SELECT id FROM users WHERE id = ?", [targetUserId]);
@@ -733,6 +801,11 @@ const createGroupOrBroadcast = async ({
     const isBroadcast = type === 'BROADCAST';
     const effectivePerms = await getMyUserChatPermissions(creatorId, companyId);
 
+    if (!effectivePerms.is_admin && effectivePerms.can_send_messages === false) {
+        const err = new Error("Your account has Read-Only chat access. Creating channels is disabled by administrator policy.");
+        err.statusCode = 403;
+        throw err;
+    }
     if (isBroadcast && !effectivePerms.can_create_broadcast) {
         throw new Error("You do not have permission to create broadcast announcement channels.");
     }
@@ -783,7 +856,7 @@ const createGroupOrBroadcast = async ({
         }
     } else if (isBroadcast && (!memberIds || memberIds.length === 0)) {
         const [compUsers] = await db.execute(
-            "SELECT id, role FROM users WHERE (company_id = ? OR ? = 1) AND active = TRUE",
+            "SELECT id, role FROM users WHERE active = TRUE AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?))",
             [companyId, companyId]
         );
         for (const u of compUsers) {
@@ -1055,12 +1128,12 @@ const getConversationMessages = async (conversationId, userId, companyId = 1, li
         LEFT JOIN chat_messages pm ON pm.id = m.parent_message_id
         LEFT JOIN users pu ON pu.id = pm.sender_id
         ${whereClause}
-        ORDER BY m.id ASC
+        ORDER BY m.id DESC
         LIMIT ${safeLimit}
     `;
 
     const [rows] = await db.execute(query, params);
-    return rows.map(r => ({
+    return rows.reverse().map(r => ({
         ...r,
         is_pinned: Boolean(r.is_pinned),
         is_announcement: Boolean(r.is_announcement),
@@ -1111,31 +1184,49 @@ const sendMessage = async ({
     }
 
     const userPart = partRows[0];
-    const [senderUser] = await db.execute("SELECT role FROM users WHERE id = ?", [senderId]);
+    const [senderUser] = await db.execute("SELECT role, company_id FROM users WHERE id = ?", [senderId]);
     const isGlobalAdmin = isUserGlobalAdminRole(senderUser[0]?.role);
 
     if (conv.is_admin_only && userPart.role !== 'ADMIN' && !isGlobalAdmin) {
         throw new Error("Only administrators can send messages in this channel.");
     }
 
-    const effectivePerms = await getMyUserChatPermissions(senderId, conv.company_id || companyId);
+    const userCompanyId = Number(companyId || senderUser[0]?.company_id || conv.company_id || 1);
+    const effectivePerms = await getMyUserChatPermissions(senderId, userCompanyId);
+    const convSettings = Number(conv.company_id || userCompanyId) === userCompanyId
+        ? null
+        : await getChatSettings(conv.company_id || userCompanyId);
+
+    if (!isGlobalAdmin && !effectivePerms.is_admin && effectivePerms.can_send_messages === false) {
+        const err = new Error("Your account has Read-Only chat access. Sending messages is disabled by administrator policy.");
+        err.statusCode = 403;
+        throw err;
+    }
+
     if (conv.type === 'DIRECT' && !isGlobalAdmin && !effectivePerms.is_admin) {
         const [otherRows] = await db.execute(
             "SELECT user_id FROM chat_participants WHERE conversation_id = ? AND user_id != ? LIMIT 1",
             [conversationId, senderId]
         );
         if (otherRows[0]?.user_id) {
-            await assertCanDirectChatTarget(senderId, otherRows[0].user_id, conv.company_id || companyId, effectivePerms);
+            await assertCanDirectChatTarget(senderId, otherRows[0].user_id, userCompanyId, effectivePerms);
         }
     }
     if (fileUrl) {
-        if (!effectivePerms.is_admin && !effectivePerms.can_send_files) {
-            throw new Error("File attachments are disabled by workspace policy or your account permissions.");
+        const convAllowsFiles = convSettings ? convSettings.allow_file_sharing : true;
+        if (!convAllowsFiles || (!effectivePerms.is_admin && !effectivePerms.can_send_files) || (effectivePerms.is_admin && !effectivePerms.can_send_files)) {
+            const err = new Error("File sharing is disabled by workspace policy or your User Type permissions.");
+            err.statusCode = 403;
+            throw err;
         }
-        if (fileSize && effectivePerms.max_file_size_mb) {
-            const maxBytes = effectivePerms.max_file_size_mb * 1024 * 1024;
+        const effectiveMaxMb = Math.min(
+            Number(effectivePerms.max_file_size_mb || 25),
+            Number(convSettings?.max_file_size_mb || effectivePerms.max_file_size_mb || 25)
+        );
+        if (fileSize && effectiveMaxMb) {
+            const maxBytes = effectiveMaxMb * 1024 * 1024;
             if (Number(fileSize) > maxBytes) {
-                throw new Error(`File exceeds maximum allowed attachment size of ${effectivePerms.max_file_size_mb} MB.`);
+                throw new Error(`File exceeds maximum allowed attachment size of ${effectiveMaxMb} MB.`);
             }
         }
     }
@@ -1256,6 +1347,10 @@ const editMessage = async (messageId, senderId, newText, companyId = 1) => {
     }
     if (!settings.allow_message_editing) {
         throw new Error("Message editing is disabled by workspace policy.");
+    }
+    const effectivePerms = await getMyUserChatPermissions(senderId, companyId || rows[0].company_id);
+    if (!effectivePerms.is_admin && effectivePerms.can_send_messages === false) {
+        throw new Error("Your account has Read-Only chat access. Editing messages is disabled.");
     }
 
     await db.execute(
@@ -1472,9 +1567,9 @@ const getChatReports = async (companyId = 1, statusFilter = 'ALL') => {
         JOIN users rep ON rep.id = r.reporter_id
         JOIN users auth ON auth.id = m.sender_id
         LEFT JOIN users mod_u ON mod_u.id = r.moderator_id
-        WHERE (c.company_id = ? OR ? = 1)
+        WHERE c.company_id = ?
     `;
-    const params = [companyId, companyId];
+    const params = [companyId];
 
     if (statusFilter && statusFilter !== 'ALL') {
         query += " AND r.status = ?";
@@ -1498,8 +1593,8 @@ const moderateChatReport = async (reportId, moderatorId, action, resolutionNote 
         FROM chat_message_reports r
         JOIN chat_messages m ON m.id = r.message_id
         JOIN chat_conversations c ON c.id = m.conversation_id
-        WHERE r.id = ? AND (c.company_id = ? OR ? = 1)
-    `, [reportId, companyId, companyId]);
+        WHERE r.id = ? AND c.company_id = ?
+    `, [reportId, companyId]);
     if (rows.length === 0) throw new Error("Report not found");
 
     const report = rows[0];
@@ -1748,6 +1843,13 @@ const toggleMessageReaction = async (messageId, userId, emoji, companyId = 1) =>
         throw err;
     }
 
+    const effectivePerms = await getMyUserChatPermissions(userId, companyId);
+    if (!effectivePerms.is_admin && effectivePerms.can_send_messages === false) {
+        const err = new Error("Your account has Read-Only chat access. Reactions are disabled.");
+        err.statusCode = 403;
+        throw err;
+    }
+
     let reactions = rows[0].reactions;
     if (typeof reactions === 'string') {
         try { reactions = JSON.parse(reactions); } catch (_) { reactions = {}; }
@@ -1799,33 +1901,53 @@ const getAttachmentAccessInfo = async (messageId, userId, companyId = 1) => {
         }
     }
 
-    const perms = await getMyUserChatPermissions(userId, row.company_id || companyId);
+    const [uCompRows] = await db.execute("SELECT company_id FROM users WHERE id = ?", [userId]);
+    const userCompanyId = Number(companyId || uCompRows[0]?.company_id || row.company_id || 1);
+    const perms = await getMyUserChatPermissions(userId, userCompanyId);
+    const convSettings = Number(row.company_id || userCompanyId) === userCompanyId
+        ? null
+        : await getChatSettings(row.company_id || userCompanyId);
     return {
         ...row,
-        can_download_files: perms.can_download_files
+        can_download_files: Boolean(perms.can_download_files && (convSettings ? convSettings.allow_file_downloads : true))
     };
 };
 
 /**
- * Fetch permissions per user type
+ * Fetch permissions per user type (including master chat permissions & active override counts)
  */
 const getChatUserTypePermissions = async (companyId = 1) => {
     const [rows] = await db.execute(`
         SELECT 
             ut.id AS user_type_id,
             ut.type_name,
+            COALESCE(cutp.can_send_messages, TRUE) AS can_send_messages,
             COALESCE(cutp.can_direct_chat, TRUE) AS can_direct_chat,
             COALESCE(cutp.can_create_group, TRUE) AS can_create_group,
             COALESCE(cutp.can_create_broadcast, FALSE) AS can_create_broadcast,
             COALESCE(cutp.can_send_files, TRUE) AS can_send_files,
-            COALESCE(cutp.can_download_files, TRUE) AS can_download_files
+            COALESCE(cutp.can_download_files, TRUE) AS can_download_files,
+            utp_chat.can_read AS master_chat_read,
+            utp_chat.can_write AS master_chat_write,
+            (
+                SELECT COUNT(*)
+                FROM users u
+                WHERE u.active = TRUE
+                  AND u.user_type_id = ut.id
+                  AND (u.company_id = ? OR EXISTS (SELECT 1 FROM user_companies uc WHERE uc.user_id = u.id AND uc.company_id = ?))
+            ) AS user_count
         FROM user_types ut
         LEFT JOIN chat_user_type_permissions cutp ON cutp.user_type_id = ut.id AND cutp.company_id = ?
+        LEFT JOIN user_type_permissions utp_chat ON utp_chat.user_type_id = ut.id AND utp_chat.master_name = 'chat'
         ORDER BY ut.type_name ASC
-    `, [companyId]);
+    `, [companyId, companyId, companyId]);
 
     return rows.map(r => ({
         ...r,
+        user_count: Number(r.user_count || 0),
+        master_chat_read: r.master_chat_read === null || r.master_chat_read === undefined ? true : Boolean(r.master_chat_read),
+        master_chat_write: r.master_chat_write === null || r.master_chat_write === undefined ? true : Boolean(r.master_chat_write),
+        can_send_messages: r.can_send_messages !== 0 && r.can_send_messages !== false,
         can_direct_chat: Boolean(r.can_direct_chat),
         can_create_group: Boolean(r.can_create_group),
         can_create_broadcast: Boolean(r.can_create_broadcast),
@@ -1839,9 +1961,10 @@ const getChatUserTypePermissions = async (companyId = 1) => {
  */
 const saveChatUserTypePermission = async (companyId = 1, userTypeId, perms) => {
     await db.execute(`
-        INSERT INTO chat_user_type_permissions (company_id, user_type_id, can_direct_chat, can_create_group, can_create_broadcast, can_send_files, can_download_files)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO chat_user_type_permissions (company_id, user_type_id, can_send_messages, can_direct_chat, can_create_group, can_create_broadcast, can_send_files, can_download_files)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
+            can_send_messages = VALUES(can_send_messages),
             can_direct_chat = VALUES(can_direct_chat),
             can_create_group = VALUES(can_create_group),
             can_create_broadcast = VALUES(can_create_broadcast),
@@ -1850,6 +1973,7 @@ const saveChatUserTypePermission = async (companyId = 1, userTypeId, perms) => {
     `, [
         companyId,
         userTypeId,
+        perms.can_send_messages !== false ? 1 : 0,
         perms.can_direct_chat ? 1 : 0,
         perms.can_create_group ? 1 : 0,
         perms.can_create_broadcast ? 1 : 0,
@@ -1875,6 +1999,7 @@ const getAllDepartmentChatPermissions = async (companyId = 1) => {
             COALESCE(cdp.allow_internal_chat, TRUE) AS allow_internal_chat,
             COALESCE(cdp.cross_dept_scope, 'NONE') AS cross_dept_scope,
             cdp.allowed_department_ids,
+            cdp.can_send_messages,
             cdp.can_direct_chat,
             cdp.can_create_group,
             cdp.can_create_broadcast,
@@ -1888,10 +2013,10 @@ const getAllDepartmentChatPermissions = async (companyId = 1) => {
             ) AS member_count
         FROM departments d
         LEFT JOIN chat_department_permissions cdp ON cdp.department_id = d.id AND cdp.company_id = ?
-        WHERE (d.company_id = ? OR ? = 1) AND (d.status = 'ACTIVE' OR d.status IS NULL)
+        WHERE (d.company_id = ? OR d.company_id IS NULL) AND (d.status = 'ACTIVE' OR d.status IS NULL)
         ORDER BY d.department_name ASC
     `;
-    const [rows] = await db.execute(query, [companyId, companyId, companyId]);
+    const [rows] = await db.execute(query, [companyId, companyId]);
     const parseNullableBool = (v) => (v === null || v === undefined ? null : Boolean(v));
     return rows.map(r => ({
         ...r,
@@ -1899,6 +2024,7 @@ const getAllDepartmentChatPermissions = async (companyId = 1) => {
         allow_internal_chat: Boolean(r.allow_internal_chat),
         cross_dept_scope: r.cross_dept_scope || 'NONE',
         allowed_department_ids: parseJsonIdList(r.allowed_department_ids),
+        can_send_messages: parseNullableBool(r.can_send_messages),
         can_direct_chat: parseNullableBool(r.can_direct_chat),
         can_create_group: parseNullableBool(r.can_create_group),
         can_create_broadcast: parseNullableBool(r.can_create_broadcast),
@@ -1915,6 +2041,7 @@ const saveDepartmentChatPermission = async (companyId = 1, departmentId, data = 
         allow_internal_chat = true,
         cross_dept_scope = 'NONE',
         allowed_department_ids = [],
+        can_send_messages = null,
         can_direct_chat = null,
         can_create_group = null,
         can_create_broadcast = null,
@@ -1929,12 +2056,13 @@ const saveDepartmentChatPermission = async (companyId = 1, departmentId, data = 
 
     await db.execute(`
         INSERT INTO chat_department_permissions
-        (company_id, department_id, allow_internal_chat, cross_dept_scope, allowed_department_ids, can_direct_chat, can_create_group, can_create_broadcast, can_send_files, can_download_files)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (company_id, department_id, allow_internal_chat, cross_dept_scope, allowed_department_ids, can_send_messages, can_direct_chat, can_create_group, can_create_broadcast, can_send_files, can_download_files)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
             allow_internal_chat = VALUES(allow_internal_chat),
             cross_dept_scope = VALUES(cross_dept_scope),
             allowed_department_ids = VALUES(allowed_department_ids),
+            can_send_messages = VALUES(can_send_messages),
             can_direct_chat = VALUES(can_direct_chat),
             can_create_group = VALUES(can_create_group),
             can_create_broadcast = VALUES(can_create_broadcast),
@@ -1947,6 +2075,7 @@ const saveDepartmentChatPermission = async (companyId = 1, departmentId, data = 
         allow_internal_chat !== false ? 1 : 0,
         validScope,
         formattedAllowed,
+        toNullableBit(can_send_messages),
         toNullableBit(can_direct_chat),
         toNullableBit(can_create_group),
         toNullableBit(can_create_broadcast),
@@ -1959,6 +2088,7 @@ const saveDepartmentChatPermission = async (companyId = 1, departmentId, data = 
         allow_internal_chat: allow_internal_chat !== false,
         cross_dept_scope: validScope,
         allowed_department_ids: cleanAllowedIds,
+        can_send_messages,
         can_direct_chat,
         can_create_group,
         can_create_broadcast,
@@ -1969,6 +2099,7 @@ const saveDepartmentChatPermission = async (companyId = 1, departmentId, data = 
 
 /**
  * Fetch all users with their merged Chat & Department Scope permissions (Role -> Department -> User overrides)
+ * Accurately resolves multi-department memberships (user_departments) and multi-company access (user_companies).
  */
 const getAllUserChatPermissions = async (companyId = 1) => {
     const query = `
@@ -1979,70 +2110,202 @@ const getAllUserChatPermissions = async (companyId = 1) => {
             u.email, 
             u.role, 
             u.active,
+            u.company_id AS user_primary_company_id,
             u.department_id, 
             dept.department_name, 
             u.user_type_id,
             ut.type_name,
-            CASE
-                WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN 'COMPANY_WIDE'
-                ELSE COALESCE(cudp.chat_scope, 'INHERIT_DEPT')
-            END AS chat_scope,
+            utp_chat.can_read AS master_chat_read,
+            utp_chat.can_write AS master_chat_write,
+            cudp.chat_scope AS raw_user_chat_scope,
             cudp.allowed_department_ids,
-            COALESCE(cdp.allow_internal_chat, TRUE) AS dept_allow_internal_chat,
-            COALESCE(cdp.cross_dept_scope, 'NONE') AS dept_cross_dept_scope,
-            cdp.allowed_department_ids AS dept_allowed_department_ids,
-            cdp.can_direct_chat AS dept_can_direct_chat,
-            cdp.can_create_group AS dept_can_create_group,
-            cdp.can_create_broadcast AS dept_can_create_broadcast,
-            cdp.can_send_files AS dept_can_send_files,
-            cdp.can_download_files AS dept_can_download_files,
+            COALESCE(cutp.can_send_messages, cutp_def.can_send_messages, TRUE) AS ut_can_send_messages,
+            COALESCE(cutp.can_direct_chat, cutp_def.can_direct_chat, TRUE) AS ut_can_direct_chat,
+            COALESCE(cutp.can_create_group, cutp_def.can_create_group, TRUE) AS ut_can_create_group,
+            COALESCE(cutp.can_create_broadcast, cutp_def.can_create_broadcast, FALSE) AS ut_can_create_broadcast,
+            COALESCE(cutp.can_send_files, cutp_def.can_send_files, TRUE) AS ut_can_send_files,
+            COALESCE(cutp.can_download_files, cutp_def.can_download_files, TRUE) AS ut_can_download_files,
+            cudp.can_send_messages AS override_can_send_messages,
             cudp.can_direct_chat AS override_can_direct_chat,
             cudp.can_create_group AS override_can_create_group,
             cudp.can_create_broadcast AS override_can_create_broadcast,
             cudp.can_send_files AS override_can_send_files,
-            cudp.can_download_files AS override_can_download_files,
-            COALESCE(cdp.can_direct_chat, cutp.can_direct_chat, TRUE) AS role_can_direct_chat,
-            COALESCE(cdp.can_create_group, cutp.can_create_group, TRUE) AS role_can_create_group,
-            COALESCE(cdp.can_create_broadcast, cutp.can_create_broadcast, FALSE) AS role_can_create_broadcast,
-            COALESCE(cdp.can_send_files, cutp.can_send_files, TRUE) AS role_can_send_files,
-            COALESCE(cdp.can_download_files, cutp.can_download_files, TRUE) AS role_can_download_files,
-            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_direct_chat, cdp.can_direct_chat, cutp.can_direct_chat, TRUE) END AS can_direct_chat,
-            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_create_group, cdp.can_create_group, cutp.can_create_group, TRUE) END AS can_create_group,
-            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_create_broadcast, cdp.can_create_broadcast, cutp.can_create_broadcast, FALSE) END AS can_create_broadcast,
-            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_send_files, cdp.can_send_files, cutp.can_send_files, TRUE) END AS can_send_files,
-            CASE WHEN LOWER(u.role) IN ('admin', 'super admin', 'super_admin', 'developer') THEN TRUE ELSE COALESCE(cudp.can_download_files, cdp.can_download_files, cutp.can_download_files, TRUE) END AS can_download_files
+            cudp.can_download_files AS override_can_download_files
         FROM users u
         LEFT JOIN departments dept ON dept.id = u.department_id
-        LEFT JOIN chat_department_permissions cdp ON cdp.department_id = u.department_id AND cdp.company_id = ?
         LEFT JOIN user_types ut ON ut.id = u.user_type_id
+        LEFT JOIN user_type_permissions utp_chat ON utp_chat.user_type_id = u.user_type_id AND utp_chat.master_name = 'chat'
         LEFT JOIN chat_user_type_permissions cutp ON cutp.user_type_id = u.user_type_id AND cutp.company_id = ?
-        LEFT JOIN chat_user_department_permissions cudp ON cudp.user_id = u.id AND cudp.company_id = ?
-        WHERE u.active = TRUE AND (u.company_id = ? OR ? = 1)
+        LEFT JOIN chat_user_type_permissions cutp_def ON cutp_def.user_type_id = u.user_type_id AND cutp_def.company_id = 1
+        LEFT JOIN chat_user_department_permissions cudp ON cudp.user_id = u.id
+        WHERE u.active = TRUE
+          AND (u.company_id = ? OR EXISTS (SELECT 1 FROM user_companies uc WHERE uc.user_id = u.id AND uc.company_id = ?))
         ORDER BY u.name ASC
     `;
-    const [rows] = await db.execute(query, [companyId, companyId, companyId, companyId, companyId]);
+    const [rows] = await db.execute(query, [companyId, companyId, companyId]);
     const parseNullableBool = (v) => (v === null || v === undefined ? null : Boolean(v));
-    return rows.map(r => ({
-        ...r,
-        allowed_department_ids: parseJsonIdList(r.allowed_department_ids),
-        dept_allow_internal_chat: Boolean(r.dept_allow_internal_chat),
-        dept_allowed_department_ids: parseJsonIdList(r.dept_allowed_department_ids),
-        override_can_direct_chat: parseNullableBool(r.override_can_direct_chat),
-        override_can_create_group: parseNullableBool(r.override_can_create_group),
-        override_can_create_broadcast: parseNullableBool(r.override_can_create_broadcast),
-        override_can_send_files: parseNullableBool(r.override_can_send_files),
-        override_can_download_files: parseNullableBool(r.override_can_download_files),
-        role_can_direct_chat: Boolean(r.role_can_direct_chat),
-        role_can_create_group: Boolean(r.role_can_create_group),
-        role_can_create_broadcast: Boolean(r.role_can_create_broadcast),
-        role_can_send_files: Boolean(r.role_can_send_files),
-        role_can_download_files: Boolean(r.role_can_download_files),
-        can_direct_chat: Boolean(r.can_direct_chat),
-        can_create_group: Boolean(r.can_create_group),
-        can_create_broadcast: Boolean(r.can_create_broadcast),
-        can_send_files: Boolean(r.can_send_files),
-        can_download_files: Boolean(r.can_download_files)
-    }));
+
+    // Batch-resolve all departments (users.department_id + user_departments) & their chat_department_permissions
+    const userDeptMap = new Map();
+    const allDeptIdsSet = new Set();
+    for (const r of rows) {
+        const set = new Set();
+        if (r.department_id) {
+            set.add(Number(r.department_id));
+            allDeptIdsSet.add(Number(r.department_id));
+        }
+        userDeptMap.set(Number(r.user_id), set);
+    }
+
+    const userIds = rows.map(r => Number(r.user_id));
+    if (userIds.length > 0) {
+        try {
+            const ph = userIds.map(() => "?").join(",");
+            const [udRows] = await db.execute(
+                `SELECT ud.user_id, ud.department_id, d.department_name
+                 FROM user_departments ud
+                 JOIN departments d ON d.id = ud.department_id
+                 WHERE ud.user_id IN (${ph})
+                 ORDER BY d.department_name ASC`,
+                userIds
+            );
+            for (const row of udRows) {
+                const set = userDeptMap.get(Number(row.user_id));
+                if (set && row.department_id) {
+                    set.add(Number(row.department_id));
+                    allDeptIdsSet.add(Number(row.department_id));
+                }
+            }
+        } catch (_) {}
+    }
+
+    const deptInfoMap = new Map();
+    const cdpByDeptId = new Map();
+    const allDeptIds = Array.from(allDeptIdsSet);
+    if (allDeptIds.length > 0) {
+        const ph = allDeptIds.map(() => "?").join(",");
+        try {
+            const [dRows] = await db.execute(
+                `SELECT id, department_name, company_id FROM departments WHERE id IN (${ph})`,
+                allDeptIds
+            );
+            for (const d of dRows) deptInfoMap.set(Number(d.id), d);
+        } catch (_) {}
+        try {
+            const [cdpRows] = await db.execute(
+                `SELECT * FROM chat_department_permissions WHERE company_id = ? AND department_id IN (${ph})`,
+                [companyId, ...allDeptIds]
+            );
+            for (const cdp of cdpRows) cdpByDeptId.set(Number(cdp.department_id), cdp);
+
+            const missingIds = allDeptIds.filter(did => !cdpByDeptId.has(did));
+            if (missingIds.length > 0) {
+                const ph2 = missingIds.map(() => "?").join(",");
+                const [fallbackCdp] = await db.execute(
+                    `SELECT cdp.* FROM chat_department_permissions cdp
+                     JOIN departments d ON d.id = cdp.department_id
+                     WHERE cdp.department_id IN (${ph2}) AND cdp.company_id = d.company_id`,
+                    missingIds
+                );
+                for (const cdp of fallbackCdp) cdpByDeptId.set(Number(cdp.department_id), cdp);
+            }
+        } catch (_) {}
+    }
+
+    return rows.map(r => {
+        const isAdminRole = isUserGlobalAdminRole(r.role);
+        const deptIds = Array.from(userDeptMap.get(Number(r.user_id)) || []);
+        const deptNames = deptIds
+            .map(did => deptInfoMap.get(did)?.department_name || (Number(r.department_id) === did ? r.department_name : null))
+            .filter(Boolean);
+        const primaryDeptId = r.department_id || deptIds[0] || null;
+        const primaryDeptName = deptNames.join(", ") || r.department_name || null;
+        const cdpRows = deptIds.map(did => cdpByDeptId.get(did)).filter(Boolean);
+
+        const deptAllowInternal = deptIds.length === 0
+            ? true
+            : deptIds.some(did => {
+                const rule = cdpByDeptId.get(did);
+                return rule ? Boolean(rule.allow_internal_chat) : true;
+            });
+
+        let deptCrossScope = "NONE";
+        const deptCrossAllowed = new Set();
+        if (cdpRows.some(c => c.cross_dept_scope === "ALL")) {
+            deptCrossScope = "ALL";
+        } else {
+            for (const c of cdpRows) {
+                if (c.cross_dept_scope === "SELECTED") {
+                    for (const tid of parseJsonIdList(c.allowed_department_ids)) deptCrossAllowed.add(tid);
+                }
+            }
+            if (deptCrossAllowed.size > 0) deptCrossScope = "SELECTED";
+        }
+
+        const masterRead = r.master_chat_read === null || r.master_chat_read === undefined ? true : Boolean(r.master_chat_read);
+        const masterWrite = r.master_chat_write === null || r.master_chat_write === undefined ? true : Boolean(r.master_chat_write);
+
+        const resolveDeptOrRole = (field, utVal) => {
+            const deptOvs = cdpRows.filter(c => c[field] !== null && c[field] !== undefined);
+            if (deptOvs.length > 0) return deptOvs.every(c => Boolean(c[field]));
+            return Boolean(utVal);
+        };
+
+        const roleCanSendMsgs = masterRead && masterWrite && resolveDeptOrRole("can_send_messages", r.ut_can_send_messages);
+        const roleCanDirect = resolveDeptOrRole("can_direct_chat", r.ut_can_direct_chat);
+        const roleCanGroup = resolveDeptOrRole("can_create_group", r.ut_can_create_group);
+        const roleCanBroadcast = resolveDeptOrRole("can_create_broadcast", r.ut_can_create_broadcast);
+        const roleCanSendFiles = resolveDeptOrRole("can_send_files", r.ut_can_send_files);
+        const roleCanDownload = resolveDeptOrRole("can_download_files", r.ut_can_download_files);
+
+        const ovSendMsgs = parseNullableBool(r.override_can_send_messages);
+        const ovDirect = parseNullableBool(r.override_can_direct_chat);
+        const ovGroup = parseNullableBool(r.override_can_create_group);
+        const ovBroadcast = parseNullableBool(r.override_can_create_broadcast);
+        const ovSendFiles = parseNullableBool(r.override_can_send_files);
+        const ovDownload = parseNullableBool(r.override_can_download_files);
+
+        const canSendMsgs = isAdminRole ? true : (ovSendMsgs !== null ? (masterRead && masterWrite && ovSendMsgs) : roleCanSendMsgs);
+
+        return {
+            user_id: r.user_id,
+            name: r.name,
+            username: r.username,
+            email: r.email,
+            role: r.role,
+            active: r.active,
+            department_id: primaryDeptId,
+            department_ids: deptIds,
+            department_name: primaryDeptName,
+            user_type_id: r.user_type_id,
+            type_name: r.type_name,
+            master_chat_read: masterRead,
+            master_chat_write: masterWrite,
+            chat_scope: isAdminRole ? "COMPANY_WIDE" : (r.raw_user_chat_scope || "INHERIT_DEPT"),
+            allowed_department_ids: parseJsonIdList(r.allowed_department_ids),
+            dept_allow_internal_chat: deptAllowInternal,
+            dept_cross_dept_scope: deptCrossScope,
+            dept_allowed_department_ids: Array.from(deptCrossAllowed),
+            override_can_send_messages: ovSendMsgs,
+            override_can_direct_chat: ovDirect,
+            override_can_create_group: ovGroup,
+            override_can_create_broadcast: ovBroadcast,
+            override_can_send_files: ovSendFiles,
+            override_can_download_files: ovDownload,
+            role_can_send_messages: roleCanSendMsgs,
+            role_can_direct_chat: roleCanDirect,
+            role_can_create_group: roleCanGroup,
+            role_can_create_broadcast: roleCanBroadcast,
+            role_can_send_files: roleCanSendFiles,
+            role_can_download_files: roleCanDownload,
+            can_send_messages: canSendMsgs,
+            can_direct_chat: isAdminRole ? true : (ovDirect !== null ? ovDirect : roleCanDirect),
+            can_create_group: isAdminRole ? true : (ovGroup !== null ? ovGroup : roleCanGroup),
+            can_create_broadcast: isAdminRole ? true : (ovBroadcast !== null ? ovBroadcast : roleCanBroadcast),
+            can_send_files: isAdminRole ? true : (ovSendFiles !== null ? ovSendFiles : roleCanSendFiles),
+            can_download_files: isAdminRole ? true : (ovDownload !== null ? ovDownload : roleCanDownload)
+        };
+    });
 };
 
 /**
@@ -2052,6 +2315,7 @@ const saveUserChatPermission = async (companyId = 1, userId, data) => {
     const {
         chat_scope = 'INHERIT_DEPT',
         allowed_department_ids = [],
+        can_send_messages = null,
         can_direct_chat = null,
         can_create_group = null,
         can_create_broadcast = null,
@@ -2071,11 +2335,13 @@ const saveUserChatPermission = async (companyId = 1, userId, data) => {
 
     await db.execute(`
         INSERT INTO chat_user_department_permissions 
-        (company_id, user_id, chat_scope, allowed_department_ids, can_direct_chat, can_create_group, can_create_broadcast, can_send_files, can_download_files)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (company_id, user_id, chat_scope, allowed_department_ids, can_send_messages, can_direct_chat, can_create_group, can_create_broadcast, can_send_files, can_download_files)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
+            company_id = VALUES(company_id),
             chat_scope = VALUES(chat_scope),
             allowed_department_ids = VALUES(allowed_department_ids),
+            can_send_messages = VALUES(can_send_messages),
             can_direct_chat = VALUES(can_direct_chat),
             can_create_group = VALUES(can_create_group),
             can_create_broadcast = VALUES(can_create_broadcast),
@@ -2087,6 +2353,7 @@ const saveUserChatPermission = async (companyId = 1, userId, data) => {
         userId,
         validScope,
         formattedAllowedDepts,
+        toNullableBit(can_send_messages),
         toNullableBit(can_direct_chat),
         toNullableBit(can_create_group),
         toNullableBit(can_create_broadcast),
@@ -2102,7 +2369,7 @@ const saveUserChatPermission = async (companyId = 1, userId, data) => {
  */
 const toggleBookmarkMessage = async (messageId, userId, companyId = 1) => {
     const [rows] = await db.execute(`
-        SELECT m.id, m.conversation_id, m.created_at, c.company_id AS conv_company_id, p.status, p.removed_at
+        SELECT m.id, m.conversation_id, m.created_at, c.company_id AS conv_company_id, c.historic_access_on_remove, p.status, p.removed_at
         FROM chat_messages m
         JOIN chat_conversations c ON c.id = m.conversation_id
         JOIN chat_participants p ON p.conversation_id = m.conversation_id AND p.user_id = ?
@@ -2116,9 +2383,8 @@ const toggleBookmarkMessage = async (messageId, userId, companyId = 1) => {
     }
 
     const msg = rows[0];
-    const settings = await getChatSettings(msg.conv_company_id || companyId);
     if (msg.status === 'REMOVED') {
-        if (settings.historic_access_on_remove === 'HIDDEN') {
+        if (msg.historic_access_on_remove === 'HIDDEN') {
             const err = new Error("You were removed from this conversation.");
             err.statusCode = 403;
             throw err;
@@ -2186,8 +2452,7 @@ const forwardChatMessage = async (messageId, userId, targetConversationIds = [],
 
     const src = rows[0];
     if (src.participant_status === 'REMOVED') {
-        const settings = await getChatSettings(companyId);
-        if (settings.historic_access_on_remove === 'HIDDEN' || (src.removed_at && new Date(src.created_at) > new Date(src.removed_at))) {
+        if (src.historic_access_on_remove === 'HIDDEN' || (src.removed_at && new Date(src.created_at) > new Date(src.removed_at))) {
             const err = new Error("Access denied: Cannot forward messages outside your access window.");
             err.statusCode = 403;
             throw err;
@@ -2259,9 +2524,8 @@ const getUserBookmarkedMessages = async (userId, companyId = 1, limit = 100) => 
     const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 200);
     const params = [userId, userId, userId, userId];
 
-    let accessClause = settings.historic_access_on_remove === 'HIDDEN'
-        ? "AND p.status = 'ACTIVE'"
-        : "AND (p.status = 'ACTIVE' OR (p.status = 'REMOVED' AND p.removed_at IS NOT NULL AND m.created_at <= p.removed_at))";
+    let accessClause = "AND (p.status = 'ACTIVE' OR (p.status = 'REMOVED' AND COALESCE(c.historic_access_on_remove, ?) = 'VISIBLE' AND (p.removed_at IS NULL OR m.created_at <= p.removed_at)))";
+    params.push(settings.default_historic_access || 'VISIBLE');
 
     if (settings.message_retention_days > 0 && !settings.legal_hold_enabled) {
         accessClause += " AND m.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)";
@@ -2338,9 +2602,8 @@ const searchChatMessages = async (userId, companyId = 1, searchQuery = "", limit
     const likePattern = `%${trimmed}%`;
 
     const params = [userId, userId];
-    let accessClause = settings.historic_access_on_remove === 'HIDDEN'
-        ? "AND p.status = 'ACTIVE'"
-        : "AND (p.status = 'ACTIVE' OR (p.status = 'REMOVED' AND p.removed_at IS NOT NULL AND m.created_at <= p.removed_at))";
+    let accessClause = "AND (p.status = 'ACTIVE' OR (p.status = 'REMOVED' AND COALESCE(c.historic_access_on_remove, ?) = 'VISIBLE' AND (p.removed_at IS NULL OR m.created_at <= p.removed_at)))";
+    params.push(settings.default_historic_access || 'VISIBLE');
 
     if (settings.message_retention_days > 0 && !settings.legal_hold_enabled) {
         accessClause += " AND m.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)";

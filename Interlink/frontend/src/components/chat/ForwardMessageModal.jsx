@@ -14,6 +14,9 @@ import { getConversationDisplayName } from "../../utils/chatHelpers";
 export default function ForwardMessageModal({
     message,
     conversations = [],
+    canSendFiles = true,
+    canSendMessages = true,
+    isAdmin = false,
     onClose,
     onSuccess
 }) {
@@ -54,12 +57,18 @@ export default function ForwardMessageModal({
 
     const q = searchQuery.trim().toLowerCase();
 
+    const hasAttachment = Boolean(message?.file_url || message?.file_name);
+    const blockedByReadOnly = !isAdmin && !canSendMessages;
+    const blockedByFilePerm = hasAttachment && !canSendFiles;
+    const isForwardBlocked = blockedByReadOnly || blockedByFilePerm;
+
     const writableConversations = useMemo(() => {
         return (conversations || []).filter((c) => {
             if (c.participant_status === "REMOVED") return false;
+            if (c.is_admin_only && !isAdmin && c.user_role !== "ADMIN") return false;
             return true;
         });
-    }, [conversations]);
+    }, [conversations, isAdmin]);
 
     const existingDirectUserIds = useMemo(() => {
         const set = new Set();
@@ -110,6 +119,14 @@ export default function ForwardMessageModal({
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (isForwardBlocked) {
+            toast.error(
+                blockedByReadOnly
+                    ? "Messaging is disabled for your account (Read-Only access)."
+                    : "File sharing is disabled for your account."
+            );
+            return;
+        }
         if (totalSelected === 0) {
             toast.error("Select at least one chat or colleague");
             return;
@@ -179,6 +196,16 @@ export default function ForwardMessageModal({
                 </div>
 
                 <form onSubmit={handleSubmit} className="p-4 space-y-3">
+                    {isForwardBlocked && (
+                        <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+                            <i className="fa-solid fa-ban shrink-0"></i>
+                            <span>
+                                {blockedByReadOnly
+                                    ? "Your account has Read-Only chat access. Forwarding messages is disabled."
+                                    : "File sharing is disabled for your account — messages with attachments cannot be forwarded."}
+                            </span>
+                        </div>
+                    )}
                     {/* Message Preview */}
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
                         <div className="flex items-center justify-between text-[10px] text-slate-400 font-semibold">
@@ -303,7 +330,7 @@ export default function ForwardMessageModal({
                             </button>
                             <button
                                 type="submit"
-                                disabled={submitting || totalSelected === 0}
+                                disabled={submitting || totalSelected === 0 || isForwardBlocked}
                                 className="px-4 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] disabled:opacity-45 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
                             >
                                 {submitting ? (
