@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 import {
     getAnnouncementComments,
@@ -81,7 +82,7 @@ export default function AnnouncementCommentsDrawer({
 
     const isAdmin = currentUser?.role === "admin" || currentUser?.role === "super admin" || currentUser?.role === "developer";
 
-    return (
+    return createPortal(
         <div className="fixed inset-0 z-50 overflow-hidden bg-slate-900/40 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
             <div className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-200">
                 {/* Header */}
@@ -210,6 +211,7 @@ export default function AnnouncementCommentsDrawer({
                     )}
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }
