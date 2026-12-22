@@ -1,24 +1,14 @@
 const express = require("express");
 const router = express.Router();
-const path = require("path");
-const multer = require("multer");
 const noteController = require("../controllers/noteController.js");
 const { verifyToken } = require("../middleware/authMiddleware.js");
-const uploadConfig = require("../config/uploadConfig.js");
+const uploadMiddleware = require("../middleware/uploadMiddleware.js");
 
 // Configure Multer for note attachments
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, uploadConfig.uploadDir);
-    },
-    filename: (req, file, cb) => {
-        const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-        cb(null, "note-att-" + uniqueSuffix + path.extname(file.originalname));
-    }
-});
-const upload = multer({
-    storage,
-    limits: { fileSize: 25 * 1024 * 1024 } // 25MB max
+const upload = uploadMiddleware.createScopedMulter({
+    scope: "public",
+    prefix: "note-att",
+    maxBytes: 25 * 1024 * 1024 // 25MB max
 });
 
 // Require authenticated user for all note endpoints

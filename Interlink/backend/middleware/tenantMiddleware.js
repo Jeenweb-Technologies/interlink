@@ -51,7 +51,11 @@ const getCachedTenantBySlug = async (slug) => {
             db_name: org.db_name || null,
             db_user: org.db_user || null,
             db_pass_encrypted: org.db_pass_encrypted || null,
-            db_ssl_mode: org.db_ssl_mode || "disabled"
+            db_ssl_mode: org.db_ssl_mode || "disabled",
+            storage_mode: org.storage_mode || "local",
+            storage_endpoint_url: org.storage_endpoint_url || null,
+            storage_secret_encrypted: org.storage_secret_encrypted || null,
+            storage_base_path: org.storage_base_path || null
         }
         : null;
 

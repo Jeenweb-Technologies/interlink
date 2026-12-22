@@ -9,7 +9,10 @@ const {
     checkSlugAvailability,
     runTenantMigrationsController,
     testExternalDbController,
-    getProvisioningJobStatusController
+    getProvisioningJobStatusController,
+    generateCpanelStorageScriptController,
+    testExternalStorageController,
+    updateOrganizationStorageController
 } = require("../controllers/superadminController.js");
 const { verifyToken, verifySuperAdmin } = require("../middleware/authMiddleware.js");
 
@@ -26,8 +29,11 @@ router.get("/organizations", getAllOrganizations);
 router.post("/organizations", createOrganization);
 router.patch("/organizations/:id/status", updateOrganizationStatus);
 router.put("/organizations/:id/modules", updateOrganizationModules);
+router.put("/organizations/:id/storage", updateOrganizationStorageController);
 router.post("/migrations/run", runTenantMigrationsController);
 router.post("/test-external-db", testExternalDbController);
+router.post("/generate-cpanel-storage-script", generateCpanelStorageScriptController);
+router.post("/test-external-storage", testExternalStorageController);
 router.get("/provisioning-jobs/:jobId", getProvisioningJobStatusController);
 
 module.exports = router;

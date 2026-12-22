@@ -11,8 +11,11 @@ const uploadDir = path.isAbsolute(rawUploadDir)
 // Private storage directory for permission-controlled chat attachments (never exposed via /uploads static middleware)
 const privateChatDir = path.resolve(uploadDir, "..", "private_chat_uploads");
 
+// Temporary staging directory for uploads before flushing to local or external storage
+const uploadTempDir = path.join(uploadDir, "_tmp");
+
 // Ensure directories exist
-[uploadDir, privateChatDir].forEach((dirPath) => {
+[uploadDir, privateChatDir, uploadTempDir].forEach((dirPath) => {
     if (!fs.existsSync(dirPath)) {
         try {
             fs.mkdirSync(dirPath, { recursive: true });
@@ -25,6 +28,7 @@ const privateChatDir = path.resolve(uploadDir, "..", "private_chat_uploads");
 module.exports = {
     uploadDir,
     privateChatDir,
+    uploadTempDir,
     uploadBaseUrl: process.env.UPLOAD_BASE_URL || "/uploads",
     serveMethod: process.env.UPLOAD_SERVE_METHOD || "express",
 

@@ -3,6 +3,8 @@ const path = require("path");
 const Jimp = require("jimp");
 const db = require("../config/db.js");
 const { uploadDir, removeUploadFile } = require("../config/uploadConfig.js");
+const { persistUploadedFile, cleanupTempFile } = require("../middleware/uploadMiddleware.js");
+const storageService = require("../services/storageService.js");
 const {
     findOrganizationById,
     updateOrganizationBranding,
@@ -61,8 +63,14 @@ const sanitizeThemeConfig = (raw) => {
     };
 };
 
-const removeLocalLogoFile = (logoUrl, tenantId = null) => {
+const removeLocalLogoFile = (logoUrl, tenantId = null, tenant = null) => {
     removeUploadFile(logoUrl, tenantId);
+    if (logoUrl && typeof logoUrl === "string" && logoUrl.startsWith("/uploads/")) {
+        const relKey = logoUrl.replace(/^\/uploads\//, "").replace(/^\/+/, "");
+        if (relKey) {
+            storageService.deleteObject({ tenant, scope: "public", key: relKey }).catch(() => {});
+        }
+    }
 };
 
 // 1. Get all companies under the authenticated user's organization
@@ -399,7 +407,10 @@ const updateOrganizationBrandingHandler = async (req, res) => {
         if (f) uploaded.push(f);
     }
     const cleanupUploads = (organizationId) => {
-        uploaded.forEach((f) => removeLocalLogoFile(`/uploads/${f.filename}`, organizationId));
+        uploaded.forEach((f) => {
+            cleanupTempFile(f);
+            removeLocalLogoFile(`/uploads/${f.filename}`, organizationId, req.tenant);
+        });
     };
 
     try {
@@ -445,10 +456,11 @@ const updateOrganizationBrandingHandler = async (req, res) => {
             const removeFlag = req.body[removeKey] === true || req.body[removeKey] === "true";
             if (file) {
                 await optimizeBrandingImageOnDisk(file, maxDim);
-                if (existing) removeLocalLogoFile(existing, organizationId);
+                await persistUploadedFile(req, file, "public");
+                if (existing) removeLocalLogoFile(existing, organizationId, req.tenant);
                 nextImages[column] = `/uploads/${file.filename}`;
             } else if (removeFlag) {
-                if (existing) removeLocalLogoFile(existing, organizationId);
+                if (existing) removeLocalLogoFile(existing, organizationId, req.tenant);
                 nextImages[column] = null;
             } else {
                 nextImages[column] = existing;

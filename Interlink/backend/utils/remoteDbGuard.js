@@ -94,9 +94,77 @@ async function validateExternalDbTarget({ dbHost, dbPort = 3306 }) {
     return { host, port };
 }
 
+async function validateExternalStorageUrl(rawUrl) {
+    const trimmed = String(rawUrl || "").trim();
+    if (!trimmed) {
+        const err = new Error("Storage endpoint URL is required.");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    let parsed;
+    try {
+        parsed = new URL(trimmed);
+    } catch {
+        const err = new Error("Invalid storage endpoint URL format.");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const allowHttp =
+        String(process.env.ALLOW_INSECURE_STORAGE_HTTP || "").toLowerCase() === "true" ||
+        process.env.NODE_ENV !== "production";
+
+    if (parsed.protocol !== "https:" && !(allowHttp && parsed.protocol === "http:")) {
+        const err = new Error("Storage endpoint URL must use https://.");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const host = parsed.hostname;
+    const allowPrivate =
+        String(process.env.ALLOW_PRIVATE_EXTERNAL_STORAGE || process.env.ALLOW_PRIVATE_EXTERNAL_DB || "").toLowerCase() === "true";
+
+    if (!allowPrivate) {
+        const lowerHost = host.toLowerCase();
+        if (lowerHost === "localhost" || lowerHost.endsWith(".localhost") || lowerHost.endsWith(".local")) {
+            const err = new Error("Local or internal hostnames are not allowed for external storage.");
+            err.statusCode = 400;
+            throw err;
+        }
+        if (net.isIP(host)) {
+            if (isBlockedIp(host)) {
+                const err = new Error("Private, loopback, or link-local IP addresses are not allowed for external storage.");
+                err.statusCode = 400;
+                throw err;
+            }
+        } else {
+            let resolved;
+            try {
+                resolved = await dns.promises.lookup(host, { all: true });
+            } catch {
+                const err = new Error(`Could not resolve storage hostname "${host}".`);
+                err.statusCode = 400;
+                throw err;
+            }
+            if (!resolved || resolved.length === 0 || resolved.some((r) => isBlockedIp(r.address))) {
+                const err = new Error(`Hostname "${host}" resolves to a private or disallowed IP address.`);
+                err.statusCode = 400;
+                throw err;
+            }
+        }
+    }
+
+    // Strip query/hash so endpoint URL is clean and deterministic
+    parsed.search = "";
+    parsed.hash = "";
+    return parsed.toString();
+}
+
 module.exports = {
     VALID_SSL_MODES,
     normalizeSslMode,
     validateExternalDbTarget,
+    validateExternalStorageUrl,
     isBlockedIp
 };

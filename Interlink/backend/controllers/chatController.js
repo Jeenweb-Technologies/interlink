@@ -2,6 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const db = require("../config/db.js");
 const uploadConfig = require("../config/uploadConfig.js");
+const { persistUploadedFile } = require("../middleware/uploadMiddleware.js");
+const storageService = require("../services/storageService.js");
 const {
     getUserConversations,
     getConversationMessages,
@@ -41,6 +43,7 @@ const {
     exportConversationMessages
 } = require("../models/chatModel.js");
 const { getIO, getOnlineUserIds, emitToConversationParticipants } = require("../socket.js");
+const { sendChatMessagePush } = require("../services/pushNotificationService.js");
 const { getUserAclContext, canUserAccessArticle, safeJsonParse } = require("../models/knowledgeBaseModel.js");
 const { syncChatAnnouncementsToModule, getAnnouncementById } = require("../models/announcementModel.js");
 
@@ -206,25 +209,42 @@ const postMessage = async (req, res) => {
             ).catch(() => {});
         }
 
-        const newMsg = await sendMessage({
-            conversationId,
-            senderId,
-            companyId,
-            messageText: kbArticleRow && !messageText ? `Shared a Knowledge Base ${kbArticleRow.article_type === "faq" ? "FAQ" : "article"}` : messageText,
-            messageType: resolvedType,
-            fileUrl: req.file ? `private://chat/${req.file.filename}` : fileUrl,
-            fileName: req.file ? req.file.originalname : fileName,
-            fileSize: req.file ? req.file.size : fileSize,
-            fileMime: req.file ? req.file.mimetype : fileMime,
-            parentMessageId: parentMessageId ? parseInt(parentMessageId, 10) : null,
-            isAnnouncement: isAnnouncement === true || isAnnouncement === "true",
-            announcementTitle: req.body.announcementTitle || null,
-            announcementPriority: announcementPriority || 'COMPANY_UPDATE',
-            publishAt: publishAt || null,
-            announcementExpiry: req.body.announcementExpiry || null,
-            mentions: req.body.mentions ? (typeof req.body.mentions === 'string' ? JSON.parse(req.body.mentions) : req.body.mentions) : null,
-            metadata
-        });
+        let storedChatFile = null;
+        if (req.file) {
+            storedChatFile = await persistUploadedFile(req, req.file, "chat_private");
+        }
+
+        let newMsg;
+        try {
+            newMsg = await sendMessage({
+                conversationId,
+                senderId,
+                companyId,
+                messageText: kbArticleRow && !messageText ? `Shared a Knowledge Base ${kbArticleRow.article_type === "faq" ? "FAQ" : "article"}` : messageText,
+                messageType: resolvedType,
+                fileUrl: req.file ? `private://chat/${req.file.filename}` : fileUrl,
+                fileName: req.file ? req.file.originalname : fileName,
+                fileSize: req.file ? req.file.size : fileSize,
+                fileMime: req.file ? req.file.mimetype : fileMime,
+                parentMessageId: parentMessageId ? parseInt(parentMessageId, 10) : null,
+                isAnnouncement: isAnnouncement === true || isAnnouncement === "true",
+                announcementTitle: req.body.announcementTitle || null,
+                announcementPriority: announcementPriority || 'COMPANY_UPDATE',
+                publishAt: publishAt || null,
+                announcementExpiry: req.body.announcementExpiry || null,
+                mentions: req.body.mentions ? (typeof req.body.mentions === 'string' ? JSON.parse(req.body.mentions) : req.body.mentions) : null,
+                metadata
+            });
+        } catch (sendErr) {
+            if (storedChatFile?.key) {
+                storageService.deleteObject({
+                    tenant: req.tenant,
+                    scope: "chat_private",
+                    key: storedChatFile.key
+                }).catch(() => {});
+            }
+            throw sendErr;
+        }
 
         let responseMsg = newMsg;
         let socketMsg = newMsg;
@@ -276,6 +296,19 @@ const postMessage = async (req, res) => {
                     company_id: targetCompanyId
                 });
             }
+        }
+
+        if (!isScheduledFuture) {
+            sendChatMessagePush({
+                conversationId,
+                messageId: responseMsg.id,
+                senderId,
+                senderName: responseMsg.sender_name || req.user?.name,
+                messageText: socketMsg.message_text,
+                messageType: socketMsg.message_type,
+                isAnnouncement: socketMsg.is_announcement,
+                announcementTitle: socketMsg.announcement_title
+            }).catch(() => {});
         }
 
         return res.status(201).json({ success: true, message: responseMsg });
@@ -864,6 +897,36 @@ const getAttachmentFileController = async (req, res) => {
         }
 
         const fileNameOnDisk = path.basename(String(info.file_url || "").split("?")[0]);
+        const safeName = (info.file_name || fileNameOnDisk).replace(/["\r\n]/g, "");
+
+        res.setHeader("Cache-Control", "private, max-age=300");
+        if (info.file_mime) {
+            res.setHeader("Content-Type", info.file_mime);
+        }
+        if (mode === "download") {
+            res.setHeader("Content-Disposition", `attachment; filename="${safeName}"`);
+        } else {
+            res.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
+        }
+
+        if (storageService.isCpanelStorageTenant(req.tenant)) {
+            try {
+                const stream = await storageService.openObjectReadStream({
+                    tenant: req.tenant,
+                    scope: "chat_private",
+                    key: fileNameOnDisk
+                });
+                stream.on("error", (streamErr) => {
+                    if (!res.headersSent) {
+                        res.status(404).json({ success: false, message: `Attachment file not found (${fileNameOnDisk}).` });
+                    }
+                });
+                return stream.pipe(res);
+            } catch (remoteErr) {
+                console.warn(`[ChatAttachment] External lookup failed for ${fileNameOnDisk}:`, remoteErr.message);
+            }
+        }
+
         const candidatePaths = [
             path.join(uploadConfig.privateChatDir, fileNameOnDisk),
             path.join(uploadConfig.uploadDir, fileNameOnDisk),
@@ -879,18 +942,6 @@ const getAttachmentFileController = async (req, res) => {
                 success: false,
                 message: `Attachment file not found on server (${fileNameOnDisk}).`
             });
-        }
-
-        res.setHeader("Cache-Control", "no-store, private");
-        if (info.file_mime) {
-            res.setHeader("Content-Type", info.file_mime);
-        }
-
-        const safeName = (info.file_name || fileNameOnDisk).replace(/["\r\n]/g, "");
-        if (mode === "download") {
-            res.setHeader("Content-Disposition", `attachment; filename="${safeName}"`);
-        } else {
-            res.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
         }
 
         return res.sendFile(fullPath, { dotfiles: "allow" });
@@ -1025,9 +1076,21 @@ const forwardMessageController = async (req, res) => {
         const result = await forwardChatMessage(messageId, userId, targetConversationIds, companyId);
 
         const io = getIO();
-        if (io && Array.isArray(result.forwardedMessages)) {
+        if (Array.isArray(result.forwardedMessages)) {
             for (const msg of result.forwardedMessages) {
-                await emitToConversationParticipants(msg.conversation_id, "new_message", msg);
+                if (io) {
+                    await emitToConversationParticipants(msg.conversation_id, "new_message", msg);
+                }
+                sendChatMessagePush({
+                    conversationId: msg.conversation_id,
+                    messageId: msg.id,
+                    senderId: userId,
+                    senderName: msg.sender_name || req.user?.name,
+                    messageText: msg.message_text,
+                    messageType: msg.message_type,
+                    isAnnouncement: msg.is_announcement,
+                    announcementTitle: msg.announcement_title
+                }).catch(() => {});
             }
         }
 

@@ -20,6 +20,8 @@ const {
 } = require("../models/announcementModel.js");
 const db = require("../config/db.js");
 const { getIO } = require("../socket.js");
+const { sendChatMessagePush } = require("../services/pushNotificationService.js");
+const { persistUploadedFiles } = require("../middleware/uploadMiddleware.js");
 
 const checkIsAdminOrManager = (user) => {
     if (!user) return false;
@@ -166,6 +168,7 @@ const create = async (req, res) => {
         }
 
         if (req.files && Array.isArray(req.files) && req.files.length > 0) {
+            await persistUploadedFiles(req, req.files, "public");
             req.files.forEach(file => {
                 attachments.push({
                     name: file.originalname,
@@ -227,6 +230,16 @@ const create = async (req, res) => {
                         announcement_expiry: newAnnouncement.expires_at,
                         created_at: newAnnouncement.created_at || new Date().toISOString()
                     });
+                    sendChatMessagePush({
+                        conversationId: mirroredChat.conversationId,
+                        messageId: mirroredChat.messageId,
+                        senderId: userId,
+                        senderName: req.user?.name || "Admin",
+                        messageText: newAnnouncement.content,
+                        messageType: "TEXT",
+                        isAnnouncement: true,
+                        announcementTitle: newAnnouncement.title
+                    }).catch(() => {});
                 }
             }
         }
@@ -293,6 +306,7 @@ const update = async (req, res) => {
         }
 
         if (req.files && Array.isArray(req.files) && req.files.length > 0) {
+            await persistUploadedFiles(req, req.files, "public");
             req.files.forEach(file => {
                 attachments.push({
                     name: file.originalname,

@@ -22,6 +22,7 @@ const { getRootDomain } = require("./utils/tenantSlug.js");
 const { isMultiTenantDbEnabled, getMasterDb } = require("./config/masterDb.js");
 const { getTenantPool } = require("./config/tenantPoolManager.js");
 const { runWithTenantContext, getCurrentTenant, getTenantContext } = require("./config/tenantContext.js");
+const { sendChatMessagePush } = require("./services/pushNotificationService.js");
 
 const getPresenceDb = () => (isMultiTenantDbEnabled() ? getMasterDb() : db);
 
@@ -516,6 +517,16 @@ const initSocket = (server, app) => {
                 const isScheduledFuture = data.publishAt && new Date(data.publishAt).getTime() > Date.now();
                 if (!isScheduledFuture) {
                     await emitToConversationParticipants(data.conversationId, "new_message", newMsg);
+                    sendChatMessagePush({
+                        conversationId: data.conversationId,
+                        messageId: newMsg.id,
+                        senderId,
+                        senderName: newMsg.sender_name || socket.user?.name,
+                        messageText: newMsg.message_text,
+                        messageType: newMsg.message_type,
+                        isAnnouncement: newMsg.is_announcement,
+                        announcementTitle: newMsg.announcement_title
+                    }).catch(() => {});
                 }
 
                 if (typeof callback === "function") {

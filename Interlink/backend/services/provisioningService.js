@@ -12,6 +12,7 @@ const { initTenantSchema, CURRENT_SCHEMA_VERSION } = require("./tenantSchemaServ
 const cpanelApi = require("./cpanelApiService.js");
 const { encryptText } = require("../utils/encryption.js");
 const { validateExternalDbTarget, normalizeSslMode } = require("../utils/remoteDbGuard.js");
+const { testExternalStorage } = require("./storageService.js");
 const {
     validateTenantSlug,
     generateCandidateSlug,
@@ -221,6 +222,8 @@ async function provisionMultiDbOrganization({
     modules,
     dbMode = "managed",
     externalDb = null,
+    storageMode = "local",
+    externalStorage = null,
     actor = null,
     ipAddress = null,
     onProgress = null
@@ -292,6 +295,21 @@ async function provisionMultiDbOrganization({
         });
     } else {
         report(12, "Creating database & user on server", finalSlug);
+    }
+
+    const isExternalStorage = String(storageMode || "local").toLowerCase() === "cpanel_php";
+    let preflightStorage = null;
+    if (isExternalStorage) {
+        if (!externalStorage || typeof externalStorage !== "object") {
+            const err = new Error("External cPanel storage configuration is required.");
+            err.statusCode = 400;
+            throw err;
+        }
+        report(15, "Verifying external cPanel storage bridge", externalStorage.endpointUrl || "");
+        preflightStorage = await testExternalStorage({
+            endpointUrl: externalStorage.endpointUrl,
+            secret: externalStorage.secret
+        });
     }
 
     // 2. Insert provisioning placeholder in master DB
@@ -399,11 +417,13 @@ async function provisionMultiDbOrganization({
 
         report(96, "Saving encrypted tenant configuration & modules", `${schemaVerification.tableCount} tables verified`);
 
-        // 5. Persist encrypted DB credentials, modules, stats cache, and activate tenant
+        // 5. Persist encrypted DB credentials, storage config, modules, stats cache, and activate tenant
         await master.execute(
             `UPDATE tenants
              SET db_host = ?, db_port = ?, db_name = ?, db_user = ?, db_pass_encrypted = ?,
-                 db_ssl_mode = ?, schema_version = ?, status = ?, last_error = NULL
+                 db_ssl_mode = ?, storage_mode = ?, storage_endpoint_url = ?,
+                 storage_secret_encrypted = ?, storage_base_path = ?,
+                 schema_version = ?, status = ?, last_error = NULL
              WHERE id = ?`,
             [
                 dbMeta.dbHost,
@@ -412,6 +432,10 @@ async function provisionMultiDbOrganization({
                 dbMeta.dbUser,
                 encryptText(dbPassword),
                 dbMeta.dbSslMode || "disabled",
+                isExternalStorage ? "cpanel_php" : "local",
+                isExternalStorage ? preflightStorage.endpointUrl : null,
+                isExternalStorage ? encryptText(String(externalStorage.secret).trim()) : null,
+                isExternalStorage && externalStorage.storageRoot ? String(externalStorage.storageRoot).trim().slice(0, 255) : null,
                 CURRENT_SCHEMA_VERSION,
                 targetStatus,
                 tenantId
@@ -458,6 +482,8 @@ async function provisionMultiDbOrganization({
                 db_port: dbMeta.dbPort,
                 db_name: dbMeta.dbName,
                 db_ssl_mode: dbMeta.dbSslMode || "disabled",
+                storage_mode: isExternalStorage ? "cpanel_php" : "local",
+                storage_endpoint_url: isExternalStorage ? preflightStorage.endpointUrl : null,
                 schema_version: CURRENT_SCHEMA_VERSION,
                 primary_company_name: compName,
                 companies_count: 1,

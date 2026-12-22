@@ -1,5 +1,7 @@
 const path = require("path");
 const db = require("../config/db.js");
+const { persistUploadedFile } = require("../middleware/uploadMiddleware.js");
+const storageService = require("../services/storageService.js");
 const {
     syncModuleSubmissionToWorkflow,
     syncModuleDecisionToWorkflow
@@ -223,7 +225,8 @@ exports.uploadReceipt = async (req, res) => {
         const sha256Hash = await computeFileSha256(req.file.path);
         const matches = await findDuplicateReceiptsByHash(organizationId, sha256Hash, excludeClaimId);
 
-        const publicPath = `/uploads/${req.file.filename}`;
+        const stored = await persistUploadedFile(req, req.file, "public");
+        const publicPath = `/uploads/${stored.key}`;
         const [ins] = await db.execute(
             `INSERT INTO expense_receipts
              (organization_id, company_id, claim_id, claim_item_id, uploaded_by, file_name, file_path, mime_type, file_size, sha256_hash)
@@ -278,6 +281,16 @@ exports.deleteReceipt = async (req, res) => {
         }
 
         await db.execute("DELETE FROM expense_receipts WHERE id = ?", [id]);
+        if (rec.file_path && String(rec.file_path).startsWith("/uploads/")) {
+            const relKey = rec.file_path.replace(/^\/uploads\//, "").replace(/^\/+/, "");
+            if (relKey) {
+                await storageService.deleteObject({
+                    tenant: req.tenant,
+                    scope: "public",
+                    key: relKey
+                }).catch(() => {});
+            }
+        }
         return res.status(200).json({ success: true, message: "Receipt deleted." });
     } catch (err) {
         console.error("deleteReceipt error:", err);

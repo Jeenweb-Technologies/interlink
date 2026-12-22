@@ -30,6 +30,10 @@ async function initMasterTables() {
             db_user VARCHAR(64) NULL,
             db_pass_encrypted TEXT NULL,
             db_ssl_mode ENUM('auto', 'disabled', 'tls_no_verify', 'required') DEFAULT 'disabled',
+            storage_mode ENUM('local', 'cpanel_php') NOT NULL DEFAULT 'local',
+            storage_endpoint_url VARCHAR(500) NULL,
+            storage_secret_encrypted TEXT NULL,
+            storage_base_path VARCHAR(255) NULL,
             schema_version VARCHAR(50) NULL,
             contact_email VARCHAR(150) NULL,
             logo_url VARCHAR(500) NULL,
@@ -68,6 +72,25 @@ async function initMasterTables() {
             );
             if (cols.length === 0) {
                 await master.execute(`ALTER TABLE tenants ADD COLUMN ${col} VARCHAR(500) NULL AFTER logo_url`);
+            }
+        } catch (_) {}
+    }
+
+    const storageColumnDefs = [
+        ["storage_mode", "ENUM('local', 'cpanel_php') NOT NULL DEFAULT 'local' AFTER db_ssl_mode"],
+        ["storage_endpoint_url", "VARCHAR(500) NULL AFTER storage_mode"],
+        ["storage_secret_encrypted", "TEXT NULL AFTER storage_endpoint_url"],
+        ["storage_base_path", "VARCHAR(255) NULL AFTER storage_secret_encrypted"]
+    ];
+    for (const [col, def] of storageColumnDefs) {
+        try {
+            const [cols] = await master.execute(
+                `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenants' AND COLUMN_NAME = ?`,
+                [col]
+            );
+            if (cols.length === 0) {
+                await master.execute(`ALTER TABLE tenants ADD COLUMN ${col} ${def}`);
             }
         } catch (_) {}
     }
@@ -389,6 +412,32 @@ async function upsertTenantStatsCache(tenantId, stats) {
     );
 }
 
+async function updateMasterTenantStorage(tenantId, { storage_mode, storage_endpoint_url, storage_secret_encrypted, storage_base_path }) {
+    const master = getMasterDb();
+    const fields = [];
+    const params = [];
+    if (storage_mode !== undefined) {
+        fields.push("storage_mode = ?");
+        params.push(storage_mode);
+    }
+    if (storage_endpoint_url !== undefined) {
+        fields.push("storage_endpoint_url = ?");
+        params.push(storage_endpoint_url);
+    }
+    if (storage_secret_encrypted !== undefined) {
+        fields.push("storage_secret_encrypted = ?");
+        params.push(storage_secret_encrypted);
+    }
+    if (storage_base_path !== undefined) {
+        fields.push("storage_base_path = ?");
+        params.push(storage_base_path);
+    }
+    if (fields.length === 0) return findMasterTenantById(tenantId);
+    params.push(tenantId);
+    await master.execute(`UPDATE tenants SET ${fields.join(", ")} WHERE id = ?`, params);
+    return findMasterTenantById(tenantId);
+}
+
 module.exports = {
     initMasterTables,
     findMasterTenantBySlug,
@@ -397,6 +446,7 @@ module.exports = {
     isMasterSlugAvailable,
     getActiveMasterTenants,
     updateMasterTenantBranding,
+    updateMasterTenantStorage,
     findPlatformUserByUsername,
     findPlatformUserById,
     logPlatformAudit,
