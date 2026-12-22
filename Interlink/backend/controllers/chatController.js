@@ -43,6 +43,7 @@ const {
     exportConversationMessages
 } = require("../models/chatModel.js");
 const { getIO, getOnlineUserIds, emitToConversationParticipants } = require("../socket.js");
+const { sendChatMessagePush } = require("../services/pushNotificationService.js");
 const { getUserAclContext, canUserAccessArticle, safeJsonParse } = require("../models/knowledgeBaseModel.js");
 const { syncChatAnnouncementsToModule, getAnnouncementById } = require("../models/announcementModel.js");
 
@@ -295,6 +296,19 @@ const postMessage = async (req, res) => {
                     company_id: targetCompanyId
                 });
             }
+        }
+
+        if (!isScheduledFuture) {
+            sendChatMessagePush({
+                conversationId,
+                messageId: responseMsg.id,
+                senderId,
+                senderName: responseMsg.sender_name || req.user?.name,
+                messageText: socketMsg.message_text,
+                messageType: socketMsg.message_type,
+                isAnnouncement: socketMsg.is_announcement,
+                announcementTitle: socketMsg.announcement_title
+            }).catch(() => {});
         }
 
         return res.status(201).json({ success: true, message: responseMsg });
@@ -1062,9 +1076,21 @@ const forwardMessageController = async (req, res) => {
         const result = await forwardChatMessage(messageId, userId, targetConversationIds, companyId);
 
         const io = getIO();
-        if (io && Array.isArray(result.forwardedMessages)) {
+        if (Array.isArray(result.forwardedMessages)) {
             for (const msg of result.forwardedMessages) {
-                await emitToConversationParticipants(msg.conversation_id, "new_message", msg);
+                if (io) {
+                    await emitToConversationParticipants(msg.conversation_id, "new_message", msg);
+                }
+                sendChatMessagePush({
+                    conversationId: msg.conversation_id,
+                    messageId: msg.id,
+                    senderId: userId,
+                    senderName: msg.sender_name || req.user?.name,
+                    messageText: msg.message_text,
+                    messageType: msg.message_type,
+                    isAnnouncement: msg.is_announcement,
+                    announcementTitle: msg.announcement_title
+                }).catch(() => {});
             }
         }
 
