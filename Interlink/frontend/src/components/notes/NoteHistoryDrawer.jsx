@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 import { getNoteHistory, restoreNoteVersion } from "../../api/noteApi";
 import { stripHtmlToText } from "./NoteCard";
@@ -72,7 +73,7 @@ export default function NoteHistoryDrawer({
         return <span className={`px-2 py-0.5 text-[11px] font-semibold rounded border ${b.bg}`}>{b.label}</span>;
     };
 
-    return (
+    return createPortal(
         <div className="fixed inset-0 z-50 overflow-hidden bg-slate-900/40 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
             <div className="w-full max-w-xl bg-white h-full shadow-2xl flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-200">
                 {/* Header */}
@@ -241,6 +242,7 @@ export default function NoteHistoryDrawer({
                     </button>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }

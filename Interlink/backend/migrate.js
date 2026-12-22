@@ -1,6 +1,10 @@
+require("dotenv").config();
 const db = require("./config/db.js");
+const { isMultiTenantDbEnabled } = require("./config/masterDb.js");
+const { getActiveMasterTenants } = require("./models/masterModel.js");
+const { runWithTenant } = require("./config/tenantPoolManager.js");
 
-async function migrate() {
+async function migrateCurrentDb() {
     try {
         console.log("Step 1: Creating user_devices table...");
         const createTableQuery = `
@@ -47,9 +51,26 @@ async function migrate() {
 
     } catch (e) {
         console.error("Migration failed:", e);
-    } finally {
-        process.exit();
     }
+}
+
+async function migrate() {
+    const tenantArg = process.argv.find((a) => a.startsWith("--tenant="));
+    if (isMultiTenantDbEnabled()) {
+        if (tenantArg) {
+            const slug = tenantArg.split("=")[1];
+            await runWithTenant(slug, migrateCurrentDb);
+        } else {
+            const tenants = await getActiveMasterTenants();
+            for (const t of tenants) {
+                console.log(`\n--- Migrating tenant ${t.slug} (#${t.id}) ---`);
+                await runWithTenant(t, migrateCurrentDb);
+            }
+        }
+    } else {
+        await migrateCurrentDb();
+    }
+    process.exit(0);
 }
 
 migrate();

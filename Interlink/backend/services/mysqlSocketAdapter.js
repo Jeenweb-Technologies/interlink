@@ -36,14 +36,25 @@ const ensureClusterTables = (db) => {
                 CREATE TABLE IF NOT EXISTS socket_user_presence (
                     socket_id VARCHAR(64) PRIMARY KEY,
                     worker_id VARCHAR(64) NOT NULL,
+                    tenant_id INT NOT NULL DEFAULT 1,
                     user_id INT NOT NULL,
                     company_id INT NOT NULL DEFAULT 1,
                     last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                     INDEX idx_worker (worker_id),
+                    INDEX idx_tenant_company_seen (tenant_id, company_id, last_seen_at),
                     INDEX idx_company_seen (company_id, last_seen_at),
                     INDEX idx_user_seen (user_id, last_seen_at)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             `);
+            try {
+                const [cols] = await db.execute(
+                    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'socket_user_presence' AND COLUMN_NAME = 'tenant_id'`
+                );
+                if (cols.length === 0) {
+                    await db.execute("ALTER TABLE socket_user_presence ADD COLUMN tenant_id INT NOT NULL DEFAULT 1 AFTER worker_id");
+                }
+            } catch (_) {}
         })().catch((err) => {
             tablesPromise = null;
             throw err;
@@ -207,26 +218,28 @@ const createMySqlSocketAdapter = (db, workerId = WORKER_ID) => {
  * Registers a user's socket in shared MySQL presence and returns whether the
  * user just transitioned from offline -> online across all workers.
  */
-const registerSharedUserPresence = async (db, socketId, userId, companyId) => {
+const registerSharedUserPresence = async (db, socketId, userId, companyId, tenantId = 1) => {
     await ensureClusterTables(db);
+    const tid = Number(tenantId || 1);
     const uid = Number(userId);
     const cid = Number(companyId || 1);
     const [existingRows] = await db.execute(
         `SELECT 1 FROM socket_user_presence
-         WHERE user_id = ? AND last_seen_at >= DATE_SUB(NOW(), INTERVAL ${PRESENCE_TTL_SECONDS} SECOND)
+         WHERE tenant_id = ? AND user_id = ? AND last_seen_at >= DATE_SUB(NOW(), INTERVAL ${PRESENCE_TTL_SECONDS} SECOND)
          LIMIT 1`,
-        [uid]
+        [tid, uid]
     );
     const wasOffline = existingRows.length === 0;
     await db.execute(
-        `INSERT INTO socket_user_presence (socket_id, worker_id, user_id, company_id, last_seen_at)
-         VALUES (?, ?, ?, ?, NOW())
+        `INSERT INTO socket_user_presence (socket_id, worker_id, tenant_id, user_id, company_id, last_seen_at)
+         VALUES (?, ?, ?, ?, ?, NOW())
          ON DUPLICATE KEY UPDATE
             worker_id = VALUES(worker_id),
+            tenant_id = VALUES(tenant_id),
             user_id = VALUES(user_id),
             company_id = VALUES(company_id),
             last_seen_at = NOW()`,
-        [socketId, WORKER_ID, uid, cid]
+        [socketId, WORKER_ID, tid, uid, cid]
     );
     return wasOffline;
 };
@@ -235,15 +248,16 @@ const registerSharedUserPresence = async (db, socketId, userId, companyId) => {
  * Removes a socket from shared MySQL presence and returns whether the user now
  * has zero remaining active sockets across all workers.
  */
-const unregisterSharedUserPresence = async (db, socketId, userId) => {
+const unregisterSharedUserPresence = async (db, socketId, userId, tenantId = 1) => {
     await ensureClusterTables(db);
     await db.execute("DELETE FROM socket_user_presence WHERE socket_id = ?", [socketId]);
+    const tid = Number(tenantId || 1);
     const uid = Number(userId);
     const [remainingRows] = await db.execute(
         `SELECT 1 FROM socket_user_presence
-         WHERE user_id = ? AND last_seen_at >= DATE_SUB(NOW(), INTERVAL ${PRESENCE_TTL_SECONDS} SECOND)
+         WHERE tenant_id = ? AND user_id = ? AND last_seen_at >= DATE_SUB(NOW(), INTERVAL ${PRESENCE_TTL_SECONDS} SECOND)
          LIMIT 1`,
-        [uid]
+        [tid, uid]
     );
     return remainingRows.length === 0;
 };
@@ -251,19 +265,21 @@ const unregisterSharedUserPresence = async (db, socketId, userId) => {
 /**
  * Queries distinct online user IDs across all worker processes.
  */
-const fetchSharedOnlineUserIds = async (db, companyId = null) => {
+const fetchSharedOnlineUserIds = async (db, companyId = null, tenantId = 1) => {
     await ensureClusterTables(db);
+    const tid = Number(tenantId || 1);
     if (companyId === null || companyId === undefined) {
         const [rows] = await db.execute(
             `SELECT DISTINCT user_id FROM socket_user_presence
-             WHERE last_seen_at >= DATE_SUB(NOW(), INTERVAL ${PRESENCE_TTL_SECONDS} SECOND)`
+             WHERE tenant_id = ? AND last_seen_at >= DATE_SUB(NOW(), INTERVAL ${PRESENCE_TTL_SECONDS} SECOND)`,
+            [tid]
         );
         return rows.map((r) => Number(r.user_id));
     }
     const [rows] = await db.execute(
         `SELECT DISTINCT user_id FROM socket_user_presence
-         WHERE company_id = ? AND last_seen_at >= DATE_SUB(NOW(), INTERVAL ${PRESENCE_TTL_SECONDS} SECOND)`,
-        [Number(companyId)]
+         WHERE tenant_id = ? AND company_id = ? AND last_seen_at >= DATE_SUB(NOW(), INTERVAL ${PRESENCE_TTL_SECONDS} SECOND)`,
+        [tid, Number(companyId)]
     );
     return rows.map((r) => Number(r.user_id));
 };

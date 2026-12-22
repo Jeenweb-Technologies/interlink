@@ -1,5 +1,7 @@
 const db = require("../config/db.js");
 const uploadConfig = require("../config/uploadConfig.js");
+const { persistUploadedFile } = require("../middleware/uploadMiddleware.js");
+const storageService = require("../services/storageService.js");
 const path = require("path");
 const fs = require("fs");
 
@@ -820,7 +822,8 @@ exports.uploadNoteAttachment = async (req, res) => {
             return res.status(400).json({ success: false, message: "No file uploaded" });
         }
 
-        const relativePath = path.relative(uploadConfig.uploadDir, req.file.path).replace(/\\/g, "/");
+        const stored = await persistUploadedFile(req, req.file, "public");
+        const relativePath = stored.key;
 
         const [result] = await db.execute(`
             INSERT INTO note_attachments (note_id, file_name, file_path, file_size, mime_type, uploaded_by)
@@ -879,6 +882,13 @@ exports.deleteNoteAttachment = async (req, res) => {
         }
 
         await db.execute("DELETE FROM note_attachments WHERE id = ?", [attachmentId]);
+        if (rows[0].file_path) {
+            await storageService.deleteObject({
+                tenant: req.tenant,
+                scope: "public",
+                key: rows[0].file_path
+            }).catch(() => {});
+        }
 
         res.status(200).json({ success: true, message: "Attachment deleted successfully" });
     } catch (err) {

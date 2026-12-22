@@ -15,7 +15,11 @@ const upload = require("../middleware/uploadMiddleware.js");
 const router = express.Router();
 
 const handleLogoUpload = (req, res, next) => {
-    upload.single("logo")(req, res, (err) => {
+    upload.fields([
+        { name: "logo", maxCount: 1 },
+        { name: "login_logo", maxCount: 1 },
+        { name: "login_image", maxCount: 1 }
+    ])(req, res, (err) => {
         if (err) {
             return res.status(400).json({
                 success: false,

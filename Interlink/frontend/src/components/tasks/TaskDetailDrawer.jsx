@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useTaskTimer } from "../../context/TaskTimerContext";
@@ -447,7 +448,7 @@ export default function TaskDetailDrawer({
         }
     };
 
-    return (
+    return createPortal(
         <div className="fixed inset-0 z-50 overflow-hidden flex justify-end bg-slate-900/40 backdrop-blur-xs transition-opacity" data-testid="TASK-04-drawer">
             <div className="w-full max-w-3xl bg-white h-full shadow-2xl flex flex-col transform transition-transform duration-300 border-l border-slate-200">
                 {/* Header */}
@@ -1278,6 +1279,7 @@ export default function TaskDetailDrawer({
                     </div>
                 )}
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }

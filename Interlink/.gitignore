@@ -9,3 +9,7 @@ build/
 uploads/
 .DS_Store
 *.log
+*firebase-adminsdk*.json
+firebase-service-account*.json
+google-services.json
+GoogleService-Info.plist

@@ -634,7 +634,7 @@ export function DashboardLayout({ children = null }) {
                 )}
 
                 {/* Center Workspace Column (Breadcrumb Bar on subpages + Scrollable Content + Footer) */}
-                <div className={`relative z-10 flex-1 flex flex-col min-w-0 h-full overflow-hidden ${isDashboardHome ? "bg-transparent" : "bg-[#F6F8FB]"}`}>
+                <div className={`relative flex-1 flex flex-col min-w-0 h-full overflow-hidden ${isDashboardHome ? "bg-transparent" : "bg-[#F6F8FB]"}`}>
                     {!isDashboardHome ? (
                         <TopBar
                             onMenuClick={() => setMobileLeftOpen((v) => !v)}

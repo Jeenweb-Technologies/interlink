@@ -1,9 +1,7 @@
 const express = require("express");
 const router = express.Router();
-const path = require("path");
-const multer = require("multer");
 const { verifyToken, verifyPermission } = require("../middleware/authMiddleware.js");
-const uploadConfig = require("../config/uploadConfig.js");
+const uploadMiddleware = require("../middleware/uploadMiddleware.js");
 const {
     getConversations,
     getMessages,
@@ -45,19 +43,12 @@ const {
     exportChatMessagesController
 } = require("../controllers/chatController.js");
 
-// Configure Multer for private chat file attachments (served exclusively via permission-checked route)
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, uploadConfig.privateChatDir);
-    },
-    filename: (req, file, cb) => {
-        const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-        cb(null, "chat-" + uniqueSuffix + path.extname(file.originalname));
-    }
-});
-const upload = multer({
-    storage,
-    limits: { fileSize: 100 * 1024 * 1024 } // Global max limit validated per company policy in sendMessage
+// Configure Multer for private chat file attachments (staged in _tmp, persisted via storageService)
+const upload = uploadMiddleware.createScopedMulter({
+    scope: "chat_private",
+    prefix: "chat",
+    maxBytes: 100 * 1024 * 1024, // Global max limit validated per company policy in sendMessage
+    fileFilter: (req, file, cb) => cb(null, true)
 });
 
 // All chat routes require token

@@ -4,6 +4,8 @@ const createAuditLogsTable = async () => {
     const query = `
         CREATE TABLE IF NOT EXISTS audit_logs (
             id INT AUTO_INCREMENT PRIMARY KEY,
+            organization_id INT DEFAULT 1,
+            company_id INT DEFAULT NULL,
             user_id INT DEFAULT NULL,
             username VARCHAR(255) DEFAULT NULL,
             device_id VARCHAR(255) DEFAULT NULL,

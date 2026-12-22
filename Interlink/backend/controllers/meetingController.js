@@ -26,6 +26,7 @@ const { notifyUser } = require("../models/notificationModel.js");
 const { getIO, clearRoomWhiteboard } = require("../socket.js");
 const { resolveSafeEndDate, reconcileMeetingIfStale, reconcileCompanyMeetings } = require("../services/meetingLifecycleService.js");
 const uploadConfig = require("../config/uploadConfig.js");
+const { persistUploadedFile } = require("../middleware/uploadMiddleware.js");
 
 const INSTANT_DEDUPE_WINDOW_SECONDS = 5;
 const inFlightInstantCreates = new Map();
@@ -1100,11 +1101,12 @@ const uploadWhiteboardImage = async (req, res) => {
             return res.status(400).json({ success: false, message: "No image file uploaded" });
         }
 
-        const imagePath = `/uploads/${req.file.filename}`;
+        const stored = await persistUploadedFile(req, req.file, "public");
+        const imagePath = `/uploads/${stored.key}`;
         return res.status(201).json({
             success: true,
             imagePath,
-            imageUrl: uploadConfig.getFileUrl(req.file.filename),
+            imageUrl: uploadConfig.getFileUrl(stored.key, req),
             filename: req.file.originalname
         });
     } catch (error) {

@@ -8,8 +8,16 @@ import {
     updateOrganizationStatus,
     createOrganization,
     getAvailableModules,
-    updateOrganizationModules
+    updateOrganizationModules,
+    checkSlugAvailability,
+    runTenantMigrations,
+    testExternalDb,
+    generateCpanelStorageScript,
+    testExternalStorage,
+    updateOrganizationStorage,
+    getProvisioningJobStatus
 } from "../../api/superadminApi";
+import { buildClientTenantUrl, getDisplayRootDomain } from "../../context/TenantContext";
 import {
     TENANT_MODULES,
     ALL_MODULE_KEYS,
@@ -32,6 +40,9 @@ export default function DeveloperPanel() {
     });
 
     const [organizations, setOrganizations] = useState([]);
+    const [multiDbMode, setMultiDbMode] = useState(false);
+    const [egressIp, setEgressIp] = useState(null);
+    const [migratingTenants, setMigratingTenants] = useState(false);
     const [availableModules, setAvailableModules] = useState(TENANT_MODULES);
     const [statusFilter, setStatusFilter] = useState("all");
     const [loading, setLoading] = useState(true);
@@ -53,6 +64,17 @@ export default function DeveloperPanel() {
     const [editingModules, setEditingModules] = useState([]);
     const [savingModules, setSavingModules] = useState(false);
 
+    // Manage Storage Modal State
+    const [storageModalOrg, setStorageModalOrg] = useState(null);
+    const [storageModalForm, setStorageModalForm] = useState({
+        storageMode: "local",
+        endpointUrl: "",
+        secret: "",
+        storageRoot: ""
+    });
+    const [storageModalTest, setStorageModalTest] = useState({ testing: false, ok: null, message: "" });
+    const [savingStorageModal, setSavingStorageModal] = useState(false);
+
     // Create Organization Modal State
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [createStep, setCreateStep] = useState(1);
@@ -72,6 +94,7 @@ export default function DeveloperPanel() {
 
     const initialForm = useMemo(() => ({
         orgName: "",
+        slug: "",
         companyName: "",
         name: "",
         email: "",
@@ -79,9 +102,37 @@ export default function DeveloperPanel() {
         password: "",
         mob_no: "",
         status: "approved",
+        dbMode: "managed",
+        dbHost: "",
+        dbPort: "3306",
+        dbName: "",
+        dbUser: "",
+        dbPassword: "",
+        dbSslMode: "auto",
+        storageMode: "local",
+        storageEndpointUrl: "",
+        storageSecret: "",
+        storageRoot: "",
         modules: [...allModuleKeys]
     }), [allModuleKeys]);
     const [form, setForm] = useState(initialForm);
+    const [slugTouched, setSlugTouched] = useState(false);
+    const [slugCheck, setSlugCheck] = useState({ checking: false, available: null, message: "" });
+    const [extDbTest, setExtDbTest] = useState({ testing: false, ok: null, message: "" });
+    const [extStorageTest, setExtStorageTest] = useState({ testing: false, ok: null, message: "" });
+    const [provisionProgress, setProvisionProgress] = useState(null); // { progress, stage, detail, error, elapsedSec }
+    const provisionPollRef = useRef(null);
+    const rootDomain = getDisplayRootDomain();
+
+    const suggestSlug = (val) =>
+        String(val || "")
+            .toLowerCase()
+            .trim()
+            .replace(/[_\s]+/g, "-")
+            .replace(/[^a-z0-9-]/g, "")
+            .replace(/-+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 63);
 
     // Auto-open modal if URL has ?createOrg=true
     useEffect(() => {
@@ -107,6 +158,8 @@ export default function DeveloperPanel() {
 
             if (statsRes.data?.success) {
                 setStats(statsRes.data.stats);
+                setMultiDbMode(Boolean(statsRes.data.multiDbMode));
+                setEgressIp(statsRes.data.egressIp || null);
             }
             if (orgsRes.data?.success) {
                 setOrganizations(orgsRes.data.organizations);
@@ -156,12 +209,194 @@ export default function DeveloperPanel() {
         setPendingStatusAction({ org, nextStatus });
     };
 
+    const stopProvisionPolling = () => {
+        if (provisionPollRef.current) {
+            clearInterval(provisionPollRef.current);
+            provisionPollRef.current = null;
+        }
+    };
+
+    useEffect(() => {
+        return () => stopProvisionPolling();
+    }, []);
+
     const handleOpenCreateModal = () => {
+        stopProvisionPolling();
         setCreatedCredentials(null);
         setCreateStep(1);
+        setSlugTouched(false);
+        setSlugCheck({ checking: false, available: null, message: "" });
+        setExtDbTest({ testing: false, ok: null, message: "" });
+        setExtStorageTest({ testing: false, ok: null, message: "" });
+        setProvisionProgress(null);
         setForm({ ...initialForm, modules: [...allModuleKeys] });
         setIsCreateModalOpen(true);
     };
+
+    const handleTestExternalDb = async () => {
+        if (!form.dbHost.trim() || !form.dbName.trim() || !form.dbUser.trim() || !form.dbPassword) {
+            toast.error("Enter remote MySQL host, database name, username, and password first.");
+            return;
+        }
+        setExtDbTest({ testing: true, ok: null, message: "Testing remote MySQL connection & privileges..." });
+        try {
+            const res = await testExternalDb({
+                dbHost: form.dbHost.trim(),
+                dbPort: parseInt(form.dbPort, 10) || 3306,
+                dbName: form.dbName.trim(),
+                dbUser: form.dbUser.trim(),
+                dbPassword: form.dbPassword,
+                dbSslMode: form.dbSslMode
+            });
+            if (res.data?.egressIp) setEgressIp(res.data.egressIp);
+            setExtDbTest({
+                testing: false,
+                ok: true,
+                message: res.data?.message || "Connection & DDL privileges verified!"
+            });
+            toast.success("Remote MySQL connection verified!");
+        } catch (err) {
+            if (err.response?.data?.egressIp) setEgressIp(err.response.data.egressIp);
+            const msg = err.response?.data?.message || "Could not connect to remote MySQL.";
+            setExtDbTest({ testing: false, ok: false, message: msg });
+            toast.error(msg);
+        }
+    };
+
+    const downloadPhpBridgeScript = async ({ secret, storageRoot, onSecret }) => {
+        try {
+            const res = await generateCpanelStorageScript({ secret, storageRoot });
+            const { secret: nextSecret, filename, script } = res.data || {};
+            if (nextSecret && onSecret) onSecret(nextSecret);
+            const blob = new Blob([script], { type: "application/x-php" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = filename || "interlink-storage.php";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            toast.success("Downloaded interlink-storage.php! Upload it to your cPanel web folder.");
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to generate PHP storage bridge.");
+        }
+    };
+
+    const handleTestExternalStorage = async () => {
+        if (!form.storageEndpointUrl.trim() || !form.storageSecret.trim()) {
+            toast.error("Enter the cPanel PHP endpoint URL and storage secret first.");
+            return;
+        }
+        setExtStorageTest({ testing: true, ok: null, message: "Testing cPanel storage bridge (write/read/delete)..." });
+        try {
+            const res = await testExternalStorage({
+                endpointUrl: form.storageEndpointUrl.trim(),
+                secret: form.storageSecret.trim()
+            });
+            setExtStorageTest({
+                testing: false,
+                ok: true,
+                message: res.data?.message || "cPanel storage bridge verified!"
+            });
+            toast.success("External cPanel storage verified!");
+        } catch (err) {
+            const msg = err.response?.data?.message || "Could not verify cPanel storage bridge.";
+            setExtStorageTest({ testing: false, ok: false, message: msg });
+            toast.error(msg);
+        }
+    };
+
+    const handleOpenStorageModal = (org) => {
+        setStorageModalOrg(org);
+        setStorageModalForm({
+            storageMode: org.storage_mode === "cpanel_php" ? "cpanel_php" : "local",
+            endpointUrl: org.storage_endpoint_url || "",
+            secret: "",
+            storageRoot: org.storage_base_path || ""
+        });
+        setStorageModalTest({ testing: false, ok: null, message: "" });
+    };
+
+    const handleTestStorageModal = async () => {
+        if (!storageModalForm.endpointUrl.trim() || !storageModalForm.secret.trim()) {
+            toast.error("Enter the cPanel PHP endpoint URL and storage secret first.");
+            return;
+        }
+        setStorageModalTest({ testing: true, ok: null, message: "Testing cPanel storage bridge..." });
+        try {
+            const res = await testExternalStorage({
+                endpointUrl: storageModalForm.endpointUrl.trim(),
+                secret: storageModalForm.secret.trim()
+            });
+            setStorageModalTest({
+                testing: false,
+                ok: true,
+                message: res.data?.message || "cPanel storage bridge verified!"
+            });
+            toast.success("cPanel storage verified!");
+        } catch (err) {
+            const msg = err.response?.data?.message || "Could not verify cPanel storage bridge.";
+            setStorageModalTest({ testing: false, ok: false, message: msg });
+            toast.error(msg);
+        }
+    };
+
+    const handleSaveStorageModal = async (e) => {
+        e.preventDefault();
+        if (!storageModalOrg) return;
+        if (storageModalForm.storageMode === "cpanel_php" && (!storageModalForm.endpointUrl.trim() || !storageModalForm.secret.trim())) {
+            toast.error("Endpoint URL and storage secret are required for cPanel storage.");
+            return;
+        }
+        setSavingStorageModal(true);
+        try {
+            const res = await updateOrganizationStorage(storageModalOrg.id, {
+                storageMode: storageModalForm.storageMode,
+                endpointUrl: storageModalForm.endpointUrl.trim(),
+                secret: storageModalForm.secret.trim(),
+                storageRoot: storageModalForm.storageRoot.trim()
+            });
+            toast.success(res.data?.message || "Storage configuration updated.");
+            setStorageModalOrg(null);
+            await loadData();
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to update storage configuration.");
+        } finally {
+            setSavingStorageModal(false);
+        }
+    };
+
+    useEffect(() => {
+        const clean = suggestSlug(form.slug);
+        if (!isCreateModalOpen || !clean || clean.length < 3) {
+            setSlugCheck({ checking: false, available: null, message: clean && clean.length < 3 ? "Minimum 3 characters" : "" });
+            return;
+        }
+        let cancelled = false;
+        setSlugCheck((prev) => ({ ...prev, checking: true }));
+        const timer = setTimeout(async () => {
+            try {
+                const res = await checkSlugAvailability(clean);
+                if (cancelled) return;
+                if (res.data?.success) {
+                    setSlugCheck({
+                        checking: false,
+                        available: Boolean(res.data.available),
+                        message: res.data.message || ""
+                    });
+                }
+            } catch {
+                if (!cancelled) {
+                    setSlugCheck({ checking: false, available: null, message: "" });
+                }
+            }
+        }, 350);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [form.slug, isCreateModalOpen]);
 
     const toggleFormModule = (moduleKey) => {
         setForm((prev) => {
@@ -207,9 +442,11 @@ export default function DeveloperPanel() {
     };
 
     const handleCloseCreateModal = () => {
+        stopProvisionPolling();
         setIsCreateModalOpen(false);
         setCreateStep(1);
         setCreatedCredentials(null);
+        setProvisionProgress(null);
         setCopiedState(false);
         if (location.search.includes("createOrg=true")) {
             navigate(location.pathname, { replace: true });
@@ -219,6 +456,10 @@ export default function DeveloperPanel() {
     const handleNextCreateStep = () => {
         if (!form.orgName.trim() || !form.name.trim() || !form.email.trim() || !form.password) {
             toast.error("Please fill in organization name, admin name, email, and password.");
+            return;
+        }
+        if (form.slug.trim() && slugCheck.available === false) {
+            toast.error(slugCheck.message || "Please choose an available workspace subdomain.");
             return;
         }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
@@ -233,6 +474,18 @@ export default function DeveloperPanel() {
         if (cleanMob && !/^\d{10}$/.test(cleanMob)) {
             toast.error("Phone number must be exactly 10 digits.");
             return;
+        }
+        if (multiDbMode && form.dbMode === "external") {
+            if (!form.dbHost.trim() || !form.dbName.trim() || !form.dbUser.trim() || !form.dbPassword) {
+                toast.error("Please fill in all remote MySQL connection fields.");
+                return;
+            }
+        }
+        if (multiDbMode && form.storageMode === "cpanel_php") {
+            if (!form.storageEndpointUrl.trim() || !form.storageSecret.trim()) {
+                toast.error("Please enter the cPanel storage endpoint URL and secret key.");
+                return;
+            }
         }
         setCreateStep(2);
     };
@@ -263,9 +516,17 @@ export default function DeveloperPanel() {
         }
 
         setCreateLoading(true);
+        setProvisionProgress(
+            multiDbMode
+                ? { progress: 2, stage: "Starting workspace provisioning...", detail: form.orgName.trim(), error: null, elapsedSec: 0 }
+                : null
+        );
+        const startedAt = Date.now();
+
         try {
             const payload = {
                 orgName: form.orgName.trim(),
+                slug: suggestSlug(form.slug) || undefined,
                 companyName: form.companyName.trim() || `${form.orgName.trim()} Main`,
                 name: form.name.trim(),
                 email: form.email.trim(),
@@ -273,10 +534,75 @@ export default function DeveloperPanel() {
                 password: form.password,
                 mob_no: form.mob_no.trim() || undefined,
                 status: form.status,
-                modules: Array.isArray(form.modules) ? form.modules : allModuleKeys
+                modules: Array.isArray(form.modules) ? form.modules : allModuleKeys,
+                ...(multiDbMode ? { async: true } : {}),
+                ...(multiDbMode && form.dbMode === "external"
+                    ? {
+                        dbMode: "external",
+                        externalDb: {
+                            dbHost: form.dbHost.trim(),
+                            dbPort: parseInt(form.dbPort, 10) || 3306,
+                            dbName: form.dbName.trim(),
+                            dbUser: form.dbUser.trim(),
+                            dbPassword: form.dbPassword,
+                            dbSslMode: form.dbSslMode
+                        }
+                    }
+                    : { dbMode: "managed" }),
+                ...(multiDbMode && form.storageMode === "cpanel_php"
+                    ? {
+                        storageMode: "cpanel_php",
+                        externalStorage: {
+                            endpointUrl: form.storageEndpointUrl.trim(),
+                            secret: form.storageSecret.trim(),
+                            storageRoot: form.storageRoot.trim() || undefined
+                        }
+                    }
+                    : { storageMode: "local" })
             };
 
             const res = await createOrganization(payload);
+            if (res.data?.async && res.data?.jobId) {
+                const jobId = res.data.jobId;
+                stopProvisionPolling();
+                await new Promise((resolve, reject) => {
+                    const pollOnce = async () => {
+                        try {
+                            const jobRes = await getProvisioningJobStatus(jobId);
+                            const job = jobRes.data?.job;
+                            if (!job) return;
+                            const elapsedSec = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+                            setProvisionProgress({
+                                progress: job.progress || 0,
+                                stage: job.stage || "Provisioning...",
+                                detail: job.detail || "",
+                                error: job.error || null,
+                                elapsedSec
+                            });
+                            if (job.status === "completed") {
+                                stopProvisionPolling();
+                                toast.success(`Organization "${form.orgName.trim()}" provisioned successfully!`);
+                                setCreatedCredentials(job.result?.credentials || null);
+                                await loadData();
+                                resolve();
+                            } else if (job.status === "failed") {
+                                stopProvisionPolling();
+                                reject(new Error(job.error || "Provisioning failed"));
+                            }
+                        } catch (pollErr) {
+                            // Tolerate brief transient poll glitches while backend is busy
+                            if (pollErr?.response?.status === 404) {
+                                stopProvisionPolling();
+                                reject(new Error("Provisioning job expired or was interrupted."));
+                            }
+                        }
+                    };
+                    pollOnce();
+                    provisionPollRef.current = setInterval(pollOnce, 900);
+                });
+                return;
+            }
+
             if (res.data?.success) {
                 toast.success(res.data.message || "Organization created successfully!");
                 setCreatedCredentials(res.data.credentials);
@@ -286,16 +612,21 @@ export default function DeveloperPanel() {
             }
         } catch (error) {
             console.error("Create organization error:", error);
-            toast.error(error.response?.data?.message || "Failed to create organization");
+            const msg = error.response?.data?.message || error.message || "Failed to create organization";
+            setProvisionProgress((prev) => (prev ? { ...prev, error: msg } : null));
+            toast.error(msg);
         } finally {
+            stopProvisionPolling();
             setCreateLoading(false);
         }
     };
 
     const handleCopyCredentials = () => {
         if (!createdCredentials) return;
+        const workspaceUrl = createdCredentials.tenantUrl || buildClientTenantUrl(createdCredentials.slug);
         const text = `Interlink Client Workspace Credentials:
 Organization: ${createdCredentials.orgName}
+Workspace URL: ${workspaceUrl}
 Administrator: ${createdCredentials.adminName}
 Email: ${createdCredentials.email}
 Username: ${createdCredentials.username}
@@ -325,6 +656,17 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                     </div>
                     <div>
                         <span className="font-bold text-slate-900 text-sm block leading-tight">{row.name}</span>
+                        {row.slug && (
+                            <a
+                                href={buildClientTenantUrl(row.slug)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-mono text-indigo-600 hover:underline mt-0.5"
+                            >
+                                <span>{row.slug}.{rootDomain}</span>
+                                <i className="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
+                            </a>
+                        )}
                         <div className="flex items-center gap-1.5 text-xs text-slate-400 mt-0.5">
                             <i className="fa-solid fa-building text-[10px] text-slate-400"></i>
                             <span>Primary: {row.primary_company_name || `${row.name} Main`}</span>
@@ -332,6 +674,36 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                 <span className="bg-slate-100 text-slate-600 text-[10px] px-1.5 py-0.2 rounded font-semibold">
                                     +{Number(row.companies_count) - 1} more
                                 </span>
+                            )}
+                            {row.db_name && (
+                                <span
+                                    className={`border text-[10px] px-1.5 py-0.2 rounded font-mono font-semibold ${
+                                        row.deployment_type === "external_mysql"
+                                            ? "bg-sky-50 text-sky-700 border-sky-200"
+                                            : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                    }`}
+                                    title={row.deployment_type === "external_mysql" ? `Remote MySQL: ${row.db_host}:${row.db_port || 3306}` : "Managed Tenant DB"}
+                                >
+                                    {row.deployment_type === "external_mysql" ? `Ext DB: ${row.db_host}` : `DB: ${row.db_name}`}
+                                </span>
+                            )}
+                            {multiDbMode && row.db_name && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleOpenStorageModal(row)}
+                                    className={`border text-[10px] px-1.5 py-0.2 rounded font-semibold cursor-pointer transition-colors ${
+                                        row.storage_mode === "cpanel_php"
+                                            ? "bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100"
+                                            : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                                    }`}
+                                    title={
+                                        row.storage_mode === "cpanel_php"
+                                            ? `cPanel Storage: ${row.storage_endpoint_url}`
+                                            : "Click to configure external cPanel file storage"
+                                    }
+                                >
+                                    {row.storage_mode === "cpanel_php" ? "cPanel Files" : "Local Files"}
+                                </button>
                             )}
                         </div>
                     </div>
@@ -566,10 +938,44 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                     <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight mt-1.5 flex items-center gap-2.5">
                         <i className="fa-solid fa-laptop-code text-[#2878C7]"></i>
                         <span>Developer Panel</span>
+                        {multiDbMode && (
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200">
+                                Multi-DB Active
+                            </span>
+                        )}
                     </h1>
                 </div>
 
                 <div className="flex items-center gap-3">
+                    {multiDbMode && (
+                        <button
+                            type="button"
+                            disabled={migratingTenants}
+                            onClick={async () => {
+                                setMigratingTenants(true);
+                                try {
+                                    const res = await runTenantMigrations(false);
+                                    const count = res.data?.results?.length || 0;
+                                    const failed = (res.data?.results || []).filter((r) => !r.success).length;
+                                    if (failed > 0) {
+                                        toast.error(`Migrated ${count - failed}/${count} tenants (${failed} failed)`);
+                                    } else {
+                                        toast.success(`All ${count} tenant database(s) up to date!`);
+                                    }
+                                    await loadData();
+                                } catch (err) {
+                                    toast.error(err.response?.data?.message || "Failed running tenant migrations");
+                                } finally {
+                                    setMigratingTenants(false);
+                                }
+                            }}
+                            className="px-3.5 py-2 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                            title="Run pending schema migrations across all active tenant databases"
+                        >
+                            <i className={`fa-solid fa-database ${migratingTenants ? "animate-pulse" : ""}`}></i>
+                            <span>{migratingTenants ? "Migrating..." : "Sync Tenant DBs"}</span>
+                        </button>
+                    )}
                     <button
                         onClick={handleOpenCreateModal}
                         className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 transition-all shadow-md shadow-indigo-500/25 flex items-center gap-2 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
@@ -740,6 +1146,27 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                 <span className="text-slate-400">Current Status:</span>
                                 <span className="font-bold uppercase text-slate-800">{selectedOrg.status}</span>
                             </div>
+                            {multiDbMode && (
+                                <div className="flex justify-between items-center py-1 border-b border-slate-50">
+                                    <span className="text-slate-400">File Storage:</span>
+                                    <div className="flex items-center gap-2">
+                                        <span className="font-semibold text-slate-700">
+                                            {selectedOrg.storage_mode === "cpanel_php" ? "External cPanel Bridge" : "Managed Local"}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const org = selectedOrg;
+                                                setSelectedOrg(null);
+                                                handleOpenStorageModal(org);
+                                            }}
+                                            className="text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                                        >
+                                            Configure
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                             <div className="pt-2">
                                 <div className="flex items-center justify-between mb-2">
                                     <span className="text-slate-400">Assigned Modules ({(selectedOrg.enabled_modules || []).length}/{allModuleKeys.length}):</span>
@@ -899,6 +1326,191 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                 )}
                             </button>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Manage Tenant External cPanel File Storage Modal */}
+            {storageModalOrg && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 overflow-y-auto animate-in fade-in duration-200">
+                    <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl w-full max-w-2xl p-6 sm:p-7 relative my-8 animate-in zoom-in-95 duration-150">
+                        <div className="flex items-start justify-between border-b border-slate-100 pb-4 mb-5">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-2xl bg-teal-600 text-white flex items-center justify-center shadow-md shadow-teal-500/25 shrink-0">
+                                    <i className="fa-solid fa-hard-drive text-base"></i>
+                                </div>
+                                <div>
+                                    <h3 className="text-lg font-black text-slate-900 tracking-tight">
+                                        File Storage — {storageModalOrg.name}
+                                    </h3>
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                        Route uploads, chat attachments, and EDMS vault files to the client&apos;s cPanel space.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setStorageModalOrg(null)}
+                                className="w-8 h-8 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                                <i className="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSaveStorageModal} className="space-y-4">
+                            <div className="flex p-1 rounded-xl bg-slate-100 border border-slate-200 w-fit">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setStorageModalForm((prev) => ({ ...prev, storageMode: "local" }));
+                                        setStorageModalTest({ testing: false, ok: null, message: "" });
+                                    }}
+                                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                        storageModalForm.storageMode === "local"
+                                            ? "bg-white text-slate-900 shadow-2xs"
+                                            : "text-slate-500 hover:text-slate-700"
+                                    }`}
+                                >
+                                    Managed Local Storage
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setStorageModalForm((prev) => ({ ...prev, storageMode: "cpanel_php" }))}
+                                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                        storageModalForm.storageMode === "cpanel_php"
+                                            ? "bg-white text-teal-700 shadow-2xs"
+                                            : "text-slate-500 hover:text-slate-700"
+                                    }`}
+                                >
+                                    External cPanel Storage
+                                </button>
+                            </div>
+
+                            {storageModalForm.storageMode === "cpanel_php" && (
+                                <div className="rounded-2xl border border-teal-200/80 bg-teal-50/40 p-4 space-y-3">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white/90 border border-teal-100 rounded-xl px-3 py-2.5 text-[11px] text-teal-950">
+                                        <span>
+                                            <strong>Step 1:</strong> Download <code className="font-mono font-bold">interlink-storage.php</code> and upload it to the client&apos;s cPanel <code className="font-mono">public_html/</code>. Files are stored outside <code className="font-mono">public_html</code>.
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                downloadPhpBridgeScript({
+                                                    secret: storageModalForm.secret.trim(),
+                                                    storageRoot: storageModalForm.storageRoot.trim(),
+                                                    onSecret: (s) => setStorageModalForm((prev) => ({ ...prev, secret: s }))
+                                                })
+                                            }
+                                            className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-white bg-teal-600 hover:bg-teal-700 shrink-0 cursor-pointer flex items-center gap-1.5"
+                                        >
+                                            <i className="fa-solid fa-download text-[10px]"></i>
+                                            <span>Download PHP Bridge</span>
+                                        </button>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                            cPanel Bridge URL <span className="text-red-500">*</span>
+                                        </label>
+                                        <input
+                                            type="url"
+                                            required
+                                            value={storageModalForm.endpointUrl}
+                                            onChange={(e) => {
+                                                setStorageModalForm((prev) => ({ ...prev, endpointUrl: e.target.value }));
+                                                setStorageModalTest({ testing: false, ok: null, message: "" });
+                                            }}
+                                            placeholder="https://files.clientdomain.com/interlink-storage.php"
+                                            className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                                        />
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                Storage Secret Key <span className="text-red-500">*</span>
+                                            </label>
+                                            <input
+                                                type="password"
+                                                required
+                                                value={storageModalForm.secret}
+                                                onChange={(e) => {
+                                                    setStorageModalForm((prev) => ({ ...prev, secret: e.target.value }));
+                                                    setStorageModalTest({ testing: false, ok: null, message: "" });
+                                                }}
+                                                placeholder="Auto-filled on Download PHP Bridge"
+                                                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                Custom cPanel Folder (optional)
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={storageModalForm.storageRoot}
+                                                onChange={(e) => setStorageModalForm((prev) => ({ ...prev, storageRoot: e.target.value }))}
+                                                placeholder="Default: ../interlink_storage"
+                                                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                        <button
+                                            type="button"
+                                            disabled={storageModalTest.testing}
+                                            onClick={handleTestStorageModal}
+                                            className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-teal-700 bg-white border border-teal-300 hover:bg-teal-50 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                                        >
+                                            <i className={`fa-solid ${storageModalTest.testing ? "fa-circle-notch fa-spin" : "fa-plug-circle-check"} text-[11px]`}></i>
+                                            <span>{storageModalTest.testing ? "Testing..." : "Test Storage"}</span>
+                                        </button>
+                                        {storageModalTest.message && (
+                                            <span
+                                                className={`text-[11px] font-semibold flex-1 text-right ${
+                                                    storageModalTest.ok === true
+                                                        ? "text-emerald-700"
+                                                        : storageModalTest.ok === false
+                                                        ? "text-rose-600"
+                                                        : "text-slate-500"
+                                                }`}
+                                            >
+                                                {storageModalTest.message}
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => setStorageModalOrg(null)}
+                                    disabled={savingStorageModal}
+                                    className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={savingStorageModal}
+                                    className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-teal-600 hover:bg-teal-700 shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                                >
+                                    {savingStorageModal ? (
+                                        <>
+                                            <i className="fa-solid fa-circle-notch fa-spin text-xs"></i>
+                                            <span>Verifying & Saving...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <i className="fa-solid fa-check text-xs"></i>
+                                            <span>Save Storage Settings</span>
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}
@@ -1077,6 +1689,19 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                         <span className="text-slate-400 font-sans text-xs">Organization:</span>
                                         <span className="font-bold text-white">{createdCredentials.orgName}</span>
                                     </div>
+                                    {createdCredentials.slug && (
+                                        <div className="flex justify-between items-center py-1 border-b border-slate-800 gap-2">
+                                            <span className="text-slate-400 font-sans text-xs">Workspace URL:</span>
+                                            <a
+                                                href={buildClientTenantUrl(createdCredentials.slug)}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="text-indigo-300 font-bold hover:underline truncate"
+                                            >
+                                                {createdCredentials.tenantUrl || buildClientTenantUrl(createdCredentials.slug)}
+                                            </a>
+                                        </div>
+                                    )}
                                     <div className="flex justify-between items-center py-1 border-b border-slate-800">
                                         <span className="text-slate-400 font-sans text-xs">Administrator:</span>
                                         <span className="text-sky-300 font-bold">{createdCredentials.adminName}</span>
@@ -1158,10 +1783,56 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                                     required
                                                     autoFocus
                                                     value={form.orgName}
-                                                    onChange={(e) => setForm({ ...form, orgName: e.target.value })}
+                                                    onChange={(e) => {
+                                                        const nextName = e.target.value;
+                                                        setForm((prev) => ({
+                                                            ...prev,
+                                                            orgName: nextName,
+                                                            slug: slugTouched ? prev.slug : suggestSlug(nextName)
+                                                        }));
+                                                    }}
                                                     placeholder="e.g. Stark Industries"
                                                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
                                                 />
+                                            </div>
+
+                                            {/* Workspace Subdomain Slug */}
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                                    Workspace Subdomain <span className="text-red-500">*</span>
+                                                </label>
+                                                <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl overflow-hidden focus-within:border-indigo-500 focus-within:bg-white transition-all">
+                                                    <input
+                                                        type="text"
+                                                        required
+                                                        value={form.slug}
+                                                        onChange={(e) => {
+                                                            setSlugTouched(true);
+                                                            setForm((prev) => ({
+                                                                ...prev,
+                                                                slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 63)
+                                                            }));
+                                                        }}
+                                                        placeholder="e.g. acme"
+                                                        className="flex-1 min-w-0 bg-transparent px-3 py-2 text-xs font-mono font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none"
+                                                    />
+                                                    <span className="pr-3 text-[11px] font-mono text-slate-400 select-none shrink-0">
+                                                        .{rootDomain}
+                                                    </span>
+                                                </div>
+                                                {form.slug && (
+                                                    <p className={`text-[10px] mt-1 font-semibold ${
+                                                        slugCheck.checking
+                                                            ? "text-slate-400"
+                                                            : slugCheck.available === true
+                                                            ? "text-emerald-600"
+                                                            : slugCheck.available === false
+                                                            ? "text-rose-600"
+                                                            : "text-slate-400"
+                                                    }`}>
+                                                        {slugCheck.checking ? "Checking availability..." : slugCheck.message}
+                                                    </p>
+                                                )}
                                             </div>
 
                                             {/* Primary Company Name */}
@@ -1286,6 +1957,324 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                                     <option value="suspended">Suspended (Login disabled until activated)</option>
                                                 </select>
                                             </div>
+
+                                            {/* Multi-DB Hosting Mode (Managed vs Client Remote MySQL) */}
+                                            {multiDbMode && (
+                                                <div className="sm:col-span-2 pt-2 border-t border-slate-100 space-y-3">
+                                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                                        <div>
+                                                            <label className="block text-xs font-bold text-slate-800">
+                                                                Database Hosting
+                                                            </label>
+                                                            <p className="text-[11px] text-slate-400">
+                                                                Choose Interlink managed DB or client&apos;s own external cPanel MySQL database.
+                                                            </p>
+                                                        </div>
+                                                        <div className="flex p-0.5 rounded-xl bg-slate-100 border border-slate-200 shrink-0">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setForm((prev) => ({ ...prev, dbMode: "managed" }));
+                                                                    setExtDbTest({ testing: false, ok: null, message: "" });
+                                                                }}
+                                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                                                    form.dbMode === "managed"
+                                                                        ? "bg-white text-slate-900 shadow-2xs"
+                                                                        : "text-slate-500 hover:text-slate-700"
+                                                                }`}
+                                                            >
+                                                                Managed DB
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setForm((prev) => ({ ...prev, dbMode: "external" }))}
+                                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                                                    form.dbMode === "external"
+                                                                        ? "bg-white text-indigo-700 shadow-2xs"
+                                                                        : "text-slate-500 hover:text-slate-700"
+                                                                }`}
+                                                            >
+                                                                External cPanel MySQL
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    {form.dbMode === "external" && (
+                                                        <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 space-y-3">
+                                                            <div className="text-[11px] text-indigo-900 bg-white/80 border border-indigo-100 rounded-xl px-3 py-2">
+                                                                <strong>Client Remote MySQL Setup:</strong> Client creates an empty DB + user in their cPanel with <strong>ALL PRIVILEGES</strong>, and adds{" "}
+                                                                <span className="font-mono font-bold text-indigo-700">
+                                                                    {egressIp || "your Interlink server IP"}
+                                                                </span>{" "}
+                                                                in <strong>Remote MySQL®</strong>.
+                                                            </div>
+
+                                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                                                <div className="sm:col-span-2">
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        Remote MySQL Host / IP <span className="text-red-500">*</span>
+                                                                    </label>
+                                                                    <input
+                                                                        type="text"
+                                                                        required={form.dbMode === "external"}
+                                                                        value={form.dbHost}
+                                                                        onChange={(e) => {
+                                                                            setForm({ ...form, dbHost: e.target.value });
+                                                                            setExtDbTest({ testing: false, ok: null, message: "" });
+                                                                        }}
+                                                                        placeholder="e.g. 203.0.113.50 or sql.clienthost.com"
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        Port
+                                                                    </label>
+                                                                    <input
+                                                                        type="number"
+                                                                        min={1}
+                                                                        max={65535}
+                                                                        value={form.dbPort}
+                                                                        onChange={(e) => setForm({ ...form, dbPort: e.target.value })}
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                                                                    />
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        Database Name <span className="text-red-500">*</span>
+                                                                    </label>
+                                                                    <input
+                                                                        type="text"
+                                                                        required={form.dbMode === "external"}
+                                                                        value={form.dbName}
+                                                                        onChange={(e) => {
+                                                                            setForm({ ...form, dbName: e.target.value });
+                                                                            setExtDbTest({ testing: false, ok: null, message: "" });
+                                                                        }}
+                                                                        placeholder="e.g. client_interlink"
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        MySQL Username <span className="text-red-500">*</span>
+                                                                    </label>
+                                                                    <input
+                                                                        type="text"
+                                                                        required={form.dbMode === "external"}
+                                                                        value={form.dbUser}
+                                                                        onChange={(e) => {
+                                                                            setForm({ ...form, dbUser: e.target.value });
+                                                                            setExtDbTest({ testing: false, ok: null, message: "" });
+                                                                        }}
+                                                                        placeholder="e.g. client_iluser"
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        MySQL Password <span className="text-red-500">*</span>
+                                                                    </label>
+                                                                    <input
+                                                                        type="password"
+                                                                        required={form.dbMode === "external"}
+                                                                        value={form.dbPassword}
+                                                                        onChange={(e) => {
+                                                                            setForm({ ...form, dbPassword: e.target.value });
+                                                                            setExtDbTest({ testing: false, ok: null, message: "" });
+                                                                        }}
+                                                                        placeholder="Remote DB user password"
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        TLS / SSL Mode
+                                                                    </label>
+                                                                    <select
+                                                                        value={form.dbSslMode}
+                                                                        onChange={(e) => setForm({ ...form, dbSslMode: e.target.value })}
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500 cursor-pointer"
+                                                                    >
+                                                                        <option value="auto">Auto (Prefer TLS, fallback plain)</option>
+                                                                        <option value="tls_no_verify">TLS (Self-signed / cPanel)</option>
+                                                                        <option value="required">TLS Strict (Verified CA)</option>
+                                                                        <option value="disabled">Disabled (Plain TCP)</option>
+                                                                    </select>
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={extDbTest.testing}
+                                                                    onClick={handleTestExternalDb}
+                                                                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-indigo-700 bg-white border border-indigo-300 hover:bg-indigo-50 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                                                                >
+                                                                    <i className={`fa-solid ${extDbTest.testing ? "fa-circle-notch fa-spin" : "fa-plug-circle-check"} text-[11px]`}></i>
+                                                                    <span>{extDbTest.testing ? "Testing..." : "Test Connection"}</span>
+                                                                </button>
+                                                                {extDbTest.message && (
+                                                                    <span
+                                                                        className={`text-[11px] font-semibold flex-1 text-right ${
+                                                                            extDbTest.ok === true
+                                                                                ? "text-emerald-700"
+                                                                                : extDbTest.ok === false
+                                                                                ? "text-rose-600"
+                                                                                : "text-slate-500"
+                                                                        }`}
+                                                                    >
+                                                                        {extDbTest.message}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {/* File Storage Hosting Mode (Managed Local vs Client cPanel PHP Bridge) */}
+                                            {multiDbMode && (
+                                                <div className="sm:col-span-2 pt-2 border-t border-slate-100 space-y-3">
+                                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                                        <div>
+                                                            <label className="block text-xs font-bold text-slate-800">
+                                                                File Storage Hosting
+                                                            </label>
+                                                            <p className="text-[11px] text-slate-400">
+                                                                Store uploads, chat attachments &amp; EDMS vault on Interlink or client&apos;s cPanel.
+                                                            </p>
+                                                        </div>
+                                                        <div className="flex p-0.5 rounded-xl bg-slate-100 border border-slate-200 shrink-0">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setForm((prev) => ({ ...prev, storageMode: "local" }));
+                                                                    setExtStorageTest({ testing: false, ok: null, message: "" });
+                                                                }}
+                                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                                                    form.storageMode === "local"
+                                                                        ? "bg-white text-slate-900 shadow-2xs"
+                                                                        : "text-slate-500 hover:text-slate-700"
+                                                                }`}
+                                                            >
+                                                                Managed Storage
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setForm((prev) => ({ ...prev, storageMode: "cpanel_php" }))}
+                                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                                                    form.storageMode === "cpanel_php"
+                                                                        ? "bg-white text-teal-700 shadow-2xs"
+                                                                        : "text-slate-500 hover:text-slate-700"
+                                                                }`}
+                                                            >
+                                                                External cPanel Storage
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    {form.storageMode === "cpanel_php" && (
+                                                        <div className="rounded-2xl border border-teal-200/80 bg-teal-50/40 p-3.5 space-y-3">
+                                                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white/85 border border-teal-100 rounded-xl px-3 py-2 text-[11px] text-teal-950">
+                                                                <span>
+                                                                    <strong>Setup:</strong> Download <code className="font-mono font-bold">interlink-storage.php</code> and upload it to cPanel <code className="font-mono">public_html/</code>.
+                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        downloadPhpBridgeScript({
+                                                                            secret: form.storageSecret.trim(),
+                                                                            storageRoot: form.storageRoot.trim(),
+                                                                            onSecret: (s) => setForm((prev) => ({ ...prev, storageSecret: s }))
+                                                                        })
+                                                                    }
+                                                                    className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-white bg-teal-600 hover:bg-teal-700 shrink-0 cursor-pointer flex items-center gap-1.5"
+                                                                >
+                                                                    <i className="fa-solid fa-download text-[10px]"></i>
+                                                                    <span>Download PHP Bridge</span>
+                                                                </button>
+                                                            </div>
+
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                    cPanel Bridge URL <span className="text-red-500">*</span>
+                                                                </label>
+                                                                <input
+                                                                    type="url"
+                                                                    required={form.storageMode === "cpanel_php"}
+                                                                    value={form.storageEndpointUrl}
+                                                                    onChange={(e) => {
+                                                                        setForm((prev) => ({ ...prev, storageEndpointUrl: e.target.value }));
+                                                                        setExtStorageTest({ testing: false, ok: null, message: "" });
+                                                                    }}
+                                                                    placeholder="https://files.clientdomain.com/interlink-storage.php"
+                                                                    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                                                                />
+                                                            </div>
+
+                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        Storage Secret Key <span className="text-red-500">*</span>
+                                                                    </label>
+                                                                    <input
+                                                                        type="password"
+                                                                        required={form.storageMode === "cpanel_php"}
+                                                                        value={form.storageSecret}
+                                                                        onChange={(e) => {
+                                                                            setForm((prev) => ({ ...prev, storageSecret: e.target.value }));
+                                                                            setExtStorageTest({ testing: false, ok: null, message: "" });
+                                                                        }}
+                                                                        placeholder="Auto-filled on Download PHP Bridge"
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                                                        Custom cPanel Folder (optional)
+                                                                    </label>
+                                                                    <input
+                                                                        type="text"
+                                                                        value={form.storageRoot}
+                                                                        onChange={(e) => setForm((prev) => ({ ...prev, storageRoot: e.target.value }))}
+                                                                        placeholder="Default: ../interlink_storage"
+                                                                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                                                                    />
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={extStorageTest.testing}
+                                                                    onClick={handleTestExternalStorage}
+                                                                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-teal-700 bg-white border border-teal-300 hover:bg-teal-50 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                                                                >
+                                                                    <i className={`fa-solid ${extStorageTest.testing ? "fa-circle-notch fa-spin" : "fa-plug-circle-check"} text-[11px]`}></i>
+                                                                    <span>{extStorageTest.testing ? "Testing..." : "Test Storage"}</span>
+                                                                </button>
+                                                                {extStorageTest.message && (
+                                                                    <span
+                                                                        className={`text-[11px] font-semibold flex-1 text-right ${
+                                                                            extStorageTest.ok === true
+                                                                                ? "text-emerald-700"
+                                                                                : extStorageTest.ok === false
+                                                                                ? "text-rose-600"
+                                                                                : "text-slate-500"
+                                                                        }`}
+                                                                    >
+                                                                        {extStorageTest.message}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
                                         </div>
                                     ) : (
                                         <div className="space-y-3 animate-in fade-in duration-150">
@@ -1370,6 +2359,43 @@ Status: ${createdCredentials.status.toUpperCase()}`;
                                         </div>
                                     )}
                                 </div>
+
+                                {/* Live Provisioning Progress Bar */}
+                                {provisionProgress && (
+                                    <div className={`mx-6 mb-3 rounded-2xl border px-4 py-3 space-y-2 ${
+                                        provisionProgress.error
+                                            ? "bg-rose-50 border-rose-200"
+                                            : "bg-indigo-50/70 border-indigo-200"
+                                    }`}>
+                                        <div className="flex items-center justify-between gap-2 text-xs">
+                                            <span className={`font-bold truncate ${provisionProgress.error ? "text-rose-700" : "text-indigo-900"}`}>
+                                                {provisionProgress.error ? "Provisioning Failed" : provisionProgress.stage}
+                                            </span>
+                                            <span className="font-mono font-bold text-slate-600 shrink-0">
+                                                {provisionProgress.progress}% • {provisionProgress.elapsedSec}s
+                                            </span>
+                                        </div>
+                                        <div className="w-full h-2.5 rounded-full bg-white/90 border border-slate-200 overflow-hidden">
+                                            <div
+                                                className={`h-full transition-all duration-300 rounded-full ${
+                                                    provisionProgress.error
+                                                        ? "bg-rose-500"
+                                                        : "bg-gradient-to-r from-indigo-600 to-blue-500"
+                                                }`}
+                                                style={{ width: `${Math.max(4, Math.min(100, provisionProgress.progress || 0))}%` }}
+                                            />
+                                        </div>
+                                        {provisionProgress.error ? (
+                                            <p className="text-[11px] font-medium text-rose-700 break-words">
+                                                {provisionProgress.error}
+                                            </p>
+                                        ) : provisionProgress.detail ? (
+                                            <p className="text-[11px] text-indigo-700 truncate">
+                                                {provisionProgress.detail}
+                                            </p>
+                                        ) : null}
+                                    </div>
+                                )}
 
                                 {/* Sticky Modal Footer */}
                                 <div className="shrink-0 flex items-center justify-between gap-3 px-6 py-4 border-t border-slate-100 bg-white">

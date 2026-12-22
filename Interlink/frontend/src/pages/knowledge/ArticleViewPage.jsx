@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
@@ -603,7 +604,7 @@ export default function ArticleViewPage() {
             </div>
 
             {/* Version History Drawer */}
-            {showVersions && (
+            {showVersions && createPortal(
                 <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50">
                     <div className="bg-white w-full max-w-xl h-full flex flex-col shadow-2xl">
                         <div className="p-4 border-b border-[#E2E8F0] flex items-center justify-between bg-[#F6F8FB]">
@@ -696,7 +697,8 @@ export default function ArticleViewPage() {
                             )}
                         </div>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
 
             <KbEmailShareModal

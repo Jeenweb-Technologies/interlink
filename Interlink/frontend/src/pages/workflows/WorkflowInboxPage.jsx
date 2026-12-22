@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
@@ -765,7 +766,7 @@ export default function WorkflowInboxPage() {
             )}
 
             {/* Quick Preview Slide-Over Drawer */}
-            {previewItem && (
+            {previewItem && createPortal(
                 <div
                     className="fixed inset-0 z-50 bg-slate-900/40 flex justify-end"
                     onClick={() => setPreviewItem(null)}
@@ -950,7 +951,8 @@ export default function WorkflowInboxPage() {
                             )}
                         </div>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </div>
     );

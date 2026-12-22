@@ -1,28 +1,17 @@
 const express = require("express");
 const router = express.Router();
 const jwt = require("jsonwebtoken");
-const multer = require("multer");
-const path = require("path");
-const uploadConfig = require("../config/uploadConfig.js");
+const uploadMiddleware = require("../middleware/uploadMiddleware.js");
 const meetingController = require("../controllers/meetingController.js");
 const { verifyToken, requireModule } = require("../middleware/authMiddleware.js");
 const db = require("../config/db.js");
 const { isModuleEnabledForOrg } = require("../services/moduleService.js");
 
-const whiteboardImageStorage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, uploadConfig.uploadDir);
-    },
-    filename: (req, file, cb) => {
-        const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-        const ext = path.extname(file.originalname || "") || ".png";
-        cb(null, "wb-" + uniqueSuffix + ext);
-    }
-});
-
-const uploadWhiteboardImg = multer({
-    storage: whiteboardImageStorage,
-    limits: { fileSize: 15 * 1024 * 1024 },
+const uploadWhiteboardImg = uploadMiddleware.createScopedMulter({
+    scope: "public",
+    prefix: "wb",
+    defaultExt: ".png",
+    maxBytes: 15 * 1024 * 1024,
     fileFilter: (req, file, cb) => {
         if (file.mimetype && file.mimetype.startsWith("image/")) {
             cb(null, true);

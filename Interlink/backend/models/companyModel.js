@@ -1,5 +1,7 @@
 const db = require("../config/db.js");
 const bcrypt = require("bcryptjs");
+const { generateCandidateSlug, normalizeSlugInput } = require("../utils/tenantSlug.js");
+const { getCurrentTenant } = require("../config/tenantContext.js");
 
 // Helper to safely add column if it doesn't already exist
 const ensureColumn = async (tableName, columnName, columnDef) => {
@@ -59,27 +61,75 @@ const createOrganizationAndCompanyTables = async () => {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // 3. Insert default organization and default company if none exist (for backwards compatibility)
-    try {
-        const [orgs] = await db.execute("SELECT id FROM organizations LIMIT 1");
-        if (orgs.length === 0) {
-            const [orgResult] = await db.execute(
-                "INSERT INTO organizations (id, name, email) VALUES (1, 'Default Organization', 'admin@interlink.com')"
-            );
-            await db.execute(
-                "INSERT INTO companies (id, organization_id, name) VALUES (1, 1, 'Default Company')"
-            );
-            console.log("[Auto-Schema] Seeded default Organization and default Company (ID: 1)");
+    // 3. Insert default organization and default company if none exist (only in legacy / non-tenant-provisioned boot)
+    const activeTenantCtx = getCurrentTenant();
+    if (!activeTenantCtx && process.env.SKIP_DEFAULT_ORG_SEED !== "true") {
+        try {
+            const [orgs] = await db.execute("SELECT id FROM organizations LIMIT 1");
+            if (orgs.length === 0) {
+                await db.execute(
+                    "INSERT INTO organizations (id, name, email) VALUES (1, 'Default Organization', 'admin@interlink.com')"
+                );
+                await db.execute(
+                    "INSERT INTO companies (id, organization_id, name) VALUES (1, 1, 'Default Company')"
+                );
+                console.log("[Auto-Schema] Seeded default Organization and default Company (ID: 1)");
+            }
+        } catch (seedErr) {
+            console.warn("[Auto-Schema] Notice seeding default org/company:", seedErr.message);
         }
-    } catch (seedErr) {
-        console.warn("[Auto-Schema] Notice seeding default org/company:", seedErr.message);
     }
 
     // 4. Automatically ensure columns on existing tables
     await ensureColumn('organizations', 'email', 'VARCHAR(150) DEFAULT NULL');
     await ensureColumn('organizations', 'status', "VARCHAR(50) DEFAULT 'pending'");
+    await ensureColumn('organizations', 'slug', 'VARCHAR(63) DEFAULT NULL');
     await ensureColumn('organizations', 'logo_url', 'VARCHAR(500) DEFAULT NULL');
+    await ensureColumn('organizations', 'login_logo_url', 'VARCHAR(500) DEFAULT NULL');
+    await ensureColumn('organizations', 'login_image_url', 'VARCHAR(500) DEFAULT NULL');
     await ensureColumn('organizations', 'theme_config', 'TEXT DEFAULT NULL');
+
+    // Ensure unique index on organizations.slug and backfill existing organizations without a slug
+    try {
+        const [missingSlugOrgs] = await db.execute(
+            "SELECT id, name FROM organizations WHERE slug IS NULL OR TRIM(slug) = '' ORDER BY id ASC"
+        );
+        if (missingSlugOrgs.length > 0) {
+            const [existingSlugsRows] = await db.execute(
+                "SELECT slug FROM organizations WHERE slug IS NOT NULL AND TRIM(slug) != ''"
+            );
+            const usedSlugs = new Set(existingSlugsRows.map((r) => String(r.slug).toLowerCase()));
+
+            for (const org of missingSlugOrgs) {
+                let candidate = org.id === 1 && String(org.name || "").toLowerCase().includes("default")
+                    ? "default"
+                    : generateCandidateSlug(org.name, org.id);
+
+                if (usedSlugs.has(candidate)) {
+                    candidate = `${candidate.slice(0, 52)}-${org.id}`;
+                }
+                let counter = 1;
+                while (usedSlugs.has(candidate)) {
+                    candidate = `${candidate.slice(0, 50)}-${org.id}-${counter++}`;
+                }
+                usedSlugs.add(candidate);
+                await db.execute("UPDATE organizations SET slug = ? WHERE id = ?", [candidate, org.id]);
+            }
+        }
+
+        const [idxRows] = await db.execute(`
+            SELECT INDEX_NAME
+            FROM INFORMATION_SCHEMA.STATISTICS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'organizations'
+              AND INDEX_NAME = 'uniq_org_slug'
+        `);
+        if (idxRows.length === 0) {
+            await db.execute("ALTER TABLE organizations ADD UNIQUE INDEX uniq_org_slug (slug)");
+        }
+    } catch (slugErr) {
+        console.warn("[Auto-Schema] Notice configuring organizations.slug:", slugErr.message);
+    }
     await ensureColumn('companies', 'name', 'VARCHAR(150) DEFAULT NULL');
     await ensureColumn('companies', 'email', 'VARCHAR(150) DEFAULT NULL');
     await ensureColumn('companies', 'phone', 'VARCHAR(50) DEFAULT NULL');
@@ -117,15 +167,17 @@ const createOrganizationAndCompanyTables = async () => {
         await db.execute("UPDATE projects SET company_id = 1 WHERE company_id IS NULL");
         await db.execute("UPDATE tasks SET company_id = 1 WHERE company_id IS NULL");
 
-        // Seed Platform Developer / Superadmin account if not already present
-        const [devUsers] = await db.execute("SELECT id FROM users WHERE role = 'super_admin' OR username = 'developer'");
-        if (devUsers.length === 0) {
-            const hashedDevPassword = await bcrypt.hash("developer123", 10);
-            await db.execute(`
-                INSERT INTO users (name, username, email, password, role, organization_id, company_id, device_verification_required, active)
-                VALUES ('Platform Developer', 'developer', 'developer@interlink.com', ?, 'super_admin', 1, 1, 0, 1)
-            `, [hashedDevPassword]);
-            console.log("[Auto-Schema] Seeded default Developer account (Username: developer, Password: developer123)");
+        // Seed Platform Developer / Superadmin account only in legacy single-DB mode (multi-tenant stores developers in master.platform_users)
+        if (!activeTenantCtx && process.env.SKIP_DEFAULT_ORG_SEED !== "true") {
+            const [devUsers] = await db.execute("SELECT id FROM users WHERE role = 'super_admin' OR username = 'developer'");
+            if (devUsers.length === 0) {
+                const hashedDevPassword = await bcrypt.hash("developer123", 10);
+                await db.execute(`
+                    INSERT INTO users (name, username, email, password, role, organization_id, company_id, device_verification_required, active)
+                    VALUES ('Platform Developer', 'developer', 'developer@interlink.com', ?, 'super_admin', 1, 1, 0, 1)
+                `, [hashedDevPassword]);
+                console.log("[Auto-Schema] Seeded default Developer account (Username: developer, Password: developer123)");
+            }
         }
     } catch (backfillErr) {
         // Suppress backfill errors if tables do not exist yet (they will be created sequentially)
@@ -218,7 +270,37 @@ const findOrganizationById = async (id) => {
     return org;
 };
 
-const updateOrganizationBranding = async (orgId, { name, logo_url, theme_config }) => {
+const findOrganizationBySlug = async (rawSlug) => {
+    const slug = normalizeSlugInput(rawSlug);
+    if (!slug) return null;
+    const [rows] = await db.execute("SELECT * FROM organizations WHERE LOWER(slug) = ? LIMIT 1", [slug]);
+    const org = rows[0] || null;
+    if (org) {
+        org.theme_config = parseThemeConfig(org.theme_config);
+    }
+    return org;
+};
+
+const isOrganizationSlugAvailable = async (rawSlug, excludeOrgId = null) => {
+    const slug = normalizeSlugInput(rawSlug);
+    if (!slug) return false;
+    let query = "SELECT id FROM organizations WHERE LOWER(slug) = ?";
+    const params = [slug];
+    if (excludeOrgId !== null && excludeOrgId !== undefined) {
+        query += " AND id != ?";
+        params.push(Number(excludeOrgId));
+    }
+    query += " LIMIT 1";
+    const [rows] = await db.execute(query, params);
+    return rows.length === 0;
+};
+
+const updateOrganizationBranding = async (orgId, { name, logo_url, login_logo_url, login_image_url, theme_config }) => {
+    // Self-heal: tenant databases created before these columns existed
+    if (login_logo_url !== undefined || login_image_url !== undefined) {
+        await ensureColumn('organizations', 'login_logo_url', 'VARCHAR(500) DEFAULT NULL');
+        await ensureColumn('organizations', 'login_image_url', 'VARCHAR(500) DEFAULT NULL');
+    }
     const fields = [];
     const params = [];
 
@@ -229,6 +311,14 @@ const updateOrganizationBranding = async (orgId, { name, logo_url, theme_config 
     if (logo_url !== undefined) {
         fields.push("logo_url = ?");
         params.push(logo_url);
+    }
+    if (login_logo_url !== undefined) {
+        fields.push("login_logo_url = ?");
+        params.push(login_logo_url);
+    }
+    if (login_image_url !== undefined) {
+        fields.push("login_image_url = ?");
+        params.push(login_image_url);
     }
     if (theme_config !== undefined) {
         fields.push("theme_config = ?");
@@ -367,6 +457,8 @@ module.exports = {
     initCompanyModel,
     createOrganizationAndCompanyTables,
     findOrganizationById,
+    findOrganizationBySlug,
+    isOrganizationSlugAvailable,
     updateOrganizationBranding,
     findCompaniesByOrgId,
     findCompanyById,

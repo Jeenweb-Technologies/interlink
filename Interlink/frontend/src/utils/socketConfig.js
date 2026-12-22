@@ -10,11 +10,22 @@ export function resolveBackendOrigin() {
 
     if (typeof window !== "undefined") {
         const { hostname, origin, protocol } = window.location;
-        if (hostname === "localhost" || hostname === "127.0.0.1") {
-            if (cleanedEnv && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleanedEnv)) {
-                return cleanedEnv;
+        const isLocalHost =
+            hostname === "localhost" ||
+            hostname === "127.0.0.1" ||
+            hostname.endsWith(".localhost");
+
+        if (isLocalHost) {
+            let port = "5000";
+            if (cleanedEnv) {
+                try {
+                    const parsed = new URL(cleanedEnv);
+                    if (parsed.port) port = parsed.port;
+                } catch {
+                    // keep 5000
+                }
             }
-            return "http://localhost:5000";
+            return `http://${hostname}:${port}`;
         }
         if (cleanedEnv && cleanedEnv.startsWith("http")) {
             try {
