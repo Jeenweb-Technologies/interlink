@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 import { usePermission } from "../../context/PermissionContext";
 import { createTask, getTaskMetadata } from "../../api/taskApi";
@@ -257,7 +258,7 @@ export default function TaskCreateDrawer({
         }
     };
 
-    return (
+    return createPortal(
         <div className="fixed inset-0 z-50 overflow-hidden flex justify-end bg-slate-900/40 backdrop-blur-xs transition-opacity" data-testid="TASK-03-drawer">
             <div className="w-full max-w-2xl bg-white h-full shadow-2xl flex flex-col transform transition-transform duration-300 border-l border-slate-200">
                 {/* Header */}
@@ -587,6 +588,7 @@ export default function TaskCreateDrawer({
                     </div>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }
