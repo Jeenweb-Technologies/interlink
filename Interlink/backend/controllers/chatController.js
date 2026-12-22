@@ -314,7 +314,7 @@ const postMessage = async (req, res) => {
         return res.status(201).json({ success: true, message: responseMsg });
     } catch (err) {
         console.error("Post Message Error:", err);
-        return res.status(400).json({ success: false, message: err.message || "Failed to send message" });
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message || "Failed to send message" });
     }
 };
 
@@ -335,7 +335,7 @@ const startDirectChat = async (req, res) => {
         return res.status(200).json({ success: true, conversationId: convId });
     } catch (err) {
         console.error("Start Direct Chat Error:", err);
-        return res.status(400).json({ success: false, message: err.message || "Could not start direct chat" });
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message || "Could not start direct chat" });
     }
 };
 
@@ -379,7 +379,7 @@ const createChannel = async (req, res) => {
         return res.status(201).json({ success: true, conversationId: convId, message: `${type} created successfully` });
     } catch (err) {
         console.error("Create Channel Error:", err);
-        return res.status(400).json({ success: false, message: err.message || "Failed to create channel" });
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message || "Failed to create channel" });
     }
 };
 
@@ -458,7 +458,7 @@ const getAvailableUsers = async (req, res) => {
         const params = [currentUserId];
 
         if (!isSuper) {
-            query += " AND (u.company_id = ? OR ? = 1)";
+            query += " AND (u.company_id = ? OR EXISTS (SELECT 1 FROM user_companies uc WHERE uc.user_id = u.id AND uc.company_id = ?))";
             params.push(companyId, companyId);
         }
 
@@ -546,6 +546,11 @@ const saveUserPermissionController = async (req, res) => {
         const companyId = req.user.company_id || 1;
         const { userId } = req.params;
         const result = await saveUserChatPermission(companyId, parseInt(userId, 10), req.body);
+        const io = getIO();
+        if (io) {
+            io.to(`user_${parseInt(userId, 10)}`).emit("chat_permissions_updated", { userId: parseInt(userId, 10), companyId });
+            io.to(`company_${companyId}`).emit("chat_permissions_updated", { userId: parseInt(userId, 10), companyId });
+        }
         return res.status(200).json({ success: true, result, message: "User chat permission updated successfully" });
     } catch (err) {
         console.error("Save User Permission Error:", err);
@@ -572,6 +577,10 @@ const saveDepartmentPermissionController = async (req, res) => {
         const companyId = req.user.company_id || 1;
         const { departmentId } = req.params;
         const result = await saveDepartmentChatPermission(companyId, parseInt(departmentId, 10), req.body);
+        const io = getIO();
+        if (io) {
+            io.to(`company_${companyId}`).emit("chat_permissions_updated", { departmentId: parseInt(departmentId, 10), companyId });
+        }
         return res.status(200).json({ success: true, result, message: "Department chat rules updated successfully" });
     } catch (err) {
         console.error("Save Department Chat Permission Error:", err);
@@ -633,7 +642,7 @@ const editMessageController = async (req, res) => {
 
         return res.status(200).json({ success: true, result });
     } catch (err) {
-        return res.status(400).json({ success: false, message: err.message });
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message });
     }
 };
 
@@ -671,7 +680,7 @@ const deleteMessageController = async (req, res) => {
 
         return res.status(200).json({ success: true, result });
     } catch (err) {
-        return res.status(400).json({ success: false, message: err.message });
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message });
     }
 };
 
@@ -825,7 +834,7 @@ const addChannelParticipantController = async (req, res) => {
         const result = await addChannelParticipant(conversationId, userId, role, req.user.id, isGlobalAdmin);
         return res.status(200).json({ success: true, result, message: "Member added" });
     } catch (err) {
-        return res.status(400).json({ success: false, message: err.message });
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message });
     }
 };
 
@@ -836,7 +845,7 @@ const removeChannelParticipantController = async (req, res) => {
         const result = await removeChannelParticipant(conversationId, parseInt(userId, 10), req.user.id, isGlobalAdmin);
         return res.status(200).json({ success: true, result, message: "Member removed" });
     } catch (err) {
-        return res.status(400).json({ success: false, message: err.message });
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message });
     }
 };
 
@@ -848,7 +857,7 @@ const updateParticipantRoleController = async (req, res) => {
         const result = await updateParticipantRole(conversationId, parseInt(userId, 10), role, req.user.id, isGlobalAdmin);
         return res.status(200).json({ success: true, result, message: `Role updated to ${role}` });
     } catch (err) {
-        return res.status(400).json({ success: false, message: err.message });
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message });
     }
 };
 
@@ -865,7 +874,7 @@ const updateChannelSettingsController = async (req, res) => {
 
         return res.status(200).json({ success: true, channel, message: "Channel settings updated" });
     } catch (err) {
-        return res.status(400).json({ success: false, message: err.message });
+        return res.status(err.statusCode || 400).json({ success: false, message: err.message });
     }
 };
 
@@ -898,12 +907,15 @@ const getAttachmentFileController = async (req, res) => {
 
         const fileNameOnDisk = path.basename(String(info.file_url || "").split("?")[0]);
         const safeName = (info.file_name || fileNameOnDisk).replace(/["\r\n]/g, "");
+        const mimeLower = String(info.file_mime || "").toLowerCase();
+        const isActiveContent = mimeLower.includes("html") || mimeLower.includes("svg") || mimeLower.includes("javascript");
 
         res.setHeader("Cache-Control", "private, max-age=300");
+        res.setHeader("X-Content-Type-Options", "nosniff");
         if (info.file_mime) {
-            res.setHeader("Content-Type", info.file_mime);
+            res.setHeader("Content-Type", isActiveContent ? "application/octet-stream" : info.file_mime);
         }
-        if (mode === "download") {
+        if (mode === "download" || isActiveContent) {
             res.setHeader("Content-Disposition", `attachment; filename="${safeName}"`);
         } else {
             res.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
@@ -988,6 +1000,10 @@ const updateSettings = async (req, res) => {
     try {
         const companyId = req.user.company_id || 1;
         const updated = await updateChatSettings(companyId, req.body);
+        const io = getIO();
+        if (io) {
+            io.to(`company_${companyId}`).emit("chat_permissions_updated", { companyId, scope: "settings" });
+        }
         return res.status(200).json({ success: true, settings: updated, message: "Chat settings updated successfully" });
     } catch (err) {
         console.error("Update Chat Settings Error:", err);
@@ -1014,8 +1030,13 @@ const getUserTypePermissions = async (req, res) => {
 const saveUserTypePermission = async (req, res) => {
     try {
         const companyId = req.user.company_id || 1;
+        const orgId = req.user.organization_id || 1;
         const { userTypeId } = req.params;
         const result = await saveChatUserTypePermission(companyId, parseInt(userTypeId, 10), req.body);
+        const io = getIO();
+        if (io) {
+            io.to(`org_${orgId}`).emit("chat_permissions_updated", { companyId, userTypeId: parseInt(userTypeId, 10) });
+        }
         return res.status(200).json({ success: true, result, message: "Permission saved" });
     } catch (err) {
         return res.status(500).json({ success: false, message: "Failed to save permission" });

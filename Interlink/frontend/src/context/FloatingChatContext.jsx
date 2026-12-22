@@ -74,6 +74,7 @@ export function FloatingChatProvider({ children }) {
     const user = readStoredUser();
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     const isDeveloper = isDeveloperUser(user.role);
+    const canWriteChat = isAdmin || hasPermission("chat", "write");
     const canUseFloatingChat =
         !permissionLoading &&
         Boolean(token) &&
@@ -579,11 +580,11 @@ export function FloatingChatProvider({ children }) {
         getMyChatPermissions()
             .then((res) => {
                 if (res.data?.success) {
-                    setMyChatPermissions(res.data.permissions);
+                    setMyChatPermissions({ ...res.data.permissions, can_write_chat: canWriteChat });
                 }
             })
             .catch(() => {});
-    }, [canUseFloatingChat, syncConversationsCache]);
+    }, [canUseFloatingChat, canWriteChat, syncConversationsCache]);
 
     // Global Socket.IO listener for chat notifications & real-time updates
     useEffect(() => {
@@ -806,11 +807,23 @@ export function FloatingChatProvider({ children }) {
             );
         });
 
+        socket.on("chat_permissions_updated", () => {
+            getMyChatPermissions()
+                .then((res) => {
+                    if (res.data?.success) {
+                        setMyChatPermissions({ ...res.data.permissions, can_write_chat: canWriteChat });
+                    }
+                })
+                .catch(() => {});
+            syncConversationsCache();
+            window.dispatchEvent(new CustomEvent("chat_permissions_updated"));
+        });
+
         return () => {
             socket.disconnect();
             socketRef.current = null;
         };
-    }, [canUseFloatingChat, openFloatingChat, syncConversationsCache]);
+    }, [canUseFloatingChat, canWriteChat, openFloatingChat, syncConversationsCache]);
 
     const isLauncherOpen = canUseFloatingChat && !isOnChatRoute && isLauncherOpenState;
 
