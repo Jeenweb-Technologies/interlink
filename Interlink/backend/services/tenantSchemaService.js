@@ -31,7 +31,7 @@ const { initAnalyticsTables } = require("../models/analyticsModel.js");
 const { initDashboardTables } = require("../models/dashboardModel.js");
 const { initMailTables } = require("../models/mailModel.js");
 
-const CURRENT_SCHEMA_VERSION = "2026.12.16.2";
+const CURRENT_SCHEMA_VERSION = "2026.12.22.1";
 
 const REQUIRED_CORE_TABLES = [
     "_migrations",

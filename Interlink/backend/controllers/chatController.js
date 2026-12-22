@@ -1020,6 +1020,7 @@ const getUserTypePermissions = async (req, res) => {
         const permissions = await getChatUserTypePermissions(companyId);
         return res.status(200).json({ success: true, permissions });
     } catch (err) {
+        console.error("Error in getUserTypePermissions:", err);
         return res.status(500).json({ success: false, message: "Failed to fetch chat permissions" });
     }
 };
@@ -1039,6 +1040,7 @@ const saveUserTypePermission = async (req, res) => {
         }
         return res.status(200).json({ success: true, result, message: "Permission saved" });
     } catch (err) {
+        console.error("Error in saveUserTypePermission:", err);
         return res.status(500).json({ success: false, message: "Failed to save permission" });
     }
 };
@@ -1050,6 +1052,7 @@ const getMyChatPermissionsController = async (req, res) => {
         const permissions = await getMyUserChatPermissions(userId, companyId);
         return res.status(200).json({ success: true, permissions });
     } catch (err) {
+        console.error("Error in getMyChatPermissionsController:", err);
         return res.status(500).json({ success: false, message: "Failed to fetch user permissions" });
     }
 };
