@@ -4,6 +4,7 @@ import DataTable from "../../components/DataTable";
 import { getTicketReports, getTicketMetadata } from "../../api/ticketApi";
 import { TicketStateWrapper } from "../../components/tickets/TicketBadges";
 import { formatDurationCompact } from "../../components/tickets/ticketConstants";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 
 export default function TicketReportsPage() {
     const navigate = useNavigate();
@@ -150,14 +151,16 @@ export default function TicketReportsPage() {
                         <option value="">All Categories</option>
                         {metadata.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
-                    <button
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={exportCsv}
                         disabled={!reports}
-                        className="px-3.5 py-2 rounded-lg bg-[#17365D] hover:bg-[#102642] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        className="px-3.5 rounded-lg"
                     >
-                        <i className="fa-solid fa-download mr-1.5" />
+                        <i className="fa-solid fa-download mr-1" />
                         Export CSV
-                    </button>
+                    </ThemedButton>
                 </div>
             </div>
 
@@ -230,24 +233,22 @@ export default function TicketReportsPage() {
                             searchPlaceholder={activeTable === "queues" ? "Search queues..." : "Search agents..."}
                             toggleActions={
                                 <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
-                                    <button
-                                        type="button"
+                                    <ThemedButton
+                                        variant={activeTable === "queues" ? "primary" : "ghost"}
+                                        size="xs"
                                         onClick={() => setActiveTable("queues")}
-                                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
-                                            activeTable === "queues" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
-                                        }`}
+                                        className="rounded-md"
                                     >
                                         Queue Workload ({(reports.byQueue || []).length})
-                                    </button>
-                                    <button
-                                        type="button"
+                                    </ThemedButton>
+                                    <ThemedButton
+                                        variant={activeTable === "agents" ? "primary" : "ghost"}
+                                        size="xs"
                                         onClick={() => setActiveTable("agents")}
-                                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
-                                            activeTable === "agents" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
-                                        }`}
+                                        className="rounded-md"
                                     >
                                         Agent Performance ({(reports.agentLeaderboard || []).length})
-                                    </button>
+                                    </ThemedButton>
                                 </div>
                             }
                         />

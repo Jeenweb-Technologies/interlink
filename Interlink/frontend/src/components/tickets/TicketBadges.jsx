@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { TICKET_STATUS_META, TICKET_PRIORITY_META, formatDurationCompact } from "./ticketConstants";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export function TicketStatusBadge({ status = "open", size = "sm" }) {
     const meta = TICKET_STATUS_META[status] || TICKET_STATUS_META.open;
@@ -134,7 +135,10 @@ export function TicketStateWrapper({
     if (loading) {
         return (
             <div className="bg-white border border-[#E2E8F0] rounded-xl p-10 text-center shadow-2xs">
-                <div className="w-9 h-9 mx-auto mb-3 border-4 border-[#2878C7] border-t-transparent rounded-full animate-spin" />
+                <div
+                    className="w-9 h-9 mx-auto mb-3 border-4 border-t-transparent rounded-full animate-spin"
+                    style={{ borderColor: "var(--org-rail-accent, #2878C7)", borderTopColor: "transparent" }}
+                />
                 <p className="text-sm font-medium text-[#5B6573]">Loading ticket workspace...</p>
             </div>
         );
@@ -149,13 +153,15 @@ export function TicketStateWrapper({
                 <h3 className="text-base font-bold text-[#17212F]">Unable to Load Data</h3>
                 <p className="text-sm text-[#5B6573] mt-1">{error}</p>
                 {onRetry && (
-                    <button
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={onRetry}
-                        className="mt-4 px-4 py-2 rounded-lg bg-[#17365D] hover:bg-[#102642] text-white text-sm font-semibold cursor-pointer"
+                        className="mt-4 rounded-lg text-sm"
                     >
-                        <i className="fa-solid fa-rotate-right mr-1.5" />
+                        <i className="fa-solid fa-rotate-right mr-1" />
                         Retry
-                    </button>
+                    </ThemedButton>
                 )}
             </div>
         );
@@ -184,7 +190,7 @@ export function TicketStateWrapper({
     if (isEmpty) {
         return (
             <div className="bg-white border border-[#E2E8F0] rounded-xl p-12 text-center shadow-2xs">
-                <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-blue-50 text-[#2878C7] flex items-center justify-center text-xl">
+                <div className="w-14 h-14 mx-auto mb-3 rounded-2xl org-accent-icon-box flex items-center justify-center text-xl">
                     <i className="fa-solid fa-ticket" />
                 </div>
                 <h3 className="text-base font-bold text-[#17212F]">{emptyTitle}</h3>

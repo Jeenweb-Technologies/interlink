@@ -5,6 +5,7 @@ import { createTicket, getTicketMetadata } from "../../api/ticketApi";
 import TicketKbSuggestionsPanel from "../../components/tickets/TicketKbSuggestionsPanel";
 import { TicketStateWrapper } from "../../components/tickets/TicketBadges";
 import { usePermission } from "../../context/PermissionContext";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 
 export default function CreateTicketPage() {
     const navigate = useNavigate();
@@ -228,20 +229,22 @@ export default function CreateTicketPage() {
                             We logged that <span className="font-semibold text-[#17212F]">"{deflectedArticle.title}"</span> solved your issue without needing a ticket.
                         </p>
                         <div className="flex items-center justify-center gap-3 pt-2">
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="secondary"
+                                size="md"
                                 onClick={() => setDeflectedArticle(null)}
-                                className="px-4 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold text-[#17212F] cursor-pointer"
+                                className="rounded-lg text-[#17212F]"
                             >
                                 Still Need to Submit Ticket
-                            </button>
-                            <button
-                                type="button"
+                            </ThemedButton>
+                            <ThemedButton
+                                variant="primary"
+                                size="md"
                                 onClick={() => navigate("/tickets")}
-                                className="px-4 py-2 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer"
+                                className="rounded-lg"
                             >
                                 Return to Ticket Inbox
-                            </button>
+                            </ThemedButton>
                         </div>
                     </div>
                 ) : (
@@ -270,7 +273,7 @@ export default function CreateTicketPage() {
                                                     onClick={() => handleCategoryChange(String(cat.id))}
                                                     className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                                                         active
-                                                            ? "border-[#2878C7] bg-blue-50/70 ring-1 ring-[#2878C7]"
+                                                            ? "org-accent-badge ring-1 ring-[var(--org-rail-accent,#2878C7)]"
                                                             : "border-[#E2E8F0] hover:border-slate-300 bg-white"
                                                     }`}
                                                 >
@@ -503,9 +506,9 @@ export default function CreateTicketPage() {
 
                             {/* Expected SLA Banner */}
                             {expectedSla && (
-                                <div className="px-3.5 py-2.5 rounded-lg bg-blue-50/70 border border-blue-200 flex items-center justify-between text-xs">
-                                    <span className="font-semibold text-[#17365D]">
-                                        <i className="fa-regular fa-clock mr-1.5 text-[#2878C7]" />
+                                <div className="px-3.5 py-2.5 rounded-lg org-accent-badge border flex items-center justify-between text-xs">
+                                    <span className="font-semibold">
+                                        <i className="fa-regular fa-clock mr-1.5" />
                                         SLA Target: {expectedSla.name}
                                     </span>
                                     <span className="text-[#5B6573]">
@@ -517,30 +520,33 @@ export default function CreateTicketPage() {
 
                             {/* Submit Footer */}
                             <div className="pt-2 border-t border-[#EDF2F7] flex items-center justify-end gap-2.5">
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="secondary"
+                                    size="md"
                                     onClick={() => navigate("/tickets")}
-                                    className="px-4 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold text-[#17212F] cursor-pointer"
+                                    className="rounded-lg text-[#17212F]"
                                 >
                                     Cancel
-                                </button>
-                                <button
+                                </ThemedButton>
+                                <ThemedButton
                                     type="submit"
-                                    disabled={submitting}
-                                    className="px-5 py-2 rounded-lg bg-[#17365D] hover:bg-[#102642] text-white text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-60"
+                                    variant="primary"
+                                    size="md"
+                                    loading={submitting}
+                                    className="px-5 rounded-lg shadow-xs"
                                 >
                                     {submitting ? (
                                         <>
-                                            <i className="fa-solid fa-spinner fa-spin mr-1.5" />
+                                            <i className="fa-solid fa-spinner fa-spin mr-1" />
                                             Submitting...
                                         </>
                                     ) : (
                                         <>
-                                            <i className="fa-solid fa-paper-plane mr-1.5" />
+                                            <i className="fa-solid fa-paper-plane mr-1" />
                                             Submit Ticket
                                         </>
                                     )}
-                                </button>
+                                </ThemedButton>
                             </div>
                         </form>
 
