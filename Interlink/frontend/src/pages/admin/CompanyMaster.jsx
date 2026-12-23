@@ -346,7 +346,7 @@ export default function CompanyMaster() {
             </div>
 
             {/* Main Table */}
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+            <div className="bg-white border border-slate-200 rounded-2xl shadow-sm">
                 <DataTable
                     tableId="company_master_list"
                     title="All Registered Companies"

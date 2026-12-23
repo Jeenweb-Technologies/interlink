@@ -425,7 +425,7 @@ export default function DepartmentMaster() {
             </div>
 
             {/* Department DataTable Card */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs">
                 <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-slate-800">Departments Directory</span>
