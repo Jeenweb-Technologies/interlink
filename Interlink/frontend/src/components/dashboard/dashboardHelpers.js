@@ -67,7 +67,7 @@ export const formatDurationClock = (totalSeconds) => {
 export const PRIORITY_PILL_MAP = {
     urgent: "bg-rose-50 text-rose-700 border-rose-200",
     high: "bg-amber-50 text-amber-700 border-amber-200",
-    medium: "bg-blue-50 text-blue-700 border-blue-200",
+    medium: "org-accent-badge",
     low: "bg-slate-100 text-slate-600 border-slate-200"
 };
 
@@ -75,6 +75,6 @@ export const TONE_BADGE_MAP = {
     rose: "bg-rose-50 text-rose-700 border-rose-200",
     amber: "bg-amber-50 text-amber-700 border-amber-200",
     emerald: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    blue: "bg-blue-50 text-blue-700 border-blue-200",
+    blue: "org-accent-badge",
     slate: "bg-slate-100 text-slate-600 border-slate-200"
 };

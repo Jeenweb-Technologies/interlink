@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import DashboardWidgetShell from "../DashboardWidgetShell";
+import { ThemedButton } from "../../ui/ThemedControls";
 import { getCategoryTheme } from "../../../utils/announcementColors";
 
 const priorityBadge = (priority) => {
@@ -47,13 +48,13 @@ export default function AnnouncementsWidget({
             footer={
                 <>
                     <span>Official corporate bulletins &amp; updates</span>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="link"
                         onClick={() => navigate("/announcements")}
-                        className="text-[#0056cf] font-semibold hover:underline cursor-pointer"
+                        className="text-[11px]"
                     >
                         Open Announcements →
-                    </button>
+                    </ThemedButton>
                 </>
             }
             {...shellProps}

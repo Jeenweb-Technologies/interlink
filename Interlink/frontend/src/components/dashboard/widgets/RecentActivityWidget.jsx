@@ -5,7 +5,7 @@ import { getDashboardActivity } from "../../../api/dashboardApi";
 import { formatRelativeTime } from "../dashboardHelpers";
 
 const SOURCE_ICON = {
-    task: { icon: "fa-solid fa-list-check", cls: "bg-blue-50 text-blue-600" },
+    task: { icon: "fa-solid fa-list-check", cls: "org-accent-icon-box" },
     meeting_invite: { icon: "fa-solid fa-video", cls: "bg-emerald-50 text-emerald-600" },
     calendar: { icon: "fa-solid fa-calendar-days", cls: "bg-sky-50 text-sky-600" },
     reminder: { icon: "fa-solid fa-bell", cls: "bg-amber-50 text-amber-600" },

@@ -1,7 +1,7 @@
 export const WIDGET_ACCENT_STYLES = {
     blue: {
-        iconBox: "bg-blue-100 text-blue-700",
-        badge: "bg-blue-50 text-blue-700 border-blue-200",
+        iconBox: "org-accent-icon-box",
+        badge: "org-accent-badge",
         strip: "from-blue-500 to-sky-500"
     },
     indigo: {

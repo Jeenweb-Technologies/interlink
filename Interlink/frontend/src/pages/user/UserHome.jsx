@@ -12,6 +12,7 @@ import {
 import ViewAnnouncementModal from "../announcements/ViewAnnouncementModal";
 import DashboardSearchBar from "../../components/layout/DashboardSearchBar";
 import CustomizeDashboardModal from "../../components/dashboard/CustomizeDashboardModal";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 import {
     buildDefaultLayout,
     mergeUserLayout
@@ -456,45 +457,43 @@ export default function UserHome() {
                 <div className="flex flex-wrap items-center gap-2">
                     {canTasks && (
                         <>
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="soft"
+                                tone="accent"
                                 onClick={() => navigate("/tasks")}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 cursor-pointer transition-colors"
+                                className="hover:brightness-95"
                             >
                                 <i className="fa-solid fa-list-check text-[11px]"></i>
                                 <span>{taskStats.activeCount} Active Tasks</span>
-                            </button>
+                            </ThemedButton>
                             {taskStats.overdueCount > 0 && (
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="soft"
+                                    tone="rose"
                                     onClick={() => navigate("/tasks")}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer transition-colors"
                                 >
                                     <i className="fa-solid fa-triangle-exclamation text-[11px]"></i>
                                     <span>{taskStats.overdueCount} Overdue</span>
-                                </button>
+                                </ThemedButton>
                             )}
                         </>
                     )}
                     {canCalendar && (
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="soft"
+                            tone="sky"
                             onClick={() => navigate("/calendar")}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 cursor-pointer transition-colors"
                         >
                             <i className="fa-solid fa-calendar-day text-[11px]"></i>
                             <span>{agendaStats.todayCount} Today</span>
-                        </button>
+                        </ThemedButton>
                     )}
                     {(canTasks || canTimesheets) && (
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="soft"
+                            tone="emerald"
                             onClick={() => navigate(canTimesheets ? "/timesheets" : "/tasks")}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
-                                timeStats.hasActiveTimer
-                                    ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                                    : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-                            }`}
+                            className={timeStats.hasActiveTimer ? "!bg-emerald-100 !text-emerald-800 !border-emerald-300" : ""}
                         >
                             <i className={`fa-solid fa-stopwatch text-[11px] ${timeStats.hasActiveTimer ? "animate-pulse" : ""}`}></i>
                             <span>
@@ -502,17 +501,17 @@ export default function UserHome() {
                                     ? "Timer Running"
                                     : `${Number(timeStats.weeklyHours || 0).toFixed(1)}h This Week`}
                             </span>
-                        </button>
+                        </ThemedButton>
                     )}
                     {canWorkflows && (
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="soft"
+                            tone="indigo"
                             onClick={() => navigate("/workflows/inbox")}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 cursor-pointer transition-colors"
                         >
                             <i className="fa-solid fa-stamp text-[11px]"></i>
                             <span>{approvalStats.pendingCount} Approvals</span>
-                        </button>
+                        </ThemedButton>
                     )}
                 </div>
 
@@ -520,14 +519,14 @@ export default function UserHome() {
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {quickAddItems.length > 0 && (
                         <div className="relative" ref={quickAddRef}>
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="primary"
                                 onClick={() => setQuickAddOpen((v) => !v)}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#0056cf] hover:bg-blue-700 text-white shadow-xs cursor-pointer transition-colors"
+                                className="px-3.5"
                             >
                                 <i className="fa-solid fa-plus text-[10px]"></i>
                                 <span>Quick Add</span>
-                            </button>
+                            </ThemedButton>
                             {quickAddOpen && (
                                 <div className="absolute right-0 mt-2 w-48 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-30">
                                     {quickAddItems.map((item) => (
@@ -549,38 +548,33 @@ export default function UserHome() {
                         </div>
                     )}
 
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="secondary"
+                        active={customizeMode}
                         onClick={() => setCustomizeMode((v) => !v)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
-                            customizeMode
-                                ? "bg-slate-800 text-white border-slate-800"
-                                : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                        }`}
                         title="Toggle inline resize & hide controls"
                     >
                         <i className="fa-solid fa-pen-to-square text-[11px]"></i>
                         <span>{customizeMode ? "Done Editing" : "Edit Cards"}</span>
-                    </button>
+                    </ThemedButton>
 
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="secondary"
                         onClick={() => setCustomizeOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors"
                     >
-                        <i className="fa-solid fa-sliders text-[11px] text-[#0056cf]"></i>
+                        <i className="fa-solid fa-sliders text-[11px] org-accent-text"></i>
                         <span>Customize</span>
-                    </button>
+                    </ThemedButton>
 
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="secondary"
                         onClick={() => setRefreshSignal((s) => s + 1)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors"
+                        className="text-slate-600"
                         title="Refresh all widgets"
                     >
                         <i className="fa-solid fa-rotate-right text-[11px]"></i>
                         <span className="hidden sm:inline">Refresh</span>
-                    </button>
+                    </ThemedButton>
                 </div>
             </section>
 
@@ -600,14 +594,16 @@ export default function UserHome() {
                             </div>
                         </div>
                     </div>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="semantic"
+                        tone="amber"
+                        size="md"
                         onClick={() => navigate("/announcements")}
-                        className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors shrink-0 cursor-pointer flex items-center gap-2"
+                        className="shrink-0"
                     >
                         <span>Review &amp; Confirm</span>
                         <i className="fa-solid fa-arrow-right text-[10px]"></i>
-                    </button>
+                    </ThemedButton>
                 </div>
             )}
 
@@ -627,34 +623,36 @@ export default function UserHome() {
                             </div>
                         </div>
                     </div>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="semantic"
+                        tone="teal"
+                        size="md"
                         onClick={() => navigate("/polls")}
-                        className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors shrink-0 cursor-pointer flex items-center gap-2"
+                        className="shrink-0"
                     >
                         <span>Take Survey</span>
                         <i className="fa-solid fa-arrow-right text-[10px]"></i>
-                    </button>
+                    </ThemedButton>
                 </div>
             )}
 
             {/* Customizable ProofHub-Style Widget Grid */}
             {visibleWidgets.length === 0 ? (
                 <div className="p-10 rounded-lg border border-slate-200 bg-white text-center space-y-3 shadow-sm">
-                    <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#0056cf] flex items-center justify-center mx-auto text-lg">
+                    <div className="w-12 h-12 rounded-2xl org-accent-icon-box flex items-center justify-center mx-auto text-lg">
                         <i className="fa-solid fa-sliders"></i>
                     </div>
                     <h2 className="text-sm font-bold text-slate-800">All dashboard widgets are hidden</h2>
                     <p className="text-xs text-slate-500">
                         Open Customize to enable widgets or restore the default layout.
                     </p>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={() => setCustomizeOpen(true)}
-                        className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#0056cf] text-white hover:bg-blue-700 cursor-pointer"
                     >
                         Customize Widgets
-                    </button>
+                    </ThemedButton>
                 </div>
             ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 grid-flow-dense gap-5 items-stretch">

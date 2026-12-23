@@ -50,11 +50,36 @@
 
 /* Organization Master: DataTable & module table theme defaults and overrides */
 :root {
+    --org-rail-accent: #0056cf;
+    --org-rail-accent-text: #FFFFFF;
+    --org-rail-accent-soft: rgba(0, 86, 207, 0.22);
+    --org-rail-accent-soft-badge: rgba(0, 86, 207, 0.12);
+    --org-rail-accent-border: rgba(0, 86, 207, 0.28);
     --org-table-header-bg: #17365D;
     --org-table-header-text: #FFFFFF;
     --org-table-header-border: #102642;
     --org-table-accent: #17365D;
     --org-table-accent-text: #FFFFFF;
+}
+
+.org-accent-badge {
+    background-color: var(--org-rail-accent-soft-badge, rgba(0, 86, 207, 0.12));
+    color: var(--org-rail-accent, #0056cf);
+    border-color: var(--org-rail-accent-border, rgba(0, 86, 207, 0.28));
+}
+
+.org-accent-icon-box {
+    background-color: var(--org-rail-accent-soft-badge, rgba(0, 86, 207, 0.12));
+    color: var(--org-rail-accent, #0056cf);
+}
+
+.org-accent-text {
+    color: var(--org-rail-accent, #0056cf);
+}
+
+.org-accent-hover-card:hover {
+    border-color: var(--org-rail-accent-border, rgba(0, 86, 207, 0.28));
+    background-color: var(--org-rail-accent-soft-badge, rgba(0, 86, 207, 0.08));
 }
 
 html[data-org-table-themed="true"] .org-themed-thead,

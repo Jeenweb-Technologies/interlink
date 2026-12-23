@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardWidgetShell from "../DashboardWidgetShell";
+import { ThemedButton } from "../../ui/ThemedControls";
 import { getCalendarFeed } from "../../../api/calendarApi";
 import { parseDateSafe } from "../dashboardHelpers";
 
@@ -12,7 +13,7 @@ const toYMD = (d) => {
 const SOURCE_META = {
     meeting: { icon: "fa-solid fa-video", badge: "Meeting", cls: "bg-cyan-50 text-cyan-700 border-cyan-200" },
     event: { icon: "fa-solid fa-calendar-day", badge: "Event", cls: "bg-indigo-50 text-indigo-700 border-indigo-200" },
-    task: { icon: "fa-solid fa-list-check", badge: "Task Due", cls: "bg-blue-50 text-blue-700 border-blue-200" },
+    task: { icon: "fa-solid fa-list-check", badge: "Task Due", cls: "org-accent-badge" },
     project: { icon: "fa-solid fa-flag-checkered", badge: "Milestone", cls: "bg-violet-50 text-violet-700 border-violet-200" },
     reminder: { icon: "fa-solid fa-bell", badge: "Reminder", cls: "bg-amber-50 text-amber-700 border-amber-200" }
 };
@@ -132,13 +133,13 @@ export default function AgendaEventsWidget({
             footer={
                 <>
                     <span>{todayCount} scheduled for today</span>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="link"
                         onClick={() => navigate("/calendar")}
-                        className="text-[#0056cf] font-semibold hover:underline cursor-pointer"
+                        className="text-[11px]"
                     >
                         Open Calendar →
-                    </button>
+                    </ThemedButton>
                 </>
             }
             {...shellProps}
@@ -179,16 +180,18 @@ export default function AgendaEventsWidget({
 
                                 <div className="flex items-center gap-1.5 shrink-0">
                                     {canJoin ? (
-                                        <button
-                                            type="button"
+                                        <ThemedButton
+                                            variant="semantic"
+                                            tone="emerald"
+                                            size="xs"
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 navigate(item.meetingUrl);
                                             }}
-                                            className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                                            className="text-[10px] font-bold"
                                         >
                                             Join
-                                        </button>
+                                        </ThemedButton>
                                     ) : (
                                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${meta.cls}`}>
                                             {meta.badge}

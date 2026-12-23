@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import DashboardWidgetShell from "../DashboardWidgetShell";
+import { ThemedButton } from "../../ui/ThemedControls";
 import { getActiveTimer, getTasks, startTimer, stopTimer, discardTimer } from "../../../api/taskApi";
 import { getCurrentTimesheet } from "../../../api/timesheetApi";
 import { getTodayAttendance, recordClockEvent } from "../../../api/attendanceApi";
@@ -178,13 +179,13 @@ export default function TimeTrackerWidget({
                         {canTimesheets ? `${weeklyBillableHours.toFixed(1)}h billable this week` : "Task Stopwatch"}
                     </span>
                     {canAttendance && (
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="link"
                             onClick={() => navigate("/attendance")}
-                            className="text-[#0056cf] font-semibold hover:underline cursor-pointer"
+                            className="text-[11px]"
                         >
                             Attendance →
-                        </button>
+                        </ThemedButton>
                     )}
                 </>
             }
@@ -215,23 +216,26 @@ export default function TimeTrackerWidget({
                                     </span>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    <button
-                                        type="button"
+                                    <ThemedButton
+                                        variant="semantic"
+                                        tone="emerald"
+                                        size="sm"
                                         disabled={busyAction}
                                         onClick={handleStopTimer}
-                                        className="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50"
+                                        className="flex-1 rounded-lg"
                                     >
-                                        <i className="fa-solid fa-stop mr-1.5"></i>
+                                        <i className="fa-solid fa-stop mr-1"></i>
                                         Stop &amp; Log
-                                    </button>
-                                    <button
-                                        type="button"
+                                    </ThemedButton>
+                                    <ThemedButton
+                                        variant="secondary"
+                                        size="sm"
                                         disabled={busyAction}
                                         onClick={handleDiscardTimer}
-                                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-600 hover:text-rose-600 cursor-pointer disabled:opacity-50"
+                                        className="rounded-lg text-slate-600 hover:text-rose-600"
                                     >
                                         Discard
-                                    </button>
+                                    </ThemedButton>
                                 </div>
                             </>
                         ) : (
@@ -256,15 +260,17 @@ export default function TimeTrackerWidget({
                                             ))
                                         )}
                                     </select>
-                                    <button
-                                        type="button"
+                                    <ThemedButton
+                                        variant="semantic"
+                                        tone="emerald"
+                                        size="sm"
                                         disabled={!selectedTaskId || busyAction}
                                         onClick={handleStartTimer}
-                                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-40 shrink-0"
+                                        className="rounded-lg shrink-0"
                                     >
-                                        <i className="fa-solid fa-play mr-1"></i>
+                                        <i className="fa-solid fa-play mr-0.5"></i>
                                         Start
-                                    </button>
+                                    </ThemedButton>
                                 </div>
                             </div>
                         )}
@@ -300,24 +306,27 @@ export default function TimeTrackerWidget({
                             </span>
                         </div>
                         {attStatus === "NOT_CLOCKED_IN" && (
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="primary"
+                                size="xs"
                                 disabled={busyAction}
                                 onClick={() => handleAttendanceClock("CLOCK_IN")}
-                                className="px-3 py-1 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer disabled:opacity-50"
+                                className="px-3 text-xs"
                             >
                                 Clock In
-                            </button>
+                            </ThemedButton>
                         )}
                         {attStatus === "CLOCKED_IN" && (
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="semantic"
+                                tone="rose"
+                                size="xs"
                                 disabled={busyAction}
                                 onClick={() => handleAttendanceClock("CLOCK_OUT")}
-                                className="px-3 py-1 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer disabled:opacity-50"
+                                className="px-3 text-xs"
                             >
                                 Clock Out
-                            </button>
+                            </ThemedButton>
                         )}
                     </div>
                 )}
