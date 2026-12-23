@@ -149,7 +149,7 @@ export default function ParticipantsInviteDrawer({
                 <span className="text-[11px] text-slate-400 truncate font-mono">{roomCode}</span>
                 <button
                     onClick={handleCopyLink}
-                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-blue-300 flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                 >
                     <i className="fa-regular fa-copy text-[11px]"></i>
                     <span>Copy Join Link</span>
@@ -235,7 +235,10 @@ export default function ParticipantsInviteDrawer({
                                                 >
                                                     {isSelected && <i className="fa-solid fa-check text-[9px]"></i>}
                                                 </div>
-                                                <div className="w-7 h-7 rounded-full bg-indigo-600/80 text-white flex items-center justify-center font-bold text-[11px] shrink-0">
+                                                <div
+                                                    className="w-7 h-7 rounded-full text-white flex items-center justify-center font-bold text-[11px] shrink-0"
+                                                    style={{ backgroundColor: "var(--org-rail-accent)" }}
+                                                >
                                                     {(u.name || "U")[0].toUpperCase()}
                                                 </div>
                                                 <div className="min-w-0">
@@ -253,7 +256,8 @@ export default function ParticipantsInviteDrawer({
                                                     e.stopPropagation();
                                                     handleSendInvites([uid]);
                                                 }}
-                                                className="px-2.5 py-1 rounded-lg bg-blue-600/80 hover:bg-blue-500 text-white text-[10px] font-bold shrink-0 transition-colors cursor-pointer"
+                                                className="px-2.5 py-1 rounded-lg hover:opacity-90 text-white text-[10px] font-bold shrink-0 transition-opacity cursor-pointer"
+                                                style={{ backgroundColor: "var(--org-rail-accent)" }}
                                                 title="Send instant join notification"
                                             >
                                                 Invite
@@ -269,7 +273,10 @@ export default function ParticipantsInviteDrawer({
                 {/* 2. Invited / Ringing Participants */}
                 {invitedPendingList.length > 0 && (
                     <div className="pt-3 border-t border-white/10 space-y-2">
-                        <span className="text-xs font-bold uppercase tracking-wider text-indigo-300 block">
+                        <span
+                            className="text-xs font-bold uppercase tracking-wider block"
+                            style={{ color: "color-mix(in srgb, var(--org-rail-accent) 40%, #ffffff)" }}
+                        >
                             Invited ({invitedPendingList.length})
                         </span>
                         <div className="space-y-1.5">
@@ -323,15 +330,30 @@ export default function ParticipantsInviteDrawer({
 
                     <div className="space-y-1.5">
                         {/* Local User */}
-                        <div className="p-2.5 rounded-xl bg-blue-600/10 border border-blue-500/20 flex items-center justify-between gap-2 text-xs">
+                        <div
+                            className="p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs"
+                            style={{
+                                backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 12%, transparent)",
+                                borderColor: "color-mix(in srgb, var(--org-rail-accent) 28%, transparent)",
+                            }}
+                        >
                             <div className="flex items-center gap-2.5 min-w-0">
-                                <div className="w-7 h-7 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-[10px] shrink-0">
+                                <div
+                                    className="w-7 h-7 rounded-full text-white flex items-center justify-center font-bold text-[10px] shrink-0"
+                                    style={{ backgroundColor: "var(--org-rail-accent)" }}
+                                >
                                     {(currentUser?.name || "Y")[0].toUpperCase()}
                                 </div>
                                 <div className="truncate">
                                     <span className="font-bold text-white">{currentUser?.name || "You"} (You)</span>
                                     {isHost && (
-                                        <span className="ml-1.5 px-1.5 py-0.2 rounded-sm bg-blue-500/25 text-blue-300 text-[9px] font-bold uppercase">
+                                        <span
+                                            className="ml-1.5 px-1.5 py-0.2 rounded-sm text-[9px] font-bold uppercase"
+                                            style={{
+                                                backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 25%, transparent)",
+                                                color: "color-mix(in srgb, var(--org-rail-accent) 35%, #ffffff)",
+                                            }}
+                                        >
                                             Host
                                         </span>
                                     )}
@@ -369,7 +391,13 @@ export default function ParticipantsInviteDrawer({
                                         <div className="truncate">
                                             <span className="font-semibold text-white">{name}</span>
                                             {p.role === "host" && (
-                                                <span className="ml-1.5 px-1.5 py-0.2 rounded-sm bg-blue-500/25 text-blue-300 text-[9px] font-bold uppercase">
+                                                <span
+                                                    className="ml-1.5 px-1.5 py-0.2 rounded-sm text-[9px] font-bold uppercase"
+                                                    style={{
+                                                        backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 25%, transparent)",
+                                                        color: "color-mix(in srgb, var(--org-rail-accent) 35%, #ffffff)",
+                                                    }}
+                                                >
                                                     Host
                                                 </span>
                                             )}

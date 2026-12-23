@@ -15,6 +15,7 @@ import MeetingChatDrawer from "../../components/meetings/MeetingChatDrawer";
 import MeetingNotesDrawer from "../../components/meetings/MeetingNotesDrawer";
 import RecordingConsentModal from "../../components/meetings/RecordingConsentModal";
 import ParticipantsInviteDrawer from "../../components/meetings/ParticipantsInviteDrawer";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 
 export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimized = false }) {
     const {
@@ -1394,7 +1395,7 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
         }
         return (
             <div className="fixed inset-0 z-[70] min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white gap-3">
-                <i className="fa-solid fa-circle-notch fa-spin text-4xl text-blue-500"></i>
+                <i className="fa-solid fa-circle-notch fa-spin text-4xl" style={{ color: "var(--org-rail-accent)" }}></i>
                 <p className="text-sm font-medium text-slate-300">Entering meeting room...</p>
             </div>
         );
@@ -1418,13 +1419,15 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                             This meeting is private and restricted to invited participants, the host, and administrators.
                         </p>
                     </div>
-                    <button
+                    <ThemedButton
                         onClick={() => clearActiveMeeting("/meetings", { replace: true })}
-                        className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer"
+                        variant="primary"
+                        size="md"
+                        className="w-full py-3 rounded-xl"
                     >
                         <i className="fa-solid fa-arrow-left"></i>
                         <span>Back to Meetings Hub</span>
-                    </button>
+                    </ThemedButton>
                 </div>
             </div>
         );
@@ -1434,12 +1437,26 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
         return (
             <div className="fixed inset-0 z-[70] min-h-screen w-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
                 <div className="max-w-md w-full bg-slate-900 border border-white/10 rounded-3xl p-8 text-center shadow-2xl space-y-6">
-                    <div className="w-20 h-20 mx-auto rounded-3xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center text-3xl shadow-inner">
+                    <div
+                        className="w-20 h-20 mx-auto rounded-3xl border flex items-center justify-center text-3xl shadow-inner"
+                        style={{
+                            backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 12%, transparent)",
+                            borderColor: "color-mix(in srgb, var(--org-rail-accent) 25%, transparent)",
+                            color: "color-mix(in srgb, var(--org-rail-accent) 35%, #ffffff)",
+                        }}
+                    >
                         <i className="fa-solid fa-circle-check"></i>
                     </div>
 
                     <div className="space-y-2">
-                        <span className="px-3.5 py-1 rounded-full bg-blue-500/10 text-blue-400 text-[11px] font-bold uppercase tracking-wider border border-blue-500/20">
+                        <span
+                            className="px-3.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border inline-block"
+                            style={{
+                                backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 12%, transparent)",
+                                borderColor: "color-mix(in srgb, var(--org-rail-accent) 25%, transparent)",
+                                color: "color-mix(in srgb, var(--org-rail-accent) 35%, #ffffff)",
+                            }}
+                        >
                             Meeting Concluded
                         </span>
                         <h2 className="text-2xl font-black text-white tracking-tight">
@@ -1467,13 +1484,15 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
 
                     <div className="pt-2 flex flex-col gap-3">
                         {meeting?.id && (
-                            <button
+                            <ThemedButton
                                 onClick={() => clearActiveMeeting(`/meetings/history/${meeting.id}`, { replace: true })}
-                                className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer"
+                                variant="primary"
+                                size="md"
+                                className="w-full py-3 rounded-xl"
                             >
                                 <i className="fa-solid fa-file-lines"></i>
                                 <span>View Meeting Summary &amp; Notes</span>
-                            </button>
+                            </ThemedButton>
                         )}
                         <button
                             onClick={() => clearActiveMeeting("/meetings", { replace: true })}
@@ -1726,7 +1745,10 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
             {/* 2. Top Header Bar */}
             <div className="h-14 px-4 sm:px-6 bg-slate-900/90 border-b border-white/10 flex items-center justify-between shrink-0 z-30">
                 <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center font-bold text-white text-sm shadow-md shadow-blue-500/20 shrink-0">
+                    <div
+                        className="w-8 h-8 rounded-xl flex items-center justify-center font-bold text-white text-sm shadow-md shrink-0"
+                        style={{ backgroundColor: "var(--org-rail-accent)" }}
+                    >
                         <i className="fa-solid fa-video"></i>
                     </div>
                     <div className="min-w-0">
@@ -1750,7 +1772,7 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                                 {formatDuration(elapsedSeconds)}
                             </span>
                             <span>•</span>
-                            <span className="font-mono text-blue-300 hidden sm:inline">{roomCode}</span>
+                            <span className="font-mono text-slate-300 hidden sm:inline">{roomCode}</span>
                             <span className="hidden sm:inline">•</span>
                             <span>{participants.length + 1} in call</span>
                         </div>
@@ -1791,9 +1813,10 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                             onClick={() => setWhiteboardMode(whiteboardMode === "off" ? "split" : "off")}
                             className={`relative px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                                 whiteboardMode !== "off"
-                                    ? "bg-blue-600 text-white shadow-xs"
+                                    ? "text-white shadow-xs"
                                     : "text-slate-400 hover:text-white"
                             }`}
+                            style={whiteboardMode !== "off" ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                         >
                             <i className="fa-solid fa-chalkboard-user"></i>
                             <span className="hidden sm:inline">Whiteboard</span>
@@ -1864,7 +1887,7 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                                     : tile.isSharingScreen
                                     ? "border-emerald-500/70 ring-1 ring-emerald-500/30"
                                     : isPinned
-                                    ? "border-blue-500 ring-2 ring-blue-500/40"
+                                    ? "border-[var(--org-rail-accent)] ring-2 ring-[var(--org-rail-accent)]/40"
                                     : "border-white/10 hover:border-white/25"
                             }`}
                         >
@@ -1875,9 +1898,14 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                                             isCompact ? "w-10 h-10 text-sm" : "w-16 h-16 text-2xl"
                                         } ${
                                             tile.isLocal
-                                                ? "bg-blue-600/30 border-blue-500/40 text-blue-300"
+                                                ? ""
                                                 : "bg-slate-800 border-white/15 text-white"
                                         }`}
+                                        style={tile.isLocal ? {
+                                            backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 30%, transparent)",
+                                            borderColor: "color-mix(in srgb, var(--org-rail-accent) 45%, transparent)",
+                                            color: "color-mix(in srgb, var(--org-rail-accent) 35%, #ffffff)",
+                                        } : undefined}
                                     >
                                         {tile.displayName ? tile.displayName[0].toUpperCase() : "P"}
                                     </div>
@@ -1905,7 +1933,10 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                                     {tile.displayName}{tile.isLocal ? " (You)" : ""}
                                 </span>
                                 {tile.isHostTile && (
-                                    <span className="px-1.5 py-0.2 rounded-sm bg-blue-600 text-[9px] font-black uppercase shrink-0">
+                                    <span
+                                        className="px-1.5 py-0.2 rounded-sm text-[9px] font-black uppercase shrink-0"
+                                        style={{ backgroundColor: "var(--org-rail-accent)" }}
+                                    >
                                         Host
                                     </span>
                                 )}
@@ -1923,9 +1954,10 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                                     onClick={() => setPinnedTileId((prev) => (prev === tile.tileId ? null : tile.tileId))}
                                     className={`absolute top-2 left-2 w-7 h-7 rounded-lg backdrop-blur-md flex items-center justify-center text-[11px] transition-all cursor-pointer border ${
                                         isPinned
-                                            ? "bg-blue-600 text-white border-blue-400 opacity-100"
-                                            : "bg-black/55 text-slate-200 border-white/15 opacity-0 group-hover:opacity-100 hover:bg-blue-600"
+                                            ? "text-white opacity-100"
+                                            : "bg-black/55 text-slate-200 border-white/15 opacity-0 group-hover:opacity-100 hover:bg-[var(--org-rail-accent)]"
                                     }`}
+                                    style={isPinned ? { backgroundColor: "var(--org-rail-accent)", borderColor: "var(--org-rail-accent)" } : undefined}
                                     title={isPinned ? "Unpin tile" : "Spotlight / Pin participant"}
                                 >
                                     <i className="fa-solid fa-thumbtack"></i>
@@ -2007,7 +2039,10 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                             />
                             <div className="absolute top-4 left-4 bg-black/70 backdrop-blur-md px-3 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-2 border border-white/15 shadow-lg">
                                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                                <i className="fa-solid fa-desktop text-blue-400"></i>
+                                <i
+                                    className="fa-solid fa-desktop"
+                                    style={{ color: "color-mix(in srgb, var(--org-rail-accent) 40%, #ffffff)" }}
+                                ></i>
                                 <span>You are sharing your screen</span>
                                 <button
                                     type="button"
@@ -2209,7 +2244,10 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                         title="Participants &amp; Invite"
                     >
                         <i className="fa-solid fa-user-group"></i>
-                        <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white font-black text-[10px] flex items-center justify-center shadow-md">
+                        <span
+                            className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-white font-black text-[10px] flex items-center justify-center shadow-md"
+                            style={{ backgroundColor: "var(--org-rail-accent)" }}
+                        >
                             {participants.length + 1}
                         </span>
                     </button>
@@ -2219,9 +2257,10 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                         onClick={() => toggleDrawer("chat")}
                         className={`relative w-10 h-10 rounded-xl flex items-center justify-center text-sm transition-all cursor-pointer ${
                             isChatDrawerOpen
-                                ? "bg-blue-600 text-white"
+                                ? "text-white"
                                 : "bg-slate-800 hover:bg-slate-700 text-slate-300 border border-white/10"
                         }`}
+                        style={isChatDrawerOpen ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                         title="In-Meeting Chat"
                     >
                         <i className="fa-solid fa-comments"></i>
@@ -2272,9 +2311,10 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                             onClick={() => toggleDrawer("host")}
                             className={`relative w-10 h-10 rounded-xl flex items-center justify-center text-sm transition-all cursor-pointer ${
                                 isHostDrawerOpen
-                                    ? "bg-blue-600 text-white"
+                                    ? "text-white"
                                     : "bg-slate-800 hover:bg-slate-700 text-slate-300 border border-white/10"
                             }`}
+                            style={isHostDrawerOpen ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                             title="Host Controls &amp; Lobby"
                         >
                             <i className="fa-solid fa-shield-halved"></i>
