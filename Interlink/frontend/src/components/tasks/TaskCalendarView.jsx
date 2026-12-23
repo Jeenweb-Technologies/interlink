@@ -146,7 +146,7 @@ export default function TaskCalendarView({
                                 <span
                                     className={`w-6 h-6 flex items-center justify-center rounded-full text-xs font-bold ${
                                         cell.isToday
-                                            ? "bg-[#17365D] text-white"
+                                            ? "org-chat-unread-pill"
                                             : "text-slate-700"
                                     }`}
                                 >
@@ -173,7 +173,7 @@ export default function TaskCalendarView({
                                                     ? "bg-emerald-50 text-emerald-800 border-emerald-200 line-through"
                                                     : isBlocked
                                                     ? "bg-red-50 text-red-700 border-red-200"
-                                                    : "bg-blue-50 text-[#17365D] border-blue-200 hover:bg-blue-100"
+                                                    : "org-accent-badge hover:brightness-95"
                                             }`}
                                             title={`#${t.task_code}: ${t.title}`}
                                         >

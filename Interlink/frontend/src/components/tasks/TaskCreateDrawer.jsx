@@ -6,6 +6,7 @@ import { createTask, getTaskMetadata } from "../../api/taskApi";
 import { getProjectMembers } from "../../api/projectApi";
 import AssigneeMultiSelect from "./AssigneeMultiSelect";
 import { getTaskStatusLabel } from "./TaskBadges";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export default function TaskCreateDrawer({
     isOpen,
@@ -262,7 +263,13 @@ export default function TaskCreateDrawer({
         <div className="fixed inset-0 z-50 overflow-hidden flex justify-end bg-slate-900/40 backdrop-blur-xs transition-opacity" data-testid="TASK-03-drawer">
             <div className="w-full max-w-2xl bg-white h-full shadow-2xl flex flex-col transform transition-transform duration-300 border-l border-slate-200">
                 {/* Header */}
-                <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-[#17365D] text-white">
+                <div
+                    className="px-6 py-4 border-b border-slate-200 flex items-center justify-between"
+                    style={{
+                        backgroundColor: "var(--org-rail-accent, #17365D)",
+                        color: "var(--org-rail-accent-text, #FFFFFF)",
+                    }}
+                >
                     <div className="flex items-center gap-2.5">
                         <span className="w-7 h-7 rounded-lg bg-blue-500/20 text-blue-300 flex items-center justify-center text-sm">
                             <i className="fa-solid fa-plus"></i>
@@ -522,14 +529,14 @@ export default function TaskCreateDrawer({
                             <label className="block text-xs font-bold text-[#17212F] uppercase tracking-wider">
                                 Checklists / Action Items
                             </label>
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="link"
                                 onClick={handleAddChecklist}
-                                className="text-xs text-[#2878C7] hover:underline font-semibold cursor-pointer inline-flex items-center gap-1"
+                                className="text-xs"
                             >
                                 <i className="fa-solid fa-plus text-[10px]"></i>
                                 <span>Add Item</span>
-                            </button>
+                            </ThemedButton>
                         </div>
                         <div className="space-y-2">
                             {checklists.map((c, idx) => (
@@ -559,19 +566,22 @@ export default function TaskCreateDrawer({
 
                 {/* Sticky Footer */}
                 <div className="px-6 py-4 border-t border-slate-200 bg-white flex items-center justify-between shrink-0 shadow-lg">
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="secondary"
+                        size="md"
                         onClick={handleClose}
-                        className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                        className="rounded-lg text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 border-transparent"
                     >
                         Cancel
-                    </button>
+                    </ThemedButton>
                     <div className="flex items-center gap-3">
-                        <button
+                        <ThemedButton
                             type="submit"
                             form="create-task-form"
-                            disabled={submitting}
-                            className="px-5 py-2 text-sm font-semibold text-white bg-[#17365D] hover:bg-[#102642] disabled:opacity-50 rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center gap-2"
+                            variant="primary"
+                            size="md"
+                            loading={submitting}
+                            className="px-5 text-sm rounded-lg shadow-sm"
                         >
                             {submitting ? (
                                 <>
@@ -584,7 +594,7 @@ export default function TaskCreateDrawer({
                                     <span>Create Task</span>
                                 </>
                             )}
-                        </button>
+                        </ThemedButton>
                     </div>
                 </div>
             </div>
