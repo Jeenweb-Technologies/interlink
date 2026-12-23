@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import toast from "react-hot-toast";
 import { usePermission } from "../../context/PermissionContext";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 import {
     getOrganizationBranding,
     updateOrganizationBranding,
@@ -103,15 +104,17 @@ function BrandingImageField({ label, hint, existingUrl, file, removed, onFile, o
                     onChange={handleChange}
                     className="hidden"
                 />
-                <button
+                <ThemedButton
                     type="button"
                     disabled={!canEdit}
                     onClick={() => inputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50"
+                    variant="soft"
+                    size="xs"
+                    className="rounded-lg"
                 >
-                    <i className="fa-solid fa-upload mr-1.5"></i>
-                    {src ? "Change" : "Upload"}
-                </button>
+                    <i className="fa-solid fa-upload"></i>
+                    <span>{src ? "Change" : "Upload"}</span>
+                </ThemedButton>
                 {src && canEdit && (
                     <button
                         type="button"
@@ -366,7 +369,7 @@ export default function OrganizationMaster() {
     if (loading) {
         return (
             <div className="p-8 flex items-center justify-center min-h-[360px] text-slate-500 text-sm">
-                <i className="fa-solid fa-circle-notch fa-spin text-blue-600 mr-2"></i>
+                <i className="fa-solid fa-circle-notch fa-spin org-accent-text mr-2"></i>
                 Loading Organization Master...
             </div>
         );
@@ -377,7 +380,7 @@ export default function OrganizationMaster() {
             {/* Page Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-[#2878C7] flex items-center justify-center text-base shadow-2xs shrink-0">
+                    <div className="w-10 h-10 rounded-xl org-accent-icon-box flex items-center justify-center text-base shadow-2xs shrink-0">
                         <i className="fa-solid fa-palette"></i>
                     </div>
                     <div>
@@ -407,19 +410,18 @@ export default function OrganizationMaster() {
                                 <i className="fa-solid fa-rotate-left mr-1.5 text-slate-400"></i>
                                 Reset Default
                             </button>
-                            <button
+                            <ThemedButton
                                 type="button"
                                 onClick={handleSave}
                                 disabled={saving}
-                                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer disabled:opacity-60"
+                                loading={saving}
+                                variant="primary"
+                                size="md"
+                                className="rounded-xl"
                             >
-                                {saving ? (
-                                    <i className="fa-solid fa-circle-notch fa-spin"></i>
-                                ) : (
-                                    <i className="fa-solid fa-floppy-disk"></i>
-                                )}
+                                {!saving && <i className="fa-solid fa-floppy-disk"></i>}
                                 <span>{saving ? "Saving..." : "Save Branding & Theme"}</span>
-                            </button>
+                            </ThemedButton>
                         </>
                     )}
                 </div>
@@ -472,14 +474,16 @@ export default function OrganizationMaster() {
                                             onChange={handleFileChange}
                                             className="hidden"
                                         />
-                                        <button
+                                        <ThemedButton
                                             type="button"
                                             onClick={() => fileInputRef.current?.click()}
-                                            className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs transition-colors cursor-pointer"
+                                            variant="soft"
+                                            size="xs"
+                                            className="rounded-lg"
                                         >
-                                            <i className="fa-solid fa-upload mr-1.5"></i>
-                                            {effectiveLogoSrc ? "Change Logo" : "Upload Logo"}
-                                        </button>
+                                            <i className="fa-solid fa-upload"></i>
+                                            <span>{effectiveLogoSrc ? "Change Logo" : "Upload Logo"}</span>
+                                        </ThemedButton>
                                         {effectiveLogoSrc && (
                                             <button
                                                 type="button"
@@ -509,7 +513,7 @@ export default function OrganizationMaster() {
                                     maxLength={150}
                                     required
                                     placeholder="e.g. Acme Global Corp"
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 org-focus-accent"
                                 />
                                 <p className="text-[11px] text-slate-400">
                                     Shown directly beneath your logo on the Right Sidebar and browser tab title.
@@ -576,7 +580,7 @@ export default function OrganizationMaster() {
                                         onClick={() => handleSelectSidebarPreset(preset)}
                                         className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                                             active
-                                                ? "border-blue-600 ring-2 ring-blue-500/20 bg-blue-50/40"
+                                                ? "border-[var(--org-rail-accent)] ring-2 ring-[var(--org-rail-accent)]/20 bg-[var(--org-rail-accent-soft)]"
                                                 : "border-slate-200 hover:border-slate-300 bg-white"
                                         }`}
                                     >
@@ -653,7 +657,7 @@ export default function OrganizationMaster() {
                                         onClick={() => handleSelectTablePreset(preset)}
                                         className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                                             active
-                                                ? "border-blue-600 ring-2 ring-blue-500/20 bg-blue-50/40"
+                                                ? "border-[var(--org-rail-accent)] ring-2 ring-[var(--org-rail-accent)]/20 bg-[var(--org-rail-accent-soft)]"
                                                 : "border-slate-200 hover:border-slate-300 bg-white"
                                         }`}
                                     >

@@ -5,6 +5,7 @@ import { getDepartments } from "../../../api/departmentApi";
 import { getCompanies } from "../../../api/companyApi";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import toast from "react-hot-toast";
+import { ThemedButton } from "../../../components/ui/ThemedControls";
 
 const buildInitialForm = () => ({
     name: "",
@@ -278,7 +279,7 @@ export default function CreateUser() {
                             <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
                                 {isEditMode ? "Edit User" : "Create New User"}
                             </h1>
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[#2878C7] text-xs font-semibold">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full org-accent-badge text-xs font-semibold">
                                 <i className="fa-solid fa-building text-[10px]"></i>
                                 {activeCompanyName}
                             </span>
@@ -303,7 +304,7 @@ export default function CreateUser() {
                 <div className="bg-white p-6 sm:p-8 rounded-2xl shadow-xs border border-slate-200/80">
                     {loadingUser ? (
                         <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-3">
-                            <i className="fa-solid fa-circle-notch fa-spin text-2xl text-[#0056cf]"></i>
+                            <i className="fa-solid fa-circle-notch fa-spin text-2xl org-accent-text"></i>
                             <span className="text-sm font-medium">Loading user details...</span>
                         </div>
                     ) : (
@@ -316,7 +317,7 @@ export default function CreateUser() {
                                     required
                                     value={newUserForm.name}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, name: e.target.value })}
-                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg org-focus-accent sm:text-sm"
                                     placeholder="Enter Full Name"
                                 />
                             </div>
@@ -327,7 +328,7 @@ export default function CreateUser() {
                                     required
                                     value={newUserForm.username}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, username: e.target.value })}
-                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg org-focus-accent sm:text-sm"
                                     placeholder="Enter Username"
                                 />
                             </div>
@@ -338,7 +339,7 @@ export default function CreateUser() {
                                     required
                                     value={newUserForm.email}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
-                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg org-focus-accent sm:text-sm"
                                     placeholder="Enter Email Address"
                                 />
                             </div>
@@ -357,7 +358,7 @@ export default function CreateUser() {
                                     required={!isEditMode}
                                     value={newUserForm.password}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
-                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg org-focus-accent sm:text-sm"
                                     placeholder={isEditMode ? "••••••••" : "Enter Password"}
                                 />
                             </div>
@@ -366,7 +367,7 @@ export default function CreateUser() {
                                 <select
                                     value={newUserForm.userTypeId}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, userTypeId: e.target.value })}
-                                    className="block w-full px-3 py-2 border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                    className="block w-full px-3 py-2 border border-slate-300 bg-white rounded-lg org-focus-accent sm:text-sm"
                                 >
                                     <option value="">Select user type</option>
                                     {userTypes.map((type) => (
@@ -382,7 +383,7 @@ export default function CreateUser() {
                                     type="text"
                                     value={newUserForm.designation}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, designation: e.target.value })}
-                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg org-focus-accent sm:text-sm"
                                     placeholder="e.g. Senior Software Engineer"
                                 />
                             </div>
@@ -392,7 +393,7 @@ export default function CreateUser() {
                                     type="text"
                                     value={newUserForm.employeeCode}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, employeeCode: e.target.value })}
-                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg org-focus-accent sm:text-sm"
                                     placeholder="e.g. EMP-1042"
                                 />
                             </div>
@@ -401,7 +402,7 @@ export default function CreateUser() {
                                 <select
                                     value={newUserForm.managerId}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, managerId: e.target.value })}
-                                    className="block w-full px-3 py-2 border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                    className="block w-full px-3 py-2 border border-slate-300 bg-white rounded-lg org-focus-accent sm:text-sm"
                                 >
                                     <option value="">No Reporting Manager</option>
                                     {managers.map((m) => (
@@ -416,7 +417,7 @@ export default function CreateUser() {
                                 <select
                                     value={newUserForm.role}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value })}
-                                    className="block w-full px-3 py-2 border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                    className="block w-full px-3 py-2 border border-slate-300 bg-white rounded-lg org-focus-accent sm:text-sm"
                                 >
                                     <option value="user">User</option>
                                     <option value="admin">Admin</option>
@@ -438,7 +439,7 @@ export default function CreateUser() {
                                             mobNo: e.target.value.replace(/\D/g, "").slice(0, 10)
                                         })
                                     }
-                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg org-focus-accent sm:text-sm"
                                     placeholder={isEditMode ? "Optional (10 digits)" : "Enter 10-digit mobile number"}
                                 />
                             </div>
@@ -448,7 +449,7 @@ export default function CreateUser() {
                                     type="date"
                                     value={newUserForm.dateOfJoin}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, dateOfJoin: e.target.value })}
-                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                    className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg org-focus-accent sm:text-sm"
                                 />
                             </div>
 
@@ -458,7 +459,7 @@ export default function CreateUser() {
                                     <label className="block text-sm font-medium text-slate-700">
                                         Departments <span className="text-xs font-normal text-slate-400">(Multiple Selection)</span>
                                     </label>
-                                    <span className="text-xs font-semibold px-2.5 py-0.5 bg-blue-50 text-blue-700 rounded-full border border-blue-200">
+                                    <span className="text-xs font-semibold px-2.5 py-0.5 org-accent-badge rounded-full">
                                         {newUserForm.departmentIds.length} {newUserForm.departmentIds.length === 1 ? "department" : "departments"} selected
                                     </span>
                                 </div>
@@ -473,7 +474,7 @@ export default function CreateUser() {
                                                     key={dept.id}
                                                     className={`flex items-center gap-2 p-2.5 rounded-lg border text-xs cursor-pointer transition-all ${
                                                         isChecked
-                                                            ? "bg-blue-50 border-blue-400 text-blue-900 font-medium shadow-xs"
+                                                            ? "border-[var(--org-rail-accent)] bg-[var(--org-rail-accent-soft)] org-accent-text font-medium shadow-xs"
                                                             : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
                                                     }`}
                                                 >
@@ -481,7 +482,8 @@ export default function CreateUser() {
                                                         type="checkbox"
                                                         checked={isChecked}
                                                         onChange={() => handleToggleDepartment(dept.id)}
-                                                        className="w-4 h-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500"
+                                                        className="w-4 h-4 rounded border-slate-300"
+                                                        style={{ accentColor: "var(--org-rail-accent)" }}
                                                     />
                                                     <span className="truncate">{dept.department_name}</span>
                                                 </label>
@@ -499,7 +501,8 @@ export default function CreateUser() {
                                     type="checkbox"
                                     checked={newUserForm.deviceVerificationRequired}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, deviceVerificationRequired: e.target.checked })}
-                                    className="h-4 w-4 text-[#0056cf] border-slate-300 rounded focus:ring-[#0056cf]"
+                                    className="h-4 w-4 border-slate-300 rounded"
+                                    style={{ accentColor: "var(--org-rail-accent)" }}
                                 />
                                 <label htmlFor="deviceVerification" className="text-sm font-medium text-slate-700">
                                     Require device verification for this user
@@ -533,14 +536,14 @@ export default function CreateUser() {
                                     </p>
                                 </div>
                                 <span className="inline-flex items-center gap-1.5 self-start sm:self-auto text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-600 rounded-md">
-                                    <i className="fa-solid fa-building text-[10px] text-blue-500"></i>
+                                    <i className="fa-solid fa-building text-[10px] org-accent-text"></i>
                                     <span>{selectedCompanyIds.length} of {companies.length} selected</span>
                                 </span>
                             </div>
 
                             {loadingCompanies ? (
                                 <div className="flex items-center gap-2 text-xs text-slate-400 py-3">
-                                    <i className="fa-solid fa-circle-notch fa-spin text-blue-500"></i>
+                                    <i className="fa-solid fa-circle-notch fa-spin org-accent-text"></i>
                                     <span>Loading available companies...</span>
                                 </div>
                             ) : companies.length === 0 ? (
@@ -559,7 +562,7 @@ export default function CreateUser() {
                                                 onClick={() => handleToggleCompany(comp.id)}
                                                 className={`flex items-start gap-3 p-3.5 rounded-xl border transition-all cursor-pointer select-none ${
                                                     isSelected
-                                                        ? "bg-blue-50/70 border-blue-300 shadow-2xs"
+                                                        ? "bg-[var(--org-rail-accent-soft)] border-[var(--org-rail-accent)] shadow-2xs"
                                                         : "bg-slate-50 border-slate-200 hover:border-slate-300 hover:bg-slate-100/60"
                                                 }`}
                                             >
@@ -567,7 +570,8 @@ export default function CreateUser() {
                                                     type="checkbox"
                                                     checked={isSelected}
                                                     onChange={() => {}}
-                                                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer pointer-events-none"
+                                                    className="mt-0.5 h-4 w-4 rounded border-slate-300 cursor-pointer pointer-events-none"
+                                                    style={{ accentColor: "var(--org-rail-accent)" }}
                                                 />
                                                 <div className="flex-1 min-w-0">
                                                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -575,7 +579,7 @@ export default function CreateUser() {
                                                             {comp.name}
                                                         </span>
                                                         {isCurrent && (
-                                                            <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.2 bg-blue-100 text-blue-700 rounded border border-blue-200">
+                                                            <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.2 org-accent-badge rounded">
                                                                 Current
                                                             </span>
                                                         )}
@@ -602,15 +606,18 @@ export default function CreateUser() {
                                     Cancel
                                 </button>
                             )}
-                            <button
+                            <ThemedButton
                                 type="submit"
                                 disabled={creatingUser}
-                                className="flex-1 flex justify-center py-2.5 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-[#0056cf] hover:bg-[#0040a1] focus:ring-2 focus:ring-offset-2 focus:ring-[#0056cf] disabled:opacity-50 transition-colors cursor-pointer"
+                                loading={creatingUser}
+                                variant="primary"
+                                size="md"
+                                className="flex-1 py-2.5 rounded-lg"
                             >
                                 {creatingUser
                                     ? (isEditMode ? "Saving..." : "Creating...")
                                     : (isEditMode ? "Save User Changes" : "Create User Account")}
-                            </button>
+                            </ThemedButton>
                         </div>
                     </form>
                     )}
