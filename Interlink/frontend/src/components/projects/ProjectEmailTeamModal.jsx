@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { getProjectMembers, emailProjectMembers } from "../../api/projectApi";
 import KbSearchSuggestPanel from "../knowledge/KbSearchSuggestPanel";
 import { usePermission } from "../../context/PermissionContext";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
     const { hasModule, hasPermission } = usePermission();
@@ -91,16 +92,15 @@ export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
                     </div>
                     <div className="flex items-center gap-2">
                         {canKnowledgeBase && (
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant={showKbPicker ? "primary" : "secondary"}
+                                size="sm"
                                 onClick={() => setShowKbPicker(prev => !prev)}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
-                                    showKbPicker ? "bg-[#17365D] text-white border-[#17365D]" : "bg-white text-[#17365D] border-slate-300 hover:border-[#2878C7]"
-                                }`}
+                                className="rounded-lg font-bold"
                             >
                                 <i className="fa-solid fa-book-open text-[11px]"></i>
                                 <span>{showKbPicker ? "Hide KB Panel" : "Suggest KB Articles"}</span>
-                            </button>
+                            </ThemedButton>
                         )}
                         <button
                             onClick={onClose}
@@ -179,17 +179,21 @@ export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
 
                     {/* Footer Actions */}
                     <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="secondary"
+                            size="md"
                             onClick={onClose}
-                            className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                            className="rounded-lg text-slate-600 bg-slate-100 hover:bg-slate-200 border-transparent"
                         >
                             Cancel
-                        </button>
-                        <button
+                        </ThemedButton>
+                        <ThemedButton
                             type="submit"
-                            disabled={sending || validEmailMembers.length === 0}
-                            className="px-5 py-2 text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm transition-all cursor-pointer flex items-center gap-2"
+                            variant="primary"
+                            size="md"
+                            disabled={validEmailMembers.length === 0}
+                            loading={sending}
+                            className="px-5 rounded-lg font-bold shadow-sm"
                         >
                             {sending ? (
                                 <>
@@ -202,7 +206,7 @@ export default function ProjectEmailTeamModal({ project, isOpen, onClose }) {
                                     <span>Send Email ({validEmailMembers.length})</span>
                                 </>
                             )}
-                        </button>
+                        </ThemedButton>
                     </div>
                 </form>
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import toast from "react-hot-toast";
+import { ThemedButton } from "../ui/ThemedControls";
 import { getProjectGantt, createProjectBaseline } from "../../api/projectApi";
 
 export default function ProjectGanttView({ projectId, refreshKey = 0, canFreezeBaseline = true }) {
@@ -173,7 +174,7 @@ export default function ProjectGanttView({ projectId, refreshKey = 0, canFreezeB
             <div className="p-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-4 bg-[#F8FAFC]">
                 <div>
                     <h3 className="text-sm font-bold text-[#17212F] flex items-center gap-2">
-                        <i className="fa-solid fa-chart-gantt text-[#2878C7]"></i>
+                        <i className="fa-solid fa-chart-gantt org-accent-text"></i>
                         <span>Project Gantt &amp; Baseline Drift</span>
                         <span className="text-[11px] font-semibold text-slate-500 bg-white border border-slate-200 px-2 py-0.5 rounded-md">
                             {formatShortDate(startDate)} &ndash; {formatShortDate(endDate)} ({totalDays}d)
@@ -212,22 +213,22 @@ export default function ProjectGanttView({ projectId, refreshKey = 0, canFreezeB
 
                     {/* Zoom Toggle */}
                     <div className="flex items-center border border-slate-200 rounded-lg bg-white p-0.5 text-xs">
-                        <button
+                        <ThemedButton
+                            variant={zoom === "day" ? "primary" : "ghost"}
+                            size="xs"
                             onClick={() => setZoom("day")}
-                            className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
-                                zoom === "day" ? "bg-[#17365D] text-white" : "text-slate-600 hover:text-slate-900"
-                            }`}
+                            className="rounded"
                         >
                             Day
-                        </button>
-                        <button
+                        </ThemedButton>
+                        <ThemedButton
+                            variant={zoom === "week" ? "primary" : "ghost"}
+                            size="xs"
                             onClick={() => setZoom("week")}
-                            className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
-                                zoom === "week" ? "bg-[#17365D] text-white" : "text-slate-600 hover:text-slate-900"
-                            }`}
+                            className="rounded"
                         >
                             Week
-                        </button>
+                        </ThemedButton>
                     </div>
                 </div>
             </div>
@@ -243,7 +244,7 @@ export default function ProjectGanttView({ projectId, refreshKey = 0, canFreezeB
                     <div className="divide-y divide-slate-100 text-xs">
                         {/* Project Overall */}
                         <div className="h-11 px-4 flex items-center font-bold text-[#17365D] bg-slate-50/80 truncate">
-                            <i className="fa-solid fa-folder mr-2 text-[#2878C7]"></i>
+                            <i className="fa-solid fa-folder mr-2 org-accent-text"></i>
                             <span>{project.name}</span>
                         </div>
 
@@ -335,7 +336,7 @@ export default function ProjectGanttView({ projectId, refreshKey = 0, canFreezeB
                                         style={{ width: `${dayWidth}px` }}
                                         className={`shrink-0 border-r border-slate-200/60 flex flex-col items-center justify-center text-[10px] font-semibold ${
                                             isToday
-                                                ? "bg-blue-100/70 text-[#2878C7] font-bold"
+                                                ? "org-accent-badge font-bold"
                                                 : isWeekend
                                                 ? "bg-slate-100/50 text-slate-400"
                                                 : "text-slate-600"
@@ -430,9 +431,18 @@ export default function ProjectGanttView({ projectId, refreshKey = 0, canFreezeB
                                                 {/* Active Task Bar */}
                                                 <div
                                                     className={`absolute h-5 rounded-md px-2 flex items-center text-[10px] font-bold text-white shadow-xs truncate ${
-                                                        isDone ? "bg-[#10B981]" : "bg-[#2878C7]"
+                                                        isDone ? "bg-[#10B981]" : ""
                                                     }`}
-                                                    style={{ left: `${left}px`, width: `${width}px` }}
+                                                    style={{
+                                                        left: `${left}px`,
+                                                        width: `${width}px`,
+                                                        ...(!isDone
+                                                            ? {
+                                                                  backgroundColor: "var(--org-rail-accent, #2878C7)",
+                                                                  color: "var(--org-rail-accent-text, #FFFFFF)",
+                                                              }
+                                                            : undefined)
+                                                    }}
                                                     title={`${t.title}: ${formatShortDate(taskStart)} – ${formatShortDate(t.due_date)}`}
                                                 >
                                                     <span className="truncate">{t.title}</span>
@@ -466,9 +476,18 @@ export default function ProjectGanttView({ projectId, refreshKey = 0, canFreezeB
                                             )}
                                             <div
                                                 className={`absolute h-5 rounded-md px-2 flex items-center text-[10px] font-bold text-white shadow-xs truncate ${
-                                                    isDone ? "bg-[#10B981]" : "bg-[#2878C7]"
+                                                    isDone ? "bg-[#10B981]" : ""
                                                 }`}
-                                                style={{ left: `${left}px`, width: `${width}px` }}
+                                                style={{
+                                                    left: `${left}px`,
+                                                    width: `${width}px`,
+                                                    ...(!isDone
+                                                        ? {
+                                                              backgroundColor: "var(--org-rail-accent, #2878C7)",
+                                                              color: "var(--org-rail-accent-text, #FFFFFF)",
+                                                          }
+                                                        : undefined)
+                                                }}
                                                 title={`${t.title}: ${formatShortDate(taskStart)} – ${formatShortDate(t.due_date)}`}
                                             >
                                                 <span className="truncate">{t.title}</span>
