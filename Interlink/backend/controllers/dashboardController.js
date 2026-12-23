@@ -1,10 +1,26 @@
+const fs = require("fs");
+const path = require("path");
 const db = require("../config/db.js");
+const { uploadDir, removeUploadFile } = require("../config/uploadConfig.js");
+const { persistUploadedFile, cleanupTempFile } = require("../middleware/uploadMiddleware.js");
+const storageService = require("../services/storageService.js");
 const {
     getUserDashboardPreferences,
     upsertUserDashboardPreferences,
     deleteUserDashboardPreferences
 } = require("../models/dashboardModel.js");
 const { isModuleEnabledForOrg } = require("../services/moduleService.js");
+
+const ALLOWED_BG_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+
+const removeOldBackgroundFile = (bgUrl, tenantId = null, tenant = null) => {
+    if (!bgUrl || typeof bgUrl !== "string" || !bgUrl.startsWith("/uploads/")) return;
+    removeUploadFile(bgUrl, tenantId);
+    const relKey = bgUrl.replace(/^\/uploads\//, "").replace(/^\/+/, "");
+    if (relKey) {
+        storageService.deleteObject({ tenant, scope: "public", key: relKey }).catch(() => {});
+    }
+};
 
 const ALLOWED_WIDGET_KEYS = new Set([
     "my_tasks",
@@ -53,6 +69,11 @@ const sanitizeLayout = (payload) => {
     if (payload.density === "compact" || payload.density === "comfortable") {
         result.density = payload.density;
     }
+    if (typeof payload.backgroundImage === "string" && payload.backgroundImage.startsWith("/uploads/")) {
+        result.backgroundImage = payload.backgroundImage.trim().slice(0, 255);
+    } else if (payload.backgroundImage === null) {
+        result.backgroundImage = null;
+    }
     return result;
 };
 
@@ -83,6 +104,14 @@ exports.updatePreferences = async (req, res) => {
         const cleanLayout = sanitizeLayout(req.body);
         if (!cleanLayout) {
             return res.status(400).json({ success: false, message: "Invalid dashboard layout payload." });
+        }
+
+        // Preserve existing backgroundImage if the client didn't explicitly include it
+        if (cleanLayout.backgroundImage === undefined) {
+            const existing = await getUserDashboardPreferences(userId, orgId, companyId);
+            if (existing?.layout?.backgroundImage) {
+                cleanLayout.backgroundImage = existing.layout.backgroundImage;
+            }
         }
 
         const saved = await upsertUserDashboardPreferences(userId, orgId, companyId, cleanLayout);
@@ -215,5 +244,110 @@ exports.getRecentActivity = async (req, res) => {
     } catch (error) {
         console.error("[Dashboard] getRecentActivity error:", error);
         return res.status(500).json({ success: false, message: "Failed to load recent activity." });
+    }
+};
+
+exports.uploadDashboardBackground = async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({ success: false, message: "Please select an image file to upload." });
+        }
+
+        const ext = path.extname(String(req.file.originalname || "")).toLowerCase();
+        if (!ALLOWED_BG_EXTS.has(ext)) {
+            cleanupTempFile(req.file);
+            return res.status(400).json({
+                success: false,
+                message: "Unsupported image format. Please upload a PNG, JPG, WEBP, or GIF image."
+            });
+        }
+
+        const userId = req.user.id;
+        const orgId = req.user.organization_id || 1;
+        const companyId = req.user.company_id || 1;
+
+        try {
+            await persistUploadedFile(req, req.file, "public");
+        } catch (storageErr) {
+            if (process.env.NODE_ENV !== "production") {
+                console.warn(
+                    "[Dashboard] External storage failed in non-production; falling back to local uploadDir:",
+                    storageErr.message
+                );
+                const tempPath = req.file.tempPath || req.file.path;
+                const localDest = path.resolve(uploadDir, req.file.filename);
+                if (!localDest.startsWith(uploadDir + path.sep)) {
+                    throw new Error("Invalid local upload path");
+                }
+                await fs.promises.mkdir(path.dirname(localDest), { recursive: true });
+                await fs.promises.copyFile(tempPath, localDest);
+                await fs.promises.unlink(tempPath).catch(() => {});
+                req.file._persisted = true;
+            } else {
+                throw storageErr;
+            }
+        }
+        const nextBgUrl = `/uploads/${req.file.filename}`;
+
+        const existing = await getUserDashboardPreferences(userId, orgId, companyId);
+        const currentLayout = existing?.layout && typeof existing.layout === "object"
+            ? existing.layout
+            : { widgets: [] };
+
+        if (currentLayout.backgroundImage && currentLayout.backgroundImage !== nextBgUrl) {
+            removeOldBackgroundFile(currentLayout.backgroundImage, orgId, req.tenant || null);
+        }
+
+        const nextLayout = {
+            ...currentLayout,
+            backgroundImage: nextBgUrl
+        };
+
+        await upsertUserDashboardPreferences(userId, orgId, companyId, nextLayout);
+
+        return res.status(200).json({
+            success: true,
+            message: "Dashboard background updated.",
+            backgroundImage: nextBgUrl,
+            data: nextLayout
+        });
+    } catch (error) {
+        if (req.file) cleanupTempFile(req.file);
+        console.error("[Dashboard] uploadDashboardBackground error:", error);
+        return res.status(500).json({ success: false, message: "Failed to upload dashboard background." });
+    }
+};
+
+exports.resetDashboardBackground = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const orgId = req.user.organization_id || 1;
+        const companyId = req.user.company_id || 1;
+
+        const existing = await getUserDashboardPreferences(userId, orgId, companyId);
+        const currentLayout = existing?.layout && typeof existing.layout === "object"
+            ? existing.layout
+            : { widgets: [] };
+
+        if (currentLayout.backgroundImage) {
+            removeOldBackgroundFile(currentLayout.backgroundImage, orgId, req.tenant || null);
+        }
+
+        const nextLayout = {
+            ...currentLayout,
+            backgroundImage: null
+        };
+
+        await upsertUserDashboardPreferences(userId, orgId, companyId, nextLayout);
+
+        return res.status(200).json({
+            success: true,
+            message: "Dashboard background reset to default.",
+            backgroundImage: null,
+            data: nextLayout
+        });
+    } catch (error) {
+        console.error("[Dashboard] resetDashboardBackground error:", error);
+        return res.status(500).json({ success: false, message: "Failed to reset dashboard background." });
     }
 };

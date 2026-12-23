@@ -233,6 +233,7 @@ export function buildDefaultLayout(permCtx) {
     const permitted = getPermittedWidgets(permCtx);
     return {
         density: "comfortable",
+        backgroundImage: null,
         widgets: permitted.map((w, idx) => ({
             key: w.key,
             visible: w.defaultVisible,
@@ -285,6 +286,10 @@ export function mergeUserLayout(savedLayout, permCtx) {
 
     return {
         density: savedLayout.density === "compact" ? "compact" : "comfortable",
+        backgroundImage:
+            typeof savedLayout.backgroundImage === "string" && savedLayout.backgroundImage.trim()
+                ? savedLayout.backgroundImage.trim()
+                : null,
         widgets: normalizedWidgets,
         bookmarks
     };

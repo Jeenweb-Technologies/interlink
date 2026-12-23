@@ -7,7 +7,9 @@ import { getPollStats } from "../../api/pollApi";
 import {
     getDashboardPreferences,
     saveDashboardPreferences,
-    resetDashboardPreferences
+    resetDashboardPreferences,
+    uploadDashboardBackground,
+    resetDashboardBackground
 } from "../../api/dashboardApi";
 import ViewAnnouncementModal from "../announcements/ViewAnnouncementModal";
 import DashboardSearchBar from "../../components/layout/DashboardSearchBar";
@@ -84,6 +86,12 @@ export default function UserHome() {
     const [quickAddOpen, setQuickAddOpen] = useState(false);
     const quickAddRef = useRef(null);
 
+    // Background image upload state
+    const [bgMenuOpen, setBgMenuOpen] = useState(false);
+    const [uploadingBg, setUploadingBg] = useState(false);
+    const bgMenuRef = useRef(null);
+    const bgInputRef = useRef(null);
+
     // Announcements & Polls state
     const [recentAnnouncements, setRecentAnnouncements] = useState([]);
     const [announcementsLoading, setAnnouncementsLoading] = useState(false);
@@ -103,11 +111,14 @@ export default function UserHome() {
     const handleTimeStatsChange = useCallback((stats) => setTimeStats(stats), []);
     const handleApprovalStatsChange = useCallback((stats) => setApprovalStats(stats), []);
 
-    // Close Quick Add dropdown on outside click
+    // Close Quick Add & Background dropdowns on outside click
     useEffect(() => {
         const handleOutside = (e) => {
             if (quickAddRef.current && !quickAddRef.current.contains(e.target)) {
                 setQuickAddOpen(false);
+            }
+            if (bgMenuRef.current && !bgMenuRef.current.contains(e.target)) {
+                setBgMenuOpen(false);
             }
         };
         document.addEventListener("mousedown", handleOutside);
@@ -210,12 +221,81 @@ export default function UserHome() {
             await resetDashboardPreferences();
             setLayout(defaults);
             localStorage.removeItem(cacheKey);
+            window.dispatchEvent(new CustomEvent("dashboard-background-change", { detail: { backgroundImage: null } }));
             setCustomizeOpen(false);
             toast.success("Dashboard reset to default");
         } catch {
             toast.error("Failed to reset layout");
         } finally {
             setSavingLayout(false);
+        }
+    };
+
+    const handleBgFileChange = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (!file) return;
+
+        const allowedTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+        if (!allowedTypes.includes(file.type)) {
+            toast.error("Please select a PNG, JPG, WEBP, or GIF image.");
+            return;
+        }
+        if (file.size > 8 * 1024 * 1024) {
+            toast.error("Image size must be 8 MB or less.");
+            return;
+        }
+
+        setUploadingBg(true);
+        try {
+            const res = await uploadDashboardBackground(file);
+            if (res.data?.success) {
+                const nextBg = res.data.backgroundImage || null;
+                setLayout((prev) => {
+                    const next = { ...prev, backgroundImage: nextBg };
+                    try {
+                        localStorage.setItem(cacheKey, JSON.stringify(next));
+                    } catch {
+                        // ignore
+                    }
+                    return next;
+                });
+                window.dispatchEvent(
+                    new CustomEvent("dashboard-background-change", { detail: { backgroundImage: nextBg } })
+                );
+                toast.success("Background image updated");
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to upload background image");
+        } finally {
+            setUploadingBg(false);
+        }
+    };
+
+    const handleResetBg = async () => {
+        setBgMenuOpen(false);
+        setUploadingBg(true);
+        try {
+            const res = await resetDashboardBackground();
+            if (res.data?.success) {
+                setLayout((prev) => {
+                    const next = { ...prev, backgroundImage: null };
+                    try {
+                        localStorage.setItem(cacheKey, JSON.stringify(next));
+                    } catch {
+                        // ignore
+                    }
+                    return next;
+                });
+                window.dispatchEvent(
+                    new CustomEvent("dashboard-background-change", { detail: { backgroundImage: null } })
+                );
+                toast.success("Background reset to default");
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to reset background");
+        } finally {
+            setUploadingBg(false);
         }
     };
 
@@ -436,7 +516,58 @@ export default function UserHome() {
     });
 
     return (
-        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="relative w-full">
+            {/* Top-Right Corner: Change Background Button */}
+            <div className="absolute top-3 right-3 sm:top-4 sm:right-6 z-20" ref={bgMenuRef}>
+                <input
+                    ref={bgInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    className="hidden"
+                    onChange={handleBgFileChange}
+                />
+                <button
+                    type="button"
+                    disabled={uploadingBg}
+                    onClick={() => {
+                        if (layout?.backgroundImage) {
+                            setBgMenuOpen((v) => !v);
+                        } else {
+                            bgInputRef.current?.click();
+                        }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/35 hover:bg-slate-900/50 backdrop-blur-md text-white border border-white/25 text-xs font-medium shadow-sm transition-all cursor-pointer disabled:opacity-60"
+                    title="Change dashboard background image"
+                >
+                    <i className={`fa-solid ${uploadingBg ? "fa-spinner fa-spin" : "fa-image"} text-[11px]`}></i>
+                    <span>{uploadingBg ? "Uploading..." : "Change Background"}</span>
+                </button>
+                {bgMenuOpen && layout?.backgroundImage && (
+                    <div className="absolute right-0 mt-2 w-44 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-30">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setBgMenuOpen(false);
+                                bgInputRef.current?.click();
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                        >
+                            <i className="fa-solid fa-upload text-slate-500 w-3.5 text-center"></i>
+                            <span>Upload New Image</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleResetBg}
+                            className="w-full px-3.5 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 cursor-pointer"
+                        >
+                            <i className="fa-solid fa-rotate-left w-3.5 text-center"></i>
+                            <span>Reset to Default</span>
+                        </button>
+                    </div>
+                )}
+            </div>
+
+            <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 space-y-6">
             {/* Centered Greeting & Spotlight Search */}
             <section className="pt-1 pb-1 text-center space-y-4">
                 <div className="space-y-1">
@@ -697,6 +828,7 @@ export default function UserHome() {
                     }}
                 />
             )}
+        </div>
         </div>
     );
 }
