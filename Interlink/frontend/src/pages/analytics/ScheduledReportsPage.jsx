@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { ArrowLeft, Plus, Trash2, Power, History } from "lucide-react";
 import DataTable from "../../components/DataTable";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 import { usePermission } from "../../context/PermissionContext";
 import {
     getAnalyticsMeta,
@@ -200,7 +201,7 @@ export default function ScheduledReportsPage() {
                         <button
                             type="button"
                             onClick={() => handleToggleActive(s)}
-                            className="p-1.5 rounded border border-[#E2E8F0] text-[#5B6573] hover:text-[#2878C7] cursor-pointer"
+                            className="p-1.5 rounded border border-[#E2E8F0] text-[#5B6573] hover:text-[var(--org-rail-accent)] cursor-pointer"
                             title={s.is_active ? "Pause" : "Activate"}
                         >
                             <Power className="w-3.5 h-3.5" />
@@ -267,14 +268,16 @@ export default function ScheduledReportsPage() {
                 </div>
 
                 {canWrite && (
-                    <button
+                    <ThemedButton
                         type="button"
                         onClick={() => setFormOpen(!formOpen)}
-                        className="px-3.5 py-2 rounded-lg bg-[#2878C7] hover:bg-[#1e64aa] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer self-start"
+                        variant="primary"
+                        size="sm"
+                        className="rounded-lg self-start"
                     >
                         <Plus className="w-4 h-4" />
-                        New Scheduled Report
-                    </button>
+                        <span>New Scheduled Report</span>
+                    </ThemedButton>
                 )}
             </div>
 
@@ -380,13 +383,14 @@ export default function ScheduledReportsPage() {
                                         <label
                                             key={u.id}
                                             className={`flex items-center gap-2 p-2 rounded-lg border text-xs cursor-pointer ${
-                                                checked ? "bg-blue-50 border-blue-300" : "border-[#E2E8F0]"
+                                                checked ? "bg-[var(--org-rail-accent-soft)] border-[var(--org-rail-accent-border)]" : "border-[#E2E8F0]"
                                             }`}
                                         >
                                             <input
                                                 type="checkbox"
                                                 checked={checked}
                                                 onChange={() => toggleRecipient(u.id)}
+                                                style={{ accentColor: "var(--org-rail-accent)" }}
                                             />
                                             <div className="min-w-0">
                                                 <div className="font-semibold text-[#17212F] truncate">{u.name}</div>
@@ -407,13 +411,16 @@ export default function ScheduledReportsPage() {
                         >
                             Cancel
                         </button>
-                        <button
+                        <ThemedButton
                             type="submit"
                             disabled={saving}
-                            className="px-4 py-2 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                            loading={saving}
+                            variant="primary"
+                            size="sm"
+                            className="rounded-lg"
                         >
                             {saving ? "Saving..." : "Save Schedule"}
-                        </button>
+                        </ThemedButton>
                     </div>
                 </form>
             )}
@@ -462,8 +469,9 @@ export default function ScheduledReportsPage() {
                                     type="button"
                                     onClick={() => setActiveView("schedules")}
                                     className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
-                                        activeView === "schedules" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
+                                        activeView === "schedules" ? "text-white" : "text-slate-600 hover:text-slate-900"
                                     }`}
+                                    style={activeView === "schedules" ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                                 >
                                     Schedules ({schedules.length})
                                 </button>
@@ -472,8 +480,9 @@ export default function ScheduledReportsPage() {
                                         type="button"
                                         onClick={() => setActiveView("export_logs")}
                                         className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
-                                            activeView === "export_logs" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
+                                            activeView === "export_logs" ? "text-white" : "text-slate-600 hover:text-slate-900"
                                         }`}
+                                        style={activeView === "export_logs" ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                                     >
                                         Export Audit Log ({exportLogs.length})
                                     </button>
@@ -483,8 +492,9 @@ export default function ScheduledReportsPage() {
                                         type="button"
                                         onClick={() => setActiveView("runs")}
                                         className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
-                                            activeView === "runs" ? "bg-[#2878C7] text-white" : "text-slate-600 hover:text-slate-900"
+                                            activeView === "runs" ? "text-white" : "text-slate-600 hover:text-slate-900"
                                         }`}
+                                        style={activeView === "runs" ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                                     >
                                         Run History ({selectedRuns.length})
                                     </button>

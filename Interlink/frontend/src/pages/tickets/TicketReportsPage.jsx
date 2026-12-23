@@ -214,7 +214,7 @@ export default function TicketReportsPage() {
                                                     </span>
                                                 </div>
                                                 <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                                                    <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: row.color || "#2878C7" }} />
+                                                    <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: row.color || "var(--org-rail-accent)" }} />
                                                 </div>
                                             </div>
                                         );

@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from "react";
 import DataTable from "../../components/DataTable";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 import { fetchActivityLogs } from "../../api/authApi";
 import toast from "react-hot-toast";
 
@@ -43,7 +44,7 @@ function DetailModal({ isOpen, row, onClose }) {
         maxHeight: "90vh"
       }}>
         {/* Modal Header */}
-        <div style={{ padding: "20px 28px", borderBottom: "1px solid #f1f5f9", display: "flex", alignItems: "center", justifyContent: "space-between", background: "linear-gradient(135deg,#0056cf,#0040a1)" }}>
+        <div style={{ padding: "20px 28px", borderBottom: "1px solid #f1f5f9", display: "flex", alignItems: "center", justifyContent: "space-between", background: "linear-gradient(135deg, var(--org-rail-accent), color-mix(in srgb, var(--org-rail-accent) 75%, #0f172a))" }}>
           <div style={{ flex: 1 }}>
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#fff" }}>Activity Log Detail</h2>
             <p style={{ margin: "4px 0 0", fontSize: 13, color: "#d9e2ec" }}>
@@ -211,15 +212,17 @@ export default function ActivityReport() {
       label: "Details",
       sortable: false,
       render: (row) => (row.before_data || row.after_data) ? (
-        <button
+        <ThemedButton
           onClick={() => {
             setSelectedRow(row);
             setModalOpen(true);
           }}
-          className="text-xs text-indigo-600 hover:text-indigo-900 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 font-semibold px-2.5 py-1.5 rounded transition-colors cursor-pointer"
+          variant="soft"
+          size="xs"
+          className="rounded"
         >
           View Details
-        </button>
+        </ThemedButton>
       ) : <span className="text-slate-400">—</span>
     },
     {

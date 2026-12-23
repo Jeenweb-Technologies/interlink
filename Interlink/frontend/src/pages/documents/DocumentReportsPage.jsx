@@ -134,7 +134,10 @@ export default function DocumentReportsPage() {
                     </button>
                     <div>
                         <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#17365D] text-white tracking-wider">
+                            <span
+                                className="px-2 py-0.5 rounded-full text-[10px] font-bold text-white tracking-wider"
+                                style={{ backgroundColor: "var(--org-rail-accent)" }}
+                            >
                                 EDMS REPORTS
                             </span>
                             <h1 className="text-lg sm:text-xl font-bold text-[#17212F]">Enterprise Document Reports</h1>
@@ -174,11 +177,12 @@ export default function DocumentReportsPage() {
                             onClick={() => setActiveReport(key)}
                             className={`flex flex-col items-start gap-1.5 p-3 rounded-xl border text-left transition-all cursor-pointer ${
                                 active
-                                    ? "bg-[#17365D] text-white border-[#17365D] shadow-xs"
-                                    : "bg-white text-[#17212F] border-[#E2E8F0] hover:border-[#2878C7]"
+                                    ? "text-white shadow-xs"
+                                    : "bg-white text-[#17212F] border-[#E2E8F0] hover:border-[var(--org-rail-accent)]"
                             }`}
+                            style={active ? { backgroundColor: "var(--org-rail-accent)", borderColor: "var(--org-rail-accent)" } : undefined}
                         >
-                            <Icon className={`w-4 h-4 ${active ? "text-blue-200" : "text-[#2878C7]"}`} />
+                            <Icon className={`w-4 h-4 ${active ? "text-white/80" : "org-accent-text"}`} />
                             <span className="text-[11px] font-bold leading-tight">{label}</span>
                         </button>
                     );
@@ -190,11 +194,11 @@ export default function DocumentReportsPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4">
                         <div className="text-[11px] font-bold text-[#5B6573] uppercase">Total Vault Used</div>
-                        <div className="text-xl font-bold text-[#17365D] mt-1">{formatBytes(summary.total_used_bytes)}</div>
+                        <div className="text-xl font-bold text-[#17212F] mt-1">{formatBytes(summary.total_used_bytes)}</div>
                     </div>
                     <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4">
                         <div className="text-[11px] font-bold text-[#5B6573] uppercase">Allocated Quota</div>
-                        <div className="text-xl font-bold text-[#2878C7] mt-1">{formatBytes(summary.total_quota_bytes)}</div>
+                        <div className="text-xl font-bold org-accent-text mt-1">{formatBytes(summary.total_quota_bytes)}</div>
                     </div>
                     <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4">
                         <div className="text-[11px] font-bold text-[#5B6573] uppercase">Active Spaces</div>
@@ -227,7 +231,7 @@ export default function DocumentReportsPage() {
                         <button
                             type="button"
                             onClick={loadReport}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] text-xs font-semibold text-[#2878C7] hover:bg-slate-50 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] text-xs font-semibold org-accent-text hover:bg-slate-50 cursor-pointer"
                         >
                             <RotateCw className="w-3.5 h-3.5" />
                             Refresh

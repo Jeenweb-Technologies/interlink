@@ -68,7 +68,7 @@ export default function ProjectReportView({ projectId }) {
                     </ThemedBadge>
                     <h2 className="text-xl font-black text-[#17212F] mt-2">{p.name}</h2>
                     <p className="text-xs text-[#5B6573] mt-0.5">
-                        Code: <span className="font-mono font-bold text-[#17365D]">{p.code}</span> &bull; Generated: {new Date().toLocaleDateString()}
+                        Code: <span className="font-mono font-bold org-accent-text">{p.code}</span> &bull; Generated: {new Date().toLocaleDateString()}
                     </p>
                 </div>
 
@@ -113,7 +113,7 @@ export default function ProjectReportView({ projectId }) {
                 <div className="bg-[#F8FAFC] border border-[#EDF2F7] rounded-xl p-4">
                     <p className="text-[11px] font-bold text-[#5B6573] uppercase tracking-wider">Stakeholders</p>
                     <p className="text-xs font-bold text-[#17212F] mt-1">
-                        Project Lead: <span className="text-[#17365D]">{p.owner_name || "Unassigned"}</span>
+                        Project Lead: <span className="org-accent-text">{p.owner_name || "Unassigned"}</span>
                     </p>
                     <p className="text-xs font-bold text-[#17212F] mt-0.5">
                         Sponsor: <span className="text-purple-700">{p.sponsor_name || "None"}</span>
