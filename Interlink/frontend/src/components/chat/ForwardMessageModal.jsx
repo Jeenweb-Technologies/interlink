@@ -6,6 +6,7 @@ import {
     startDirectChat
 } from "../../api/chatApi";
 import { getConversationDisplayName } from "../../utils/chatHelpers";
+import { ThemedButton } from "../ui/ThemedControls";
 
 /**
  * Shared modal to forward any accessible chat message (text, attachment, or KB card)
@@ -178,7 +179,7 @@ export default function ForwardMessageModal({
             >
                 <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
                     <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center text-xs">
+                        <div className="w-8 h-8 rounded-xl org-accent-icon-box flex items-center justify-center text-xs">
                             <i className="fa-solid fa-share"></i>
                         </div>
                         <div>
@@ -215,7 +216,7 @@ export default function ForwardMessageModal({
                             )}
                         </div>
                         {message.file_name && (
-                            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#2878C7]">
+                            <div className="flex items-center gap-1.5 text-[11px] font-semibold org-accent-text">
                                 <i className="fa-solid fa-paperclip text-[10px]"></i>
                                 <span className="truncate">{message.file_name}</span>
                             </div>
@@ -233,7 +234,7 @@ export default function ForwardMessageModal({
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Search chats, groups, or colleagues..."
-                            className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#2878C7]"
+                            className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-slate-200 org-focus-accent"
                             autoFocus
                         />
                     </div>
@@ -253,7 +254,7 @@ export default function ForwardMessageModal({
                                             key={`conv-${c.id}`}
                                             className={`flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer transition-colors ${
                                                 checked
-                                                    ? "border-[#2878C7] bg-blue-50/70"
+                                                    ? "org-accent-badge"
                                                     : "border-slate-100 hover:bg-slate-50"
                                             }`}
                                         >
@@ -262,7 +263,8 @@ export default function ForwardMessageModal({
                                                     type="checkbox"
                                                     checked={checked}
                                                     onChange={() => toggleConv(c.id)}
-                                                    className="w-3.5 h-3.5 rounded text-[#2878C7] border-slate-300 focus:ring-[#2878C7]"
+                                                    className="w-3.5 h-3.5 rounded border-slate-300"
+                                                    style={{ accentColor: "var(--org-rail-accent, #2878C7)" }}
                                                 />
                                                 <div className="min-w-0">
                                                     <span className="text-xs font-bold text-slate-800 block truncate">{label}</span>
@@ -287,7 +289,7 @@ export default function ForwardMessageModal({
                                             key={`u-${u.id}`}
                                             className={`flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer transition-colors ${
                                                 checked
-                                                    ? "border-[#2878C7] bg-blue-50/70"
+                                                    ? "org-accent-badge"
                                                     : "border-slate-100 hover:bg-slate-50"
                                             }`}
                                         >
@@ -296,7 +298,8 @@ export default function ForwardMessageModal({
                                                     type="checkbox"
                                                     checked={checked}
                                                     onChange={() => toggleUser(u.id)}
-                                                    className="w-3.5 h-3.5 rounded text-[#2878C7] border-slate-300 focus:ring-[#2878C7]"
+                                                    className="w-3.5 h-3.5 rounded border-slate-300"
+                                                    style={{ accentColor: "var(--org-rail-accent, #2878C7)" }}
                                                 />
                                                 <div className="min-w-0">
                                                     <span className="text-xs font-bold text-slate-800 block truncate">{u.name}</span>
@@ -321,17 +324,21 @@ export default function ForwardMessageModal({
                             {totalSelected} selected
                         </span>
                         <div className="flex items-center gap-2">
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="secondary"
+                                size="sm"
                                 onClick={onClose}
-                                className="px-3.5 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                                className="px-3.5 border-slate-300 text-slate-600"
                             >
                                 Cancel
-                            </button>
-                            <button
+                            </ThemedButton>
+                            <ThemedButton
                                 type="submit"
-                                disabled={submitting || totalSelected === 0 || isForwardBlocked}
-                                className="px-4 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] disabled:opacity-45 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
+                                variant="primary"
+                                size="sm"
+                                disabled={totalSelected === 0 || isForwardBlocked}
+                                loading={submitting}
+                                className="px-4 font-bold"
                             >
                                 {submitting ? (
                                     <i className="fa-solid fa-spinner fa-spin"></i>
@@ -339,7 +346,7 @@ export default function ForwardMessageModal({
                                     <i className="fa-solid fa-share"></i>
                                 )}
                                 <span>Forward</span>
-                            </button>
+                            </ThemedButton>
                         </div>
                     </div>
                 </form>

@@ -279,7 +279,7 @@ export default function FloatingChatLauncher({
                     title={viewMode === "newChat" ? "Back to conversations" : "New direct chat"}
                     className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm transition-colors cursor-pointer shrink-0 ${
                         viewMode === "newChat"
-                            ? "bg-blue-50 text-[#2878C7]"
+                            ? "org-accent-icon-box"
                             : "text-slate-700 hover:bg-slate-100"
                     }`}
                 >
@@ -319,7 +319,7 @@ export default function FloatingChatLauncher({
                         title="Chat preferences"
                         className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs transition-colors cursor-pointer ${
                             viewMode === "settings"
-                                ? "bg-blue-50 text-[#2878C7]"
+                                ? "org-accent-icon-box"
                                 : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
                         }`}
                     >
@@ -409,9 +409,10 @@ export default function FloatingChatLauncher({
                                         onClick={() => handleOpenConversation(conv.id)}
                                         className={`w-full px-3.5 py-2 flex items-center gap-3 transition-colors text-left cursor-pointer ${
                                             isOpenInDock
-                                                ? "bg-blue-50/70 hover:bg-blue-50"
+                                                ? "org-accent-hover-card"
                                                 : "hover:bg-slate-50"
                                         }`}
+                                        style={isOpenInDock ? { backgroundColor: "var(--org-rail-accent-soft-badge, rgba(0,86,207,0.08))" } : undefined}
                                     >
                                         <div className="relative shrink-0">
                                             <div
@@ -446,7 +447,7 @@ export default function FloatingChatLauncher({
                                                         <i
                                                             className={`fa-solid ${
                                                                 isReadByOther
-                                                                    ? "fa-check-double text-[#2878C7]"
+                                                                    ? "fa-check-double org-accent-text"
                                                                     : "fa-check text-slate-400"
                                                             } text-[10px] shrink-0`}
                                                         />
@@ -464,7 +465,7 @@ export default function FloatingChatLauncher({
                                         </div>
 
                                         {unreadCount > 0 && (
-                                            <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-[#2878C7] text-white text-[10px] font-bold flex items-center justify-center leading-none shrink-0">
+                                            <span className="min-w-[18px] h-[18px] px-1.5 rounded-full org-chat-unread-pill text-[10px] font-bold flex items-center justify-center leading-none shrink-0">
                                                 {unreadCount > 99 ? "99+" : unreadCount}
                                             </span>
                                         )}
@@ -494,7 +495,7 @@ export default function FloatingChatLauncher({
                             </div>
                         ) : loadingUsers ? (
                             <div className="py-8 text-center text-xs text-slate-400">
-                                <i className="fa-solid fa-spinner fa-spin mr-1.5 text-[#2878C7]"></i>
+                                <i className="fa-solid fa-spinner fa-spin mr-1.5 org-accent-text"></i>
                                 Loading colleagues...
                             </div>
                         ) : filteredUsers.length === 0 ? (
@@ -535,7 +536,7 @@ export default function FloatingChatLauncher({
                                             </p>
                                         </div>
                                         {isStarting && (
-                                            <i className="fa-solid fa-spinner fa-spin text-xs text-[#2878C7] shrink-0" />
+                                            <i className="fa-solid fa-spinner fa-spin text-xs org-accent-text shrink-0" />
                                         )}
                                     </button>
                                 );
@@ -559,7 +560,7 @@ export default function FloatingChatLauncher({
 
                         {loadingBookmarks ? (
                             <div className="py-8 text-center text-xs text-slate-400">
-                                <i className="fa-solid fa-spinner fa-spin mr-1.5 text-[#2878C7]"></i>
+                                <i className="fa-solid fa-spinner fa-spin mr-1.5 org-accent-text"></i>
                                 Loading saved messages...
                             </div>
                         ) : filteredBookmarks.length === 0 ? (
@@ -582,7 +583,7 @@ export default function FloatingChatLauncher({
                                         className="flex-1 min-w-0 text-left cursor-pointer"
                                     >
                                         <div className="flex items-center justify-between gap-2 text-[11px]">
-                                            <span className="font-semibold text-[#2878C7] truncate">
+                                            <span className="font-semibold org-accent-text truncate">
                                                 {bm.conversation_title ||
                                                     bm.other_user_name ||
                                                     "Conversation"}
@@ -607,7 +608,7 @@ export default function FloatingChatLauncher({
                                             );
                                         }}
                                         title="Jump to message in full chat"
-                                        className="w-6 h-6 rounded-md text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shrink-0 mt-0.5"
+                                        className="w-6 h-6 rounded-md text-slate-400 hover:text-[var(--org-rail-accent,#2878C7)] hover:bg-[var(--org-rail-accent-soft-badge,rgba(0,86,207,0.12))] flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shrink-0 mt-0.5"
                                     >
                                         <i className="fa-solid fa-up-right-from-square"></i>
                                     </button>
@@ -646,7 +647,8 @@ export default function FloatingChatLauncher({
                                     onChange={(e) =>
                                         updateChatPrefs({ soundEnabled: e.target.checked })
                                     }
-                                    className="w-4 h-4 accent-[#2878C7] cursor-pointer"
+                                    className="w-4 h-4 cursor-pointer"
+                                    style={{ accentColor: "var(--org-rail-accent, #2878C7)" }}
                                 />
                             </label>
 
@@ -665,7 +667,8 @@ export default function FloatingChatLauncher({
                                     onChange={(e) =>
                                         updateChatPrefs({ autoPopupEnabled: e.target.checked })
                                     }
-                                    className="w-4 h-4 accent-[#2878C7] cursor-pointer"
+                                    className="w-4 h-4 cursor-pointer"
+                                    style={{ accentColor: "var(--org-rail-accent, #2878C7)" }}
                                 />
                             </label>
 

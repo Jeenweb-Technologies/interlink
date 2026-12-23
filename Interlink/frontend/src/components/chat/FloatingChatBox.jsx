@@ -14,6 +14,7 @@ import DiagonalWatermarkOverlay from "./DiagonalWatermarkOverlay";
 import ForwardMessageModal from "./ForwardMessageModal";
 import ConvertToTaskModal from "./ConvertToTaskModal";
 import FilePreviewModal from "../FilePreviewModal";
+import { ThemedButton } from "../ui/ThemedControls";
 
 function FloatingMediaThumb({ messageId, fileUrl, fileName, isImage, isAudio, canDownload = false, onOpenPreview }) {
     const isDirectHttp = Boolean(fileUrl && (fileUrl.startsWith("http://") || fileUrl.startsWith("https://")));
@@ -542,7 +543,7 @@ export default function FloatingChatBox({ chatSlot }) {
                         {displayName}
                     </span>
                     {unreadInDock > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-[#2878C7] text-white text-[10px] font-bold leading-none shrink-0">
+                        <span className="px-1.5 py-0.5 rounded-full org-chat-unread-pill text-[10px] font-bold leading-none shrink-0">
                             {unreadInDock > 99 ? "99+" : unreadInDock}
                         </span>
                     )}
@@ -606,14 +607,14 @@ export default function FloatingChatBox({ chatSlot }) {
                                 {displayName}
                             </h4>
                             {unreadInDock > 0 && (
-                                <span className="px-1.5 py-0.5 rounded-full bg-blue-50 text-[#2878C7] text-[9px] font-bold leading-none">
+                                <span className="px-1.5 py-0.5 rounded-full org-accent-badge text-[9px] font-bold leading-none">
                                     {unreadInDock} new
                                 </span>
                             )}
                         </div>
                         <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">
                             {typingInfo ? (
-                                <span className="text-[#2878C7] font-medium italic">
+                                <span className="org-accent-text font-medium italic">
                                     {conv.type === "DIRECT"
                                         ? "typing..."
                                         : `${typingInfo.userName} is typing...`}
@@ -930,7 +931,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                             <div
                                                 className={`px-3 py-1.5 text-[13px] leading-snug break-words space-y-1.5 ${
                                                     isMine
-                                                        ? "bg-[#2878C7] text-white rounded-2xl rounded-br-sm"
+                                                        ? "org-chat-bubble-mine rounded-2xl rounded-br-sm"
                                                         : "bg-[#EFEFEF] text-slate-900 rounded-2xl rounded-tl-sm"
                                                 }`}
                                             >
@@ -959,7 +960,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                                         className={`px-2 py-1 rounded-lg border-l-2 text-[11px] cursor-pointer transition-colors ${
                                                             isMine
                                                                 ? "bg-white/15 border-white/75 text-white hover:bg-white/20"
-                                                                : "bg-white/80 border-[#2878C7] text-slate-700 hover:bg-white"
+                                                                : "bg-white/80 org-chat-quote-border text-slate-700 hover:bg-white"
                                                         }`}
                                                     >
                                                         <div className="font-bold text-[10px] flex items-center gap-1 opacity-90">
@@ -1072,7 +1073,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                                                 }
                                                                 className={`px-1.5 py-0.5 rounded-full text-[11px] border flex items-center gap-1 transition-all cursor-pointer ${
                                                                     reactedByMe
-                                                                        ? "bg-blue-50 border-blue-200 text-[#2878C7]"
+                                                                        ? "org-accent-badge"
                                                                         : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
                                                                 }`}
                                                             >
@@ -1188,7 +1189,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                                         <i
                                                             className={`${
                                                                 msg.bookmarked_by_me
-                                                                    ? "fa-solid text-[#2878C7]"
+                                                                    ? "fa-solid org-accent-text"
                                                                     : "fa-regular"
                                                             } fa-bookmark text-[10px]`}
                                                         ></i>
@@ -1278,7 +1279,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                                             title={isReadByRecipient ? "Read" : "Delivered"}
                                                             className={`fa-solid ${
                                                                 isReadByRecipient
-                                                                    ? "fa-check-double text-[#2878C7]"
+                                                                    ? "fa-check-double org-accent-text"
                                                                     : "fa-check text-slate-400"
                                                             } text-[9px]`}
                                                         />
@@ -1321,11 +1322,11 @@ export default function FloatingChatBox({ chatSlot }) {
                 ) : (
                     <form onSubmit={handleSend} className="space-y-1.5">
                         {replyingToMsg && (
-                            <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-blue-50/80 border border-blue-200 text-[11px]">
+                            <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg org-accent-badge border text-[11px]">
                                 <div className="min-w-0 flex items-center gap-1.5">
-                                    <i className="fa-solid fa-reply text-[#2878C7] text-[10px] shrink-0"></i>
+                                    <i className="fa-solid fa-reply org-accent-text text-[10px] shrink-0"></i>
                                     <div className="min-w-0">
-                                        <span className="font-bold text-[#17365D] block truncate leading-tight">
+                                        <span className="font-bold block truncate leading-tight">
                                             Replying to {replyingToMsg.sender_name || "Colleague"}
                                         </span>
                                         <span className="text-slate-500 truncate block leading-tight">
@@ -1375,7 +1376,7 @@ export default function FloatingChatBox({ chatSlot }) {
                         )}
 
                         {selectedFile && !editingMsg && (
-                            <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-100 text-[11px] text-[#2878C7]">
+                            <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg org-accent-badge border text-[11px]">
                                 <span className="truncate font-medium">
                                     <i className="fa-solid fa-paperclip mr-1"></i>
                                     {selectedFile.name}
@@ -1390,7 +1391,7 @@ export default function FloatingChatBox({ chatSlot }) {
                             </div>
                         )}
 
-                        <div className="flex items-center gap-1 px-2 py-1.5 rounded-full border border-slate-200 bg-white focus-within:border-[#2878C7] focus-within:ring-2 focus-within:ring-blue-500/10 transition-all">
+                        <div className="flex items-center gap-1 px-2 py-1.5 rounded-full border border-slate-200 bg-white org-focus-within-accent transition-all">
                             {canSendFiles && !editingMsg && (
                                 <>
                                     <input
@@ -1463,10 +1464,11 @@ export default function FloatingChatBox({ chatSlot }) {
                             />
 
                             {(draftText.trim() || selectedFile) && (
-                                <button
+                                <ThemedButton
                                     type="submit"
+                                    variant="primary"
                                     disabled={sending}
-                                    className="w-6 h-6 rounded-full bg-[#2878C7] hover:bg-[#1e64a8] text-white flex items-center justify-center text-[10px] shrink-0 cursor-pointer transition-colors disabled:opacity-60"
+                                    className="w-6 h-6 p-0 rounded-full text-[10px] shrink-0"
                                     title={editingMsg ? "Save edit" : "Send"}
                                 >
                                     <i
@@ -1478,7 +1480,7 @@ export default function FloatingChatBox({ chatSlot }) {
                                                     : "fa-paper-plane"
                                         }`}
                                     ></i>
-                                </button>
+                                </ThemedButton>
                             )}
                         </div>
                     </form>
