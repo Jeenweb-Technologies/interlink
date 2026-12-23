@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
+import { ThemedButton } from "../ui/ThemedControls";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -348,7 +349,7 @@ export default function ParticipantMultiSelect({
                                             ? "bg-slate-100 border-slate-200 text-slate-700"
                                             : isExternal
                                             ? "bg-violet-50 border-violet-200/80 text-violet-800"
-                                            : "bg-blue-50 border-blue-200/80 text-blue-800"
+                                            : "org-accent-badge"
                                     }`}
                                 >
                                     <span
@@ -357,7 +358,7 @@ export default function ParticipantMultiSelect({
                                                 ? "bg-slate-600"
                                                 : isExternal
                                                 ? "bg-violet-600"
-                                                : "bg-[#17365D]"
+                                                : "org-chat-unread-pill"
                                         }`}
                                     >
                                         {isExternal ? (
@@ -368,7 +369,7 @@ export default function ParticipantMultiSelect({
                                     </span>
                                     <span className="truncate max-w-[140px]">{display}</span>
                                     {isOrg && (
-                                        <span className="text-[9px] px-1 bg-blue-100 text-blue-700 font-bold rounded-xs">
+                                        <span className="text-[9px] px-1 org-accent-badge border font-bold rounded-xs">
                                             Host
                                         </span>
                                     )}
@@ -487,28 +488,28 @@ export default function ParticipantMultiSelect({
                                         {filteredUsers.length} participant{filteredUsers.length === 1 ? "" : "s"}
                                     </span>
                                     {hasActiveFilters && (
-                                        <button
-                                            type="button"
+                                        <ThemedButton
+                                            variant="link"
                                             onClick={handleResetFilters}
-                                            className="text-blue-600 hover:underline font-semibold cursor-pointer ml-1"
+                                            className="text-[11px] ml-1"
                                         >
                                             Reset
-                                        </button>
+                                        </ThemedButton>
                                     )}
                                 </div>
 
                                 {selectableFilteredUsers.length > 0 && (
-                                    <button
-                                        type="button"
+                                    <ThemedButton
+                                        variant="link"
                                         onClick={
                                             isAllFilteredSelected
                                                 ? handleDeselectAllFiltered
                                                 : handleSelectAllFiltered
                                         }
-                                        className="text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
+                                        className="text-[11px]"
                                     >
                                         {isAllFilteredSelected ? "Deselect Filtered" : "Select All Filtered"}
-                                    </button>
+                                    </ThemedButton>
                                 )}
                             </div>
                         </div>
@@ -560,7 +561,7 @@ export default function ParticipantMultiSelect({
                                                 isOrg
                                                     ? "bg-slate-50 text-slate-500 cursor-not-allowed"
                                                     : isSelected
-                                                    ? "bg-blue-50/80 text-blue-950 font-medium cursor-pointer"
+                                                    ? "org-accent-badge font-medium cursor-pointer"
                                                     : "hover:bg-slate-50 text-slate-700 cursor-pointer"
                                             }`}
                                         >
@@ -570,7 +571,7 @@ export default function ParticipantMultiSelect({
                                                         isSelected
                                                             ? isOrg
                                                                 ? "bg-slate-400 border-slate-400 text-white"
-                                                                : "bg-[#17365D] border-[#17365D] text-white"
+                                                                : "org-chat-unread-pill border-transparent"
                                                             : "border-slate-300 bg-white"
                                                     }`}
                                                 >
@@ -606,8 +607,8 @@ export default function ParticipantMultiSelect({
                                                                 </span>
                                                             )}
                                                             {u.department_name && (
-                                                                <span className="px-1.5 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200/60">
-                                                                    <i className="fa-solid fa-sitemap text-[8px] mr-1 text-blue-400"></i>
+                                                                <span className="px-1.5 py-0.2 rounded org-accent-badge border">
+                                                                    <i className="fa-solid fa-sitemap text-[8px] mr-1"></i>
                                                                     {u.department_name}
                                                                 </span>
                                                             )}
@@ -622,7 +623,7 @@ export default function ParticipantMultiSelect({
                                                 </span>
                                             ) : (
                                                 isSelected && (
-                                                    <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wider shrink-0 ml-2">
+                                                    <span className="text-[10px] font-bold org-accent-text uppercase tracking-wider shrink-0 ml-2">
                                                         Added
                                                     </span>
                                                 )
@@ -638,13 +639,14 @@ export default function ParticipantMultiSelect({
                             <span className="text-[11px] text-slate-500">
                                 {attendees.length} participant{attendees.length === 1 ? "" : "s"} selected
                             </span>
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="primary"
+                                size="xs"
                                 onClick={() => setIsOpen(false)}
-                                className="px-3 py-1 bg-[#17365D] hover:bg-[#102642] text-white text-[11px] font-bold rounded-lg shadow-2xs cursor-pointer transition-colors"
+                                className="px-3 rounded-lg font-bold shadow-2xs"
                             >
                                 Done
-                            </button>
+                            </ThemedButton>
                         </div>
                     </div>,
                     document.body

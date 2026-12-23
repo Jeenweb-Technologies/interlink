@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import toast from "react-hot-toast";
 import ReactQuill from "react-quill-new";
 import "react-quill-new/dist/quill.snow.css";
+import { ThemedButton } from "../ui/ThemedControls";
 import {
     getNoteById,
     createNote,
@@ -323,7 +324,7 @@ export default function NoteEditorModal({
                 {/* Header Toolbar */}
                 <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200/80 bg-white/70 backdrop-blur-xs">
                     <div className="flex items-center gap-3">
-                        <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-[#17365D]">
+                        <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 org-accent-text">
                             {isEdit ? `Editing Note (v${version})` : "New Note"}
                         </span>
 
@@ -332,7 +333,7 @@ export default function NoteEditorModal({
                             value={priority}
                             onChange={(e) => setPriority(e.target.value)}
                             disabled={!canEdit}
-                            className="text-xs font-medium px-2 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:border-slate-300 focus:outline-none focus:ring-1 focus:ring-[#2878C7]"
+                            className="text-xs font-medium px-2 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:border-slate-300 org-focus-accent"
                         >
                             <option value="low">Priority: Low</option>
                             <option value="medium">Priority: Medium</option>
@@ -359,21 +360,19 @@ export default function NoteEditorModal({
 
                     <div className="flex items-center gap-2">
                         {/* Pin Button */}
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant={isPinned ? "soft" : "secondary"}
+                            tone="accent"
+                            size="xs"
                             onClick={() => setIsPinned(!isPinned)}
                             title={isPinned ? "Unpin note" : "Pin note to top"}
-                            className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition-colors ${
-                                isPinned
-                                    ? "bg-blue-50 border-blue-200 text-[#2878C7]"
-                                    : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                            }`}
+                            className="p-1.5 rounded-lg"
                         >
                             <svg className="w-4 h-4" fill={isPinned ? "currentColor" : "none"} viewBox="0 0 24 24" stroke="currentColor">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
                             </svg>
                             {isPinned ? "Pinned" : "Pin"}
-                        </button>
+                        </ThemedButton>
 
                         {/* Close Modal */}
                         <button
@@ -493,13 +492,13 @@ export default function NoteEditorModal({
                                         Linked Work Items
                                     </h4>
                                     {canEdit && (
-                                        <button
-                                            type="button"
+                                        <ThemedButton
+                                            variant="link"
                                             onClick={handleOpenLinkPicker}
-                                            className="text-xs text-[#2878C7] hover:underline font-medium"
+                                            className="font-medium"
                                         >
                                             + Link Task / Project
-                                        </button>
+                                        </ThemedButton>
                                     )}
                                 </div>
 
@@ -510,9 +509,9 @@ export default function NoteEditorModal({
                                         {links.map((link, idx) => (
                                             <div
                                                 key={idx}
-                                                className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border border-blue-200 bg-blue-50/80 text-blue-800"
+                                                className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border org-accent-badge"
                                             >
-                                                <span className="font-semibold uppercase text-[10px] bg-blue-200/80 px-1 rounded text-blue-900">
+                                                <span className="font-semibold uppercase text-[10px] bg-white/80 px-1 rounded">
                                                     {link.entity_type}
                                                 </span>
                                                 <span className="truncate max-w-[200px]">{link.title || `#${link.entity_id}`}</span>
@@ -520,7 +519,7 @@ export default function NoteEditorModal({
                                                     <button
                                                         type="button"
                                                         onClick={() => handleDeleteEntityLink(link.id, idx)}
-                                                        className="text-blue-500 hover:text-red-500 ml-1 font-bold"
+                                                        className="org-accent-text hover:text-red-500 ml-1 font-bold cursor-pointer"
                                                     >
                                                         ×
                                                     </button>
@@ -562,13 +561,14 @@ export default function NoteEditorModal({
                                             )}
                                         </select>
 
-                                        <button
-                                            type="button"
+                                        <ThemedButton
+                                            variant="primary"
+                                            size="sm"
                                             onClick={handleAddEntityLink}
-                                            className="px-3 py-1.5 text-xs font-semibold rounded bg-[#17365D] text-white hover:bg-[#102642]"
+                                            className="rounded"
                                         >
                                             Attach
-                                        </button>
+                                        </ThemedButton>
                                         <button
                                             type="button"
                                             onClick={() => setLinkPickerOpen(false)}
@@ -685,21 +685,24 @@ export default function NoteEditorModal({
                     </span>
 
                     <div className="flex items-center gap-2">
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="secondary"
+                            size="md"
                             onClick={onClose}
                             disabled={saving}
-                            className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 transition-colors"
+                            className="rounded-lg font-medium border-slate-300"
                         >
                             Cancel
-                        </button>
+                        </ThemedButton>
 
                         {canEdit && (
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="primary"
+                                size="md"
                                 onClick={handleSave}
-                                disabled={saving || loadingDetails}
-                                className="px-5 py-2 text-xs font-semibold rounded-lg bg-[#17365D] hover:bg-[#102642] text-white shadow-xs transition-colors flex items-center gap-2"
+                                disabled={loadingDetails}
+                                loading={saving}
+                                className="px-5 rounded-lg shadow-xs"
                             >
                                 {saving ? (
                                     <>
@@ -712,7 +715,7 @@ export default function NoteEditorModal({
                                 ) : (
                                     "Save Note"
                                 )}
-                            </button>
+                            </ThemedButton>
                         )}
                     </div>
                 </div>
