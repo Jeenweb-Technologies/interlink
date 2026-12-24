@@ -295,7 +295,7 @@ export default function DataTable({
       <div className="rounded-2xl border border-slate-200/80 bg-white shadow-xs flex-1 flex flex-col">
 
         {/* ── Header ───────────────────────────────────────────────────── */}
-        <div className="relative z-30 rounded-t-2xl border-b border-slate-200/80 bg-white px-5 py-4">
+        <div className="relative z-10 rounded-t-2xl border-b border-slate-200/80 bg-white px-5 py-4">
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <div>
               <h2 className="text-base sm:text-lg font-bold text-[#17212F] tracking-tight">{title}</h2>
@@ -348,7 +348,7 @@ export default function DataTable({
                   </button>
 
                   {showColumnChooser && (
-                    <div className="absolute right-0 top-12 z-50 w-56 rounded-xl border border-slate-200 bg-white shadow-2xl">
+                    <div className="absolute right-0 top-12 z-20 w-56 rounded-xl border border-slate-200 bg-white shadow-2xl">
                       {/* Popover header */}
                       <div className="border-b border-slate-100 px-3 py-2.5 flex items-center justify-between">
                         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">

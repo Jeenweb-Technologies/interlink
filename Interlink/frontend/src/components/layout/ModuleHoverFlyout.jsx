@@ -219,7 +219,7 @@ export default function ModuleHoverFlyout({
             onMouseEnter={onMouseEnter}
             onMouseLeave={onMouseLeave}
             style={positionStyle}
-            className="fixed z-[80] w-72 bg-white border border-[#E2E8F0] rounded-2xl shadow-2xl flex flex-col overflow-visible animate-in fade-in duration-150"
+            className="fixed z-[60] w-72 bg-white border border-[#E2E8F0] rounded-2xl shadow-2xl flex flex-col overflow-visible animate-in fade-in duration-150"
         >
             {/* Pointer Caret */}
             <span

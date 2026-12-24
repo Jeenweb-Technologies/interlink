@@ -75,7 +75,7 @@ export default function LeftRail({
 
             <aside
                 style={{ backgroundColor: "var(--org-rail-left-bg, #071328)" }}
-                className={`fixed lg:static inset-y-0 left-0 z-50 lg:z-20 w-[72px] h-full border-r border-white/10 text-slate-300 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
+                className={`fixed lg:static inset-y-0 left-0 z-50 lg:z-40 w-[72px] h-full border-r border-white/10 text-slate-300 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
                     isMobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
                 }`}
             >

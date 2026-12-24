@@ -334,7 +334,7 @@ export default function GlobalAnnouncementBanner() {
             <div
                 onMouseEnter={() => setIsHovered(true)}
                 onMouseLeave={() => setIsHovered(false)}
-                className={`w-full z-40 transition-all duration-300 py-2 px-4 sm:px-6 relative select-none ${catTheme.banner.bg}`}
+                className={`w-full z-30 transition-all duration-300 py-2 px-4 sm:px-6 relative select-none ${catTheme.banner.bg}`}
             >
                 <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 text-xs">
                     {/* Left: Icon, Priority Badge & Title */}

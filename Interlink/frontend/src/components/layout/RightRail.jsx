@@ -155,7 +155,7 @@ export default function RightRail({
 
             <aside
                 style={{ backgroundColor: "var(--org-rail-right-bg, rgba(11, 25, 49, 0.2))" }}
-                className={`fixed lg:static inset-y-0 right-0 z-50 lg:z-[80] w-[72px] h-full backdrop-blur-md border-l border-white/15 text-slate-100 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
+                className={`fixed lg:static inset-y-0 right-0 z-50 lg:z-40 w-[72px] h-full backdrop-blur-md border-l border-white/15 text-slate-100 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
                     isMobileOpen ? "translate-x-0" : "translate-x-full lg:translate-x-0"
                 }`}
             >

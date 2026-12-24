@@ -308,7 +308,7 @@ export default function TasksPage() {
     return (
         <div className="flex flex-col min-h-full bg-[#F6F8FB] font-sans">
             {/* View Tabs + Actions & Consolidated Filters Popover */}
-            <div className="px-4 sm:px-6 py-3.5 bg-[#F6F8FB] border-b border-slate-200/80 shrink-0 select-none relative z-20">
+            <div className="px-4 sm:px-6 py-3.5 bg-[#F6F8FB] border-b border-slate-200/80 shrink-0 select-none relative z-30">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     {/* View Paradigm Switcher */}
                     <div className="w-full md:w-auto md:flex-1 min-w-0 overflow-x-auto thin-scrollbar">
@@ -398,7 +398,7 @@ export default function TasksPage() {
 
                             {/* Filters Popover Menu (anchored below button via top-full) */}
                             {filterDropdownOpen && (
-                                <div className="absolute right-0 top-full mt-2 w-72 max-h-[calc(100vh-11rem)] overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-2xl z-20 p-4 space-y-3.5 animate-in fade-in duration-150">
+                                <div className="absolute right-0 top-full mt-2 w-72 max-h-[calc(100vh-11rem)] overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-2xl z-30 p-4 space-y-3.5 animate-in fade-in duration-150">
                                     <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                                         <div className="flex items-center gap-1.5 font-bold text-xs text-[#17212F] uppercase tracking-wider">
                                             <i className="fa-solid fa-sliders org-accent-text"></i>

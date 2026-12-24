@@ -1394,7 +1394,7 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
             );
         }
         return (
-            <div className="fixed inset-0 z-[70] min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white gap-3">
+            <div className="fixed inset-0 z-[80] min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white gap-3">
                 <i className="fa-solid fa-circle-notch fa-spin text-4xl" style={{ color: "var(--org-rail-accent)" }}></i>
                 <p className="text-sm font-medium text-slate-300">Entering meeting room...</p>
             </div>
@@ -1403,7 +1403,7 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
 
     if (isAccessRestricted) {
         return (
-            <div className="fixed inset-0 z-[70] min-h-screen w-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
+            <div className="fixed inset-0 z-[80] min-h-screen w-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
                 <div className="max-w-md w-full bg-slate-900 border border-amber-500/20 rounded-3xl p-8 text-center shadow-2xl space-y-6">
                     <div className="w-20 h-20 mx-auto rounded-3xl bg-amber-500/10 border border-amber-500/25 text-amber-400 flex items-center justify-center text-3xl shadow-inner">
                         <i className="fa-solid fa-lock"></i>
@@ -1435,7 +1435,7 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
 
     if (isMeetingEnded || (meeting && (meeting.status === "ended" || meeting.status === "cancelled"))) {
         return (
-            <div className="fixed inset-0 z-[70] min-h-screen w-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
+            <div className="fixed inset-0 z-[80] min-h-screen w-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
                 <div className="max-w-md w-full bg-slate-900 border border-white/10 rounded-3xl p-8 text-center shadow-2xl space-y-6">
                     <div
                         className="w-20 h-20 mx-auto rounded-3xl border flex items-center justify-center text-3xl shadow-inner"
@@ -1683,7 +1683,7 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                         });
                         setIsAutoplayBlocked(false);
                     }}
-                    className="fixed top-16 left-1/2 -translate-x-1/2 z-[80] bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2 cursor-pointer transition-all animate-pulse border border-amber-300"
+                    className="fixed top-16 left-1/2 -translate-x-1/2 z-[90] bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2 cursor-pointer transition-all animate-pulse border border-amber-300"
                 >
                     <i className="fa-solid fa-volume-high"></i>
                     <span>Click anywhere to enable meeting audio</span>
@@ -1720,7 +1720,7 @@ export default function MeetingRoom({ roomCode, initialJoinState = {}, isMinimiz
                 className={
                     isMinimized
                         ? "hidden"
-                        : "fixed inset-0 z-[70] h-screen w-screen bg-slate-950 text-white flex flex-col overflow-hidden select-none font-sans"
+                        : "fixed inset-0 z-[80] h-screen w-screen bg-slate-950 text-white flex flex-col overflow-hidden select-none font-sans"
                 }
             >
             {/* 1. Flashing Recording Legal Banner (Section 5.3) */}
