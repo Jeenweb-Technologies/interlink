@@ -5,12 +5,14 @@ import toast from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
 import { usePermission } from "../../../context/PermissionContext";
 import { getModuleForMaster } from "../../../config/moduleRegistry";
+import { ThemedButton } from "../../../components/ui/ThemedControls";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 const PERMISSION_SECTIONS = [
   {
     title: "Organization & System Masters",
     masters: [
+      { key: "organization_master",   label: "Organization Master" },
       { key: "company_master",        label: "Company Master" },
       { key: "department_master",     label: "Department Master" },
       { key: "chat_settings_master",  label: "Chat Settings Master" },
@@ -355,7 +357,7 @@ function EditForm({ row, onClose, onSave, saving }) {
               value={typeName}
               onChange={(e) => setTypeName(e.target.value)}
               required
-              className="w-full box-border border-[1.5px] border-slate-300 rounded-[9px] py-[11px] px-[14px] text-[15px] outline-none text-slate-800 transition-[border-color] duration-200 focus:border-blue-600"
+              className="w-full box-border border-[1.5px] border-slate-300 rounded-[9px] py-[11px] px-[14px] text-[15px] outline-none text-slate-800 transition-[border-color] duration-200 focus:border-[var(--org-rail-accent)]"
             />
           </div>
 
@@ -369,7 +371,12 @@ function EditForm({ row, onClose, onSave, saving }) {
               <button
                 type="button"
                 onClick={toggleAll}
-                className={`text-xs font-semibold py-1.5 px-3.5 rounded-lg cursor-pointer border-[1.5px] border-blue-600 transition-all duration-200 ${isAllAll() ? "bg-[#0056cf] text-white" : "bg-[#e6ebf0] text-[#0056cf]"}`}
+                className="text-xs font-semibold py-1.5 px-3.5 rounded-lg cursor-pointer border-[1.5px] transition-all duration-200"
+                style={{
+                  borderColor: "var(--org-rail-accent)",
+                  backgroundColor: isAllAll() ? "var(--org-rail-accent)" : "var(--org-rail-accent-soft)",
+                  color: isAllAll() ? "#ffffff" : "var(--org-rail-accent)",
+                }}
               >
                 {isAllAll() ? "Deselect All" : "Select All"}
               </button>
@@ -480,7 +487,8 @@ function EditForm({ row, onClose, onSave, saving }) {
                               <button
                                 type="button"
                                 onClick={() => toggleRow(master.key)}
-                                className={`text-[11px] font-semibold py-1 px-2.5 rounded-md cursor-pointer border-[1.5px] transition-all duration-150 ${rowAll ? "border-[#0056cf] bg-[#0056cf] text-white" : "border-slate-300 bg-slate-50 text-slate-500"}`}
+                                className={`text-[11px] font-semibold py-1 px-2.5 rounded-md cursor-pointer border-[1.5px] transition-all duration-150 ${rowAll ? "text-white" : "border-slate-300 bg-slate-50 text-slate-500"}`}
+                                style={rowAll ? { borderColor: "var(--org-rail-accent)", backgroundColor: "var(--org-rail-accent)" } : undefined}
                               >
                                 {rowAll ? "✓ All" : "All"}
                               </button>
@@ -518,17 +526,16 @@ function EditForm({ row, onClose, onSave, saving }) {
             >
               Cancel
             </button>
-            <button
+            <ThemedButton
               type="submit"
               disabled={saving || !typeName.trim()}
-              className={`py-2.5 px-7 rounded-[9px] border-none text-white font-bold text-sm transition-all duration-200 ${saving ? "bg-slate-400 cursor-not-allowed" : "cursor-pointer"}`}
-              style={{
-                background: saving ? undefined : "linear-gradient(135deg,#0056cf,#0040a1)",
-                boxShadow: saving ? "none" : "0 2px 8px rgba(0, 86, 207,0.35)"
-              }}
+              loading={saving}
+              variant="primary"
+              size="md"
+              className="rounded-[9px] px-7"
             >
               {saving ? "Saving…" : "Save Changes"}
-            </button>
+            </ThemedButton>
           </div>
         </form>
       </main>
@@ -631,7 +638,7 @@ export default function UserGroupMaster() {
             {canUpdate && (
               <button
                 onClick={() => setEditingRow(row)}
-                style={{ display: "flex", width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 8, border: "1px solid #bcdbff", background: "#f0f7ff", color: "#0056cf", cursor: "pointer" }}
+                className="flex w-8 h-8 items-center justify-center rounded-lg org-accent-icon-box cursor-pointer"
                 title="Edit"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" style={{ width: 15, height: 15 }}>
@@ -697,15 +704,17 @@ export default function UserGroupMaster() {
             searchPlaceholder="Search user types..."
             actionButton={
               hasPermission("user_type", "write") ? (
-                <button
+                <ThemedButton
                   onClick={() => navigate("/admin/user-types/create")}
-                  style={{ display: "flex", width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 9, background: "linear-gradient(135deg,#0056cf,#0040a1)", color: "#fff", border: "none", cursor: "pointer", boxShadow: "0 2px 8px rgba(0, 86, 207,0.35)" }}
+                  variant="primary"
+                  size="icon-md"
+                  className="rounded-[9px]"
                   title="Create User Type"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" style={{ width: 18, height: 18 }}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                   </svg>
-                </button>
+                </ThemedButton>
               ) : null
             }
           />

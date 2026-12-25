@@ -1,4 +1,5 @@
 import { WIDGET_ACCENT_STYLES } from "./widgetRegistry";
+import { ThemedButton } from "../ui/ThemedControls";
 
 /**
  * Consistent ProofHub-style card wrapper for every Dashboard widget.
@@ -51,60 +52,62 @@ export default function DashboardWidgetShell({
                     {customizeMode && (
                         <>
                             {onToggleSpan && (
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="ghost"
+                                    size="xs"
                                     onClick={onToggleSpan}
                                     title={span === 2 ? "Switch to standard width" : "Expand to wide (2 columns)"}
-                                    className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer transition-colors"
+                                    className="px-2 bg-slate-100 hover:bg-slate-200 text-slate-700"
                                 >
                                     {span === 2 ? "2 Cols" : "1 Col"}
-                                </button>
+                                </ThemedButton>
                             )}
                             {onHide && (
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="icon"
+                                    size="icon-sm"
                                     onClick={onHide}
                                     title="Hide widget"
-                                    className="w-7 h-7 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center cursor-pointer transition-colors"
+                                    className="text-slate-500 hover:text-rose-600 hover:bg-rose-50"
                                 >
                                     <i className="fa-solid fa-eye-slash text-xs"></i>
-                                </button>
+                                </ThemedButton>
                             )}
                         </>
                     )}
 
                     {onRefresh && (
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="icon"
+                            size="icon-sm"
                             onClick={onRefresh}
                             disabled={loading}
                             title={`Refresh ${title}`}
-                            className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer transition-colors disabled:opacity-50"
                         >
-                            <i className={`fa-solid fa-rotate-right text-[11px] ${loading ? "animate-spin text-blue-600" : ""}`}></i>
-                        </button>
+                            <i className={`fa-solid fa-rotate-right text-[11px] ${loading ? "animate-spin org-accent-text" : ""}`}></i>
+                        </ThemedButton>
                     )}
 
                     {onToggleCollapse && (
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="icon"
+                            size="icon-sm"
                             onClick={onToggleCollapse}
                             title={collapsed ? "Expand widget" : "Collapse widget"}
-                            className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer transition-colors"
                         >
                             <i className={`fa-solid ${collapsed ? "fa-chevron-down" : "fa-chevron-up"} text-[11px]`}></i>
-                        </button>
+                        </ThemedButton>
                     )}
 
                     {onViewAll && (
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="link"
                             onClick={onViewAll}
-                            className="text-xs font-semibold text-[#0056cf] hover:underline inline-flex items-center gap-1 ml-1 cursor-pointer"
+                            className="ml-1"
                         >
                             <span>{viewAllLabel}</span>
                             <i className="fa-solid fa-arrow-right text-[10px]"></i>
-                        </button>
+                        </ThemedButton>
                     )}
                 </div>
             </div>
@@ -116,13 +119,14 @@ export default function DashboardWidgetShell({
                         <div className="p-6 text-center space-y-2">
                             <p className="text-xs text-rose-600 font-medium">{error}</p>
                             {onRetry && (
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="soft"
+                                    tone="rose"
+                                    size="xs"
                                     onClick={onRetry}
-                                    className="px-3 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer"
                                 >
                                     Retry
-                                </button>
+                                </ThemedButton>
                             )}
                         </div>
                     ) : loading && !children ? (

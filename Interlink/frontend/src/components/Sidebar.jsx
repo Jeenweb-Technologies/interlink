@@ -12,7 +12,9 @@ import {
     applyOrgThemeToRoot,
     readCachedOrgBranding,
     writeCachedOrgBranding,
+    resolveOrgLogoUrl,
 } from "../utils/orgTheme";
+import { getDashboardPreferences } from "../api/dashboardApi";
 import { usePermission } from "../context/PermissionContext";
 import { getAnnouncementStats } from "../api/announcementApi";
 import { getPollStats } from "../api/pollApi";
@@ -206,6 +208,69 @@ export function DashboardLayout({ children = null }) {
 
     const userId = user?.id;
     const orgId = user?.organization_id || 1;
+    const dashCompanyId = localStorage.getItem("active_company_id") || user?.company_id || "1";
+    const bgCacheKey = `interlink_dash_bg_${userId || "anon"}_${dashCompanyId}`;
+
+    const [customDashboardBg, setCustomDashboardBg] = useState(() => {
+        try {
+            return localStorage.getItem(bgCacheKey) || null;
+        } catch {
+            return null;
+        }
+    });
+
+    useEffect(() => {
+        try {
+            setCustomDashboardBg(localStorage.getItem(bgCacheKey) || null);
+        } catch {
+            setCustomDashboardBg(null);
+        }
+    }, [bgCacheKey]);
+
+    useEffect(() => {
+        const handleBgChange = (e) => {
+            const nextBg = e?.detail?.backgroundImage ?? null;
+            setCustomDashboardBg(nextBg);
+            try {
+                if (nextBg) localStorage.setItem(bgCacheKey, nextBg);
+                else localStorage.removeItem(bgCacheKey);
+            } catch {
+                // ignore storage errors
+            }
+        };
+        window.addEventListener("dashboard-background-change", handleBgChange);
+        return () => window.removeEventListener("dashboard-background-change", handleBgChange);
+    }, [bgCacheKey]);
+
+    useEffect(() => {
+        if (!isDashboardHome || !localStorage.getItem("token") || !userId) return;
+        const role = String(user?.role || "").toLowerCase();
+        if (role === "developer" || role === "super_admin" || role === "super admin") return;
+        let active = true;
+        getDashboardPreferences()
+            .then((res) => {
+                if (!active || !res.data?.success) return;
+                const bg = res.data.data?.backgroundImage || null;
+                setCustomDashboardBg(bg);
+                try {
+                    if (bg) localStorage.setItem(bgCacheKey, bg);
+                    else localStorage.removeItem(bgCacheKey);
+                } catch {
+                    // ignore
+                }
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, [isDashboardHome, userId, user?.role, bgCacheKey]);
+
+    const resolvedDashboardBg = useMemo(() => {
+        if (customDashboardBg) {
+            return resolveOrgLogoUrl(customDashboardBg) || dashboardBg;
+        }
+        return dashboardBg;
+    }, [customDashboardBg]);
 
     // ─── Organization Branding & Theme Sync ─────────────────────────────────────
     useEffect(() => {
@@ -624,7 +689,7 @@ export function DashboardLayout({ children = null }) {
                         <div
                             aria-hidden="true"
                             className="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat"
-                            style={{ backgroundImage: `url(${dashboardBg})` }}
+                            style={{ backgroundImage: `url(${resolvedDashboardBg})` }}
                         />
                         <div
                             aria-hidden="true"
@@ -634,7 +699,7 @@ export function DashboardLayout({ children = null }) {
                 )}
 
                 {/* Center Workspace Column (Breadcrumb Bar on subpages + Scrollable Content + Footer) */}
-                <div className={`relative z-10 flex-1 flex flex-col min-w-0 h-full overflow-hidden ${isDashboardHome ? "bg-transparent" : "bg-[#F6F8FB]"}`}>
+                <div className={`relative flex-1 flex flex-col min-w-0 h-full overflow-hidden ${isDashboardHome ? "bg-transparent" : "bg-[#F6F8FB]"}`}>
                     {!isDashboardHome ? (
                         <TopBar
                             onMenuClick={() => setMobileLeftOpen((v) => !v)}

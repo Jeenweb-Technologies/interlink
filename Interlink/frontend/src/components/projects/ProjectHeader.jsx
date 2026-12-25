@@ -1,6 +1,7 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { formatCurrency } from "../../utils/currency";
+import { ThemedButton, ThemedBadge } from "../ui/ThemedControls";
 
 export default function ProjectHeader({
     project,
@@ -71,21 +72,26 @@ export default function ProjectHeader({
                         </button>
                     )}
                     {onOpenCreateMilestone && (
-                        <button
+                        <ThemedButton
+                            variant="soft"
+                            tone="accent"
+                            size="sm"
                             onClick={onOpenCreateMilestone}
-                            className="px-3 py-1.5 text-xs font-semibold text-[#17365D] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
+                            className="rounded-lg"
                         >
-                            <i className="fa-solid fa-flag-checkered text-[#2878C7]"></i>
+                            <i className="fa-solid fa-flag-checkered"></i>
                             <span>+ Milestone</span>
-                        </button>
+                        </ThemedButton>
                     )}
                     {onOpenCreateTask && (
-                        <button
+                        <ThemedButton
+                            variant="primary"
+                            size="sm"
                             onClick={onOpenCreateTask}
-                            className="px-3.5 py-1.5 text-xs font-bold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm transition-all cursor-pointer flex items-center"
+                            className="px-3.5 rounded-lg font-bold shadow-sm"
                         >
                             <span>+ Add Task</span>
-                        </button>
+                        </ThemedButton>
                     )}
                     {onOpenEditModal && (
                         <button
@@ -119,9 +125,9 @@ export default function ProjectHeader({
                         <span className="text-xs font-semibold px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200 capitalize">
                             {project.status?.replace("_", " ")}
                         </span>
-                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full border bg-blue-50 text-blue-700 border-blue-200 capitalize">
+                        <ThemedBadge tone="accent" size="sm" className="text-xs capitalize">
                             {project.priority} priority
-                        </span>
+                        </ThemedBadge>
                         <span className="text-xs text-slate-500 flex items-center gap-1">
                             <i className={`fa-solid ${project.visibility === "private" ? "fa-lock text-slate-400" : "fa-globe text-slate-400"}`}></i>
                             <span className="capitalize">{project.visibility}</span>
@@ -181,9 +187,14 @@ export default function ProjectHeader({
                     <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
                         <div
                             className={`h-full rounded-full transition-all duration-300 ${
-                                progress >= 80 ? "bg-[#10B981]" : progress >= 40 ? "bg-[#2878C7]" : "bg-[#F59E0B]"
+                                progress >= 80 ? "bg-[#10B981]" : progress >= 40 ? "" : "bg-[#F59E0B]"
                             }`}
-                            style={{ width: `${progress}%` }}
+                            style={{
+                                width: `${progress}%`,
+                                ...(progress >= 40 && progress < 80
+                                    ? { backgroundColor: "var(--org-rail-accent, #2878C7)" }
+                                    : undefined)
+                            }}
                         />
                     </div>
                     {Number(project.metrics?.total_tasks || 0) > 0 && (

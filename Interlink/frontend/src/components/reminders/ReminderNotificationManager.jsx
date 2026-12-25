@@ -55,8 +55,19 @@ export default function ReminderNotificationManager() {
     const { hasModule, loading: permissionLoading } = usePermission();
     const canReminders = !permissionLoading && hasModule("reminders");
     const [alerts, setAlerts] = useState([]);
+    const [authVersion, setAuthVersion] = useState(0);
     const shownIdsRef = useRef(new Set());
     const socketRef = useRef(null);
+
+    useEffect(() => {
+        const bumpAuth = () => setAuthVersion((v) => v + 1);
+        window.addEventListener("auth-change", bumpAuth);
+        window.addEventListener("storage", bumpAuth);
+        return () => {
+            window.removeEventListener("auth-change", bumpAuth);
+            window.removeEventListener("storage", bumpAuth);
+        };
+    }, []);
 
     const triggerAlert = useCallback((reminder) => {
         if (!reminder || !reminder.id) return;
@@ -107,8 +118,9 @@ export default function ReminderNotificationManager() {
 
         return () => {
             socket.disconnect();
+            socketRef.current = null;
         };
-    }, [triggerAlert]);
+    }, [triggerAlert, authVersion]);
 
     // 2. High-precision fallback polling (every 25 seconds + on window focus)
     const checkDueReminders = useCallback(async () => {
@@ -195,7 +207,7 @@ export default function ReminderNotificationManager() {
     if (alerts.length === 0) return null;
 
     return (
-        <div className="fixed top-4 lg:top-[72px] right-4 lg:right-[70px] z-50 flex flex-col gap-2.5 max-w-sm w-full px-4 sm:px-0 pointer-events-none select-none">
+        <div className="fixed top-4 lg:top-[72px] right-4 lg:right-[84px] z-[75] flex flex-col gap-2.5 max-w-sm w-full px-4 sm:px-0 pointer-events-none select-none">
             {alerts.map((alert) => {
                 const isCalendar = alert.sourceType === "calendar";
                 const isEscalated = Boolean(alert.isEscalated);

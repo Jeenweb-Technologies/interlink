@@ -33,6 +33,7 @@ import {
 import { getDepartments } from "../../api/departmentApi";
 import { getProjects } from "../../api/projectApi";
 import { getKbArticleCard } from "../../api/knowledgeBaseApi";
+import { ThemedButton, ThemedBadge } from "../../components/ui/ThemedControls";
 import { getDeviceId } from "../../utils/device";
 import { createInterlinkSocket } from "../../utils/socketConfig";
 import { usePermission } from "../../context/PermissionContext";
@@ -46,7 +47,7 @@ import { getChatDateKey, formatChatDateSeparator } from "../../utils/chatHelpers
 /**
  * Renders inline images or voice notes via permission-checked blob streaming
  */
-function ProtectedChatMedia({ messageId, fileUrl, fileName, fileMime, isImage, isAudio, fallbackUrl, onOpenPreview }) {
+function ProtectedChatMedia({ messageId, fileUrl, fileName, fileMime, isImage, isAudio, canDownload = false, fallbackUrl, onOpenPreview }) {
     const [mediaUrl, setMediaUrl] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(false);
@@ -99,6 +100,8 @@ function ProtectedChatMedia({ messageId, fileUrl, fileName, fileMime, isImage, i
                 <img
                     src={fallbackUrl}
                     alt={fileName || "Attachment"}
+                    draggable={canDownload}
+                    onContextMenu={canDownload ? undefined : (e) => e.preventDefault()}
                     className="max-h-60 max-w-full rounded-xl object-cover cursor-pointer"
                     onClick={onOpenPreview}
                 />
@@ -127,7 +130,14 @@ function ProtectedChatMedia({ messageId, fileUrl, fileName, fileMime, isImage, i
                         Open
                     </button>
                 </div>
-                <audio controls src={mediaUrl} className="w-full h-8" preload="metadata" />
+                <audio
+                    controls
+                    controlsList={canDownload ? undefined : "nodownload"}
+                    onContextMenu={canDownload ? undefined : (e) => e.preventDefault()}
+                    src={mediaUrl}
+                    className="w-full h-8"
+                    preload="metadata"
+                />
             </div>
         );
     }
@@ -137,6 +147,8 @@ function ProtectedChatMedia({ messageId, fileUrl, fileName, fileMime, isImage, i
             <img
                 src={mediaUrl}
                 alt={fileName || "Attachment"}
+                draggable={canDownload}
+                onContextMenu={canDownload ? undefined : (e) => e.preventDefault()}
                 className="max-h-60 max-w-full rounded-xl object-cover hover:opacity-95 transition-opacity"
             />
             <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center gap-2 text-white">
@@ -188,6 +200,7 @@ export default function ChatPage() {
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
     const [typingUser, setTypingUser] = useState(null);
     const [replyingToMsg, setReplyingToMsg] = useState(null);
+    const [editingMsg, setEditingMsg] = useState(null);
     const [forwardingMsg, setForwardingMsg] = useState(null);
 
     // Side Panels
@@ -203,10 +216,9 @@ export default function ChatPage() {
     const [previewFile, setPreviewFile] = useState(null);
     const [myChatPermissions, setMyChatPermissions] = useState(null);
     const canDownloadFiles = useMemo(() => {
-        if (isAdmin) return myChatPermissions?.allow_file_downloads !== false;
-        if (!myChatPermissions) return true;
-        return myChatPermissions.can_download_files !== false && myChatPermissions.allow_file_downloads !== false;
-    }, [isAdmin, myChatPermissions]);
+        if (!myChatPermissions) return false;
+        return Boolean(myChatPermissions.can_download_files && myChatPermissions.allow_file_downloads !== false);
+    }, [myChatPermissions]);
 
     // Channel Participants State for Details Pane
     const [channelParticipants, setChannelParticipants] = useState([]);
@@ -898,6 +910,21 @@ export default function ChatPage() {
             setMessages(prev => prev.map(m => String(m.id) === String(messageId) ? { ...m, ack_count: ackCount } : m));
         });
 
+        socket.on("chat_permissions_updated", () => {
+            getMyChatPermissions()
+                .then(res => {
+                    if (res.data?.success && res.data.permissions) {
+                        setMyChatPermissions(res.data.permissions);
+                    }
+                })
+                .catch(() => {});
+            getAvailableUsersForChat()
+                .then(res => {
+                    if (res.data?.success) setAvailableUsers(res.data.users || []);
+                })
+                .catch(() => {});
+        });
+
         return () => {
             socket.disconnect();
         };
@@ -1007,6 +1034,7 @@ export default function ChatPage() {
         if (!selectedConvId) return;
 
         setReplyingToMsg(null);
+        setEditingMsg(null);
         setShowSearchInChat(false);
         setChatMessageSearch("");
 
@@ -1134,16 +1162,35 @@ export default function ChatPage() {
         }
     }, []);
 
+    const prevScrollConvIdRef = useRef(null);
+    const prevLastMsgIdRef = useRef(null);
+
     useEffect(() => {
-        if (messagesContainerRef.current && !loadingMessages) {
-            if (targetHighlightMsgId && msgRefs.current[targetHighlightMsgId]) {
-                scrollToMessage(targetHighlightMsgId);
-                setTargetHighlightMsgId(null);
-            } else {
-                messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
-            }
+        const container = messagesContainerRef.current;
+        if (!container || loadingMessages) return;
+
+        if (targetHighlightMsgId && msgRefs.current[targetHighlightMsgId]) {
+            scrollToMessage(targetHighlightMsgId);
+            setTargetHighlightMsgId(null);
+            prevScrollConvIdRef.current = selectedConvId;
+            prevLastMsgIdRef.current = messages[messages.length - 1]?.id ?? null;
+            return;
         }
-    }, [messages, selectedConvId, loadingMessages, targetHighlightMsgId, scrollToMessage]);
+
+        const lastMsg = messages[messages.length - 1] || null;
+        const lastId = lastMsg?.id ?? null;
+        const convChanged = String(prevScrollConvIdRef.current) !== String(selectedConvId);
+        const hasNewLastMsg = lastId !== null && String(lastId) !== String(prevLastMsgIdRef.current);
+        const isNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 160;
+        const isMineNew = hasNewLastMsg && String(lastMsg?.sender_id) === String(user.id);
+
+        if (convChanged || isMineNew || (hasNewLastMsg && isNearBottom)) {
+            container.scrollTop = container.scrollHeight;
+        }
+
+        prevScrollConvIdRef.current = selectedConvId;
+        prevLastMsgIdRef.current = lastId;
+    }, [messages, selectedConvId, loadingMessages, targetHighlightMsgId, scrollToMessage, user.id]);
 
     // File helpers
     const getFullFileUrl = (url) => {
@@ -1547,10 +1594,47 @@ export default function ChatPage() {
         }
     };
 
-    // Send Message Handler
+    // Send or Save Edited Message Handler
     const handleSendMessage = async (e) => {
         if (e) e.preventDefault();
         const trimmed = messageText.trim();
+
+        if (editingMsg) {
+            if (!trimmed) {
+                toast.error("Message text cannot be empty");
+                return;
+            }
+            if (trimmed === (editingMsg.message_text || "").trim()) {
+                setEditingMsg(null);
+                setMessageText("");
+                if (textareaRef.current) {
+                    textareaRef.current.innerHTML = "";
+                    textareaRef.current.style.height = "42px";
+                }
+                return;
+            }
+            setSending(true);
+            try {
+                const res = await editChatMessage(editingMsg.id, trimmed);
+                if (res.data?.success) {
+                    toast.success("Message updated");
+                    setMessages(prev => prev.map(m => String(m.id) === String(editingMsg.id) ? { ...m, message_text: trimmed, is_edited: true } : m));
+                    setEditingMsg(null);
+                    setMessageText("");
+                    setActiveFormats({ bold: false, italic: false, code: false });
+                    if (textareaRef.current) {
+                        textareaRef.current.innerHTML = "";
+                        textareaRef.current.style.height = "42px";
+                    }
+                }
+            } catch (err) {
+                toast.error(err.response?.data?.message || "Failed to edit message");
+            } finally {
+                setSending(false);
+            }
+            return;
+        }
+
         if (!trimmed && !selectedFile) return;
 
         setSending(true);
@@ -1831,17 +1915,17 @@ export default function ChatPage() {
         }
     };
 
-    const handleEditMessage = async (msg) => {
-        const newText = window.prompt("Edit message:", msg.message_text);
-        if (newText === null || !newText.trim() || newText.trim() === msg.message_text) return;
-        try {
-            const res = await editChatMessage(msg.id, newText.trim());
-            if (res.data?.success) {
-                toast.success("Message edited");
-                setMessages(prev => prev.map(m => String(m.id) === String(msg.id) ? { ...m, message_text: newText.trim(), is_edited: true } : m));
-            }
-        } catch (err) {
-            toast.error(err.response?.data?.message || "Failed to edit message");
+    const handleEditMessage = (msg) => {
+        setReplyingToMsg(null);
+        setSelectedFile(null);
+        setIsAnnouncementMode(false);
+        setEditingMsg(msg);
+        const text = msg.message_text || "";
+        setMessageText(text);
+        if (textareaRef.current) {
+            textareaRef.current.textContent = text;
+            adjustTextareaHeight();
+            placeCaretEnd(textareaRef.current);
         }
     };
 
@@ -1994,6 +2078,14 @@ export default function ChatPage() {
     };
 
     // Access checks for composer & channel governance
+    const canSendMessages = isAdmin
+        ? true
+        : Boolean(
+              myChatPermissions &&
+                  myChatPermissions.can_send_messages !== false &&
+                  hasPermission("chat", "write")
+          );
+    const isReadOnlyByPermission = Boolean(myChatPermissions) && !canSendMessages;
     const isRemovedParticipant = activeConv?.participant_status === "REMOVED";
     const isLockedFromPosting = useMemo(() => {
         if (!activeConv) return false;
@@ -2001,32 +2093,47 @@ export default function ChatPage() {
         return false;
     }, [activeConv, isAdmin]);
 
+    const isBlockedDirect = useMemo(() => {
+        if (!activeConv || activeConv.type !== "DIRECT" || isAdmin || !myChatPermissions || myChatPermissions.is_admin) {
+            return false;
+        }
+        return myChatPermissions.can_direct_chat === false;
+    }, [activeConv, isAdmin, myChatPermissions]);
+
     const isBlockedByDepartmentPolicy = useMemo(() => {
         if (!activeConv || activeConv.type !== "DIRECT" || isAdmin || !myChatPermissions || myChatPermissions.is_admin) {
             return false;
         }
+        if (myChatPermissions.raw_chat_scope === "COMPANY_WIDE") return false;
         const scope = myChatPermissions.chat_scope || "DEPARTMENT_ONLY";
-        const myDept = myChatPermissions.department_id ?? user.department_id ?? null;
-        const otherDept = activeConv.other_user_department_id ?? null;
+        const myDepts = Array.isArray(myChatPermissions.department_ids) && myChatPermissions.department_ids.length > 0
+            ? myChatPermissions.department_ids.map(Number)
+            : (myChatPermissions.department_id || user.department_id ? [Number(myChatPermissions.department_id || user.department_id)] : []);
+        const otherDept = activeConv.other_user_department_id ? Number(activeConv.other_user_department_id) : null;
 
-        if (scope === "DEPARTMENT_ONLY") {
-            return myDept === null || otherDept === null || Number(myDept) !== Number(otherDept);
+        if (myDepts.length === 0 || otherDept === null) return true;
+
+        const internalAllowed = Array.isArray(myChatPermissions.internal_allowed_department_ids)
+            ? myChatPermissions.internal_allowed_department_ids.map(Number)
+            : myDepts;
+
+        if (myDepts.includes(otherDept)) {
+            return !internalAllowed.includes(otherDept);
         }
+        if (scope === "COMPANY_WIDE") return false;
         if (scope === "MULTI_DEPARTMENT") {
             const allowedIds = Array.isArray(myChatPermissions.allowed_department_ids)
                 ? myChatPermissions.allowed_department_ids.map(Number)
                 : [];
-            const inOwnDept = myDept !== null && otherDept !== null && Number(myDept) === Number(otherDept);
-            const inAllowedDept = otherDept !== null && allowedIds.includes(Number(otherDept));
-            return !(inOwnDept || inAllowedDept);
+            return !allowedIds.includes(otherDept);
         }
-        return false;
+        return true;
     }, [activeConv, isAdmin, myChatPermissions, user.department_id]);
 
-    const canSendFiles = isAdmin || (myChatPermissions?.can_send_files !== false);
-    const canCreateDirect = isAdmin || (myChatPermissions?.can_direct_chat !== false);
-    const canCreateGroup = isAdmin ? (myChatPermissions?.can_create_group !== false) : (myChatPermissions?.can_create_group !== false);
-    const canCreateBroadcast = isAdmin ? (myChatPermissions?.can_create_broadcast !== false) : Boolean(myChatPermissions?.can_create_broadcast);
+    const canSendFiles = Boolean(myChatPermissions?.can_send_files);
+    const canCreateDirect = Boolean(myChatPermissions?.can_direct_chat);
+    const canCreateGroup = Boolean(myChatPermissions?.can_create_group);
+    const canCreateBroadcast = Boolean(myChatPermissions?.can_create_broadcast);
     const watermarkEnabled = myChatPermissions?.chat_watermark_enabled !== false;
     const presenceEnabled = myChatPermissions?.presence_enabled !== false;
     const readReceiptsEnabled = myChatPermissions?.read_receipts_enabled !== false;
@@ -2076,26 +2183,30 @@ export default function ChatPage() {
                 <div className="p-3 sm:p-4 border-b border-slate-100 space-y-3 shrink-0">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                            <h2 className="text-lg font-black text-[#17365D] tracking-tight">Messages</h2>
-                            <span
+                            <h2 className="text-lg font-black org-accent-text tracking-tight">Messages</h2>
+                            <ThemedBadge
+                                tone="accent"
+                                size="xs"
                                 title="Unread conversations"
-                                className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-50 text-[#2878C7] border border-blue-200"
+                                className="px-2 font-extrabold"
                             >
                                 {unreadConversationsCount}
-                            </span>
+                            </ThemedBadge>
                         </div>
 
                         <div className="flex items-center gap-1.5">
                             {filterCategory === "GROUP" ? (
                                 canCreateGroup && (
-                                    <button
+                                    <ThemedButton
+                                        variant="primary"
+                                        size="sm"
                                         onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
-                                        className="px-3 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                                        className="font-bold"
                                         title="Create Group Channel"
                                     >
                                         <i className="fa-solid fa-users text-xs"></i>
                                         <span>Create Group</span>
-                                    </button>
+                                    </ThemedButton>
                                 )
                             ) : filterCategory === "BROADCAST" ? (
                                 canCreateBroadcast && (
@@ -2110,36 +2221,43 @@ export default function ChatPage() {
                                 )
                             ) : filterCategory === "DIRECT" ? (
                                 canCreateDirect && (
-                                    <button
+                                    <ThemedButton
+                                        variant="primary"
+                                        size="sm"
                                         onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
-                                        className="px-3 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                                        className="font-bold"
                                         title="Direct Message"
                                     >
                                         <i className="fa-solid fa-user-plus text-xs"></i>
                                         <span>New Direct</span>
-                                    </button>
+                                    </ThemedButton>
                                 )
                             ) : (
                                 <div className="flex items-center gap-1.5">
                                     {canCreateDirect && (
-                                        <button
+                                        <ThemedButton
+                                            variant="soft"
+                                            tone="accent"
+                                            size="sm"
                                             onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
-                                            className="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2878C7] border border-blue-200 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                                            className="px-2.5 font-bold"
                                             title="Direct Message"
                                         >
                                             <i className="fa-solid fa-user-plus text-[10px]"></i>
                                             <span>Direct</span>
-                                        </button>
+                                        </ThemedButton>
                                     )}
                                     {canCreateGroup && (
-                                        <button
+                                        <ThemedButton
+                                            variant="primary"
+                                            size="sm"
                                             onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
-                                            className="px-2.5 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                                            className="px-2.5 font-bold"
                                             title="Create Group"
                                         >
                                             <i className="fa-solid fa-users text-[10px]"></i>
                                             <span>Create Group</span>
-                                        </button>
+                                        </ThemedButton>
                                     )}
                                 </div>
                             )}
@@ -2154,7 +2272,7 @@ export default function ChatPage() {
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Search chats, colleagues, or messages..."
-                            className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs focus:outline-none focus:ring-2 focus:ring-[#2878C7] focus:bg-white transition-all placeholder:text-slate-400 font-medium"
+                            className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs org-focus-accent focus:bg-white transition-all placeholder:text-slate-400 font-medium"
                         />
                     </div>
 
@@ -2187,17 +2305,27 @@ export default function ChatPage() {
                                 }}
                                 className={`px-2.5 py-1 rounded-lg transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
                                     filterCategory === tab.key
-                                        ? "bg-[#17365D] text-white shadow-xs"
+                                        ? "shadow-xs"
                                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                                 }`}
+                                style={
+                                    filterCategory === tab.key
+                                        ? {
+                                              backgroundColor: "var(--org-rail-accent, #17365D)",
+                                              color: "var(--org-rail-accent-text, #FFFFFF)",
+                                          }
+                                        : undefined
+                                }
                             >
                                 <span>{tab.label}</span>
                                 {tab.count > 0 && (
-                                    <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
-                                        filterCategory === tab.key
-                                            ? "bg-white text-[#17365D]"
-                                            : "bg-blue-600 text-white"
-                                    }`}>
+                                    <span
+                                        className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
+                                            filterCategory === tab.key
+                                                ? "bg-white/90 org-accent-text"
+                                                : "org-chat-unread-pill"
+                                        }`}
+                                    >
                                         {tab.count}
                                     </span>
                                 )}
@@ -2295,7 +2423,7 @@ export default function ChatPage() {
                                         setMobileShowThread(true);
                                     }}
                                     className={`p-3.5 flex items-center gap-3 cursor-pointer transition-all hover:bg-slate-50 relative group/conv ${
-                                        isSelected ? "bg-blue-50/70 border-r-2 border-r-[#2878C7]" : ""
+                                        isSelected ? "org-chat-row-active" : ""
                                     }`}
                                 >
                                     {/* Avatar */}
@@ -2305,7 +2433,7 @@ export default function ChatPage() {
                                                 ? "bg-purple-100 text-purple-700 border border-purple-200"
                                                 : isGroup
                                                 ? "bg-emerald-100 text-emerald-700 border border-emerald-200"
-                                                : "bg-blue-100 text-[#2878C7] border border-blue-200"
+                                                : "org-accent-icon-box border border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))]"
                                         }`}>
                                             {isBroadcast ? (
                                                 <i className="fa-solid fa-bullhorn text-sm"></i>
@@ -2390,7 +2518,7 @@ export default function ChatPage() {
                                         )}
 
                                         {conv.unread_count > 0 && !conv.is_muted && (
-                                            <span className="px-1.5 py-0.5 rounded-full bg-[#2878C7] text-white text-[10px] font-extrabold min-w-4 text-center">
+                                            <span className="px-1.5 py-0.5 rounded-full org-chat-unread-pill text-[10px] font-extrabold min-w-4 text-center">
                                                 {conv.unread_count}
                                             </span>
                                         )}
@@ -2521,26 +2649,26 @@ export default function ChatPage() {
                                         if (showSearchInChat) setChatMessageSearch("");
                                     }}
                                     className={`p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
-                                        showSearchInChat ? "bg-blue-50 text-[#2878C7] border-blue-200" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                        showSearchInChat ? "org-accent-badge" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                                     }`}
                                     title="Search Messages"
                                 >
                                     <i className="fa-solid fa-magnifying-glass text-sm"></i>
                                 </button>
                                 {canUseKnowledgeBase && (
-                                    <button
+                                    <ThemedButton
+                                        variant={showKbPanel ? "primary" : "secondary"}
+                                        size="sm"
                                         onClick={() => {
                                             setShowKbPanel(prev => !prev);
                                             if (!showKbPanel) setShowDetailsPanel(false);
                                         }}
-                                        className={`px-2 py-1.5 sm:px-2.5 sm:py-2 rounded-xl border transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold ${
-                                            showKbPanel ? "bg-[#17365D] text-white border-[#17365D]" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                                        }`}
+                                        className="px-2 sm:px-2.5 sm:py-2 font-bold"
                                         title="Search & Suggest Knowledge Base Articles"
                                     >
                                         <i className="fa-solid fa-book-open text-xs"></i>
                                         <span className="hidden md:inline">Knowledge</span>
-                                    </button>
+                                    </ThemedButton>
                                 )}
                                 <button
                                     onClick={() => {
@@ -2548,7 +2676,7 @@ export default function ChatPage() {
                                         if (!showDetailsPanel) setShowKbPanel(false);
                                     }}
                                     className={`p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
-                                        showDetailsPanel ? "bg-blue-50 text-[#2878C7] border-blue-200" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                        showDetailsPanel ? "org-accent-badge" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                                     }`}
                                     title="Channel Info, Members & Files"
                                 >
@@ -2650,9 +2778,7 @@ export default function ChatPage() {
                                             <i className="fa-regular fa-paper-plane"></i>
                                         </div>
                                         <p className="text-sm font-bold text-slate-700">No messages in this conversation yet</p>
-                                        <p className="text-xs text-slate-400 max-w-xs">
-                                            Type a message below or share a file to start collaborating.
-                                        </p>
+                                        
                                     </div>
                                 ) : (
                                     (() => {
@@ -2703,7 +2829,7 @@ export default function ChatPage() {
                                                     <div
                                                         className={`p-3.5 rounded-2xl shadow-xs relative text-xs sm:text-sm leading-relaxed ${
                                                             isMine
-                                                                ? "bg-[#2878C7] text-white rounded-br-xs"
+                                                                ? "org-chat-bubble-mine rounded-br-xs"
                                                                 : "bg-white/95 text-slate-800 border border-slate-200/90 rounded-bl-xs"
                                                         }`}
                                                     >
@@ -2730,7 +2856,7 @@ export default function ChatPage() {
                                                                 className={`mb-2 p-2 rounded-xl border-l-4 text-xs cursor-pointer transition-colors ${
                                                                     isMine
                                                                         ? "bg-white/15 border-white/70 text-white hover:bg-white/20"
-                                                                        : "bg-slate-50 border-[#2878C7] text-slate-700 hover:bg-slate-100"
+                                                                        : "bg-slate-50 org-chat-quote-border text-slate-700 hover:bg-slate-100"
                                                                 }`}
                                                             >
                                                                 <div className="font-bold text-[10px] opacity-90 flex items-center gap-1">
@@ -2756,6 +2882,7 @@ export default function ChatPage() {
                                                                         fileMime={msg.file_mime}
                                                                         isImage={true}
                                                                         isAudio={false}
+                                                                        canDownload={canDownloadFiles}
                                                                         fallbackUrl={getFullFileUrl(msg.file_url)}
                                                                         onOpenPreview={() => handleOpenFilePreview(msg)}
                                                                     />
@@ -2767,6 +2894,7 @@ export default function ChatPage() {
                                                                         fileMime={msg.file_mime}
                                                                         isImage={false}
                                                                         isAudio={true}
+                                                                        canDownload={canDownloadFiles}
                                                                         fallbackUrl={getFullFileUrl(msg.file_url)}
                                                                         onOpenPreview={() => handleOpenFilePreview(msg)}
                                                                     />
@@ -2931,44 +3059,53 @@ export default function ChatPage() {
                                                     {/* Hover Quick Actions */}
                                                     {!msg.is_deleted && !isRemovedParticipant && (
                                                         <div className="flex flex-wrap items-center gap-1.5 opacity-85 sm:opacity-0 sm:group-hover/msg:opacity-100 transition-opacity text-slate-400 text-xs px-1">
-                                                            {["👍", "❤️", "👏", "🎉"].map(em => (
-                                                                <button
-                                                                    key={em}
-                                                                    onClick={() => handleReaction(msg.id, em)}
-                                                                    className="hover:scale-125 transition-transform cursor-pointer"
-                                                                >
-                                                                    {em}
-                                                                </button>
-                                                            ))}
+                                                            {canSendMessages && (
+                                                                <>
+                                                                    {["👍", "❤️", "👏", "🎉"].map(em => (
+                                                                        <button
+                                                                            key={em}
+                                                                            onClick={() => handleReaction(msg.id, em)}
+                                                                            className="hover:scale-125 transition-transform cursor-pointer"
+                                                                        >
+                                                                            {em}
+                                                                        </button>
+                                                                    ))}
 
-                                                            <span className="text-slate-200">|</span>
+                                                                    <span className="text-slate-200">|</span>
 
-                                                            <button
-                                                                onClick={() => {
-                                                                    setReplyingToMsg(msg);
-                                                                    setTimeout(() => textareaRef.current?.focus(), 0);
-                                                                }}
-                                                                className="hover:text-[#2878C7] transition-colors cursor-pointer"
-                                                                title="Reply in thread"
-                                                            >
-                                                                <i className="fa-solid fa-reply text-[10px]"></i>
-                                                            </button>
+                                                                    {!isLockedFromPosting && !isBlockedDirect && !isBlockedByDepartmentPolicy && (
+                                                                        <button
+                                                                            onClick={() => {
+                                                                                setEditingMsg(null);
+                                                                                setReplyingToMsg(msg);
+                                                                                setTimeout(() => textareaRef.current?.focus(), 0);
+                                                                            }}
+                                                                            className="hover:text-[#2878C7] transition-colors cursor-pointer"
+                                                                            title="Reply in thread"
+                                                                        >
+                                                                            <i className="fa-solid fa-reply text-[10px]"></i>
+                                                                        </button>
+                                                                    )}
 
-                                                            <button
-                                                                onClick={() => setForwardingMsg(msg)}
-                                                                className="hover:text-[#2878C7] transition-colors cursor-pointer"
-                                                                title="Forward message"
-                                                            >
-                                                                <i className="fa-solid fa-share text-[10px]"></i>
-                                                            </button>
+                                                                    {!(msg.file_url && !canSendFiles) && (
+                                                                        <button
+                                                                            onClick={() => setForwardingMsg(msg)}
+                                                                            className="hover:text-[#2878C7] transition-colors cursor-pointer"
+                                                                            title="Forward message"
+                                                                        >
+                                                                            <i className="fa-solid fa-share text-[10px]"></i>
+                                                                        </button>
+                                                                    )}
 
-                                                            <button
-                                                                onClick={() => handleTogglePinMessage(msg)}
-                                                                className="hover:text-amber-500 transition-colors cursor-pointer"
-                                                                title={msg.is_pinned ? "Unpin message" : "Pin message"}
-                                                            >
-                                                                <i className={`fa-solid fa-thumbtack ${msg.is_pinned ? "text-amber-500" : ""}`}></i>
-                                                            </button>
+                                                                    <button
+                                                                        onClick={() => handleTogglePinMessage(msg)}
+                                                                        className="hover:text-amber-500 transition-colors cursor-pointer"
+                                                                        title={msg.is_pinned ? "Unpin message" : "Pin message"}
+                                                                    >
+                                                                        <i className={`fa-solid fa-thumbtack ${msg.is_pinned ? "text-amber-500" : ""}`}></i>
+                                                                    </button>
+                                                                </>
+                                                            )}
 
                                                             <button
                                                                 onClick={() => handleToggleBookmark(msg)}
@@ -2986,7 +3123,7 @@ export default function ChatPage() {
                                                                 <i className="fa-solid fa-list-check text-[10px]"></i>
                                                             </button>
 
-                                                            {isMine && myChatPermissions?.allow_message_editing !== false && !myChatPermissions?.legal_hold_enabled && (
+                                                            {canSendMessages && isMine && myChatPermissions?.allow_message_editing !== false && !myChatPermissions?.legal_hold_enabled && (
                                                                 <button
                                                                     onClick={() => handleEditMessage(msg)}
                                                                     className="hover:text-blue-500 transition-colors cursor-pointer"
@@ -2996,7 +3133,7 @@ export default function ChatPage() {
                                                                 </button>
                                                             )}
 
-                                                            {(isMine || isAdmin) && (myChatPermissions?.allow_message_deletion !== false || isAdmin) && (!myChatPermissions?.legal_hold_enabled || isAdmin) && (
+                                                            {canSendMessages && (isMine || isAdmin) && (myChatPermissions?.allow_message_deletion !== false || isAdmin) && (!myChatPermissions?.legal_hold_enabled || isAdmin) && (
                                                                 <button
                                                                     onClick={() => handleDeleteMessage(msg)}
                                                                     className="hover:text-red-500 transition-colors cursor-pointer"
@@ -3034,18 +3171,59 @@ export default function ChatPage() {
                                     <i className="fa-solid fa-user-slash text-amber-600"></i>
                                     <span>You were removed from this channel. Only historic messages prior to removal are visible.</span>
                                 </div>
+                            ) : isReadOnlyByPermission ? (
+                                <div className="p-3 bg-rose-50/80 rounded-xl border border-rose-200/80 text-center text-xs text-rose-800 font-semibold flex items-center justify-center gap-2">
+                                    <i className="fa-solid fa-comment-slash text-rose-600"></i>
+                                    <span>Read-Only Mode: Messaging is disabled for your role or account by administrator policy.</span>
+                                </div>
                             ) : isLockedFromPosting ? (
                                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-center text-xs text-slate-500 font-semibold flex items-center justify-center gap-2">
                                     <i className="fa-solid fa-lock text-slate-400"></i>
                                     <span>Only administrators can send messages in this channel.</span>
                                 </div>
+                            ) : isBlockedDirect ? (
+                                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200/80 text-center text-xs text-amber-800 font-semibold flex items-center justify-center gap-2">
+                                    <i className="fa-solid fa-ban text-amber-600"></i>
+                                    <span>Direct 1-on-1 messaging is disabled for your account by workspace policy.</span>
+                                </div>
                             ) : isBlockedByDepartmentPolicy ? (
                                 <div className="p-3 bg-amber-50 rounded-xl border border-amber-200/80 text-center text-xs text-amber-800 font-semibold flex items-center justify-center gap-2">
                                     <i className="fa-solid fa-shield-halved text-amber-600"></i>
-                                    <span>Department Policy: Direct messaging is restricted to colleagues in your assigned department.</span>
+                                    <span>Department Policy: Direct messaging is restricted for this colleague.</span>
                                 </div>
                             ) : (
                                 <form onSubmit={handleSendMessage} className="space-y-2 min-w-0">
+                                    {/* Editing Message Banner */}
+                                    {editingMsg && (
+                                        <div className="px-3 py-2 bg-amber-50/80 rounded-xl border border-amber-200 flex items-center justify-between gap-2 text-xs">
+                                            <div className="min-w-0 flex items-center gap-2">
+                                                <i className="fa-solid fa-pencil text-amber-600"></i>
+                                                <div className="min-w-0">
+                                                    <span className="font-bold text-amber-900 block text-[11px]">
+                                                        Editing message (press Esc to cancel)
+                                                    </span>
+                                                    <span className="text-amber-700 truncate block max-w-md text-[11px]">
+                                                        {editingMsg.message_text}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setEditingMsg(null);
+                                                    setMessageText("");
+                                                    if (textareaRef.current) {
+                                                        textareaRef.current.innerHTML = "";
+                                                        textareaRef.current.style.height = "42px";
+                                                    }
+                                                }}
+                                                className="text-amber-600 hover:text-amber-900 p-1 cursor-pointer"
+                                                title="Cancel editing"
+                                            >
+                                                <i className="fa-solid fa-xmark"></i>
+                                            </button>
+                                        </div>
+                                    )}
                                     {/* Replying To Preview Bar */}
                                     {replyingToMsg && (
                                         <div className="px-3 py-2 bg-blue-50/70 rounded-xl border border-blue-200 flex items-center justify-between gap-2 text-xs">
@@ -3439,6 +3617,23 @@ export default function ChatPage() {
                                                             applyRichFormat("italic");
                                                             return;
                                                         }
+                                                        if (e.key === "Escape") {
+                                                            if (showMentionDropdown) {
+                                                                e.preventDefault();
+                                                                setShowMentionDropdown(false);
+                                                                return;
+                                                            }
+                                                            if (editingMsg) {
+                                                                e.preventDefault();
+                                                                setEditingMsg(null);
+                                                                setMessageText("");
+                                                                if (textareaRef.current) {
+                                                                    textareaRef.current.innerHTML = "";
+                                                                    textareaRef.current.style.height = "42px";
+                                                                }
+                                                                return;
+                                                            }
+                                                        }
                                                         if (showMentionDropdown && mentionCandidates.length > 0) {
                                                             if (e.key === "ArrowDown") {
                                                                 e.preventDefault();
@@ -3456,27 +3651,24 @@ export default function ChatPage() {
                                                                 if (sel) handleSelectMention(sel);
                                                                 return;
                                                             }
-                                                            if (e.key === "Escape") {
-                                                                e.preventDefault();
-                                                                setShowMentionDropdown(false);
-                                                                return;
-                                                            }
                                                         }
                                                         if (e.key === "Enter" && !e.shiftKey) {
                                                             e.preventDefault();
                                                             handleSendMessage();
                                                         }
                                                     }}
-                                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#2878C7] text-xs sm:text-sm text-slate-800 font-medium max-h-40 overflow-y-auto whitespace-pre-wrap break-words transition-all"
+                                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white org-focus-accent text-xs sm:text-sm text-slate-800 font-medium max-h-40 overflow-y-auto whitespace-pre-wrap break-words transition-all"
                                                     style={{ minHeight: "42px" }}
                                                 />
                                             </div>
                                         </div>
 
-                                        <button
+                                        <ThemedButton
                                             type="submit"
-                                            disabled={sending || (!messageText.trim() && !selectedFile)}
-                                            className="p-2.5 w-10 h-10 shrink-0 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white flex items-center justify-center transition-all disabled:opacity-40 cursor-pointer shadow-md shadow-blue-500/20"
+                                            variant="primary"
+                                            disabled={!messageText.trim() && !selectedFile}
+                                            loading={sending}
+                                            className="p-2.5 w-10 h-10 shrink-0 shadow-md"
                                             title="Send message"
                                         >
                                             {sending ? (
@@ -3484,7 +3676,7 @@ export default function ChatPage() {
                                             ) : (
                                                 <i className="fa-solid fa-paper-plane text-xs"></i>
                                             )}
-                                        </button>
+                                        </ThemedButton>
                                     </div>
                                 </form>
                             )}
@@ -3498,7 +3690,7 @@ export default function ChatPage() {
                             ) : filterCategory === "BROADCAST" ? (
                                 <i className="fa-solid fa-bullhorn text-purple-600"></i>
                             ) : (
-                                <i className="fa-solid fa-comments text-[#2878C7]"></i>
+                                <i className="fa-solid fa-comments org-accent-text"></i>
                             )}
                         </div>
                         <div>
@@ -3520,13 +3712,15 @@ export default function ChatPage() {
                         <div className="flex items-center gap-2 pt-1">
                             {filterCategory === "GROUP" ? (
                                 canCreateGroup && (
-                                    <button
+                                    <ThemedButton
+                                        variant="primary"
+                                        size="md"
                                         onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
-                                        className="px-4 py-2.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center gap-2"
+                                        className="py-2.5 font-bold shadow-md"
                                     >
                                         <i className="fa-solid fa-plus text-xs"></i>
                                         <span>Create Group Channel</span>
-                                    </button>
+                                    </ThemedButton>
                                 )
                             ) : filterCategory === "BROADCAST" ? (
                                 canCreateBroadcast && (
@@ -3541,13 +3735,15 @@ export default function ChatPage() {
                             ) : (
                                 <>
                                     {canCreateDirect && (
-                                        <button
+                                        <ThemedButton
+                                            variant="primary"
+                                            size="md"
                                             onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
-                                            className="px-4 py-2.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center gap-2"
+                                            className="py-2.5 font-bold shadow-md"
                                         >
                                             <i className="fa-solid fa-user-plus text-xs"></i>
                                             <span>New Direct Chat</span>
-                                        </button>
+                                        </ThemedButton>
                                     )}
                                     {canCreateGroup && (
                                         <button
@@ -3617,7 +3813,7 @@ export default function ChatPage() {
                         {detailsTab === "INFO" && (
                             <>
                                 <div className="text-center space-y-2">
-                                    <div className="w-14 h-14 rounded-2xl bg-blue-50 text-[#2878C7] flex items-center justify-center font-bold text-xl mx-auto border border-blue-100">
+                                    <div className="w-14 h-14 rounded-2xl org-accent-icon-box flex items-center justify-center font-bold text-xl mx-auto border border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))]">
                                         {activeDisplay.initial}
                                     </div>
                                     <h5 className="font-bold text-sm text-slate-900">{activeDisplay.name}</h5>
@@ -3750,14 +3946,16 @@ export default function ChatPage() {
                                         Participants ({channelParticipants.length})
                                     </h6>
                                     {(isAdmin || activeConv.user_role === "ADMIN" || activeConv.created_by === user.id) && (
-                                        <button
-                                            type="button"
+                                        <ThemedButton
+                                            variant="soft"
+                                            tone="accent"
+                                            size="xs"
                                             onClick={() => setIsAddMemberOpen(!isAddMemberOpen)}
-                                            className="px-2 py-0.5 rounded-md bg-blue-50 text-[#2878C7] hover:bg-blue-100 font-bold text-[10px] transition-colors cursor-pointer flex items-center gap-1"
+                                            className="px-2 py-0.5 rounded-md font-bold text-[10px]"
                                         >
                                             <i className="fa-solid fa-user-plus text-[9px]"></i>
                                             <span>Add</span>
-                                        </button>
+                                        </ThemedButton>
                                     )}
                                 </div>
 
@@ -4009,7 +4207,7 @@ export default function ChatPage() {
                                         className="p-3 rounded-xl border border-slate-200/70 hover:border-blue-300 hover:bg-blue-50/50 flex items-center justify-between cursor-pointer transition-all"
                                     >
                                         <div className="flex items-center gap-2.5">
-                                            <div className="w-9 h-9 rounded-xl bg-blue-100 text-[#2878C7] flex items-center justify-center font-bold text-xs relative">
+                                            <div className="w-9 h-9 rounded-xl org-accent-icon-box flex items-center justify-center font-bold text-xs relative">
                                                 {u.name ? u.name.charAt(0).toUpperCase() : "U"}
                                                 {presenceEnabled && onlineUserIds.includes(Number(u.id)) && (
                                                     <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white"></span>
@@ -4023,9 +4221,9 @@ export default function ChatPage() {
                                             </div>
                                         </div>
 
-                                        <button className="px-2.5 py-1 rounded-lg bg-blue-50 text-[#2878C7] text-xs font-bold hover:bg-blue-100">
+                                        <ThemedButton variant="soft" tone="accent" size="xs" className="font-bold">
                                             Message
-                                        </button>
+                                        </ThemedButton>
                                     </div>
                                 ))
                             )}
@@ -4198,21 +4396,25 @@ export default function ChatPage() {
                             </div>
 
                             <div className="px-6 py-3.5 flex justify-end gap-2 border-t border-slate-100 bg-white shrink-0">
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="secondary"
+                                    size="md"
                                     onClick={() => setIsGroupModalOpen(false)}
-                                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                                    className="font-bold text-slate-600"
                                 >
                                     Cancel
-                                </button>
-                                <button
+                                </ThemedButton>
+                                <ThemedButton
                                     type="submit"
-                                    disabled={creatingChannel || !groupForm.title.trim()}
-                                    className="px-5 py-2 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                                    variant="primary"
+                                    size="md"
+                                    disabled={!groupForm.title.trim()}
+                                    loading={creatingChannel}
+                                    className="px-5 font-bold shadow-md"
                                 >
                                     {creatingChannel ? <i className="fa-solid fa-spinner fa-spin text-xs"></i> : <i className="fa-solid fa-check text-xs"></i>}
                                     <span>Create Group Channel</span>
-                                </button>
+                                </ThemedButton>
                             </div>
                         </form>
                     </div>
@@ -4331,6 +4533,9 @@ export default function ChatPage() {
                 <ForwardMessageModal
                     message={forwardingMsg}
                     conversations={conversations}
+                    canSendFiles={canSendFiles}
+                    canSendMessages={canSendMessages}
+                    isAdmin={isAdmin}
                     onClose={() => setForwardingMsg(null)}
                     onSuccess={() => fetchConversationsList({ silent: true })}
                 />

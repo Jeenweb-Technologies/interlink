@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import DataTable from "../DataTable";
+import { ThemedButton } from "../ui/ThemedControls";
 import {
     TaskStatusBadge,
     TaskPriorityBadge,
@@ -44,9 +45,35 @@ export default function TaskListView({
         return () => document.removeEventListener("mousedown", handleClickOutside);
     }, []);
 
-    // Process tasks based on "View By" option
+    // Process tasks based on "View By" option (in default view, place subtasks right after their parent)
     const processedTasks = useMemo(() => {
-        if (viewBy === "none") return tasks;
+        if (viewBy === "none") {
+            const childrenByParent = new Map();
+            const taskIdSet = new Set(tasks.map((t) => Number(t.id)));
+            for (const t of tasks) {
+                if (t.parent_task_id && taskIdSet.has(Number(t.parent_task_id))) {
+                    const pid = Number(t.parent_task_id);
+                    if (!childrenByParent.has(pid)) childrenByParent.set(pid, []);
+                    childrenByParent.get(pid).push(t);
+                }
+            }
+            const ordered = [];
+            const appendWithChildren = (taskItem) => {
+                ordered.push(taskItem);
+                const kids = childrenByParent.get(Number(taskItem.id));
+                if (kids) {
+                    for (const kid of kids) {
+                        appendWithChildren(kid);
+                    }
+                }
+            };
+            for (const t of tasks) {
+                if (!t.parent_task_id || !taskIdSet.has(Number(t.parent_task_id))) {
+                    appendWithChildren(t);
+                }
+            }
+            return ordered;
+        }
         const copy = [...tasks];
         if (viewBy === "status") {
             const statusOrder = { backlog: 0, todo: 1, in_progress: 2, in_review: 3, done: 4, blocked: 5, cancelled: 6 };
@@ -96,10 +123,10 @@ export default function TaskListView({
         {
             key: "task_code",
             label: "ID",
-            minWidth: "90px",
+            minWidth: "120px",
             render: (row) => (
-                <span className="font-mono text-[#17365D] font-bold text-xs">
-                    #{row.task_code}
+                <span className={`font-mono font-bold text-xs whitespace-nowrap ${row.parent_task_id ? "text-[#2878C7] pl-3" : "text-[#17365D]"}`}>
+                    {row.parent_task_id ? "↳ " : ""}#{row.task_code}
                 </span>
             )
         },
@@ -118,6 +145,12 @@ export default function TaskListView({
                             <span className="font-semibold text-xs text-[#17212F] group-hover:text-[#2878C7] transition-colors line-clamp-1">
                                 {row.title}
                             </span>
+                            {row.parent_task_code && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-[#2878C7] border border-blue-200 text-[10px] font-semibold">
+                                    <i className="fa-solid fa-code-branch text-[9px]"></i>
+                                    Sub of #{row.parent_task_code}
+                                </span>
+                            )}
                             {isOverdue && (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold">
                                     <i className="fa-solid fa-clock text-[9px]"></i>
@@ -129,6 +162,12 @@ export default function TaskListView({
                             )}
                         </div>
                     <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                        {Number(row.subtasks_count) > 0 && (
+                            <span className="inline-flex items-center gap-1 text-indigo-600 font-medium" title="Sub-tasks">
+                                <i className="fa-solid fa-diagram-project text-[10px]"></i>
+                                {row.completed_subtasks_count || 0}/{row.subtasks_count} sub
+                            </span>
+                        )}
                         {row.checklist_total > 0 && (
                             <span className="inline-flex items-center gap-1">
                                 <i className="fa-regular fa-square-check"></i>
@@ -245,13 +284,22 @@ export default function TaskListView({
         return cols;
     }, [allSelected, selectedTaskIds, onSelectAll, onToggleSelectTask, onOpenDetail, canBulkEdit, projectsEnabled]);
 
-    // Custom Title: Decreased icon size, Increased font size, Total active badge REMOVED
+    // Custom Title: Aligned with Org Master accent theme
     const customTitle = (
         <span className="inline-flex items-center gap-2.5 select-none">
-            <span className="w-8 h-8 rounded-md bg-[#17365D] text-white inline-flex items-center justify-center text-[16px] shadow-2xs shrink-0">
+            <span
+                className="w-8 h-8 rounded-md inline-flex items-center justify-center text-[16px] shadow-2xs shrink-0"
+                style={{
+                    backgroundColor: "var(--org-rail-accent, #17365D)",
+                    color: "var(--org-rail-accent-text, #FFFFFF)",
+                }}
+            >
                 <i className="fa-solid fa-list-check"></i>
             </span>
-            <span className="text-2xl font-bold text-[#17365D] tracking-tight">
+            <span
+                className="text-2xl font-bold tracking-tight"
+                style={{ color: "var(--org-rail-accent, #17365D)" }}
+            >
                 {title || "Task Management"}
             </span>
         </span>
@@ -260,24 +308,21 @@ export default function TaskListView({
     // Renamed "View By" button without icon, placed under toggleActions
     const viewByDropdown = (
         <div className="relative" ref={viewByRef}>
-            <button
-                type="button"
+            <ThemedButton
+                variant={viewBy !== "none" || viewByOpen ? "soft" : "secondary"}
+                tone="accent"
                 onClick={() => setViewByOpen(!viewByOpen)}
-                className={`h-10 px-3 border rounded-lg text-sm font-medium transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${
-                    viewBy !== "none" || viewByOpen
-                        ? "border-[#2878C7] bg-blue-50/80 text-[#2878C7]"
-                        : "border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50"
-                }`}
+                className="h-10 px-3 rounded-lg text-sm font-medium shadow-2xs"
             >
                 <span>View By{viewBy !== "none" ? `: ${viewBy.charAt(0).toUpperCase() + viewBy.slice(1)}` : ""}</span>
                 <svg className="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
                 </svg>
-            </button>
+            </ThemedButton>
 
             {/* View By Popover Menu */}
             {viewByOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-xl z-20 py-1.5 animate-in fade-in duration-150">
+                <div className="absolute right-0 top-full mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-xl z-50 py-1.5 animate-in fade-in duration-150">
                     <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
                         View By
                     </div>
@@ -295,12 +340,12 @@ export default function TaskListView({
                                 setViewByOpen(false);
                             }}
                             className={`w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-left hover:bg-slate-50 cursor-pointer ${
-                                viewBy === item.key ? "text-[#2878C7] font-bold bg-blue-50/50" : "text-slate-700"
+                                viewBy === item.key ? "org-accent-text font-bold" : "text-slate-700"
                             }`}
                         >
                             <span>{item.label}</span>
                             {viewBy === item.key && (
-                                <i className="fa-solid fa-check text-xs text-[#2878C7]"></i>
+                                <i className="fa-solid fa-check text-xs org-accent-text"></i>
                             )}
                         </button>
                     ))}
@@ -311,14 +356,14 @@ export default function TaskListView({
 
     // Far right '+' button only (hidden if user cannot create tasks)
     const createButton = onOpenCreate ? (
-        <button
-            type="button"
+        <ThemedButton
+            variant="primary"
             onClick={onOpenCreate}
-            className="h-10 w-10 rounded-lg bg-[#17365D] hover:bg-[#102642] text-white flex items-center justify-center text-lg shadow-sm transition-all cursor-pointer shrink-0"
+            className="h-10 w-10 p-0 rounded-lg text-lg shadow-sm shrink-0"
             title="Create New Task"
         >
             <i className="fa-solid fa-plus"></i>
-        </button>
+        </ThemedButton>
     ) : null;
 
     return (
@@ -359,15 +404,17 @@ export default function TaskListView({
                                     ))}
                                 </select>
                                 {bulkStatus && (
-                                    <button
+                                    <ThemedButton
+                                        variant="primary"
+                                        size="xs"
                                         onClick={() => {
                                             onBulkAction("status", bulkStatus);
                                             setBulkStatus("");
                                         }}
-                                        className="px-2 py-1 bg-[#2878C7] hover:bg-blue-600 text-white rounded text-xs font-semibold cursor-pointer"
+                                        className="px-2 rounded"
                                     >
                                         Apply
-                                    </button>
+                                    </ThemedButton>
                                 )}
                             </div>
 
@@ -385,15 +432,17 @@ export default function TaskListView({
                                     <option value="urgent" className="text-slate-900">Urgent</option>
                                 </select>
                                 {bulkPriority && (
-                                    <button
+                                    <ThemedButton
+                                        variant="primary"
+                                        size="xs"
                                         onClick={() => {
                                             onBulkAction("priority", bulkPriority);
                                             setBulkPriority("");
                                         }}
-                                        className="px-2 py-1 bg-[#2878C7] hover:bg-blue-600 text-white rounded text-xs font-semibold cursor-pointer"
+                                        className="px-2 rounded"
                                     >
                                         Apply
-                                    </button>
+                                    </ThemedButton>
                                 )}
                             </div>
                         </>

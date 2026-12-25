@@ -5,6 +5,7 @@ import { getProjectById, getProjectMetadata, createProjectBaseline } from "../..
 import { getTasks, getTaskMetadata, updateTask, bulkUpdateTasks } from "../../api/taskApi";
 import { createInstantMeeting, getMeetings } from "../../api/meetingApi";
 import { usePermission } from "../../context/PermissionContext";
+import { ThemedButton, ThemedBadge } from "../../components/ui/ThemedControls";
 import ProjectStateWrapper from "../../components/projects/ProjectStateWrapper";
 import ProjectHeader from "../../components/projects/ProjectHeader";
 import ProjectEmailTeamModal from "../../components/projects/ProjectEmailTeamModal";
@@ -309,9 +310,17 @@ export default function ProjectWorkspacePage() {
                                         onClick={() => setActiveTab(tab.id)}
                                         className={`shrink-0 py-3 px-3 border-b-2 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap text-center ${
                                             activeTab === tab.id
-                                                ? "border-b-[#17365D] text-[#17365D] bg-blue-50/20"
+                                                ? "org-accent-text"
                                                 : "border-b-transparent text-[#5B6573] hover:text-[#17212F] hover:bg-slate-50/50"
                                         }`}
+                                        style={
+                                            activeTab === tab.id
+                                                ? {
+                                                      borderBottomColor: "var(--org-rail-accent, #17365D)",
+                                                      backgroundColor: "var(--org-rail-accent-soft-badge, rgba(0, 86, 207, 0.06))",
+                                                  }
+                                                : undefined
+                                        }
                                     >
                                         <span>{tab.label}</span>
                                     </button>
@@ -376,18 +385,20 @@ export default function ProjectWorkspacePage() {
                                                     return (
                                                         <div key={m.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50 text-xs">
                                                             <div className="flex items-center gap-2">
-                                                                <div className="w-6 h-6 rounded-full bg-blue-100 text-[#17365D] font-bold text-[10px] flex items-center justify-center">
+                                                                <div className="w-6 h-6 rounded-full org-accent-icon-box font-bold text-[10px] flex items-center justify-center">
                                                                     {m.name ? m.name[0].toUpperCase() : "U"}
                                                                 </div>
                                                                 <span className="font-semibold text-[#17212F]">{m.name}</span>
                                                             </div>
-                                                            <span className={`text-[10px] font-semibold capitalize ${
-                                                                isLead
-                                                                    ? "px-2 py-0.5 rounded-full bg-blue-50 text-[#17365D] border border-blue-200 font-bold"
-                                                                    : "text-slate-500"
-                                                            }`}>
-                                                                {roleLabel}
-                                                            </span>
+                                                            {isLead ? (
+                                                                <ThemedBadge tone="accent" size="xs" className="font-bold capitalize">
+                                                                    {roleLabel}
+                                                                </ThemedBadge>
+                                                            ) : (
+                                                                <span className="text-[10px] font-semibold capitalize text-slate-500">
+                                                                    {roleLabel}
+                                                                </span>
+                                                            )}
                                                         </div>
                                                     );
                                                 })}
@@ -522,7 +533,7 @@ export default function ProjectWorkspacePage() {
                                                                             ? "bg-rose-50 text-rose-600 border border-rose-200"
                                                                             : isEnded
                                                                             ? "bg-slate-100 text-slate-600 border border-slate-200"
-                                                                            : "bg-blue-50 text-blue-600 border border-blue-200"
+                                                                            : "org-accent-badge border"
                                                                     }`}
                                                                 >
                                                                     {isLive ? "Live Now" : isEnded ? "Completed" : m.meeting_type === "instant" ? "Green Room" : "Scheduled"}
@@ -548,34 +559,37 @@ export default function ProjectWorkspacePage() {
 
                                                         <div className="flex items-center gap-2 shrink-0">
                                                             {isEnded ? (
-                                                                <button
-                                                                    type="button"
+                                                                <ThemedButton
+                                                                    variant="secondary"
+                                                                    size="sm"
                                                                     onClick={() => navigate(`/meetings/history/${m.id}`)}
-                                                                    className="px-3.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                                                    className="px-3.5 font-bold hover:bg-slate-100"
                                                                 >
-                                                                    <i className="fa-solid fa-file-lines text-blue-600"></i>
+                                                                    <i className="fa-solid fa-file-lines org-accent-text"></i>
                                                                     <span>View Recap</span>
-                                                                </button>
+                                                                </ThemedButton>
                                                             ) : activeRoomCode === m.room_code ? (
-                                                                <button
-                                                                    type="button"
+                                                                <ThemedButton
+                                                                    variant="semantic"
+                                                                    tone="emerald"
+                                                                    size="sm"
                                                                     onClick={() => maximizeMeeting()}
-                                                                    className="px-3.5 py-1.5 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer bg-emerald-600 hover:bg-emerald-700"
+                                                                    className="px-3.5 font-bold"
                                                                 >
                                                                     <i className="fa-solid fa-expand"></i>
                                                                     <span>Resume Call</span>
-                                                                </button>
+                                                                </ThemedButton>
                                                             ) : (
-                                                                <button
-                                                                    type="button"
+                                                                <ThemedButton
+                                                                    variant={isLive ? "semantic" : "primary"}
+                                                                    tone="rose"
+                                                                    size="sm"
                                                                     onClick={() => navigate(`/meetings/join/${m.room_code}`)}
-                                                                    className={`px-3.5 py-1.5 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                                                                        isLive ? "bg-rose-600 hover:bg-rose-700" : "bg-blue-600 hover:bg-blue-700"
-                                                                    }`}
+                                                                    className="px-3.5 font-bold"
                                                                 >
                                                                     <i className="fa-solid fa-arrow-right-to-bracket"></i>
                                                                     <span>{isLive ? "Join Live" : "Enter Room"}</span>
-                                                                </button>
+                                                                </ThemedButton>
                                                             )}
                                                         </div>
                                                     </div>

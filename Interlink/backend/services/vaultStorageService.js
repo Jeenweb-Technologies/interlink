@@ -2,6 +2,8 @@ const fs = require("fs");
 const fsp = fs.promises;
 const path = require("path");
 const crypto = require("crypto");
+const storageService = require("./storageService.js");
+const { getCurrentTenant } = require("../config/tenantContext.js");
 
 /**
  * Private EDMS Vault Root.
@@ -66,7 +68,16 @@ const storeTempFileInVault = async ({ tempFilePath, organizationId, companyId })
     const sha256Hash = await computeFileSha256(tempFilePath);
     const stat = await fsp.stat(tempFilePath);
 
-    await fsp.rename(tempFilePath, destPath);
+    await storageService.putObject({
+        tenant: getCurrentTenant(),
+        scope: "vault",
+        key: relKey,
+        localFilePath: tempFilePath
+    });
+    if (fs.existsSync(tempFilePath)) {
+        await fsp.unlink(tempFilePath).catch(() => {});
+    }
+
     return {
         storageKey: relKey,
         sha256Hash,
@@ -78,20 +89,23 @@ const storeTempFileInVault = async ({ tempFilePath, organizationId, companyId })
  * Create a readable stream from the private vault.
  */
 const openVaultReadStream = async (storageKey) => {
-    const filePath = resolveVaultPath(storageKey);
-    return fs.createReadStream(filePath);
+    const cleanKey = storageService.sanitizeKey(storageKey);
+    return storageService.openObjectReadStream({
+        tenant: getCurrentTenant(),
+        scope: "vault",
+        key: cleanKey
+    });
 };
 
 /**
  * Read small/medium file buffer from vault (used by preview renderers).
  */
 const readVaultBuffer = async (storageKey) => {
-    const stream = await openVaultReadStream(storageKey);
-    const chunks = [];
-    return new Promise((resolve, reject) => {
-        stream.on("data", (c) => chunks.push(c));
-        stream.on("error", reject);
-        stream.on("end", () => resolve(Buffer.concat(chunks)));
+    const cleanKey = storageService.sanitizeKey(storageKey);
+    return storageService.getObjectBuffer({
+        tenant: getCurrentTenant(),
+        scope: "vault",
+        key: cleanKey
     });
 };
 
@@ -101,25 +115,32 @@ const readVaultBuffer = async (storageKey) => {
 const secureDeleteVaultObject = async (storageKey) => {
     if (!storageKey) return;
     try {
-        const filePath = resolveVaultPath(storageKey);
-        if (fs.existsSync(filePath)) {
-            const stat = await fsp.stat(filePath);
-            if (stat.size > 0 && stat.size <= 50 * 1024 * 1024) {
-                const fh = await fsp.open(filePath, "r+");
-                try {
-                    const zeroBuf = Buffer.alloc(Math.min(stat.size, 65536), 0);
-                    let pos = 0;
-                    while (pos < stat.size) {
-                        const len = Math.min(zeroBuf.length, stat.size - pos);
-                        await fh.write(zeroBuf, 0, len, pos);
-                        pos += len;
+        const tenant = getCurrentTenant();
+        if (!storageService.isCpanelStorageTenant(tenant)) {
+            const filePath = resolveVaultPath(storageKey);
+            if (fs.existsSync(filePath)) {
+                const stat = await fsp.stat(filePath);
+                if (stat.size > 0 && stat.size <= 50 * 1024 * 1024) {
+                    const fh = await fsp.open(filePath, "r+");
+                    try {
+                        const zeroBuf = Buffer.alloc(Math.min(stat.size, 65536), 0);
+                        let pos = 0;
+                        while (pos < stat.size) {
+                            const len = Math.min(zeroBuf.length, stat.size - pos);
+                            await fh.write(zeroBuf, 0, len, pos);
+                            pos += len;
+                        }
+                    } finally {
+                        await fh.close();
                     }
-                } finally {
-                    await fh.close();
                 }
             }
-            await fsp.unlink(filePath);
         }
+        await storageService.deleteObject({
+            tenant,
+            scope: "vault",
+            key: storageKey
+        });
     } catch (err) {
         console.warn("[VaultStorage] secureDelete warning:", err.message);
     }

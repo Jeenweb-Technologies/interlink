@@ -1,4 +1,5 @@
 import React from "react";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export default function TaskStateWrapper({
     loading = false,
@@ -60,12 +61,14 @@ export default function TaskStateWrapper({
                         Go Back
                     </button>
                     {onRetry && (
-                        <button
+                        <ThemedButton
+                            variant="primary"
+                            size="md"
                             onClick={onRetry}
-                            className="px-4 py-2 text-sm font-medium text-white bg-[#17365D] hover:bg-[#102642] rounded-lg transition-colors cursor-pointer"
+                            className="rounded-lg text-sm font-medium"
                         >
                             Check Access Again
-                        </button>
+                        </ThemedButton>
                     )}
                 </div>
             </div>
@@ -84,13 +87,15 @@ export default function TaskStateWrapper({
                     {typeof error === "string" ? error : error?.message || "An unexpected error occurred while loading task data. Please try again."}
                 </p>
                 {onRetry && (
-                    <button
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={onRetry}
-                        className="px-5 py-2.5 text-sm font-semibold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center gap-2"
+                        className="px-5 py-2.5 text-sm rounded-lg shadow-sm"
                     >
                         <i className="fa-solid fa-rotate-right"></i>
                         <span>Try Again</span>
-                    </button>
+                    </ThemedButton>
                 )}
             </div>
         );
@@ -108,13 +113,16 @@ export default function TaskStateWrapper({
                     We couldn't find any tasks matching your active filters or search terms. Try adjusting your query or reset filters.
                 </p>
                 {onClearFilters && (
-                    <button
+                    <ThemedButton
+                        variant="soft"
+                        tone="accent"
+                        size="md"
                         onClick={onClearFilters}
-                        className="px-4 py-2 text-sm font-semibold text-[#2878C7] bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-2"
+                        className="rounded-lg text-sm"
                     >
                         <i className="fa-solid fa-xmark"></i>
                         <span>Clear All Filters</span>
-                    </button>
+                    </ThemedButton>
                 )}
             </div>
         );
@@ -124,7 +132,7 @@ export default function TaskStateWrapper({
     if (isEmpty) {
         return (
             <div className="min-h-[380px] flex flex-col items-center justify-center p-8 text-center bg-white rounded-xl border border-slate-200 shadow-sm" data-testid="task-empty-state">
-                <div className="w-16 h-16 rounded-2xl bg-slate-50 text-[#2878C7] flex items-center justify-center text-3xl mb-4 border border-blue-100">
+                <div className="w-16 h-16 rounded-2xl org-accent-icon-box flex items-center justify-center text-3xl mb-4 border border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))]">
                     <i className="fa-solid fa-list-check"></i>
                 </div>
                 <h3 className="text-xl font-bold text-[#17212F] mb-2">{emptyTitle}</h3>
@@ -132,13 +140,15 @@ export default function TaskStateWrapper({
                     {emptyDescription}
                 </p>
                 {onAction && (
-                    <button
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={onAction}
-                        className="px-5 py-2.5 text-sm font-semibold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center gap-2"
+                        className="px-5 py-2.5 text-sm rounded-lg shadow-sm"
                     >
                         <i className="fa-solid fa-plus"></i>
                         <span>{actionLabel}</span>
-                    </button>
+                    </ThemedButton>
                 )}
             </div>
         );

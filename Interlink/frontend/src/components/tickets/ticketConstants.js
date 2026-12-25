@@ -1,5 +1,5 @@
 export const TICKET_STATUS_META = {
-    open: { label: "Open", bg: "bg-blue-50", text: "text-[#2878C7]", border: "border-blue-200", dot: "bg-[#2878C7]" },
+    open: { label: "Open", bg: "org-accent-badge", text: "", border: "", dot: "org-chat-unread-pill" },
     in_progress: { label: "In Progress", bg: "bg-indigo-50", text: "text-indigo-700", border: "border-indigo-200", dot: "bg-indigo-500" },
     pending_requester: { label: "Pending Requester", bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-200", dot: "bg-amber-500" },
     escalated: { label: "Escalated", bg: "bg-rose-50", text: "text-rose-700", border: "border-rose-200", dot: "bg-rose-600" },

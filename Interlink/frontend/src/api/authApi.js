@@ -76,6 +76,14 @@ apiClient.interceptors.response.use(
     }
 );
 
+export const getTenantInfo = async () => {
+    return apiClient.get("/auth/tenant-info");
+};
+
+export const findWorkspace = async (slug) => {
+    return apiClient.get(`/auth/find-workspace?slug=${encodeURIComponent(String(slug || "").trim())}`);
+};
+
 export const loginUser = async (data) => {
     return apiClient.post("/auth/login", data);
 };

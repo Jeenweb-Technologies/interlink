@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { getCalendarShares, addCalendarShare, removeCalendarShare } from "../../api/calendarApi";
 import { getTaskMetadata } from "../../api/taskApi";
 import ParticipantMultiSelect from "./ParticipantMultiSelect";
+import { ThemedButton } from "../ui/ThemedControls";
 
 const PERMISSION_LABELS = {
     free_busy_only: "Free/Busy Only",
@@ -211,7 +212,7 @@ export default function CalendarShareModal({
                 {/* Header */}
                 <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                     <div className="flex items-center gap-2">
-                        <i className="fa-solid fa-share-nodes text-blue-600"></i>
+                        <i className="fa-solid fa-share-nodes org-accent-text"></i>
                         <h2 className="text-base font-bold text-[#17212F]">
                             Share Calendar: {calendar.name}
                         </h2>
@@ -247,7 +248,7 @@ export default function CalendarShareModal({
                                         onClick={() => setShareTargetType("user")}
                                         className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                                             shareTargetType === "user"
-                                                ? "bg-white text-[#17365D] shadow-2xs"
+                                                ? "bg-white org-accent-text shadow-2xs"
                                                 : "text-slate-500 hover:text-slate-800"
                                         }`}
                                     >
@@ -258,7 +259,7 @@ export default function CalendarShareModal({
                                         onClick={() => setShareTargetType("department")}
                                         className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                                             shareTargetType === "department"
-                                                ? "bg-white text-[#17365D] shadow-2xs"
+                                                ? "bg-white org-accent-text shadow-2xs"
                                                 : "text-slate-500 hover:text-slate-800"
                                         }`}
                                     >
@@ -305,18 +306,20 @@ export default function CalendarShareModal({
                                 <option value="edit">Can Edit</option>
                                 <option value="admin">Full Admin</option>
                             </select>
-                            <button
+                            <ThemedButton
                                 type="submit"
+                                variant="primary"
+                                size="md"
+                                loading={submitting}
                                 disabled={
-                                    submitting ||
-                                    (shareTargetType === "user"
+                                    shareTargetType === "user"
                                         ? selectedColleagues.length === 0
-                                        : !selectedDepartmentId)
+                                        : !selectedDepartmentId
                                 }
-                                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold cursor-pointer transition-all shadow-xs"
+                                className="font-bold shadow-xs"
                             >
                                 {submitting ? "Sharing..." : "Share"}
-                            </button>
+                            </ThemedButton>
                         </div>
                     </form>
 

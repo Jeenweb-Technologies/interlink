@@ -4,11 +4,13 @@ import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { usePermission } from "../../../context/PermissionContext";
 import { getModuleForMaster } from "../../../config/moduleRegistry";
+import { ThemedButton } from "../../../components/ui/ThemedControls";
 
 const PERMISSION_SECTIONS = [
   {
     title: "Organization & System Masters",
     masters: [
+      { key: "organization_master",   label: "Organization Master" },
       { key: "company_master",        label: "Company Master" },
       { key: "department_master",     label: "Department Master" },
       { key: "chat_settings_master",  label: "Chat Settings Master" },
@@ -293,7 +295,7 @@ export default function CreateUserType() {
                 padding: "11px 14px", fontSize: 15, outline: "none", color: "#1e293b",
                 transition: "border 0.2s",
               }}
-              onFocus={e => e.target.style.borderColor = "#0056cf"}
+              onFocus={e => e.target.style.borderColor = "var(--org-rail-accent)"}
               onBlur={e => e.target.style.borderColor = "#cbd5e1"}
             />
           </div>
@@ -310,8 +312,8 @@ export default function CreateUserType() {
                 onClick={toggleAll}
                 style={{
                   fontSize: 12, fontWeight: 600, padding: "6px 14px", borderRadius: 8, cursor: "pointer",
-                  border: "1.5px solid #0056cf", color: isAllAll() ? "#fff" : "#0056cf",
-                  background: isAllAll() ? "#0056cf" : "#e6ebf0", transition: "all 0.2s"
+                  border: "1.5px solid var(--org-rail-accent)", color: isAllAll() ? "#fff" : "var(--org-rail-accent)",
+                  background: isAllAll() ? "var(--org-rail-accent)" : "var(--org-rail-accent-soft)", transition: "all 0.2s"
                 }}
               >
                 {isAllAll() ? "Deselect All" : "Select All"}
@@ -436,9 +438,9 @@ export default function CreateUserType() {
                                 onClick={() => toggleRow(master.key)}
                                 style={{
                                   fontSize: 11, fontWeight: 600, padding: "4px 10px", borderRadius: 6, cursor: "pointer",
-                                  border: `1.5px solid ${rowAll ? "#0056cf" : "#cbd5e1"}`,
+                                  border: `1.5px solid ${rowAll ? "var(--org-rail-accent)" : "#cbd5e1"}`,
                                   color: rowAll ? "#fff" : "#64748b",
-                                  background: rowAll ? "#0056cf" : "#f8fafc",
+                                  background: rowAll ? "var(--org-rail-accent)" : "#f8fafc",
                                   transition: "all 0.15s"
                                 }}
                               >
@@ -483,19 +485,16 @@ export default function CreateUserType() {
             >
               Cancel
             </button>
-            <button
+            <ThemedButton
               type="submit"
               disabled={saving}
-              style={{
-                padding: "10px 28px", borderRadius: 9, border: "none",
-                background: saving ? "#94a3b8" : "linear-gradient(135deg,#0056cf,#0040a1)",
-                color: "#fff", fontWeight: 700, fontSize: 14, cursor: saving ? "not-allowed" : "pointer",
-                boxShadow: saving ? "none" : "0 2px 8px rgba(0, 86, 207,0.35)",
-                transition: "all 0.2s"
-              }}
+              loading={saving}
+              variant="primary"
+              size="md"
+              className="rounded-[9px] px-7"
             >
               {saving ? "Saving…" : "Create User Type"}
-            </button>
+            </ThemedButton>
           </div>
         </form>
     </div>

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { io as socketIoClient } from "socket.io-client";
+import { createInterlinkSocket } from "../../utils/socketConfig";
 import toast from "react-hot-toast";
 import {
     ArrowLeft,
@@ -27,21 +27,6 @@ import {
     DocErrorState,
     DocPermissionDeniedState
 } from "../../components/documents/docConstants";
-
-const getSocketBaseUrl = () => {
-    if (import.meta.env.VITE_API_URL) {
-        return import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "");
-    }
-    if (typeof window !== "undefined") {
-        if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
-            return "http://localhost:5000";
-        }
-        if (window.location.origin && window.location.origin !== "null") {
-            return window.location.origin;
-        }
-    }
-    return "https://myinterlink.in";
-};
 
 const SEVERITY_BADGE = {
     critical: "bg-rose-100 text-rose-800 border-rose-300",
@@ -122,12 +107,7 @@ export default function DlpSecurityAlertsPage() {
         if (!canRead) return undefined;
         const token = localStorage.getItem("token");
         if (!token) return undefined;
-        const socket = socketIoClient(getSocketBaseUrl(), {
-            path: import.meta.env.VITE_SOCKET_PATH || "/api/socket.io",
-            auth: { token },
-            withCredentials: true,
-            transports: ["polling", "websocket"]
-        });
+        const socket = createInterlinkSocket();
         socket.on("doc_security_alert", (payload) => {
             toast.error(`DLP Security Alert: ${payload?.summary || payload?.ruleType || "Policy violation"}`);
             loadDashboard();

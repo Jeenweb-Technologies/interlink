@@ -37,7 +37,7 @@ export default function AnalyticsFilterBar({
                     <button
                         type="button"
                         onClick={onReset}
-                        className="text-xs font-semibold text-[#2878C7] hover:underline cursor-pointer"
+                        className="text-xs font-semibold org-accent-text hover:underline cursor-pointer"
                     >
                         Reset Filters
                     </button>

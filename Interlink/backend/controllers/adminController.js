@@ -5,6 +5,7 @@ const {
     createUser,
     getUserById,
     toggleUserActive,
+    findUserByEmail,
     findUserByMobile
 } = require("../models/userModel.js");
 const { assignUserDepartment, assignUserDepartments } = require("../models/departmentModel.js");
@@ -18,6 +19,45 @@ const {
     getPendingDevicesAllUsers
 } = require("../models/deviceModel.js");
 const { getAllAuditLogs, createAuditLog } = require("../models/auditLogModel.js");
+
+const handleUserWriteError = (res, error, context = "User Operation") => {
+    console.log(`${context} Error:`, error);
+
+    if (error?.code === "ER_DUP_ENTRY" || error?.errno === 1062) {
+        const msg = String(error.sqlMessage || error.message || "").toLowerCase();
+        if (msg.includes("email")) {
+            return res.status(409).json({
+                success: false,
+                message: "Email is already registered to another user"
+            });
+        }
+        if (msg.includes("uq_org_username") || msg.includes("username")) {
+            return res.status(409).json({
+                success: false,
+                message: "Username is already taken in this organization"
+            });
+        }
+        if (msg.includes("mob_no")) {
+            return res.status(409).json({
+                success: false,
+                message: "Mobile number is already registered to another user"
+            });
+        }
+        return res.status(409).json({
+            success: false,
+            message: "A user with these details already exists"
+        });
+    }
+
+    if (error?.code === "ER_DATA_TOO_LONG") {
+        return res.status(400).json({
+            success: false,
+            message: "One or more fields exceed the maximum allowed length"
+        });
+    }
+
+    return res.status(500).json({ success: false, message: "Server Error" });
+};
 
 const fetchUsers = async (req, res) => {
     try {
@@ -144,19 +184,17 @@ const createUserByAdmin = async (req, res) => {
             companyIds
         } = req.body;
 
-        if (!name || !username || !email || !password) {
-            return res.status(400).json({ success: false, message: "Name, username, email and password are required" });
+        const cleanName = String(name || "").trim();
+        const cleanUsername = String(username || "").trim();
+        const cleanEmail = email ? String(email).trim() || null : null;
+
+        if (!cleanName || !cleanUsername || !password) {
+            return res.status(400).json({ success: false, message: "Name, username and password are required" });
         }
 
         const cleanMobNo = mobNo ? String(mobNo).trim() : null;
-        if (cleanMobNo) {
-            if (!/^\d{10}$/.test(cleanMobNo)) {
-                return res.status(400).json({ success: false, message: "Mobile number must be exactly 10 digits" });
-            }
-            const existingMobileUser = await findUserByMobile(cleanMobNo);
-            if (existingMobileUser) {
-                return res.status(409).json({ success: false, message: "Mobile number is already registered to another user" });
-            }
+        if (cleanMobNo && !/^\d{10}$/.test(cleanMobNo)) {
+            return res.status(400).json({ success: false, message: "Mobile number must be exactly 10 digits" });
         }
         
         const hashedPassword = await bcrypt.hash(password, 10);
@@ -177,9 +215,9 @@ const createUserByAdmin = async (req, res) => {
         const cleanEmpCode = rawEmpCode ? String(rawEmpCode).trim() : null;
 
         const newUser = await createUser(
-            name,
-            username,
-            email,
+            cleanName,
+            cleanUsername,
+            cleanEmail,
             hashedPassword,
             userTypeId || null,
             cleanMobNo,
@@ -226,9 +264,9 @@ const createUserByAdmin = async (req, res) => {
             null,
             {
                 id: newUser.insertId,
-                name,
-                username,
-                email,
+                name: cleanName,
+                username: cleanUsername,
+                email: cleanEmail,
                 designation: cleanDesignation,
                 user_type_id: userTypeId || null,
                 mob_no: cleanMobNo,
@@ -245,8 +283,7 @@ const createUserByAdmin = async (req, res) => {
 
         return res.status(201).json({ success: true, message: "User created successfully", userId: newUser.insertId });
     } catch (error) {
-        console.log("Create User Error:", error);
-        return res.status(500).json({ success: false, message: "Server Error" });
+        return handleUserWriteError(res, error, "Create User");
     }
 };
 
@@ -458,23 +495,22 @@ const updateUserByAdmin = async (req, res) => {
             params.push(name ? name.trim() : "");
         }
         if (username !== undefined) {
+            const cleanUsername = username ? String(username).trim() : "";
+            if (!cleanUsername) {
+                return res.status(400).json({ success: false, message: "Username is required" });
+            }
             updates.push("username = ?");
-            params.push(username ? username.trim() : "");
+            params.push(cleanUsername);
         }
         if (email !== undefined) {
+            const cleanEmail = email ? String(email).trim() || null : null;
             updates.push("email = ?");
-            params.push(email ? email.trim() : "");
+            params.push(cleanEmail);
         }
         if (mobNo !== undefined) {
             const cleanMobNo = mobNo ? String(mobNo).trim() : null;
-            if (cleanMobNo) {
-                if (!/^\d{10}$/.test(cleanMobNo)) {
-                    return res.status(400).json({ success: false, message: "Mobile number must be exactly 10 digits" });
-                }
-                const existingMobileUser = await findUserByMobile(cleanMobNo, id);
-                if (existingMobileUser) {
-                    return res.status(409).json({ success: false, message: "Mobile number is already registered to another user" });
-                }
+            if (cleanMobNo && !/^\d{10}$/.test(cleanMobNo)) {
+                return res.status(400).json({ success: false, message: "Mobile number must be exactly 10 digits" });
             }
             updates.push("mob_no = ?");
             params.push(cleanMobNo);
@@ -588,8 +624,7 @@ const updateUserByAdmin = async (req, res) => {
             user: afterUser
         });
     } catch (error) {
-        console.log("Update User Error:", error);
-        return res.status(500).json({ success: false, message: error.message || "Server Error" });
+        return handleUserWriteError(res, error, "Update User");
     }
 };
 

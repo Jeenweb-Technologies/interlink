@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { io as socketIoClient } from "socket.io-client";
+import { createInterlinkSocket } from "../../utils/socketConfig";
 import toast from "react-hot-toast";
 import {
     ArrowLeft,
@@ -51,19 +51,6 @@ import {
     DocPermissionDeniedState
 } from "../../components/documents/docConstants";
 import { CLASSIFICATION_CONFIG, formatBytes } from "../../components/documents/docTokens";
-
-const getSocketBaseUrl = () => {
-    if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "");
-    if (typeof window !== "undefined") {
-        if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
-            return "http://localhost:5000";
-        }
-        if (window.location.origin && window.location.origin !== "null") {
-            return window.location.origin;
-        }
-    }
-    return "https://myinterlink.in";
-};
 
 export default function DocumentDetailPage() {
     const { id } = useParams();
@@ -156,12 +143,7 @@ export default function DocumentDetailPage() {
     useEffect(() => {
         const token = localStorage.getItem("token");
         if (!token) return;
-        const sock = socketIoClient(getSocketBaseUrl(), {
-            path: import.meta.env.VITE_SOCKET_PATH || "/api/socket.io",
-            auth: { token },
-            withCredentials: true,
-            transports: ["polling", "websocket"]
-        });
+        const sock = createInterlinkSocket();
         sock.on("doc_access_revoked", (payload) => {
             if (Number(payload.documentId) === Number(id)) {
                 setDoc(null);

@@ -1,9 +1,25 @@
 const db = require("../config/db.js");
+const { getMasterDb, isMultiTenantDbEnabled } = require("../config/masterDb.js");
 const {
     ALL_MODULE_KEYS,
     VALID_MODULE_KEY_SET,
     normalizeModuleKeys,
 } = require("../config/moduleRegistry.js");
+
+const getModuleStorage = () => {
+    if (isMultiTenantDbEnabled()) {
+        return {
+            pool: getMasterDb(),
+            table: "tenant_modules",
+            idCol: "tenant_id"
+        };
+    }
+    return {
+        pool: db,
+        table: "organization_modules",
+        idCol: "organization_id"
+    };
+};
 
 const CACHE_TTL_MS = 30 * 1000;
 const orgModuleCache = new Map(); // orgId -> { modules: Set<string>, expiresAt: number }
@@ -30,8 +46,9 @@ const getEnabledModulesForOrg = async (organizationId) => {
     }
 
     try {
-        const [rows] = await db.execute(
-            "SELECT module_key, is_enabled FROM organization_modules WHERE organization_id = ?",
+        const storage = getModuleStorage();
+        const [rows] = await storage.pool.execute(
+            `SELECT module_key, is_enabled FROM ${storage.table} WHERE ${storage.idCol} = ?`,
             [orgId]
         );
 
@@ -79,11 +96,12 @@ const setOrganizationModules = async (organizationId, enabledModuleKeys, externa
     const orgId = Number(organizationId);
     const normalized = new Set(normalizeModuleKeys(enabledModuleKeys));
 
+    const storage = getModuleStorage();
     const runWithConn = async (conn) => {
         for (const key of ALL_MODULE_KEYS) {
             const isEnabled = normalized.has(key) ? 1 : 0;
             await conn.execute(
-                `INSERT INTO organization_modules (organization_id, module_key, is_enabled)
+                `INSERT INTO ${storage.table} (${storage.idCol}, module_key, is_enabled)
                  VALUES (?, ?, ?)
                  ON DUPLICATE KEY UPDATE is_enabled = VALUES(is_enabled)`,
                 [orgId, key, isEnabled]
@@ -94,7 +112,7 @@ const setOrganizationModules = async (organizationId, enabledModuleKeys, externa
     if (externalConn) {
         await runWithConn(externalConn);
     } else {
-        const conn = await db.getConnection();
+        const conn = await storage.pool.getConnection();
         try {
             await conn.beginTransaction();
             await runWithConn(conn);
@@ -122,17 +140,18 @@ const getModulesMapForOrgs = async (orgIds = []) => {
     if (cleanIds.length === 0) return map;
 
     try {
+        const storage = getModuleStorage();
         const placeholders = cleanIds.map(() => "?").join(", ");
-        const [rows] = await db.execute(
-            `SELECT organization_id, module_key, is_enabled
-             FROM organization_modules
-             WHERE organization_id IN (${placeholders})`,
+        const [rows] = await storage.pool.execute(
+            `SELECT ${storage.idCol} AS org_ref_id, module_key, is_enabled
+             FROM ${storage.table}
+             WHERE ${storage.idCol} IN (${placeholders})`,
             cleanIds
         );
 
         const configuredOrgs = new Set();
         for (const row of rows) {
-            const oid = Number(row.organization_id);
+            const oid = Number(row.org_ref_id);
             configuredOrgs.add(oid);
             if (!map[oid]) map[oid] = [];
             if ((row.is_enabled === 1 || row.is_enabled === true) && VALID_MODULE_KEY_SET.has(row.module_key)) {

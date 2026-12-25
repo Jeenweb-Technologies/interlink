@@ -74,7 +74,7 @@ export default function MeetingChatDrawer({
                                 <div
                                     className={`px-3 py-2 rounded-2xl text-xs max-w-[85%] break-words leading-relaxed ${
                                         isMe
-                                            ? "bg-blue-600 text-white rounded-tr-xs"
+                                            ? "org-chat-bubble-mine rounded-tr-xs"
                                             : "bg-slate-800 text-slate-200 rounded-tl-xs border border-white/5"
                                     }`}
                                 >
@@ -100,12 +100,13 @@ export default function MeetingChatDrawer({
                             placeholder="Type a message..."
                             value={text}
                             onChange={(e) => setText(e.target.value)}
-                            className="flex-1 bg-slate-800 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-blue-500"
+                            className="flex-1 bg-slate-800 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-[var(--org-rail-accent)]"
                         />
                         <button
                             type="submit"
                             disabled={!text.trim()}
-                            className="w-8 h-8 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer"
+                            className="w-8 h-8 rounded-xl hover:opacity-90 disabled:opacity-40 text-white flex items-center justify-center transition-opacity cursor-pointer"
+                            style={{ backgroundColor: "var(--org-rail-accent)" }}
                         >
                             <i className="fa-solid fa-paper-plane text-xs"></i>
                         </button>

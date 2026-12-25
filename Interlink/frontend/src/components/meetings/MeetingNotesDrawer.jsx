@@ -89,7 +89,8 @@ export default function MeetingNotesDrawer({ isOpen, onClose, meetingId, current
                     <button
                         onClick={handleSave}
                         disabled={saving}
-                        className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1 cursor-pointer"
+                        className="px-3 py-1 rounded-lg hover:opacity-90 text-white text-xs font-bold transition-opacity disabled:opacity-50 flex items-center gap-1 cursor-pointer"
+                        style={{ backgroundColor: "var(--org-rail-accent)" }}
                     >
                         {saving ? (
                             <i className="fa-solid fa-circle-notch fa-spin"></i>
@@ -119,7 +120,7 @@ export default function MeetingNotesDrawer({ isOpen, onClose, meetingId, current
                         placeholder="Document decisions, key talking points, and discussion notes..."
                         value={notesContent}
                         onChange={(e) => setNotesContent(e.target.value)}
-                        className="w-full p-3 rounded-xl bg-slate-800 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-blue-500 leading-relaxed font-sans"
+                        className="w-full p-3 rounded-xl bg-slate-800 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-[var(--org-rail-accent)] leading-relaxed font-sans"
                     />
                 </div>
 
@@ -137,7 +138,7 @@ export default function MeetingNotesDrawer({ isOpen, onClose, meetingId, current
                             placeholder="Add action item..."
                             value={newActionItem}
                             onChange={(e) => setNewActionItem(e.target.value)}
-                            className="flex-1 bg-slate-800 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-hidden focus:border-blue-500"
+                            className="flex-1 bg-slate-800 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-hidden focus:border-[var(--org-rail-accent)]"
                         />
                         <button
                             type="submit"

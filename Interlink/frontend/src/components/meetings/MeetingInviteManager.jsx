@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import toast from "react-hot-toast";
-import { getMeetingSocket } from "../../utils/meetingSocket";
+import { createInterlinkSocket } from "../../utils/socketConfig";
 import { respondMeetingInvite } from "../../api/meetingApi";
 import { useActiveMeeting } from "../../context/ActiveMeetingContext";
 import { usePermission } from "../../context/PermissionContext";
@@ -152,7 +152,7 @@ export default function MeetingInviteManager() {
             socketRef.current.disconnect();
         }
 
-        const socket = getMeetingSocket();
+        const socket = createInterlinkSocket();
         socketRef.current = socket;
         connectedTokenRef.current = token;
 
@@ -264,7 +264,10 @@ export default function MeetingInviteManager() {
                                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                                         <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
                                     </span>
-                                    <span className="text-[10px] font-black uppercase tracking-widest text-indigo-300">
+                                    <span
+                                        className="text-[10px] font-black uppercase tracking-widest"
+                                        style={{ color: "color-mix(in srgb, var(--org-rail-accent) 40%, #ffffff)" }}
+                                    >
                                         Meeting Invite
                                     </span>
                                 </div>
@@ -292,7 +295,10 @@ export default function MeetingInviteManager() {
                             {/* Caller / Host Info */}
                             <div className="flex items-center gap-3.5">
                                 <div className="relative shrink-0">
-                                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-600 to-blue-500 flex items-center justify-center font-black text-lg text-white shadow-lg shadow-indigo-600/30 ring-2 ring-emerald-400/60">
+                                    <div
+                                        className="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-lg text-white shadow-lg ring-2 ring-emerald-400/60"
+                                        style={{ backgroundColor: "var(--org-rail-accent)" }}
+                                    >
                                         {inviterInitial}
                                     </div>
                                     <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 border-2 border-slate-900 flex items-center justify-center text-[9px] text-white shadow-xs">
@@ -305,7 +311,12 @@ export default function MeetingInviteManager() {
                                         {invite.title || "Instant Meeting"}
                                     </h4>
                                     <p className="text-xs text-slate-300 truncate mt-0.5">
-                                        <span className="font-semibold text-indigo-300">{invite.inviterName || "Colleague"}</span>{" "}
+                                        <span
+                                            className="font-semibold"
+                                            style={{ color: "color-mix(in srgb, var(--org-rail-accent) 40%, #ffffff)" }}
+                                        >
+                                            {invite.inviterName || "Colleague"}
+                                        </span>{" "}
                                         invited you to join
                                     </p>
                                     <span className="inline-block mt-1 font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300">

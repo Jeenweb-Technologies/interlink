@@ -1,8 +1,10 @@
 require("dotenv").config();
 const bcrypt = require("bcryptjs");
 const db = require("./config/db.js");
+const { isMultiTenantDbEnabled } = require("./config/masterDb.js");
+const { runWithTenant } = require("./config/tenantPoolManager.js");
 
-async function addUser() {
+async function runAddUser() {
     const name = "Admin User";
     const username = "admin";
     const email = "admin@interlink.com";
@@ -45,9 +47,22 @@ async function addUser() {
 
     } catch (error) {
         console.error("Failed to add user:", error.message);
-    } finally {
-        process.exit(0);
     }
+}
+
+async function addUser() {
+    const tenantArg = process.argv.find((a) => a.startsWith("--tenant="));
+    if (isMultiTenantDbEnabled()) {
+        if (!tenantArg) {
+            console.error("Multi-tenant DB mode is enabled. Pass --tenant=<slug>.");
+            process.exit(1);
+        }
+        const slug = tenantArg.split("=")[1];
+        await runWithTenant(slug, runAddUser);
+    } else {
+        await runAddUser();
+    }
+    process.exit(0);
 }
 
 addUser();

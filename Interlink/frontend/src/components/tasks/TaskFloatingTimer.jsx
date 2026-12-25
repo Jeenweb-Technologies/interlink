@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTaskTimer } from "../../context/TaskTimerContext";
 import { usePermission } from "../../context/PermissionContext";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export default function TaskFloatingTimer() {
     const navigate = useNavigate();
@@ -134,16 +135,17 @@ export default function TaskFloatingTimer() {
                     )}
 
                     {/* Direct Stop & Log (No notes prompt) */}
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="primary"
+                        size="xs"
                         disabled={submitting}
                         onClick={handleQuickSave}
-                        className="px-2.5 py-1 rounded-full bg-[#2878C7] hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1 transition-all cursor-pointer shadow-xs disabled:opacity-50"
+                        className="rounded-full font-bold shadow-xs"
                         title="Stop & Log Time"
                     >
                         <i className="fa-solid fa-stop text-[10px]"></i>
                         <span>{submitting ? "Saving..." : "Save"}</span>
-                    </button>
+                    </ThemedButton>
 
                     {/* Discard */}
                     <button

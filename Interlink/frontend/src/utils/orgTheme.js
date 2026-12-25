@@ -251,6 +251,8 @@ export function applyOrgThemeToRoot(rawTheme) {
     root.setProperty("--org-rail-accent", theme.sidebar.accent);
     root.setProperty("--org-rail-accent-text", getContrastTextColor(theme.sidebar.accent));
     root.setProperty("--org-rail-accent-soft", hexToRgba(theme.sidebar.accent, 0.22));
+    root.setProperty("--org-rail-accent-soft-badge", hexToRgba(theme.sidebar.accent, 0.12));
+    root.setProperty("--org-rail-accent-border", hexToRgba(theme.sidebar.accent, 0.28));
     root.setProperty("--org-rail-text", theme.sidebar.text);
 
     root.setProperty("--org-table-header-bg", theme.datatable.headerBg);
@@ -275,7 +277,9 @@ export function resolveOrgLogoUrl(logoUrl) {
     if (!trimmed) return null;
     if (/^(https?:|data:|blob:)/i.test(trimmed)) return trimmed;
     const base = resolveBackendOrigin().replace(/\/+$/, "");
-    const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+    let path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+    // On cPanel/Passenger only /api/* reaches Node; bare /uploads/* is swallowed by the SPA rewrite.
+    if (path.startsWith("/uploads/")) path = `/api${path}`;
     return `${base}${path}`;
 }
 

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardWidgetShell from "../DashboardWidgetShell";
+import { ThemedButton } from "../../ui/ThemedControls";
 import { getReminders } from "../../../api/reminderApi";
 import { formatDueBadge, TONE_BADGE_MAP } from "../dashboardHelpers";
 
@@ -82,13 +83,13 @@ export default function RemindersBookmarksWidget({
                 <>
                     <span>{tab === "reminders" ? "Upcoming alerts & due items" : "Quick workspace shortcuts"}</span>
                     {canReminders && (
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="link"
                             onClick={() => navigate("/reminders")}
-                            className="text-[#0056cf] font-semibold hover:underline cursor-pointer"
+                            className="text-[11px]"
                         >
                             Open Reminders →
-                        </button>
+                        </ThemedButton>
                     )}
                 </>
             }
@@ -138,9 +139,9 @@ export default function RemindersBookmarksWidget({
                             key={bm.path}
                             type="button"
                             onClick={() => navigate(bm.path)}
-                            className="flex items-center gap-2.5 p-2.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50/60 hover:border-blue-200 text-left transition-colors cursor-pointer group"
+                            className="flex items-center gap-2.5 p-2.5 rounded-lg border border-slate-200 bg-white org-accent-hover-card text-left transition-colors cursor-pointer group"
                         >
-                            <span className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-xs text-slate-600 group-hover:text-[#0056cf] shrink-0">
+                            <span className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-xs text-slate-600 group-hover:text-[var(--org-rail-accent,#0056cf)] shrink-0">
                                 <i className={bm.icon || "fa-solid fa-link"}></i>
                             </span>
                             <span className="text-xs font-semibold text-slate-700 group-hover:text-slate-900 truncate">

@@ -9,6 +9,7 @@ import {
 import { useFloatingChat } from "../../context/FloatingChatContext";
 import FilePreviewModal from "../FilePreviewModal";
 import ForwardMessageModal from "./ForwardMessageModal";
+import { ThemedButton } from "../ui/ThemedControls";
 
 /**
  * Compact floating popup opened from the RightRail Bookmark button (directly above Chat).
@@ -29,6 +30,7 @@ export default function FloatingBookmarksPopup({
             return {};
         }
     }, []);
+    const isAdmin = ["admin", "super admin", "super_admin"].includes(String(user.role || "").toLowerCase());
 
     const [bookmarks, setBookmarks] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -59,7 +61,18 @@ export default function FloatingBookmarksPopup({
         fetchBookmarks({ silent: true });
         const onUpdated = () => fetchBookmarks({ silent: true });
         window.addEventListener("chat_bookmarks_updated", onUpdated);
-        return () => window.removeEventListener("chat_bookmarks_updated", onUpdated);
+        const onPermsUpdated = () => {
+            getMyChatPermissions()
+                .then((res) => {
+                    if (res.data?.success) setPerms(res.data.permissions);
+                })
+                .catch(() => {});
+        };
+        window.addEventListener("chat_permissions_updated", onPermsUpdated);
+        return () => {
+            window.removeEventListener("chat_bookmarks_updated", onUpdated);
+            window.removeEventListener("chat_permissions_updated", onPermsUpdated);
+        };
     }, [fetchBookmarks]);
 
     useEffect(() => {
@@ -187,14 +200,14 @@ export default function FloatingBookmarksPopup({
         return (
             <div
                 key={bm.bookmark_id || bm.id}
-                className="p-3 rounded-xl border border-slate-200 bg-white hover:border-blue-200 hover:shadow-xs transition-all space-y-2"
+                className="p-3 rounded-xl border border-slate-200 bg-white hover:border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))] hover:shadow-xs transition-all space-y-2"
             >
                 {/* Header: Direction + Sender + Channel */}
                 <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                         <div
                             className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
-                                isSent ? "bg-[#2878C7] text-white" : "bg-amber-100 text-amber-800"
+                                isSent ? "org-chat-unread-pill" : "bg-amber-100 text-amber-800"
                             }`}
                         >
                             {(bm.sender_name || "U").charAt(0).toUpperCase()}
@@ -202,10 +215,10 @@ export default function FloatingBookmarksPopup({
                         <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                                 <span
-                                    className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wide ${
+                                    className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wide border ${
                                         isSent
-                                            ? "bg-blue-50 text-[#0056cf] border border-blue-200"
-                                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                            ? "org-accent-badge"
+                                            : "bg-emerald-50 text-emerald-700 border-emerald-200"
                                     }`}
                                 >
                                     {isSent ? "Sent" : "Received"}
@@ -275,7 +288,7 @@ export default function FloatingBookmarksPopup({
                                 mime: bm.file_mime
                             })
                         }
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-blue-50/60 hover:bg-blue-50 border border-blue-100 flex items-center justify-between gap-2 text-xs text-[#0056cf] cursor-pointer transition-colors"
+                        className="w-full px-2.5 py-1.5 rounded-lg org-accent-badge border flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors hover:brightness-95"
                     >
                         <span className="flex items-center gap-1.5 min-w-0 font-semibold">
                             <i className="fa-solid fa-paperclip text-[10px] shrink-0"></i>
@@ -305,32 +318,37 @@ export default function FloatingBookmarksPopup({
 
                 {/* Action Strip */}
                 <div className="flex items-center justify-end gap-2 pt-1">
-                    <button
-                        type="button"
-                        onClick={() => setForwardingMsg(bm)}
-                        className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
-                    >
-                        <i className="fa-solid fa-share text-[9px]"></i>
-                        <span>Forward</span>
-                    </button>
-                    {floatingChat?.canUseFloatingChat && !floatingChat?.isOnChatRoute && (
+                    {perms?.can_send_messages !== false && !(bm.file_url && perms?.can_send_files === false) && (
                         <button
                             type="button"
+                            onClick={() => setForwardingMsg(bm)}
+                            className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                            <i className="fa-solid fa-share text-[9px]"></i>
+                            <span>Forward</span>
+                        </button>
+                    )}
+                    {floatingChat?.canUseFloatingChat && !floatingChat?.isOnChatRoute && (
+                        <ThemedButton
+                            variant="soft"
+                            tone="accent"
+                            size="xs"
                             onClick={() => handleOpenMiniChat(bm)}
-                            className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#0056cf] text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                            className="px-2 text-[10px]"
                         >
                             <i className="fa-regular fa-comment-dots text-[9px]"></i>
                             <span>Mini Chat</span>
-                        </button>
+                        </ThemedButton>
                     )}
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="primary"
+                        size="xs"
                         onClick={() => handleJumpToMessage(bm)}
-                        className="px-2.5 py-1 rounded-lg bg-[#2878C7] hover:bg-[#1e63a8] text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        className="text-[10px] font-bold"
                     >
                         <span>Open in Chat</span>
                         <i className="fa-solid fa-arrow-right text-[9px]"></i>
-                    </button>
+                    </ThemedButton>
                 </div>
             </div>
         );
@@ -402,7 +420,7 @@ export default function FloatingBookmarksPopup({
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Search by sender, message, channel, or file..."
-                            className="w-full pl-7 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#2878C7]"
+                            className="w-full pl-7 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white org-focus-accent"
                         />
                     </div>
                     <div className="flex items-center gap-1 bg-slate-200/70 p-0.5 rounded-lg text-[11px] font-bold">
@@ -411,7 +429,7 @@ export default function FloatingBookmarksPopup({
                             onClick={() => setViewMode("BY_USER")}
                             className={`flex-1 py-1 rounded-md transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                                 viewMode === "BY_USER"
-                                    ? "bg-white text-[#0056cf] shadow-2xs"
+                                    ? "bg-white org-accent-text shadow-2xs"
                                     : "text-slate-600 hover:text-slate-900"
                             }`}
                         >
@@ -423,7 +441,7 @@ export default function FloatingBookmarksPopup({
                             onClick={() => setViewMode("TIMELINE")}
                             className={`flex-1 py-1 rounded-md transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                                 viewMode === "TIMELINE"
-                                    ? "bg-white text-[#0056cf] shadow-2xs"
+                                    ? "bg-white org-accent-text shadow-2xs"
                                     : "text-slate-600 hover:text-slate-900"
                             }`}
                         >
@@ -437,7 +455,7 @@ export default function FloatingBookmarksPopup({
                 <div className="flex-1 overflow-y-auto p-3 space-y-2.5 bg-[#F6F8FB] thin-scrollbar">
                     {loading && bookmarks.length === 0 ? (
                         <div className="h-full flex flex-col items-center justify-center text-slate-400 gap-2">
-                            <i className="fa-solid fa-spinner fa-spin text-lg text-[#2878C7]"></i>
+                            <i className="fa-solid fa-spinner fa-spin text-lg org-accent-text"></i>
                             <span className="text-xs font-medium">Loading your bookmarks...</span>
                         </div>
                     ) : filteredBookmarks.length === 0 ? (
@@ -465,11 +483,11 @@ export default function FloatingBookmarksPopup({
                                                 [group.senderKey]: isCollapsed
                                             }))
                                         }
-                                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-blue-200 flex items-center justify-between gap-2 text-left cursor-pointer shadow-2xs"
+                                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 org-accent-hover-card flex items-center justify-between gap-2 text-left cursor-pointer shadow-2xs"
                                     >
                                         <div className="flex items-center gap-2 min-w-0">
                                             <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-                                                group.isMe ? "bg-[#2878C7] text-white" : "bg-slate-800 text-white"
+                                                group.isMe ? "org-chat-unread-pill" : "bg-slate-800 text-white"
                                             }`}>
                                                 {(group.senderName || "U").charAt(0).toUpperCase()}
                                             </div>
@@ -509,6 +527,9 @@ export default function FloatingBookmarksPopup({
                 <ForwardMessageModal
                     message={forwardingMsg}
                     conversations={conversations}
+                    canSendFiles={Boolean(perms?.can_send_files)}
+                    canSendMessages={isAdmin || perms?.can_send_messages !== false}
+                    isAdmin={isAdmin}
                     onClose={() => setForwardingMsg(null)}
                 />
             )}
@@ -516,7 +537,7 @@ export default function FloatingBookmarksPopup({
             {previewFile && (
                 <FilePreviewModal
                     file={previewFile}
-                    canDownload={perms?.can_download_files !== false}
+                    canDownload={Boolean(perms?.can_download_files)}
                     watermarkEnabled={perms?.chat_watermark_enabled !== false}
                     watermarkProps={{
                         userName: user.name,
