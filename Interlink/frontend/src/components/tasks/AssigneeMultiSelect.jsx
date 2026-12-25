@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
+import { ThemedButton } from "../ui/ThemedControls";
 
 /**
  * AssigneeMultiSelect Component
@@ -201,16 +202,16 @@ export default function AssigneeMultiSelect({
                         {selectedUsers.map((u) => (
                             <span
                                 key={u.id}
-                                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-blue-50 border border-blue-200/80 text-blue-800 text-xs font-semibold shadow-2xs animate-in fade-in duration-100"
+                                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg org-accent-badge border text-xs font-semibold shadow-2xs animate-in fade-in duration-100"
                             >
-                                <span className="w-4 h-4 rounded-full bg-[#17365D] text-white flex items-center justify-center text-[9px] font-bold shrink-0">
+                                <span className="w-4 h-4 rounded-full org-chat-unread-pill flex items-center justify-center text-[9px] font-bold shrink-0">
                                     {(u.name || "U")[0].toUpperCase()}
                                 </span>
                                 <span className="truncate max-w-[120px]">{u.name}</span>
                                 <button
                                     type="button"
                                     onClick={(e) => handleRemoveUser(e, u.id)}
-                                    className="text-blue-500 hover:text-blue-800 hover:bg-blue-100 rounded p-0.5 transition-colors cursor-pointer"
+                                    className="org-accent-text hover:opacity-75 rounded p-0.5 transition-colors cursor-pointer"
                                     title={`Remove ${u.name}`}
                                 >
                                     <i className="fa-solid fa-xmark text-[10px]"></i>
@@ -293,24 +294,24 @@ export default function AssigneeMultiSelect({
                                     {filteredUsers.length} member{filteredUsers.length === 1 ? "" : "s"}
                                 </span>
                                 {hasActiveFilters && (
-                                    <button
-                                        type="button"
+                                    <ThemedButton
+                                        variant="link"
                                         onClick={handleResetFilters}
-                                        className="text-blue-600 hover:underline font-semibold cursor-pointer ml-1"
+                                        className="text-[11px] ml-1"
                                     >
                                         Reset Filters
-                                    </button>
+                                    </ThemedButton>
                                 )}
                             </div>
 
                             {filteredUsers.length > 0 && (
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="link"
                                     onClick={isAllFilteredSelected ? handleDeselectAllFiltered : handleSelectAllFiltered}
-                                    className="text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
+                                    className="text-[11px]"
                                 >
                                     {isAllFilteredSelected ? "Deselect Filtered" : "Select All Filtered"}
-                                </button>
+                                </ThemedButton>
                             )}
                         </div>
                     </div>
@@ -331,17 +332,19 @@ export default function AssigneeMultiSelect({
                                         onClick={() => handleToggleUser(u.id)}
                                         className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs cursor-pointer transition-colors ${
                                             isSelected
-                                                ? "bg-blue-50/80 text-blue-950 font-medium"
+                                                ? "org-accent-badge font-medium"
                                                 : "hover:bg-slate-50 text-slate-700"
                                         }`}
                                     >
                                         <div className="flex items-center gap-2.5 min-w-0">
                                             {/* Custom Checkbox */}
-                                            <div className={`w-4 h-4 rounded border flex items-center justify-center transition-colors shrink-0 ${
-                                                isSelected
-                                                    ? "bg-[#17365D] border-[#17365D] text-white"
-                                                    : "border-slate-300 bg-white"
-                                            }`}>
+                                            <div
+                                                className={`w-4 h-4 rounded border flex items-center justify-center transition-colors shrink-0 ${
+                                                    isSelected
+                                                        ? "org-chat-unread-pill border-transparent"
+                                                        : "border-slate-300 bg-white"
+                                                }`}
+                                            >
                                                 {isSelected && <i className="fa-solid fa-check text-[9px]"></i>}
                                             </div>
 
@@ -366,8 +369,8 @@ export default function AssigneeMultiSelect({
                                                         </span>
                                                     )}
                                                     {u.department_name && (
-                                                        <span className="px-1.5 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200/60">
-                                                            <i className="fa-solid fa-sitemap text-[8px] mr-1 text-blue-400"></i>
+                                                        <span className="px-1.5 py-0.2 rounded org-accent-badge border">
+                                                            <i className="fa-solid fa-sitemap text-[8px] mr-1"></i>
                                                             {u.department_name}
                                                         </span>
                                                     )}
@@ -376,7 +379,7 @@ export default function AssigneeMultiSelect({
                                         </div>
 
                                         {isSelected && (
-                                            <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wider shrink-0 ml-2">
+                                            <span className="text-[10px] font-bold org-accent-text uppercase tracking-wider shrink-0 ml-2">
                                                 Assigned
                                             </span>
                                         )}
@@ -391,13 +394,14 @@ export default function AssigneeMultiSelect({
                         <span className="text-[11px] text-slate-500">
                             {selectedUserIds.length} of {users.length} assigned
                         </span>
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="primary"
+                            size="xs"
                             onClick={() => setIsOpen(false)}
-                            className="px-3 py-1 bg-[#17365D] hover:bg-[#102642] text-white text-[11px] font-bold rounded-lg shadow-2xs cursor-pointer transition-colors"
+                            className="px-3 rounded-lg font-bold shadow-2xs"
                         >
                             Done
-                        </button>
+                        </ThemedButton>
                     </div>
                 </div>
             )}

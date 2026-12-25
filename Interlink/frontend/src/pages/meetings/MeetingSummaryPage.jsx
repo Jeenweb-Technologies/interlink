@@ -3,6 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getMeetingSummary } from "../../api/meetingApi";
 import { getMeetingStatusLabel, getMeetingScheduleInfo } from "../../utils/meetingStatus";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 
 const formatRecordingTitle = (rec) => {
     if (!rec?.created_at) return "Session Recording";
@@ -59,7 +60,7 @@ export default function MeetingSummaryPage() {
     if (loading) {
         return (
             <div className="flex-1 min-h-full bg-slate-50 flex flex-col items-center justify-center text-slate-500 gap-3">
-                <i className="fa-solid fa-circle-notch fa-spin text-3xl text-blue-600"></i>
+                <i className="fa-solid fa-circle-notch fa-spin text-3xl org-accent-text"></i>
                 <span className="text-sm font-medium">Loading meeting artifacts &amp; summary...</span>
             </div>
         );
@@ -81,13 +82,15 @@ export default function MeetingSummaryPage() {
                             Only invited participants, the host, and administrators can view this meeting summary, notes, whiteboard, and recordings.
                         </p>
                     </div>
-                    <button
+                    <ThemedButton
                         onClick={() => navigate("/meetings")}
-                        className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-2"
+                        variant="primary"
+                        size="md"
+                        className="rounded-xl"
                     >
                         <i className="fa-solid fa-arrow-left"></i>
                         <span>Back to Meetings Hub</span>
-                    </button>
+                    </ThemedButton>
                 </div>
             </div>
         );
@@ -101,12 +104,14 @@ export default function MeetingSummaryPage() {
                 </div>
                 <h2 className="text-lg font-bold text-slate-900">Meeting Summary Unavailable</h2>
                 <p className="text-xs text-slate-500 mt-1 mb-4">The requested meeting record could not be found.</p>
-                <button
+                <ThemedButton
                     onClick={() => navigate("/meetings")}
-                    className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold"
+                    variant="primary"
+                    size="md"
+                    className="rounded-xl"
                 >
                     Back to Meetings
-                </button>
+                </ThemedButton>
             </div>
         );
     }
@@ -131,7 +136,7 @@ export default function MeetingSummaryPage() {
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
                     <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center text-xl shrink-0">
+                        <div className="w-12 h-12 rounded-2xl org-accent-icon-box flex items-center justify-center text-xl shrink-0">
                             <i className="fa-solid fa-clipboard-check"></i>
                         </div>
                         <div>
@@ -144,12 +149,12 @@ export default function MeetingSummaryPage() {
                                 </span>
                             </div>
                             <p className="text-xs text-slate-500 mt-0.5">
-                                Room Code: <span className="font-mono text-blue-600 font-bold">{meeting.room_code}</span> • Hosted by {meeting.host_name}
+                                Room Code: <span className="font-mono org-accent-text font-bold">{meeting.room_code}</span> • Hosted by {meeting.host_name}
                             </p>
                             {scheduleInfo && (
                                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-2 text-xs text-slate-600">
                                     <span className="inline-flex items-center gap-1.5">
-                                        <i className="fa-regular fa-calendar text-blue-600"></i>
+                                        <i className="fa-regular fa-calendar org-accent-text"></i>
                                         <span className="font-semibold text-slate-700">{scheduleInfo.dateLabel}</span>
                                     </span>
                                     <span className="inline-flex items-center gap-1.5">
@@ -175,12 +180,14 @@ export default function MeetingSummaryPage() {
                             All Meetings
                         </button>
                         {meeting.status !== "ended" && meeting.status !== "cancelled" && (
-                            <button
+                            <ThemedButton
                                 onClick={() => navigate(`/meetings/join/${meeting.room_code}`)}
-                                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold shadow-md hover:bg-blue-700 transition-colors"
+                                variant="primary"
+                                size="sm"
+                                className="rounded-xl"
                             >
                                 Rejoin Room
-                            </button>
+                            </ThemedButton>
                         )}
                     </div>
                 </div>
@@ -251,7 +258,7 @@ export default function MeetingSummaryPage() {
                         <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs space-y-4">
                             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                                 <div className="flex items-center gap-2">
-                                    <i className="fa-solid fa-chalkboard-user text-blue-600"></i>
+                                    <i className="fa-solid fa-chalkboard-user org-accent-text"></i>
                                     <h2 className="text-sm font-bold text-slate-900">Whiteboard Canvas Snapshot</h2>
                                 </div>
                                 {whiteboard?.title && (
@@ -341,7 +348,10 @@ export default function MeetingSummaryPage() {
                                         className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between text-xs"
                                     >
                                         <div className="flex items-center gap-2 min-w-0">
-                                            <div className="w-7 h-7 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-[10px] shrink-0">
+                                            <div
+                                                className="w-7 h-7 rounded-full text-white flex items-center justify-center font-bold text-[10px] shrink-0"
+                                                style={{ backgroundColor: "var(--org-rail-accent)" }}
+                                            >
                                                 {(p.display_name || "P")[0].toUpperCase()}
                                             </div>
                                             <div className="min-w-0">

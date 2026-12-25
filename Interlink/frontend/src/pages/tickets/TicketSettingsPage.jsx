@@ -13,6 +13,7 @@ import {
     deleteTicketAssignmentRule
 } from "../../api/ticketApi";
 import { TicketStateWrapper } from "../../components/tickets/TicketBadges";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 
 export default function TicketSettingsPage() {
     const navigate = useNavigate();
@@ -221,9 +222,10 @@ export default function TicketSettingsPage() {
                                 onClick={() => setActiveTab(tab.key)}
                                 className={`px-4 py-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                                     activeTab === tab.key
-                                        ? "border-[#2878C7] text-[#17365D] bg-white"
+                                        ? "org-accent-text bg-white"
                                         : "border-transparent text-[#5B6573] hover:text-[#17212F]"
                                 }`}
+                                style={activeTab === tab.key ? { borderBottomColor: "var(--org-rail-accent, #2878C7)" } : undefined}
                             >
                                 <i className={`fa-solid ${tab.icon} mr-1.5`} />
                                 {tab.label}
@@ -247,7 +249,9 @@ export default function TicketSettingsPage() {
                                 <p className="text-xs text-[#5B6573]">
                                     Queues group support agents and distribute incoming tickets via Round Robin, Least Loaded, or Manual triage.
                                 </p>
-                                <button
+                                <ThemedButton
+                                    variant="primary"
+                                    size="md"
                                     onClick={() =>
                                         setQueueForm({
                                             name: "",
@@ -261,11 +265,11 @@ export default function TicketSettingsPage() {
                                             members: []
                                         })
                                     }
-                                    className="px-3.5 py-2 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer"
+                                    className="px-3.5 rounded-lg"
                                 >
-                                    <i className="fa-solid fa-plus mr-1.5" />
+                                    <i className="fa-solid fa-plus mr-1" />
                                     New Queue
-                                </button>
+                                </ThemedButton>
                             </div>
 
                             {queuesMissingAgents.length > 0 && (
@@ -315,7 +319,7 @@ export default function TicketSettingsPage() {
                                                 <div className="flex items-center gap-2 flex-wrap">
                                                     <h3 className="text-sm font-bold text-[#17212F]">{q.name}</h3>
                                                     {q.is_default ? (
-                                                        <span className="px-2 py-0.5 rounded bg-blue-100 text-[#2878C7] text-[10px] font-bold">Default</span>
+                                                        <span className="px-2 py-0.5 rounded org-accent-badge border text-[10px] font-bold">Default</span>
                                                     ) : null}
                                                     {needsAgentsWarning && (
                                                         <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
@@ -407,7 +411,7 @@ export default function TicketSettingsPage() {
                                             act_sla_id: ""
                                         })
                                     }
-                                    className="px-3.5 py-2 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer"
+                                    className="px-3.5 py-2 rounded-lg org-chat-unread-pill text-xs font-semibold cursor-pointer"
                                 >
                                     <i className="fa-solid fa-plus mr-1.5" />
                                     New Rule
@@ -492,7 +496,7 @@ export default function TicketSettingsPage() {
                                             is_active: true
                                         })
                                     }
-                                    className="px-3.5 py-2 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer"
+                                    className="px-3.5 py-2 rounded-lg org-chat-unread-pill text-xs font-semibold cursor-pointer"
                                 >
                                     <i className="fa-solid fa-plus mr-1.5" />
                                     New SLA Policy
@@ -574,7 +578,7 @@ export default function TicketSettingsPage() {
                                             is_active: true
                                         })
                                     }
-                                    className="px-3.5 py-2 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer"
+                                    className="px-3.5 py-2 rounded-lg org-chat-unread-pill text-xs font-semibold cursor-pointer"
                                 >
                                     <i className="fa-solid fa-plus mr-1.5" />
                                     New Category
@@ -725,8 +729,8 @@ export default function TicketSettingsPage() {
                             Set as default fallback queue
                         </label>
                         <div className="flex justify-end gap-2 pt-2">
-                            <button type="button" onClick={() => setQueueForm(null)} className="px-3.5 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-semibold cursor-pointer">Cancel</button>
-                            <button type="submit" className="px-4 py-1.5 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer">Save Queue</button>
+                            <ThemedButton variant="secondary" size="sm" onClick={() => setQueueForm(null)} className="px-3.5 rounded-lg">Cancel</ThemedButton>
+                            <ThemedButton type="submit" variant="primary" size="sm" className="px-4 rounded-lg">Save Queue</ThemedButton>
                         </div>
                     </form>
                 </div>
@@ -774,8 +778,8 @@ export default function TicketSettingsPage() {
                             </div>
                         </div>
                         <div className="flex justify-end gap-2 pt-2">
-                            <button type="button" onClick={() => setCategoryForm(null)} className="px-3.5 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-semibold cursor-pointer">Cancel</button>
-                            <button type="submit" className="px-4 py-1.5 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer">Save Category</button>
+                            <ThemedButton variant="secondary" size="sm" onClick={() => setCategoryForm(null)} className="px-3.5 rounded-lg">Cancel</ThemedButton>
+                            <ThemedButton type="submit" variant="primary" size="sm" className="px-4 rounded-lg">Save Category</ThemedButton>
                         </div>
                     </form>
                 </div>
@@ -852,8 +856,8 @@ export default function TicketSettingsPage() {
                             </select>
                         </div>
                         <div className="flex justify-end gap-2 pt-2">
-                            <button type="button" onClick={() => setRuleForm(null)} className="px-3.5 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-semibold cursor-pointer">Cancel</button>
-                            <button type="submit" className="px-4 py-1.5 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer">Save Rule</button>
+                            <ThemedButton variant="secondary" size="sm" onClick={() => setRuleForm(null)} className="px-3.5 rounded-lg">Cancel</ThemedButton>
+                            <ThemedButton type="submit" variant="primary" size="sm" className="px-4 rounded-lg">Save Rule</ThemedButton>
                         </div>
                     </form>
                 </div>
@@ -952,8 +956,8 @@ export default function TicketSettingsPage() {
                             </select>
                         </div>
                         <div className="flex justify-end gap-2 pt-2">
-                            <button type="button" onClick={() => setSlaForm(null)} className="px-3.5 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-semibold cursor-pointer">Cancel</button>
-                            <button type="submit" className="px-4 py-1.5 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer">Save SLA Policy</button>
+                            <ThemedButton variant="secondary" size="sm" onClick={() => setSlaForm(null)} className="px-3.5 rounded-lg">Cancel</ThemedButton>
+                            <ThemedButton type="submit" variant="primary" size="sm" className="px-4 rounded-lg">Save SLA Policy</ThemedButton>
                         </div>
                     </form>
                 </div>

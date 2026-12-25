@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import toast from "react-hot-toast";
 import { getProjectReport } from "../../api/projectApi";
 import { formatCurrency } from "../../utils/currency";
+import { ThemedButton, ThemedBadge } from "../ui/ThemedControls";
 import { usePermission } from "../../context/PermissionContext";
 
 export default function ProjectReportView({ projectId }) {
@@ -62,22 +63,24 @@ export default function ProjectReportView({ projectId }) {
             {/* Header / Report Metadata */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
                 <div>
-                    <span className="text-[11px] font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-md uppercase tracking-wider">
+                    <ThemedBadge tone="accent" pill={false} size="xs" className="text-[11px] font-bold px-2.5 py-1 rounded-md uppercase tracking-wider">
                         Executive Status Report
-                    </span>
+                    </ThemedBadge>
                     <h2 className="text-xl font-black text-[#17212F] mt-2">{p.name}</h2>
                     <p className="text-xs text-[#5B6573] mt-0.5">
-                        Code: <span className="font-mono font-bold text-[#17365D]">{p.code}</span> &bull; Generated: {new Date().toLocaleDateString()}
+                        Code: <span className="font-mono font-bold org-accent-text">{p.code}</span> &bull; Generated: {new Date().toLocaleDateString()}
                     </p>
                 </div>
 
-                <button
+                <ThemedButton
+                    variant="primary"
+                    size="md"
                     onClick={() => window.print()}
-                    className="self-start sm:self-auto px-4 py-2 bg-[#17365D] hover:bg-[#102642] text-white text-xs font-bold rounded-lg shadow-sm cursor-pointer flex items-center gap-1.5 print:hidden"
+                    className="self-start sm:self-auto rounded-lg font-bold shadow-sm print:hidden"
                 >
                     <i className="fa-solid fa-print"></i>
                     <span>Print Report</span>
-                </button>
+                </ThemedButton>
             </div>
 
             {/* Financial & Schedule Scorecard */}
@@ -102,7 +105,7 @@ export default function ProjectReportView({ projectId }) {
                     <h3 className="text-xl font-black text-[#17212F] mt-1">
                         {completedTasks} / {totalTasks} Completed
                     </h3>
-                    <p className="text-xs text-blue-600 font-semibold mt-1">
+                    <p className="text-xs org-accent-text font-semibold mt-1">
                         {completionRate}% Delivery rate
                     </p>
                 </div>
@@ -110,7 +113,7 @@ export default function ProjectReportView({ projectId }) {
                 <div className="bg-[#F8FAFC] border border-[#EDF2F7] rounded-xl p-4">
                     <p className="text-[11px] font-bold text-[#5B6573] uppercase tracking-wider">Stakeholders</p>
                     <p className="text-xs font-bold text-[#17212F] mt-1">
-                        Project Lead: <span className="text-[#17365D]">{p.owner_name || "Unassigned"}</span>
+                        Project Lead: <span className="org-accent-text">{p.owner_name || "Unassigned"}</span>
                     </p>
                     <p className="text-xs font-bold text-[#17212F] mt-0.5">
                         Sponsor: <span className="text-purple-700">{p.sponsor_name || "None"}</span>

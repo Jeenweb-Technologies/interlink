@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { createInterlinkSocket } from "../../utils/socketConfig";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 import {
     getTicketById,
     getTicketMetadata,
@@ -323,7 +324,7 @@ export default function TicketDetailPage() {
                                         Tickets
                                     </button>
                                     <span className="text-slate-300">/</span>
-                                    <span className="font-mono text-xs font-bold text-[#2878C7] bg-blue-50 px-2 py-0.5 rounded">
+                                    <span className="font-mono text-xs font-bold org-accent-badge border px-2 py-0.5 rounded">
                                         {ticket.ticket_code}
                                     </span>
                                     <TicketStatusBadge status={ticket.status} />
@@ -472,9 +473,10 @@ export default function TicketDetailPage() {
                                                 onClick={() => setActiveTab(tab.key)}
                                                 className={`px-4 py-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                                                     activeTab === tab.key
-                                                        ? "border-[#2878C7] text-[#17365D] bg-white"
+                                                        ? "org-accent-text bg-white"
                                                         : "border-transparent text-[#5B6573] hover:text-[#17212F]"
                                                 }`}
+                                                style={activeTab === tab.key ? { borderBottomColor: "var(--org-rail-accent, #2878C7)" } : undefined}
                                             >
                                                 <i className={`fa-solid ${tab.icon} mr-1.5`} />
                                                 {tab.label}
@@ -505,7 +507,7 @@ export default function TicketDetailPage() {
                                                             >
                                                                 <div className="flex items-center justify-between gap-2 mb-2">
                                                                     <div className="flex items-center gap-2">
-                                                                        <span className="w-7 h-7 rounded-full bg-[#17365D] text-white text-[11px] font-bold flex items-center justify-center">
+                                                                        <span className="w-7 h-7 rounded-full org-chat-unread-pill text-[11px] font-bold flex items-center justify-center">
                                                                             {(c.author_name || "U")[0].toUpperCase()}
                                                                         </span>
                                                                         <div>
@@ -525,7 +527,7 @@ export default function TicketDetailPage() {
                                                                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                                                                 isInternal
                                                                                     ? "bg-amber-200/80 text-amber-900"
-                                                                                    : "bg-blue-100 text-[#2878C7]"
+                                                                                    : "org-accent-badge border"
                                                                             }`}
                                                                         >
                                                                             {isInternal ? (
@@ -547,7 +549,7 @@ export default function TicketDetailPage() {
                                                                                 key={att.id}
                                                                                 type="button"
                                                                                 onClick={() => openAttachmentPreview(att)}
-                                                                                className="px-2.5 py-1 rounded bg-white border border-[#E2E8F0] text-[11px] font-medium text-[#2878C7] hover:underline cursor-pointer"
+                                                                                className="px-2.5 py-1 rounded bg-white border border-[#E2E8F0] text-[11px] font-medium org-accent-text hover:underline cursor-pointer"
                                                                             >
                                                                                 <i className="fa-solid fa-paperclip mr-1" />
                                                                                 {att.file_name}
@@ -566,18 +568,15 @@ export default function TicketDetailPage() {
                                                 <form onSubmit={handlePostComment} className="pt-4 border-t border-[#E2E8F0] space-y-3">
                                                     {isAgent && (
                                                         <div className="flex items-center gap-2">
-                                                            <button
-                                                                type="button"
+                                                            <ThemedButton
+                                                                variant={replyVisibility === "public_reply" ? "primary" : "secondary"}
+                                                                size="sm"
                                                                 onClick={() => setReplyVisibility("public_reply")}
-                                                                className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
-                                                                    replyVisibility === "public_reply"
-                                                                        ? "bg-[#17365D] text-white border-[#17365D]"
-                                                                        : "bg-white text-[#5B6573] border-[#E2E8F0]"
-                                                                }`}
+                                                                className="rounded-lg font-bold"
                                                             >
-                                                                <i className="fa-solid fa-reply mr-1.5" />
+                                                                <i className="fa-solid fa-reply mr-1" />
                                                                 Public Reply (Requester-Visible)
-                                                            </button>
+                                                            </ThemedButton>
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setReplyVisibility("internal_note")}
@@ -605,13 +604,13 @@ export default function TicketDetailPage() {
                                                         className={`w-full p-3 text-sm rounded-xl border focus:outline-none ${
                                                             replyVisibility === "internal_note"
                                                                 ? "bg-amber-50/40 border-amber-300 focus:border-amber-500"
-                                                                : "bg-white border-[#E2E8F0] focus:border-[#2878C7]"
+                                                                : "bg-white border-[#E2E8F0] org-focus-accent"
                                                         }`}
                                                     />
 
                                                     <div className="flex flex-wrap items-center justify-between gap-3">
                                                         <div className="flex items-center gap-3 flex-wrap">
-                                                            <label className="text-xs font-semibold text-[#2878C7] hover:underline cursor-pointer">
+                                                            <label className="text-xs font-semibold org-accent-text hover:underline cursor-pointer">
                                                                 <i className="fa-solid fa-paperclip mr-1" />
                                                                 Attach Files ({replyFiles.length})
                                                                 <input
@@ -635,21 +634,20 @@ export default function TicketDetailPage() {
                                                             )}
                                                         </div>
 
-                                                        <button
+                                                        <ThemedButton
                                                             type="submit"
-                                                            disabled={postingReply}
-                                                            className={`px-4 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-60 ${
-                                                                replyVisibility === "internal_note"
-                                                                    ? "bg-amber-600 hover:bg-amber-700"
-                                                                    : "bg-[#17365D] hover:bg-[#102642]"
-                                                            }`}
+                                                            variant={replyVisibility === "internal_note" ? "semantic" : "primary"}
+                                                            tone="amber"
+                                                            size="md"
+                                                            loading={postingReply}
+                                                            className="rounded-lg"
                                                         >
                                                             {postingReply
                                                                 ? "Sending..."
                                                                 : replyVisibility === "internal_note"
                                                                 ? "Save Internal Note"
                                                                 : "Send Reply"}
-                                                        </button>
+                                                        </ThemedButton>
                                                     </div>
                                                 </form>
                                             )}
@@ -666,27 +664,28 @@ export default function TicketDetailPage() {
                                                         Track engineering or operational follow-up tasks linked to {ticket.ticket_code}.
                                                     </p>
                                                 </div>
-                                                <button
-                                                    type="button"
+                                                <ThemedButton
+                                                    variant="primary"
+                                                    size="sm"
                                                     onClick={() => {
                                                         setNewTaskTitle(`[${ticket.ticket_code}] ${ticket.subject}`);
                                                         setNewTaskProjectId(ticket.project_id ? String(ticket.project_id) : "");
                                                         setNewTaskPriority(ticket.priority || "medium");
                                                         setTaskModalOpen(true);
                                                     }}
-                                                    className="px-3 py-1.5 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer"
+                                                    className="rounded-lg"
                                                 >
                                                     <i className="fa-solid fa-plus mr-1" />
                                                     Create Linked Task
-                                                </button>
+                                                </ThemedButton>
                                             </div>
 
                                             {ticket.project_id && (
-                                                <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-200 flex items-center justify-between text-xs">
+                                                <div className="p-3 rounded-lg org-accent-badge border flex items-center justify-between text-xs">
                                                     <span>
-                                                        <i className="fa-solid fa-diagram-project mr-1.5 text-[#2878C7]" />
+                                                        <i className="fa-solid fa-diagram-project mr-1.5" />
                                                         Linked Project:{" "}
-                                                        <Link to={`/projects/${ticket.project_id}`} className="font-bold text-[#17365D] hover:underline">
+                                                        <Link to={`/projects/${ticket.project_id}`} className="font-bold hover:underline">
                                                             {ticket.project_code} — {ticket.project_name}
                                                         </Link>
                                                     </span>
@@ -1018,24 +1017,22 @@ export default function TicketDetailPage() {
                     <form onSubmit={handleMergeSubmit} className="bg-white rounded-2xl border border-[#E2E8F0] max-w-lg w-full p-5 space-y-4 shadow-2xl">
                         <h3 className="text-base font-bold text-[#17212F]">Merge or Mark Duplicate</h3>
                         <div className="flex gap-2">
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant={mergeMode === "merge" ? "primary" : "secondary"}
+                                size="md"
                                 onClick={() => setMergeMode("merge")}
-                                className={`flex-1 py-2 rounded-lg text-xs font-bold border cursor-pointer ${
-                                    mergeMode === "merge" ? "bg-[#17365D] text-white border-[#17365D]" : "bg-white text-[#5B6573] border-[#E2E8F0]"
-                                }`}
+                                className="flex-1 rounded-lg font-bold"
                             >
                                 Merge into Primary Ticket
-                            </button>
-                            <button
-                                type="button"
+                            </ThemedButton>
+                            <ThemedButton
+                                variant={mergeMode === "duplicate" ? "primary" : "secondary"}
+                                size="md"
                                 onClick={() => setMergeMode("duplicate")}
-                                className={`flex-1 py-2 rounded-lg text-xs font-bold border cursor-pointer ${
-                                    mergeMode === "duplicate" ? "bg-[#17365D] text-white border-[#17365D]" : "bg-white text-[#5B6573] border-[#E2E8F0]"
-                                }`}
+                                className="flex-1 rounded-lg font-bold"
                             >
                                 Mark as Duplicate
-                            </button>
+                            </ThemedButton>
                         </div>
 
                         <div>
@@ -1078,12 +1075,12 @@ export default function TicketDetailPage() {
                         </div>
 
                         <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => setMergeModalOpen(false)} className="px-3.5 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-semibold cursor-pointer">
+                            <ThemedButton variant="secondary" size="sm" onClick={() => setMergeModalOpen(false)} className="px-3.5 rounded-lg">
                                 Cancel
-                            </button>
-                            <button type="submit" className="px-4 py-1.5 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer">
+                            </ThemedButton>
+                            <ThemedButton type="submit" variant="primary" size="sm" className="px-4 rounded-lg">
                                 {mergeMode === "merge" ? "Merge Tickets" : "Mark Duplicate"}
-                            </button>
+                            </ThemedButton>
                         </div>
                     </form>
                 </div>

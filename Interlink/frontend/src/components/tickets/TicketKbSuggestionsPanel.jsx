@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { getTicketKbSuggestions, recordKbDeflection } from "../../api/ticketApi";
 import { getKbArticleById, generateKbShareLink } from "../../api/knowledgeBaseApi";
 import { usePermission } from "../../context/PermissionContext";
+import { ThemedButton } from "../ui/ThemedControls";
 
 /**
  * Knowledge Base Suggestions Panel for Ticket Creation (Deflection) & Ticket Resolution
@@ -131,7 +132,7 @@ export default function TicketKbSuggestionsPanel({
             {/* Header */}
             <div className="px-4 py-3 border-b border-[#E2E8F0] bg-[#F6F8FB] flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-[#17365D] text-white flex items-center justify-center text-xs shrink-0">
+                    <div className="w-8 h-8 rounded-lg org-chat-unread-pill flex items-center justify-center text-xs shrink-0">
                         <i className="fa-solid fa-lightbulb" />
                     </div>
                     <div className="min-w-0">
@@ -149,7 +150,7 @@ export default function TicketKbSuggestionsPanel({
                     href="/knowledge"
                     target="_blank"
                     rel="noreferrer"
-                    className="text-xs font-semibold text-[#2878C7] hover:underline shrink-0"
+                    className="text-xs font-semibold org-accent-text hover:underline shrink-0"
                 >
                     Browse KB
                 </a>
@@ -164,7 +165,7 @@ export default function TicketKbSuggestionsPanel({
                         value={manualQuery}
                         onChange={(e) => setManualQuery(e.target.value)}
                         placeholder="Search Knowledge Base articles..."
-                        className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#F6F8FB] border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#2878C7] text-[#17212F]"
+                        className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#F6F8FB] border border-[#E2E8F0] rounded-lg org-focus-accent text-[#17212F]"
                     />
                 </div>
             </div>
@@ -173,7 +174,7 @@ export default function TicketKbSuggestionsPanel({
             <div className="p-3 space-y-2.5 max-h-[420px] overflow-y-auto">
                 {loading && (
                     <div className="py-6 text-center text-xs text-[#5B6573]">
-                        <i className="fa-solid fa-spinner fa-spin mr-1.5 text-[#2878C7]" />
+                        <i className="fa-solid fa-spinner fa-spin mr-1.5 org-accent-text" />
                         Finding relevant Knowledge Base guides...
                     </div>
                 )}
@@ -205,13 +206,13 @@ export default function TicketKbSuggestionsPanel({
                         return (
                             <div
                                 key={art.id}
-                                className="p-3 rounded-lg border border-[#E2E8F0] hover:border-[#2878C7] bg-white transition-colors space-y-2"
+                                className="p-3 rounded-lg border border-[#E2E8F0] hover:border-[var(--org-rail-accent-border,rgba(0,86,207,0.45))] bg-white transition-colors space-y-2"
                             >
                                 <div className="flex items-start justify-between gap-2">
                                     <button
                                         type="button"
                                         onClick={() => handlePreview(art)}
-                                        className="text-left text-xs font-bold text-[#17365D] hover:text-[#2878C7] leading-snug cursor-pointer"
+                                        className="text-left text-xs font-bold text-[#17365D] hover:text-[var(--org-rail-accent,#2878C7)] leading-snug cursor-pointer"
                                     >
                                         {art.title}
                                     </button>
@@ -250,27 +251,27 @@ export default function TicketKbSuggestionsPanel({
                                         ) : (
                                             <>
                                                 {onInsertLinkToReply && (
-                                                    <button
-                                                        type="button"
+                                                    <ThemedButton
+                                                        variant="soft"
+                                                        tone="accent"
+                                                        size="xs"
                                                         onClick={() => handleInsertLink(art)}
-                                                        className="px-2 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-[#2878C7] border border-blue-200 text-[11px] font-semibold cursor-pointer"
+                                                        className="px-2 rounded-md text-[11px]"
                                                     >
                                                         Insert Link
-                                                    </button>
+                                                    </ThemedButton>
                                                 )}
                                                 {onAttachResolutionArticle && (
-                                                    <button
-                                                        type="button"
+                                                    <ThemedButton
+                                                        variant={isLinked ? "soft" : "primary"}
+                                                        tone="emerald"
                                                         disabled={isLinked}
+                                                        size="xs"
                                                         onClick={() => onAttachResolutionArticle(art)}
-                                                        className={`px-2 py-1 rounded-md text-[11px] font-semibold border ${
-                                                            isLinked
-                                                                ? "bg-emerald-50 text-emerald-700 border-emerald-200 cursor-default"
-                                                                : "bg-[#17365D] hover:bg-[#102642] text-white border-[#17365D] cursor-pointer"
-                                                        }`}
+                                                        className="px-2 rounded-md text-[11px]"
                                                     >
                                                         {isLinked ? "Cited" : "Cite Resolution"}
-                                                    </button>
+                                                    </ThemedButton>
                                                 )}
                                             </>
                                         )}
@@ -287,7 +288,7 @@ export default function TicketKbSuggestionsPanel({
                     <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden">
                         <div className="px-5 py-3.5 border-b border-[#E2E8F0] bg-[#F6F8FB] flex items-center justify-between">
                             <div className="min-w-0 pr-3">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#2878C7]">
+                                <span className="text-[10px] font-bold uppercase tracking-wider org-accent-text">
                                     Knowledge Base Preview
                                 </span>
                                 <h4 className="text-base font-bold text-[#17212F] truncate">

@@ -61,7 +61,14 @@ export default function HostControlsDrawer({
             {/* Header */}
             <div className="p-4 border-b border-white/10 flex items-center justify-between bg-slate-950/80">
                 <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-blue-600/30 border border-blue-500/30 flex items-center justify-center text-blue-400">
+                    <div
+                        className="w-8 h-8 rounded-lg border flex items-center justify-center"
+                        style={{
+                            backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 25%, transparent)",
+                            borderColor: "color-mix(in srgb, var(--org-rail-accent) 40%, transparent)",
+                            color: "color-mix(in srgb, var(--org-rail-accent) 35%, #ffffff)",
+                        }}
+                    >
                         <i className="fa-solid fa-shield-halved text-sm"></i>
                     </div>
                     <div>
@@ -177,7 +184,7 @@ export default function HostControlsDrawer({
                                     onUpdatePermissions &&
                                     onUpdatePermissions({ ...permissions, canTurnOnVideo: e.target.checked })
                                 }
-                                className="rounded text-blue-600 focus:ring-blue-500"
+                                className="rounded" style={{ accentColor: "var(--org-rail-accent)" }}
                             />
                         </label>
 
@@ -190,7 +197,7 @@ export default function HostControlsDrawer({
                                     onUpdatePermissions &&
                                     onUpdatePermissions({ ...permissions, canShareScreen: e.target.checked })
                                 }
-                                className="rounded text-blue-600 focus:ring-blue-500"
+                                className="rounded" style={{ accentColor: "var(--org-rail-accent)" }}
                             />
                         </label>
 
@@ -203,7 +210,7 @@ export default function HostControlsDrawer({
                                     onUpdatePermissions &&
                                     onUpdatePermissions({ ...permissions, canEditWhiteboard: e.target.checked })
                                 }
-                                className="rounded text-blue-600 focus:ring-blue-500"
+                                className="rounded" style={{ accentColor: "var(--org-rail-accent)" }}
                             />
                         </label>
 
@@ -216,7 +223,7 @@ export default function HostControlsDrawer({
                                     onUpdatePermissions &&
                                     onUpdatePermissions({ ...permissions, canChat: e.target.checked })
                                 }
-                                className="rounded text-blue-600 focus:ring-blue-500"
+                                className="rounded" style={{ accentColor: "var(--org-rail-accent)" }}
                             />
                         </label>
                     </div>
@@ -240,13 +247,22 @@ export default function HostControlsDrawer({
                                     className="p-2.5 rounded-xl bg-white/5 flex items-center justify-between gap-2 text-xs"
                                 >
                                     <div className="flex items-center gap-2 min-w-0">
-                                        <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-[10px] shrink-0">
+                                        <div
+                                            className="w-6 h-6 rounded-full text-white flex items-center justify-center font-bold text-[10px] shrink-0"
+                                            style={{ backgroundColor: "var(--org-rail-accent)" }}
+                                        >
                                             {displayName ? displayName[0].toUpperCase() : "P"}
                                         </div>
                                         <div className="truncate">
                                             <span className="font-semibold text-white">{displayName}</span>
                                             {isHost && (
-                                                <span className="ml-1.5 px-1.5 py-0.2 rounded-sm bg-blue-500/20 text-blue-300 text-[9px] font-bold">
+                                                <span
+                                                    className="ml-1.5 px-1.5 py-0.2 rounded-sm text-[9px] font-bold"
+                                                    style={{
+                                                        backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 20%, transparent)",
+                                                        color: "color-mix(in srgb, var(--org-rail-accent) 35%, #ffffff)",
+                                                    }}
+                                                >
                                                     HOST
                                                 </span>
                                             )}

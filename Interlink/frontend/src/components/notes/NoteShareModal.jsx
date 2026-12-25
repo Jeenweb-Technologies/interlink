@@ -6,6 +6,7 @@ import {
     revokeNoteShare,
     getCollaboratorsMeta
 } from "../../api/noteApi";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export default function NoteShareModal({ noteId, isOpen, onClose, onSharesUpdated }) {
     const [note, setNote] = useState(null);
@@ -169,41 +170,35 @@ export default function NoteShareModal({ noteId, isOpen, onClose, onSharesUpdate
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                     {/* Type Toggle */}
                                     <div className="flex rounded-md border border-slate-300 bg-white overflow-hidden p-0.5">
-                                        <button
-                                            type="button"
+                                        <ThemedButton
+                                            variant={shareTargetType === "user" ? "primary" : "ghost"}
+                                            size="xs"
                                             onClick={() => {
                                                 setShareTargetType("user");
                                                 if (availableUsers.length > 0) setSelectedTargetId(availableUsers[0].id);
                                             }}
-                                            className={`flex-1 py-1 text-xs font-medium rounded ${
-                                                shareTargetType === "user"
-                                                    ? "bg-[#17365D] text-white"
-                                                    : "text-slate-600 hover:bg-slate-50"
-                                            }`}
+                                            className="flex-1 rounded font-medium"
                                         >
                                             User
-                                        </button>
-                                        <button
-                                            type="button"
+                                        </ThemedButton>
+                                        <ThemedButton
+                                            variant={shareTargetType === "group" ? "primary" : "ghost"}
+                                            size="xs"
                                             onClick={() => {
                                                 setShareTargetType("group");
                                                 if (availableGroups.length > 0) setSelectedTargetId(availableGroups[0].id);
                                             }}
-                                            className={`flex-1 py-1 text-xs font-medium rounded ${
-                                                shareTargetType === "group"
-                                                    ? "bg-[#17365D] text-white"
-                                                    : "text-slate-600 hover:bg-slate-50"
-                                            }`}
+                                            className="flex-1 rounded font-medium"
                                         >
                                             Group
-                                        </button>
+                                        </ThemedButton>
                                     </div>
 
                                     {/* Select User or Group */}
                                     <select
                                         value={selectedTargetId}
                                         onChange={(e) => setSelectedTargetId(e.target.value)}
-                                        className="sm:col-span-2 text-xs p-2 rounded-md border border-slate-300 bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#2878C7]"
+                                        className="sm:col-span-2 text-xs p-2 rounded-md border border-slate-300 bg-white text-slate-800 org-focus-accent"
                                     >
                                         {shareTargetType === "user" ? (
                                             availableUsers.map((u) => (
@@ -243,13 +238,15 @@ export default function NoteShareModal({ noteId, isOpen, onClose, onSharesUpdate
                                         className="text-xs p-2 rounded-md border border-slate-300 bg-white text-slate-600"
                                     />
 
-                                    <button
+                                    <ThemedButton
                                         type="submit"
-                                        disabled={submitting}
-                                        className="text-xs font-semibold py-2 px-4 rounded-md bg-[#2878C7] hover:bg-[#1e63a8] text-white shadow-xs transition-colors disabled:opacity-50"
+                                        variant="primary"
+                                        size="md"
+                                        loading={submitting}
+                                        className="rounded-md"
                                     >
                                         {submitting ? "Inviting..." : "Share Note"}
-                                    </button>
+                                    </ThemedButton>
                                 </div>
                             </form>
 
@@ -263,7 +260,7 @@ export default function NoteShareModal({ noteId, isOpen, onClose, onSharesUpdate
                                     {/* Note Owner Row */}
                                     <div className="flex items-center justify-between p-3 bg-white">
                                         <div className="flex items-center gap-2.5">
-                                            <div className="w-8 h-8 rounded-full bg-[#17365D] text-white flex items-center justify-center font-bold text-xs uppercase">
+                                            <div className="w-8 h-8 rounded-full org-chat-unread-pill flex items-center justify-center font-bold text-xs uppercase">
                                                 {note?.owner_name?.[0] || "U"}
                                             </div>
                                             <div>

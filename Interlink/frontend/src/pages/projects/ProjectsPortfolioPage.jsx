@@ -5,6 +5,7 @@ import { getPortfolioMetrics, getProjects } from "../../api/projectApi";
 import DataTable from "../../components/DataTable";
 import ProjectStateWrapper from "../../components/projects/ProjectStateWrapper";
 import ProjectCard from "../../components/projects/ProjectCard";
+import { ThemedButton, ThemedBadge } from "../../components/ui/ThemedControls";
 import ProjectCreateModal from "../../components/projects/ProjectCreateModal";
 import ProjectEditModal from "../../components/projects/ProjectEditModal";
 import ProjectDeleteConfirmModal from "../../components/projects/ProjectDeleteConfirmModal";
@@ -200,14 +201,14 @@ export default function ProjectsPortfolioPage() {
                     onClick={() => navigate(`/projects/${row.id}`)}
                 >
                     <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs text-[#17212F] group-hover:text-[#2878C7] transition-colors line-clamp-1">
+                        <span className="font-bold text-xs text-[#17212F] group-hover:text-[var(--org-rail-accent,#2878C7)] transition-colors line-clamp-1">
                             {row.name}
                         </span>
                         {row.parent_project_id && (
-                            <span className="text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-[#17365D] border border-blue-200 px-1.5 py-0.2 rounded flex items-center gap-1">
-                                <i className="fa-solid fa-diagram-project text-[9px] text-[#2878C7]"></i>
+                            <ThemedBadge tone="accent" pill={false} size="xs" className="uppercase tracking-wider">
+                                <i className="fa-solid fa-diagram-project text-[9px]"></i>
                                 Sub-project
-                            </span>
+                            </ThemedBadge>
                         )}
                         {row.visibility === "private" && (
                             <span title="Private project" className="text-slate-400 text-xs">
@@ -239,7 +240,7 @@ export default function ProjectsPortfolioPage() {
                     )}
                     <div className="flex items-center gap-2 text-[11px] text-slate-400">
                         {Number(row.subprojects_count || 0) > 0 && (
-                            <span className="text-blue-600 font-semibold inline-flex items-center gap-1">
+                            <span className="org-accent-text font-semibold inline-flex items-center gap-1">
                                 <i className="fa-solid fa-folder-tree text-[10px]"></i>
                                 {row.subprojects_count} Sub-project{Number(row.subprojects_count) === 1 ? "" : "s"}
                             </span>
@@ -276,7 +277,7 @@ export default function ProjectsPortfolioPage() {
                 const getStatusStyle = (status) => {
                     switch (status) {
                         case "active": return "bg-emerald-50 text-emerald-700 border-emerald-200";
-                        case "completed": return "bg-blue-50 text-blue-700 border-blue-200";
+                        case "completed": return "org-accent-badge";
                         case "planning": return "bg-amber-50 text-amber-700 border-amber-200";
                         case "on_hold": return "bg-purple-50 text-purple-700 border-purple-200";
                         case "archived": return "bg-slate-100 text-slate-600 border-slate-200";
@@ -299,7 +300,7 @@ export default function ProjectsPortfolioPage() {
                     switch (priority) {
                         case "urgent": return "text-red-700 bg-red-50 border-red-200";
                         case "high": return "text-amber-700 bg-amber-50 border-amber-200";
-                        case "medium": return "text-blue-700 bg-blue-50 border-blue-200";
+                        case "medium": return "org-accent-badge";
                         default: return "text-slate-600 bg-slate-50 border-slate-200";
                     }
                 };
@@ -321,9 +322,14 @@ export default function ProjectsPortfolioPage() {
                         <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
                             <div
                                 className={`h-full rounded-full transition-all duration-300 ${
-                                    progress >= 80 ? "bg-[#10B981]" : progress >= 40 ? "bg-[#2878C7]" : "bg-[#F59E0B]"
+                                    progress >= 80 ? "bg-[#10B981]" : progress >= 40 ? "" : "bg-[#F59E0B]"
                                 }`}
-                                style={{ width: `${progress}%` }}
+                                style={{
+                                    width: `${progress}%`,
+                                    ...(progress >= 40 && progress < 80
+                                        ? { backgroundColor: "var(--org-rail-accent, #2878C7)" }
+                                        : undefined)
+                                }}
                             />
                         </div>
                         <span className="text-xs font-bold text-[#17212F] min-w-[32px] text-right">
@@ -382,50 +388,62 @@ export default function ProjectsPortfolioPage() {
             minWidth: "110px",
             render: (row) => (
                 <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="icon"
+                        size="icon-sm"
                         onClick={() => navigate(`/projects/${row.id}`)}
-                        className="w-7 h-7 rounded-lg text-slate-500 hover:text-[#17365D] hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+                        className="text-slate-500 hover:text-[var(--org-rail-accent,#17365D)] hover:bg-slate-100"
                         title="Open Project Workspace"
                     >
                         <i className="fa-solid fa-arrow-up-right-from-square text-xs"></i>
-                    </button>
-                    <button
-                        type="button"
+                    </ThemedButton>
+                    <ThemedButton
+                        variant="icon"
+                        size="icon-sm"
                         onClick={() => {
                             setProjectToEdit(row);
                             setEditModalOpen(true);
                         }}
-                        className="w-7 h-7 rounded-lg text-slate-500 hover:text-[#2878C7] hover:bg-blue-50 flex items-center justify-center transition-colors cursor-pointer"
+                        className="text-slate-500 hover:text-[var(--org-rail-accent,#2878C7)] hover:bg-[var(--org-rail-accent-soft-badge,rgba(0,86,207,0.12))]"
                         title="Edit Project Specifications"
                     >
                         <i className="fa-regular fa-pen-to-square text-xs"></i>
-                    </button>
+                    </ThemedButton>
                     {canDeleteProject(row) && (
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="icon"
+                            size="icon-sm"
                             onClick={() => {
                                 setProjectToDelete(row);
                                 setDeleteModalOpen(true);
                             }}
-                            className="w-7 h-7 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors cursor-pointer"
+                            className="hover:text-red-600 hover:bg-red-50"
                             title="Delete Project (Admin & Owner only)"
                         >
                             <i className="fa-regular fa-trash-can text-xs"></i>
-                        </button>
+                        </ThemedButton>
                     )}
                 </div>
             )
         }
     ], [navigate, canDeleteProject]);
 
-    // Custom Title: Exactly like in Task Management (Navy square icon badge + 2xl bold text)
+    // Custom Title: Aligned with Org Master accent theme
     const customTitle = (
         <span className="inline-flex items-center gap-2.5 select-none">
-            <span className="w-8 h-8 rounded-md bg-[#17365D] text-white inline-flex items-center justify-center text-[16px] shadow-2xs shrink-0">
+            <span
+                className="w-8 h-8 rounded-md inline-flex items-center justify-center text-[16px] shadow-2xs shrink-0"
+                style={{
+                    backgroundColor: "var(--org-rail-accent, #17365D)",
+                    color: "var(--org-rail-accent-text, #FFFFFF)",
+                }}
+            >
                 <i className="fa-solid fa-diagram-project"></i>
             </span>
-            <span className="text-2xl font-bold text-[#17365D] tracking-tight">
+            <span
+                className="text-2xl font-bold tracking-tight"
+                style={{ color: "var(--org-rail-accent, #17365D)" }}
+            >
                 Project Management
             </span>
         </span>
@@ -433,34 +451,31 @@ export default function ProjectsPortfolioPage() {
 
     // Far-right addition button: Exactly like in Task Management
     const createButton = canWriteProject ? (
-        <button
-            type="button"
+        <ThemedButton
+            variant="primary"
             onClick={() => setCreateModalOpen(true)}
-            className="h-10 w-10 rounded-lg bg-[#17365D] hover:bg-[#102642] text-white flex items-center justify-center text-lg shadow-sm transition-all cursor-pointer shrink-0"
+            className="h-10 w-10 p-0 rounded-lg text-lg shadow-sm shrink-0"
             title="Create New Project"
         >
             <i className="fa-solid fa-plus"></i>
-        </button>
+        </ThemedButton>
     ) : null;
 
     // View By dropdown + View Switcher (Grid/Table)
     const viewByDropdown = (
         <div className="flex items-center gap-2">
             <div className="relative" ref={viewByRef}>
-                <button
-                    type="button"
+                <ThemedButton
+                    variant={viewBy !== "none" || viewByOpen ? "soft" : "secondary"}
+                    tone="accent"
                     onClick={() => setViewByOpen(!viewByOpen)}
-                    className={`h-10 px-3 border rounded-lg text-sm font-medium transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${
-                        viewBy !== "none" || viewByOpen
-                            ? "border-[#2878C7] bg-blue-50/80 text-[#2878C7]"
-                            : "border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50"
-                    }`}
+                    className="h-10 px-3 rounded-lg text-sm font-medium shadow-2xs"
                 >
                     <span>View By{viewBy !== "none" ? `: ${viewBy.charAt(0).toUpperCase() + viewBy.slice(1)}` : ""}</span>
                     <svg className="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
                     </svg>
-                </button>
+                </ThemedButton>
 
                 {viewByOpen && (
                     <div className="absolute right-0 mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-xl z-50 py-1.5 animate-in fade-in duration-150">
@@ -480,12 +495,12 @@ export default function ProjectsPortfolioPage() {
                                     setViewByOpen(false);
                                 }}
                                 className={`w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-left hover:bg-slate-50 cursor-pointer ${
-                                    viewBy === item.key ? "text-[#2878C7] font-bold bg-blue-50/50" : "text-slate-700"
+                                    viewBy === item.key ? "org-accent-text font-bold" : "text-slate-700"
                                 }`}
                             >
                                 <span>{item.label}</span>
                                 {viewBy === item.key && (
-                                    <i className="fa-solid fa-check text-xs text-[#2878C7]"></i>
+                                    <i className="fa-solid fa-check text-xs org-accent-text"></i>
                                 )}
                             </button>
                         ))}
@@ -495,26 +510,24 @@ export default function ProjectsPortfolioPage() {
 
             {/* Grid / Table toggle */}
             <div className="flex items-center border border-slate-300 rounded-lg bg-white p-0.5 h-10 shadow-2xs">
-                <button
-                    type="button"
+                <ThemedButton
+                    variant={viewMode === "table" ? "primary" : "ghost"}
+                    size="xs"
                     onClick={() => setViewMode("table")}
-                    className={`h-full px-2.5 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                        viewMode === "table" ? "bg-[#17365D] text-white" : "text-slate-600 hover:text-slate-900"
-                    }`}
+                    className="h-full px-2.5 rounded-md font-bold"
                     title="Table View"
                 >
                     <i className="fa-solid fa-table-list"></i>
-                </button>
-                <button
-                    type="button"
+                </ThemedButton>
+                <ThemedButton
+                    variant={viewMode === "grid" ? "primary" : "ghost"}
+                    size="xs"
                     onClick={() => setViewMode("grid")}
-                    className={`h-full px-2.5 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                        viewMode === "grid" ? "bg-[#17365D] text-white" : "text-slate-600 hover:text-slate-900"
-                    }`}
+                    className="h-full px-2.5 rounded-md font-bold"
                     title="Cards View"
                 >
                     <i className="fa-solid fa-grip"></i>
-                </button>
+                </ThemedButton>
             </div>
         </div>
     );
@@ -545,16 +558,13 @@ export default function ProjectsPortfolioPage() {
             {/* Page Toolbar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-[#2878C7] flex items-center justify-center text-base shadow-2xs shrink-0">
+                    <div className="w-10 h-10 rounded-xl org-accent-icon-box border border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))] flex items-center justify-center text-base shadow-2xs shrink-0">
                         <i className="fa-solid fa-diagram-project"></i>
                     </div>
                     <div>
                         <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
                             Projects &amp; Portfolio
                         </h1>
-                        <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
-                            Monitor active initiatives, budgets, health status, and milestone timelines.
-                        </p>
                     </div>
                 </div>
 
@@ -566,18 +576,19 @@ export default function ProjectsPortfolioPage() {
                         { key: "managed", label: "Managed by Me" },
                         { key: "archived", label: "Completed & Archived" },
                     ].map((s) => (
-                        <button
+                        <ThemedButton
                             key={s.key}
-                            type="button"
+                            variant={activeScope === s.key ? "primary" : "ghost"}
+                            size="sm"
                             onClick={() => setScopeParam(s.key)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            className={`rounded-lg ${
                                 activeScope === s.key
-                                    ? "bg-[#17365D] text-white shadow-2xs"
+                                    ? "shadow-2xs"
                                     : "text-[#5B6573] hover:text-[#17212F] hover:bg-[#F6F8FB]"
                             }`}
                         >
                             {s.label}
-                        </button>
+                        </ThemedButton>
                     ))}
                 </div>
             </div>
@@ -598,7 +609,7 @@ export default function ProjectsPortfolioPage() {
                             )}
                         </p>
                     </div>
-                    <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center text-lg border border-blue-100">
+                    <div className="w-11 h-11 rounded-xl org-accent-icon-box flex items-center justify-center text-lg border border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))]">
                         <i className="fa-solid fa-diagram-project"></i>
                     </div>
                 </div>
@@ -729,17 +740,14 @@ export default function ProjectsPortfolioPage() {
                                 </span>
                             </button>
 
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant={milestonesTab === "upcoming" && milestonesPanelOpen ? "primary" : "secondary"}
+                                size="xs"
                                 onClick={() => {
                                     setMilestonesTab("upcoming");
                                     setMilestonesPanelOpen(true);
                                 }}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
-                                    milestonesTab === "upcoming" && milestonesPanelOpen
-                                        ? "bg-[#17365D] text-white border-[#17365D] shadow-2xs"
-                                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                                }`}
+                                className="font-bold gap-1.5 shadow-2xs"
                             >
                                 <span>Upcoming</span>
                                 <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
@@ -749,7 +757,7 @@ export default function ProjectsPortfolioPage() {
                                 }`}>
                                     {upcomingMilestonesCount}
                                 </span>
-                            </button>
+                            </ThemedButton>
 
                             <button
                                 type="button"
@@ -815,7 +823,7 @@ export default function ProjectsPortfolioPage() {
                                                         ? "bg-rose-100 text-rose-700 border-rose-300"
                                                         : daysCount === 0
                                                         ? "bg-amber-100 text-amber-800 border-amber-300"
-                                                        : "bg-blue-50 text-[#17365D] border-blue-200"
+                                                        : "org-accent-badge"
                                                 }`}>
                                                     {isOverdue
                                                         ? `${daysCount}d overdue`
@@ -899,13 +907,13 @@ export default function ProjectsPortfolioPage() {
                                 <p className="text-xs text-[#5B6573]">
                                     No projects found matching &ldquo;{search}&rdquo;. Try another term or clear your search query.
                                 </p>
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="link"
                                     onClick={() => setSearch("")}
-                                    className="text-xs text-[#2878C7] hover:underline font-bold cursor-pointer"
+                                    className="font-bold"
                                 >
                                     Clear search filter
-                                </button>
+                                </ThemedButton>
                             </div>
                         ) : (
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

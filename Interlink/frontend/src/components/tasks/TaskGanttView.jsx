@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import toast from "react-hot-toast";
 import { updateTask } from "../../api/taskApi";
 import { getTaskStatusLabel } from "./TaskBadges";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export default function TaskGanttView({
     tasks = [],
@@ -185,22 +186,22 @@ export default function TaskGanttView({
                         {formatShortDate(startDate)} &ndash; {formatShortDate(endDate)}
                     </span>
                     <div className="flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-medium">
-                        <button
+                        <ThemedButton
+                            variant={zoom === "day" ? "primary" : "ghost"}
+                            size="xs"
                             onClick={() => setZoom("day")}
-                            className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
-                                zoom === "day" ? "bg-[#17365D] text-white font-semibold" : "text-slate-600 hover:text-slate-900"
-                            }`}
+                            className="px-3 rounded-md"
                         >
                             Days (44px)
-                        </button>
-                        <button
+                        </ThemedButton>
+                        <ThemedButton
+                            variant={zoom === "week" ? "primary" : "ghost"}
+                            size="xs"
                             onClick={() => setZoom("week")}
-                            className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
-                                zoom === "week" ? "bg-[#17365D] text-white font-semibold" : "text-slate-600 hover:text-slate-900"
-                            }`}
+                            className="px-3 rounded-md"
                         >
                             Compact (24px)
-                        </button>
+                        </ThemedButton>
                     </div>
 
                     <div className="h-4 w-px bg-slate-200 mx-1"></div>
@@ -230,7 +231,10 @@ export default function TaskGanttView({
 
                 <div className="flex items-center gap-3 text-xs text-slate-500">
                     <div className="flex items-center gap-1.5">
-                        <span className="w-3 h-3 rounded-xs bg-[#2878C7]"></span>
+                        <span
+                            className="w-3 h-3 rounded-xs"
+                            style={{ backgroundColor: "var(--org-rail-accent, #2878C7)" }}
+                        ></span>
                         <span>Normal Task</span>
                     </div>
                     <div className="flex items-center gap-1.5">

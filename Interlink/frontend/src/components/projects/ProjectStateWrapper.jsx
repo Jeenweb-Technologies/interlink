@@ -1,5 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export default function ProjectStateWrapper({
     loading = false,
@@ -63,12 +64,14 @@ export default function ProjectStateWrapper({
                         Go Back
                     </button>
                     {onRetry && (
-                        <button
+                        <ThemedButton
+                            variant="primary"
+                            size="md"
                             onClick={onRetry}
-                            className="px-4 py-2 text-sm font-semibold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg transition-colors cursor-pointer"
+                            className="rounded-lg text-sm"
                         >
                             Retry Access
-                        </button>
+                        </ThemedButton>
                     )}
                 </div>
             </div>
@@ -79,7 +82,7 @@ export default function ProjectStateWrapper({
     if (notFound) {
         return (
             <div className="min-h-[400px] flex flex-col items-center justify-center p-8 text-center bg-white rounded-xl border border-slate-200 shadow-sm" data-testid="project-not-found">
-                <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center text-3xl mb-4 border border-blue-200">
+                <div className="w-16 h-16 rounded-2xl org-accent-icon-box flex items-center justify-center text-3xl mb-4 border border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))]">
                     <i className="fa-solid fa-compass"></i>
                 </div>
                 <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold tracking-wider uppercase bg-slate-100 text-slate-600 border border-slate-200 mb-3">
@@ -120,13 +123,15 @@ export default function ProjectStateWrapper({
                     {typeof error === "string" ? error : error?.message || "An unexpected error occurred while contacting the server. Please try again."}
                 </p>
                 {onRetry && (
-                    <button
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={onRetry}
-                        className="px-5 py-2.5 text-sm font-semibold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center gap-2"
+                        className="px-5 py-2.5 text-sm rounded-lg shadow-sm"
                     >
                         <i className="fa-solid fa-rotate-right"></i>
                         <span>Try Again</span>
-                    </button>
+                    </ThemedButton>
                 )}
             </div>
         );
@@ -144,13 +149,16 @@ export default function ProjectStateWrapper({
                     We couldn't find any projects matching your current filter criteria or search keyword.
                 </p>
                 {onClearFilters && (
-                    <button
+                    <ThemedButton
+                        variant="soft"
+                        tone="accent"
+                        size="md"
                         onClick={onClearFilters}
-                        className="px-4 py-2 text-xs font-semibold text-[#17365D] bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                        className="rounded-lg"
                     >
                         <i className="fa-solid fa-xmark"></i>
                         <span>Clear All Filters</span>
-                    </button>
+                    </ThemedButton>
                 )}
             </div>
         );
@@ -160,7 +168,7 @@ export default function ProjectStateWrapper({
     if (isEmpty) {
         return (
             <div className="min-h-[380px] flex flex-col items-center justify-center p-8 text-center bg-white rounded-xl border border-dashed border-slate-300" data-testid="project-empty-state">
-                <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#2878C7] flex items-center justify-center text-3xl mb-4 border border-blue-100 shadow-sm">
+                <div className="w-16 h-16 rounded-2xl org-accent-icon-box flex items-center justify-center text-3xl mb-4 border border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))] shadow-sm">
                     <i className="fa-solid fa-diagram-project"></i>
                 </div>
                 <h3 className="text-xl font-bold text-[#17212F] mb-1.5">{emptyTitle}</h3>
@@ -168,13 +176,15 @@ export default function ProjectStateWrapper({
                     {emptyDescription}
                 </p>
                 {onAction && (
-                    <button
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={onAction}
-                        className="px-5 py-2.5 text-sm font-semibold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center gap-2 hover:shadow"
+                        className="px-5 py-2.5 text-sm rounded-lg shadow-sm hover:shadow"
                     >
                         <i className="fa-solid fa-plus text-xs"></i>
                         <span>{actionLabel}</span>
-                    </button>
+                    </ThemedButton>
                 )}
             </div>
         );

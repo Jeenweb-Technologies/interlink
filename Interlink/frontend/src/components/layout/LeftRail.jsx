@@ -75,7 +75,7 @@ export default function LeftRail({
 
             <aside
                 style={{ backgroundColor: "var(--org-rail-left-bg, #071328)" }}
-                className={`fixed lg:static inset-y-0 left-0 z-50 lg:z-20 w-[72px] h-full border-r border-white/10 text-slate-300 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
+                className={`fixed lg:static inset-y-0 left-0 z-50 lg:z-40 w-[72px] h-full border-r border-white/10 text-slate-300 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
                     isMobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
                 }`}
             >
@@ -111,7 +111,7 @@ export default function LeftRail({
                                             >
                                                 <i className={`${action.icon} text-sm w-4 text-center shrink-0`}></i>
                                                 <div className="min-w-0">
-                                                    <span className="text-xs font-semibold text-slate-800 group-hover:text-blue-700 block truncate">
+                                                    <span className="text-xs font-semibold text-slate-800 group-hover:text-[var(--org-rail-accent)] block truncate">
                                                         {action.title}
                                                     </span>
                                                     <span className="text-[10px] text-slate-400 block truncate">
@@ -175,7 +175,7 @@ export default function LeftRail({
                                     }
                                     className={`relative w-9 h-9 rounded-full flex items-center justify-center text-sm transition-all duration-150 ${
                                         active
-                                            ? "bg-blue-600/20 text-sky-400 ring-2 ring-sky-400 shadow-md shadow-blue-600/20"
+                                            ? "shadow-md"
                                             : flyoutHovered
                                                 ? "text-white bg-slate-800/90"
                                                 : "text-slate-400 group-hover:text-white group-hover:bg-slate-800/80"
@@ -274,7 +274,8 @@ export default function LeftRail({
                             type="button"
                             onClick={() => setAvatarMenuOpen((v) => !v)}
                             title={user.name || "Account Profile"}
-                            className="relative w-9 h-9 rounded-full bg-gradient-to-tr from-blue-600 to-sky-400 text-white flex items-center justify-center font-bold text-xs shadow-md border border-white/15 hover:scale-105 transition-transform cursor-pointer"
+                            className="relative w-9 h-9 rounded-full text-white flex items-center justify-center font-bold text-xs shadow-md border border-white/15 hover:scale-105 transition-transform cursor-pointer"
+                            style={{ backgroundColor: "var(--org-rail-accent, #2563EB)" }}
                         >
                             {user.avatar ? (
                                 <img src={user.avatar} alt={user.name} className="w-full h-full object-cover rounded-full" />

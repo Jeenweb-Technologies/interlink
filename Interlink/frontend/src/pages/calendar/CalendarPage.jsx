@@ -5,6 +5,7 @@ import { getCalendarFeed, getCalendars, createCalendar, deleteCalendar, getEvent
 import { getTaskMetadata } from "../../api/taskApi";
 import EventEditorModal from "../../components/calendar/EventEditorModal";
 import CalendarShareModal from "../../components/calendar/CalendarShareModal";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 import {
     COMMON_CALENDAR_TIMEZONES,
     resolveDefaultCalendarTimezone,
@@ -318,7 +319,7 @@ export default function CalendarPage() {
             case "admin":
                 return { label: "Admin", cls: "bg-indigo-50 text-indigo-700" };
             default:
-                return { label: "Shared", cls: "bg-blue-50 text-blue-700" };
+                return { label: "Shared", cls: "org-accent-badge" };
         }
     };
 
@@ -475,7 +476,7 @@ export default function CalendarPage() {
 
                     <h1 className="text-xl font-black tracking-tight text-[#17212F] flex items-center gap-2">
                         <span>{monthTitle}</span>
-                        {loadingFeed && <i className="fa-solid fa-circle-notch fa-spin text-blue-500 text-sm"></i>}
+                        {loadingFeed && <i className="fa-solid fa-circle-notch fa-spin org-accent-text text-sm"></i>}
                     </h1>
                 </div>
 
@@ -488,7 +489,7 @@ export default function CalendarPage() {
                                 key={v}
                                 onClick={() => setCurrentView(v)}
                                 className={`px-3.5 py-1.5 rounded-lg capitalize transition-all cursor-pointer ${currentView === v
-                                    ? "bg-white text-[#17365D] shadow-xs font-black"
+                                    ? "bg-white org-accent-text shadow-xs font-black"
                                     : "text-slate-600 hover:text-slate-900"
                                     }`}
                             >
@@ -499,7 +500,7 @@ export default function CalendarPage() {
 
                     {/* Timezone Selector */}
                     <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                        <i className="fa-solid fa-globe text-blue-500 text-xs"></i>
+                        <i className="fa-solid fa-globe org-accent-text text-xs"></i>
                         <select
                             aria-label="Calendar Timezone"
                             value={timezone}
@@ -519,13 +520,15 @@ export default function CalendarPage() {
                     </div>
 
                     {/* Primary "New Event" Button */}
-                    <button
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={() => handleOpenCreateEvent()}
-                        className="px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
+                        className="font-bold shadow-sm"
                     >
                         <i className="fa-solid fa-plus text-xs"></i>
                         <span>New Event</span>
-                    </button>
+                    </ThemedButton>
                 </div>
             </div>
 
@@ -536,7 +539,7 @@ export default function CalendarPage() {
                     {/* Quick Create Action */}
                     <button
                         onClick={() => handleOpenCreateEvent()}
-                        className="w-full py-2.5 px-3 rounded-xl border-2 border-dashed border-blue-300 hover:border-blue-500 bg-blue-50/50 hover:bg-blue-50 text-blue-700 text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
+                        className="w-full py-2.5 px-3 rounded-xl border-2 border-dashed org-accent-badge hover:brightness-95 text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
                     >
                         <i className="fa-solid fa-calendar-plus"></i>
                         <span>Schedule on Calendar</span>
@@ -579,12 +582,14 @@ export default function CalendarPage() {
                                             />
                                         ))}
                                     </div>
-                                    <button
+                                    <ThemedButton
                                         type="submit"
-                                        className="px-2.5 py-1 bg-blue-600 text-white rounded-md text-[10px] font-bold"
+                                        variant="primary"
+                                        size="xs"
+                                        className="rounded-md text-[10px] font-bold"
                                     >
                                         Save
-                                    </button>
+                                    </ThemedButton>
                                 </div>
                             </form>
                         )}
@@ -597,7 +602,8 @@ export default function CalendarPage() {
                                             type="checkbox"
                                             checked={selectedCalendarIds.includes(c.id)}
                                             onChange={() => toggleCalendarSelection(c.id)}
-                                            className="rounded-sm border-slate-300 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
+                                            className="rounded-sm border-slate-300 w-3.5 h-3.5 cursor-pointer"
+                                            style={{ accentColor: "var(--org-rail-accent, #2563EB)" }}
                                         />
                                         <span
                                             className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -789,7 +795,7 @@ export default function CalendarPage() {
                                         <div className="flex items-center justify-between mb-1.5">
                                             <span
                                                 className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${cell.isToday
-                                                    ? "bg-blue-600 text-white shadow-xs"
+                                                    ? "org-chat-unread-pill shadow-xs"
                                                     : cell.isOtherMonth
                                                         ? "text-slate-400"
                                                         : "text-slate-700"
@@ -824,7 +830,7 @@ export default function CalendarPage() {
                                                 </div>
                                             ))}
                                             {cell.items.length > 3 && (
-                                                <div className="text-[10px] font-bold text-blue-600 pl-1">
+                                                <div className="text-[10px] font-bold org-accent-text pl-1">
                                                     +{cell.items.length - 3} more
                                                 </div>
                                             )}
@@ -840,9 +846,9 @@ export default function CalendarPage() {
                         <div className="flex-1 flex flex-col bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
                             <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50/80 text-center py-3 divide-x divide-slate-200">
                                 {weekDays.map((wd) => (
-                                    <div key={wd.dateStr} className={`px-2 ${wd.isToday ? "bg-blue-50/50" : ""}`}>
+                                    <div key={wd.dateStr} className={`px-2 ${wd.isToday ? "org-accent-badge" : ""}`}>
                                         <p className="text-[11px] font-bold text-slate-400 uppercase">{wd.dayName}</p>
-                                        <p className={`text-base font-black ${wd.isToday ? "text-blue-600" : "text-slate-800"}`}>
+                                        <p className={`text-base font-black ${wd.isToday ? "org-accent-text" : "text-slate-800"}`}>
                                             {wd.dayNum}
                                         </p>
                                     </div>
@@ -896,12 +902,14 @@ export default function CalendarPage() {
                                             ? "No events or deadlines scheduled for this day."
                                             : "No events or deadlines scheduled for this period."}
                                     </p>
-                                    <button
+                                    <ThemedButton
+                                        variant="primary"
+                                        size="md"
                                         onClick={() => handleOpenCreateEvent(activeDateStr)}
-                                        className="px-4 py-2 bg-[#17365D] text-white text-xs font-bold rounded-xl shadow-xs"
+                                        className="font-bold shadow-xs"
                                     >
                                         Schedule an Event
-                                    </button>
+                                    </ThemedButton>
                                 </div>
                             ) : (
                                 <div className="space-y-3">
@@ -909,7 +917,7 @@ export default function CalendarPage() {
                                         <div
                                             key={item.id}
                                             onClick={() => handleOpenEditEvent(item)}
-                                            className="p-4 rounded-xl border border-slate-200 hover:border-blue-400 bg-white hover:bg-slate-50 transition-all flex items-center justify-between cursor-pointer shadow-2xs group"
+                                            className="p-4 rounded-xl border border-slate-200 org-accent-hover-card bg-white transition-all flex items-center justify-between cursor-pointer shadow-2xs group"
                                         >
                                             <div className="flex items-center gap-4">
                                                 <div
@@ -917,7 +925,7 @@ export default function CalendarPage() {
                                                     style={{ backgroundColor: item.color }}
                                                 />
                                                 <div>
-                                                    <h4 className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition-colors">
+                                                    <h4 className="text-sm font-bold text-slate-900 group-hover:text-[var(--org-rail-accent,#2878C7)] transition-colors">
                                                         {item.title}
                                                     </h4>
                                                     <p className="text-xs text-slate-500">

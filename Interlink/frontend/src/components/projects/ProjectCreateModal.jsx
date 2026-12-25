@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
 import { createProject, getProjectMetadata } from "../../api/projectApi";
 import AssigneeMultiSelect from "../tasks/AssigneeMultiSelect";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentProject = null }) {
     const [activeTab, setActiveTab] = useState("basic"); // 'basic' | 'finance' | 'notes_details'
@@ -161,8 +162,8 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                 {/* Header */}
                 <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-white">
                     <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#17365D] flex items-center justify-center font-bold text-sm">
-                            <i className={parentProject ? "fa-solid fa-folder-tree text-[#2878C7]" : "fa-solid fa-folder-plus"}></i>
+                        <div className="w-8 h-8 rounded-lg org-accent-icon-box flex items-center justify-center font-bold text-sm">
+                            <i className={parentProject ? "fa-solid fa-folder-tree" : "fa-solid fa-folder-plus"}></i>
                         </div>
                         <div>
                             <h2 className="text-base font-bold text-[#17212F]">
@@ -190,9 +191,10 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                         onClick={() => setActiveTab("basic")}
                         className={`py-3 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
                             activeTab === "basic"
-                                ? "border-[#17365D] text-[#17365D]"
+                                ? "org-accent-text"
                                 : "border-transparent text-[#5B6573] hover:text-[#17212F]"
                         }`}
+                        style={activeTab === "basic" ? { borderBottomColor: "var(--org-rail-accent, #17365D)" } : undefined}
                     >
                         <i className="fa-solid fa-info-circle"></i>
                         <span>1. Basic Info</span>
@@ -202,9 +204,10 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                         onClick={() => setActiveTab("finance")}
                         className={`py-3 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
                             activeTab === "finance"
-                                ? "border-[#17365D] text-[#17365D]"
+                                ? "org-accent-text"
                                 : "border-transparent text-[#5B6573] hover:text-[#17212F]"
                         }`}
+                        style={activeTab === "finance" ? { borderBottomColor: "var(--org-rail-accent, #17365D)" } : undefined}
                     >
                         <i className="fa-solid fa-coins"></i>
                         <span>2. Governance & Budget</span>
@@ -214,9 +217,10 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                         onClick={() => setActiveTab("notes_details")}
                         className={`py-3 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
                             activeTab === "notes_details"
-                                ? "border-[#17365D] text-[#17365D]"
+                                ? "org-accent-text"
                                 : "border-transparent text-[#5B6573] hover:text-[#17212F]"
                         }`}
+                        style={activeTab === "notes_details" ? { borderBottomColor: "var(--org-rail-accent, #17365D)" } : undefined}
                     >
                         <i className="fa-solid fa-file-lines"></i>
                         <span>3. Notes &amp; Details</span>
@@ -550,30 +554,35 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
 
                     {/* Footer Actions */}
                     <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="secondary"
+                            size="md"
                             onClick={onClose}
-                            className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                            className="rounded-lg text-slate-600 bg-slate-100 hover:bg-slate-200 border-transparent"
                         >
                             Cancel
-                        </button>
+                        </ThemedButton>
 
                         <div className="flex items-center gap-2">
                             {activeTab !== "notes_details" ? (
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="soft"
+                                    tone="accent"
+                                    size="md"
                                     onClick={() => setActiveTab(activeTab === "basic" ? "finance" : "notes_details")}
-                                    className="px-4 py-2 text-xs font-semibold text-[#17365D] bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 transition-colors cursor-pointer flex items-center gap-1.5"
+                                    className="rounded-lg"
                                 >
                                     <span>Next Step</span>
                                     <i className="fa-solid fa-arrow-right text-[10px]"></i>
-                                </button>
+                                </ThemedButton>
                             ) : null}
 
-                            <button
+                            <ThemedButton
                                 type="submit"
-                                disabled={submitting}
-                                className="px-5 py-2 text-xs font-bold text-white bg-[#17365D] hover:bg-[#102642] disabled:opacity-50 rounded-lg shadow-sm transition-all cursor-pointer flex items-center gap-1.5"
+                                variant="primary"
+                                size="md"
+                                loading={submitting}
+                                className="px-5 rounded-lg font-bold shadow-sm"
                             >
                                 {submitting ? (
                                     <>
@@ -586,7 +595,7 @@ export default function ProjectCreateModal({ isOpen, onClose, onCreated, parentP
                                         <span>{parentProject ? "Create Sub-Project" : "Create Project"}</span>
                                     </>
                                 )}
-                            </button>
+                            </ThemedButton>
                         </div>
                     </div>
                 </form>

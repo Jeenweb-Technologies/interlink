@@ -27,7 +27,7 @@ export default function MetricDefinitionsModal({ open, onClose, definitions = []
 
                 <div className="p-5 overflow-y-auto space-y-3">
                     {freshness?.note && (
-                        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
+                        <div className="p-3 rounded-xl border border-[var(--org-rail-accent-border)] bg-[var(--org-rail-accent-soft)] text-xs org-accent-text">
                             {freshness.note}
                         </div>
                     )}
@@ -43,7 +43,7 @@ export default function MetricDefinitionsModal({ open, onClose, definitions = []
                                         {m.domain} • {m.unit}
                                     </span>
                                 </div>
-                                <div className="text-xs font-mono bg-white border border-[#E2E8F0] rounded-lg px-2.5 py-1.5 text-[#17365D]">
+                                <div className="text-xs font-mono bg-white border border-[#E2E8F0] rounded-lg px-2.5 py-1.5 org-accent-text">
                                     {m.formula}
                                 </div>
                                 <div className="text-[11px] text-[#5B6573]">

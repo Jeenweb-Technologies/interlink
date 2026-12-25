@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import toast from "react-hot-toast";
 import { updateNote, createNote } from "../../api/noteApi";
 import { stripHtmlToText } from "./NoteCard";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export default function NoteConflictModal({
     isOpen,
@@ -109,13 +110,13 @@ export default function NoteConflictModal({
                     </div>
 
                     {/* Right: Local Edits */}
-                    <div className="p-4 rounded-lg border border-blue-200 bg-blue-50/50 flex flex-col justify-between">
+                    <div className="p-4 rounded-lg border org-accent-badge flex flex-col justify-between">
                         <div>
                             <div className="flex items-center justify-between mb-2">
-                                <span className="text-xs font-bold text-[#17365D] uppercase tracking-wider">
+                                <span className="text-xs font-bold uppercase tracking-wider">
                                     Your Local Unsaved Edits
                                 </span>
-                                <span className="text-[10px] bg-blue-100 text-[#2878C7] px-1.5 py-0.5 rounded font-semibold">
+                                <span className="text-[10px] bg-white/80 org-accent-text px-1.5 py-0.5 rounded font-semibold">
                                     Your Browser
                                 </span>
                             </div>
@@ -124,12 +125,12 @@ export default function NoteConflictModal({
                                 {localPayload?.title}
                             </h4>
 
-                            <div className="text-xs text-slate-800 bg-white p-3 rounded border border-blue-200 max-h-48 overflow-y-auto whitespace-pre-wrap font-sans">
+                            <div className="text-xs text-slate-800 bg-white p-3 rounded border border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))] max-h-48 overflow-y-auto whitespace-pre-wrap font-sans">
                                 {stripHtmlToText(localPayload?.content) || "No content"}
                             </div>
                         </div>
 
-                        <p className="text-[11px] text-blue-600 mt-3 pt-2 border-t border-blue-100 font-medium">
+                        <p className="text-[11px] org-accent-text mt-3 pt-2 border-t border-[var(--org-rail-accent-border,rgba(0,86,207,0.2))] font-medium">
                             Has unsaved modifications
                         </p>
                     </div>
@@ -147,14 +148,16 @@ export default function NoteConflictModal({
                     </button>
 
                     <div className="flex items-center gap-2">
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="soft"
+                            tone="accent"
+                            size="md"
                             onClick={handleSaveAsNew}
                             disabled={submitting}
-                            className="px-4 py-2 text-xs font-semibold rounded-lg border border-[#2878C7] text-[#2878C7] bg-white hover:bg-blue-50 transition-colors"
+                            className="rounded-lg bg-white"
                         >
                             Save My Edits as New Note
-                        </button>
+                        </ThemedButton>
 
                         <button
                             type="button"

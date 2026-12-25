@@ -7,6 +7,7 @@ import MeetingSchedulerModal from "../../components/meetings/MeetingSchedulerMod
 import InstantMeetingModal from "../../components/meetings/InstantMeetingModal";
 import { getMeetingStatusLabel, getMeetingScheduleInfo } from "../../utils/meetingStatus";
 import { useActiveMeeting } from "../../context/ActiveMeetingContext";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 
 export default function MeetingsPage() {
     const navigate = useNavigate();
@@ -205,13 +206,15 @@ export default function MeetingsPage() {
                             <span>Start Instant Meeting</span>
                         </button>
 
-                        <button
+                        <ThemedButton
                             onClick={() => setIsSchedulerOpen(true)}
-                            className="px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white font-semibold text-xs sm:text-sm shadow-xs transition-all flex items-center gap-2 cursor-pointer"
+                            variant="primary"
+                            size="md"
+                            className="rounded-xl"
                         >
                             <i className="fa-solid fa-calendar-plus"></i>
                             <span>Schedule Meeting</span>
-                        </button>
+                        </ThemedButton>
                     </div>
                 </div>
 
@@ -225,7 +228,7 @@ export default function MeetingsPage() {
                                 onClick={() => setScope("my")}
                                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                     scope === "my"
-                                        ? "bg-white text-blue-600 shadow-xs"
+                                        ? "bg-white org-accent-text shadow-xs"
                                         : "text-slate-600 hover:text-slate-900"
                                 }`}
                             >
@@ -236,7 +239,7 @@ export default function MeetingsPage() {
                                 onClick={() => setScope("all")}
                                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                     scope === "all"
-                                        ? "bg-white text-blue-600 shadow-xs"
+                                        ? "bg-white org-accent-text shadow-xs"
                                         : "text-slate-600 hover:text-slate-900"
                                 }`}
                             >
@@ -258,7 +261,7 @@ export default function MeetingsPage() {
                                     onClick={() => setFilterTab(tab.key)}
                                     className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                                         filterTab === tab.key
-                                            ? "bg-white text-blue-600 shadow-xs"
+                                            ? "bg-white org-accent-text shadow-xs"
                                             : "text-slate-600 hover:text-slate-900"
                                     }`}
                                 >
@@ -279,7 +282,7 @@ export default function MeetingsPage() {
                                 placeholder="Search by title, host, or room code..."
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
+                                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium focus:bg-white org-focus-accent transition-all"
                             />
                         </div>
 
@@ -290,7 +293,7 @@ export default function MeetingsPage() {
                                     <select
                                         value={selectedProject}
                                         onChange={(e) => setSelectedProject(e.target.value)}
-                                        className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 cursor-pointer"
+                                        className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:bg-white org-focus-accent cursor-pointer"
                                     >
                                         <option value="all">All Projects</option>
                                         {projects.map((p) => (
@@ -309,7 +312,7 @@ export default function MeetingsPage() {
                                     title="Grid View (Cards)"
                                     className={`p-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                         viewMode === "grid"
-                                            ? "bg-white text-blue-600 shadow-xs"
+                                            ? "bg-white org-accent-text shadow-xs"
                                             : "text-slate-500 hover:text-slate-800"
                                     }`}
                                 >
@@ -320,7 +323,7 @@ export default function MeetingsPage() {
                                     title="Table View (High-Density List)"
                                     className={`p-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                         viewMode === "table"
-                                            ? "bg-white text-blue-600 shadow-xs"
+                                            ? "bg-white org-accent-text shadow-xs"
                                             : "text-slate-500 hover:text-slate-800"
                                     }`}
                                 >
@@ -334,12 +337,12 @@ export default function MeetingsPage() {
                 {/* ─── Content Body: Grid vs Table vs Empty/Loading ────────── */}
                 {loading ? (
                     <div className="py-20 flex flex-col items-center justify-center text-slate-400 gap-3">
-                        <i className="fa-solid fa-circle-notch fa-spin text-3xl text-blue-600"></i>
+                        <i className="fa-solid fa-circle-notch fa-spin text-3xl org-accent-text"></i>
                         <span className="text-sm font-medium">Loading meetings...</span>
                     </div>
                 ) : filteredMeetings.length === 0 ? (
                     <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center max-w-lg mx-auto shadow-xs space-y-4">
-                        <div className="w-16 h-16 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto text-2xl">
+                        <div className="w-16 h-16 rounded-full org-accent-icon-box flex items-center justify-center mx-auto text-2xl">
                             <i className="fa-solid fa-video-slash"></i>
                         </div>
                         <div>
@@ -364,13 +367,15 @@ export default function MeetingsPage() {
                                     Reset Filters
                                 </button>
                             )}
-                            <button
+                            <ThemedButton
                                 onClick={handleStartInstant}
-                                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold shadow-md hover:bg-blue-700 transition-all inline-flex items-center gap-2 cursor-pointer"
+                                variant="primary"
+                                size="sm"
+                                className="rounded-xl"
                             >
                                 <i className="fa-solid fa-bolt"></i>
                                 Start Instant Meeting
-                            </button>
+                            </ThemedButton>
                         </div>
                     </div>
                 ) : viewMode === "grid" ? (
@@ -409,7 +414,7 @@ export default function MeetingsPage() {
                                                     </span>
                                                 )}
                                                 {isScheduled && (
-                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-600 border border-blue-200/80">
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold org-accent-badge">
                                                         <i className="fa-regular fa-clock text-[10px]"></i>
                                                         {getMeetingStatusLabel(m)}
                                                     </span>
@@ -433,7 +438,7 @@ export default function MeetingsPage() {
                                                     <span
                                                         className={`inline-flex items-center px-2 py-1 rounded-full text-[10px] font-bold border ${
                                                             relationLabel === "Host"
-                                                                ? "bg-indigo-50 text-indigo-700 border-indigo-200/80"
+                                                                ? "org-accent-badge"
                                                                 : relationLabel === "Attended"
                                                                 ? "bg-emerald-50 text-emerald-700 border-emerald-200/80"
                                                                 : relationLabel === "Invited"
@@ -459,7 +464,7 @@ export default function MeetingsPage() {
 
                                         {/* Title & Description */}
                                         <div>
-                                            <h3 className="font-bold text-slate-900 group-hover:text-blue-600 transition-colors line-clamp-1 text-base">
+                                            <h3 className="font-bold text-slate-900 group-hover:text-[var(--org-rail-accent)] transition-colors line-clamp-1 text-base">
                                                 {m.title}
                                             </h3>
                                             {m.description && (
@@ -473,7 +478,7 @@ export default function MeetingsPage() {
                                         {(m.project_name || m.task_name) && (
                                             <div className="flex flex-wrap items-center gap-1.5 pt-1">
                                                 {m.project_name && (
-                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-semibold border border-indigo-100">
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md org-accent-badge text-[10px] font-semibold">
                                                         <i className="fa-solid fa-diagram-project text-[9px]"></i>
                                                         <span className="truncate max-w-[140px]">{m.project_name}</span>
                                                     </span>
@@ -491,7 +496,7 @@ export default function MeetingsPage() {
                                         {scheduleInfo && (
                                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 bg-slate-50/80 border border-slate-100 rounded-xl px-3 py-2">
                                                 <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                                                    <i className="fa-regular fa-calendar text-blue-600 text-[10px]"></i>
+                                                    <i className="fa-regular fa-calendar org-accent-text text-[10px]"></i>
                                                     <span>{scheduleInfo.dateLabel}</span>
                                                 </span>
                                                 <span className="inline-flex items-center gap-1.5">
@@ -510,7 +515,10 @@ export default function MeetingsPage() {
                                         {/* Host & Meeting Type */}
                                         <div className="pt-2 border-t border-slate-100 text-xs text-slate-500 flex items-center justify-between">
                                             <div className="flex items-center gap-1.5">
-                                                <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">
+                                                <div
+                                                    className="w-5 h-5 rounded-full text-white flex items-center justify-center text-[10px] font-bold"
+                                                    style={{ backgroundColor: "var(--org-rail-accent)" }}
+                                                >
                                                     {m.host_name ? m.host_name[0].toUpperCase() : "H"}
                                                 </div>
                                                 <span className="truncate max-w-[120px] font-medium text-slate-700">{m.host_name}</span>
@@ -537,7 +545,7 @@ export default function MeetingsPage() {
                                                 onClick={() => navigate(`/meetings/history/${m.id}`)}
                                                 className="px-3.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer"
                                             >
-                                                <i className="fa-solid fa-clipboard-check text-blue-600"></i>
+                                                <i className="fa-solid fa-clipboard-check org-accent-text"></i>
                                                 <span>View Summary</span>
                                             </button>
                                         ) : activeRoomCode === m.room_code ? (
@@ -548,18 +556,24 @@ export default function MeetingsPage() {
                                                 <i className="fa-solid fa-expand"></i>
                                                 <span>Resume Call</span>
                                             </button>
-                                        ) : (
+                                        ) : isLive ? (
                                             <button
                                                 onClick={() => navigate(`/meetings/join/${m.room_code}`)}
-                                                className={`px-4 py-1.5 rounded-xl text-white text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer ${
-                                                    isLive
-                                                        ? "bg-gradient-to-r from-rose-600 to-rose-700 shadow-rose-600/30 hover:brightness-110 animate-pulse"
-                                                        : "bg-blue-600 hover:bg-blue-700 shadow-blue-600/20"
-                                                }`}
+                                                className="px-4 py-1.5 rounded-xl text-white text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer bg-gradient-to-r from-rose-600 to-rose-700 shadow-rose-600/30 hover:brightness-110 animate-pulse"
                                             >
                                                 <i className="fa-solid fa-arrow-right-to-bracket"></i>
-                                                <span>{isLive ? "Join Live" : "Enter Green Room"}</span>
+                                                <span>Join Live</span>
                                             </button>
+                                        ) : (
+                                            <ThemedButton
+                                                onClick={() => navigate(`/meetings/join/${m.room_code}`)}
+                                                variant="primary"
+                                                size="sm"
+                                                className="rounded-xl"
+                                            >
+                                                <i className="fa-solid fa-arrow-right-to-bracket"></i>
+                                                <span>Enter Green Room</span>
+                                            </ThemedButton>
                                         )}
                                     </div>
                                 </div>
@@ -613,7 +627,7 @@ export default function MeetingsPage() {
                                                         </span>
                                                     )}
                                                     {isScheduled && (
-                                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-600 border border-blue-200">
+                                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold org-accent-badge">
                                                             <i className="fa-regular fa-clock text-[9px]"></i>
                                                             {getMeetingStatusLabel(m)}
                                                         </span>
@@ -628,7 +642,7 @@ export default function MeetingsPage() {
 
                                                 {/* Title Column */}
                                                 <td className="py-3 px-4 max-w-[240px]">
-                                                    <div className="font-bold text-slate-900 group-hover:text-blue-600 transition-colors truncate flex items-center gap-1.5">
+                                                    <div className="font-bold text-slate-900 group-hover:text-[var(--org-rail-accent)] transition-colors truncate flex items-center gap-1.5">
                                                         {Boolean(m.is_private) && (
                                                             <i
                                                                 className="fa-solid fa-lock text-amber-600 text-[11px] shrink-0"
@@ -640,7 +654,7 @@ export default function MeetingsPage() {
                                                             <span
                                                                 className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
                                                                     relationLabel === "Host"
-                                                                        ? "bg-indigo-50 text-indigo-700"
+                                                                        ? "org-accent-badge"
                                                                         : relationLabel === "Attended"
                                                                         ? "bg-emerald-50 text-emerald-700"
                                                                         : relationLabel === "Invited"
@@ -662,7 +676,10 @@ export default function MeetingsPage() {
                                                 {/* Host Column */}
                                                 <td className="py-3 px-4 whitespace-nowrap">
                                                     <div className="flex items-center gap-2">
-                                                        <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">
+                                                        <div
+                                                            className="w-5 h-5 rounded-full text-white flex items-center justify-center text-[10px] font-bold"
+                                                            style={{ backgroundColor: "var(--org-rail-accent)" }}
+                                                        >
                                                             {m.host_name ? m.host_name[0].toUpperCase() : "H"}
                                                         </div>
                                                         <span className="font-medium text-slate-700">{m.host_name || "Host"}</span>
@@ -673,7 +690,7 @@ export default function MeetingsPage() {
                                                 <td className="py-3 px-4">
                                                     <div className="flex flex-wrap items-center gap-1">
                                                         {m.project_name && (
-                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-semibold border border-indigo-100 truncate max-w-[130px]">
+                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md org-accent-badge text-[10px] font-semibold truncate max-w-[130px]">
                                                                 <i className="fa-solid fa-diagram-project text-[8px]"></i>
                                                                 <span className="truncate">{m.project_name}</span>
                                                             </span>
@@ -733,7 +750,7 @@ export default function MeetingsPage() {
                                                                 onClick={() => navigate(`/meetings/history/${m.id}`)}
                                                                 className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition-colors flex items-center gap-1 cursor-pointer"
                                                             >
-                                                                <i className="fa-solid fa-clipboard-check text-blue-600 text-[10px]"></i>
+                                                                <i className="fa-solid fa-clipboard-check org-accent-text text-[10px]"></i>
                                                                 <span>Summary</span>
                                                             </button>
                                                         ) : activeRoomCode === m.room_code ? (
@@ -744,18 +761,24 @@ export default function MeetingsPage() {
                                                                 <i className="fa-solid fa-expand text-[10px]"></i>
                                                                 <span>Resume</span>
                                                             </button>
-                                                        ) : (
+                                                        ) : isLive ? (
                                                             <button
                                                                 onClick={() => navigate(`/meetings/join/${m.room_code}`)}
-                                                                className={`px-3 py-1 rounded-lg text-white font-semibold transition-all shadow-xs flex items-center gap-1 cursor-pointer ${
-                                                                    isLive
-                                                                        ? "bg-rose-600 hover:bg-rose-700"
-                                                                        : "bg-blue-600 hover:bg-blue-700"
-                                                                }`}
+                                                                className="px-3 py-1 rounded-lg text-white font-semibold transition-all shadow-xs flex items-center gap-1 cursor-pointer bg-rose-600 hover:bg-rose-700"
                                                             >
                                                                 <i className="fa-solid fa-arrow-right-to-bracket text-[10px]"></i>
-                                                                <span>{isLive ? "Join Live" : "Join"}</span>
+                                                                <span>Join Live</span>
                                                             </button>
+                                                        ) : (
+                                                            <ThemedButton
+                                                                onClick={() => navigate(`/meetings/join/${m.room_code}`)}
+                                                                variant="primary"
+                                                                size="xs"
+                                                                className="rounded-lg"
+                                                            >
+                                                                <i className="fa-solid fa-arrow-right-to-bracket text-[10px]"></i>
+                                                                <span>Join</span>
+                                                            </ThemedButton>
                                                         )}
                                                     </div>
                                                 </td>
@@ -824,9 +847,10 @@ export default function MeetingsPage() {
                                         onClick={() => setCurrentPage(p)}
                                         className={`w-8 h-8 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                             currentPage === p
-                                                ? "bg-blue-600 text-white shadow-xs"
+                                                ? "text-white shadow-xs"
                                                 : "border border-slate-200 text-slate-600 hover:bg-slate-100"
                                         }`}
+                                        style={currentPage === p ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                                     >
                                         {p}
                                     </button>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from "react";
 import toast from "react-hot-toast";
 import DataTable from "../../components/DataTable";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 import {
     getCompanies,
     createCompany,
@@ -199,16 +200,19 @@ export default function CompanyMaster() {
                 const isActive = String(row.id) === String(activeCompanyId);
                 return (
                     <div className="flex items-center gap-3">
-                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                            isActive ? "bg-blue-600 text-white shadow-sm shadow-blue-500/30" : "bg-slate-100 text-slate-600"
-                        }`}>
+                        <div
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                                isActive ? "text-white shadow-sm" : "bg-slate-100 text-slate-600"
+                            }`}
+                            style={isActive ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
+                        >
                             <i className="fa-solid fa-building text-sm"></i>
                         </div>
                         <div>
                             <div className="flex items-center gap-2">
                                 <span className="font-bold text-slate-800 text-sm">{row.name}</span>
                                 {isActive && (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold org-accent-badge">
                                         CURRENT ACTIVE
                                     </span>
                                 )}
@@ -225,7 +229,7 @@ export default function CompanyMaster() {
             render: (row) => (
                 <span className="text-xs text-slate-600 font-medium">
                     {row.email ? (
-                        <a href={`mailto:${row.email}`} className="hover:text-blue-600 transition-colors">
+                        <a href={`mailto:${row.email}`} className="hover:text-[var(--org-rail-accent)] transition-colors">
                             {row.email}
                         </a>
                     ) : (
@@ -251,14 +255,16 @@ export default function CompanyMaster() {
                 return (
                     <div className="flex items-center gap-2">
                         {!isActive ? (
-                            <button
+                            <ThemedButton
                                 onClick={() => handleSwitchCompany(row)}
-                                className="px-2.5 py-1 text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors border border-blue-200 cursor-pointer flex items-center gap-1.5"
+                                variant="soft"
+                                size="xs"
+                                className="rounded-lg"
                                 title="Switch active workspace to this company"
                             >
                                 <i className="fa-solid fa-arrow-right-arrow-left text-[11px]"></i>
                                 <span>Set Active</span>
-                            </button>
+                            </ThemedButton>
                         ) : (
                             <span className="px-2.5 py-1 text-xs font-semibold text-emerald-600 bg-emerald-50 rounded-lg border border-emerald-200 flex items-center gap-1.5">
                                 <i className="fa-solid fa-circle-check text-[11px]"></i>
@@ -268,7 +274,7 @@ export default function CompanyMaster() {
 
                         <button
                             onClick={() => openEditModal(row)}
-                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                            className="p-1.5 text-slate-500 hover:text-[var(--org-rail-accent)] hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                             title="Edit Company Details"
                         >
                             <i className="fa-solid fa-pen-to-square text-sm"></i>
@@ -296,7 +302,7 @@ export default function CompanyMaster() {
             {/* Page Toolbar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-[#2878C7] flex items-center justify-center text-base shadow-2xs shrink-0">
+                    <div className="w-10 h-10 rounded-xl org-accent-icon-box flex items-center justify-center text-base shadow-2xs shrink-0">
                         <i className="fa-solid fa-building"></i>
                     </div>
                     <div>
@@ -311,7 +317,7 @@ export default function CompanyMaster() {
             {/* Quick KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm flex items-center gap-3.5">
-                    <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center text-lg">
+                    <div className="w-11 h-11 rounded-xl org-accent-icon-box flex items-center justify-center text-lg">
                         <i className="fa-solid fa-sitemap"></i>
                     </div>
                     <div>
@@ -346,7 +352,7 @@ export default function CompanyMaster() {
             </div>
 
             {/* Main Table */}
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+            <div className="bg-white border border-slate-200 rounded-2xl shadow-sm">
                 <DataTable
                     tableId="company_master_list"
                     title="All Registered Companies"
@@ -355,13 +361,15 @@ export default function CompanyMaster() {
                     loading={loading}
                     searchPlaceholder="Search companies by name, email, or phone..."
                     actionButton={
-                        <button
+                        <ThemedButton
                             onClick={openCreateModal}
-                            className="flex items-center justify-center w-9 h-9 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors cursor-pointer shadow-sm"
+                            variant="primary"
+                            size="icon-md"
+                            className="rounded-lg"
                             title="Add Company"
                         >
                             <i className="fa-solid fa-plus text-xs"></i>
-                        </button>
+                        </ThemedButton>
                     }
                 />
             </div>
@@ -373,7 +381,7 @@ export default function CompanyMaster() {
                         {/* Modal Header */}
                         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                             <div className="flex items-center gap-2.5">
-                                <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center text-sm">
+                                <div className="w-8 h-8 rounded-lg org-accent-icon-box flex items-center justify-center text-sm">
                                     <i className="fa-solid fa-building"></i>
                                 </div>
                                 <h2 className="text-base font-bold text-slate-900">
@@ -400,7 +408,7 @@ export default function CompanyMaster() {
                                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                                     required
                                     placeholder="e.g. Acme Logistics Pvt Ltd"
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-800 placeholder-slate-400 org-focus-accent"
                                 />
                             </div>
 
@@ -413,7 +421,7 @@ export default function CompanyMaster() {
                                     value={formData.email}
                                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                                     placeholder="e.g. info@acmelogistics.com"
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-800 placeholder-slate-400 org-focus-accent"
                                 />
                             </div>
 
@@ -426,7 +434,7 @@ export default function CompanyMaster() {
                                     value={formData.phone}
                                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                                     placeholder="e.g. +91 9876543210"
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-800 placeholder-slate-400 org-focus-accent"
                                 />
                             </div>
 
@@ -437,7 +445,7 @@ export default function CompanyMaster() {
                                 <select
                                     value={formData.default_currency}
                                     onChange={(e) => setFormData({ ...formData, default_currency: e.target.value })}
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-800 bg-white focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-800 bg-white org-focus-accent"
                                 >
                                     {["INR", "USD", "EUR", "GBP", "AED", "SGD", "CAD", "AUD"].map((curr) => (
                                         <option key={curr} value={curr}>{curr}</option>
@@ -453,20 +461,16 @@ export default function CompanyMaster() {
                                 >
                                     Cancel
                                 </button>
-                                <button
+                                <ThemedButton
                                     type="submit"
                                     disabled={saving}
-                                    className="px-5 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-sm disabled:opacity-75 cursor-pointer flex items-center gap-1.5"
+                                    loading={saving}
+                                    variant="primary"
+                                    size="sm"
+                                    className="rounded-xl"
                                 >
-                                    {saving ? (
-                                        <>
-                                            <i className="fa-solid fa-spinner animate-spin text-xs"></i>
-                                            <span>Saving...</span>
-                                        </>
-                                    ) : (
-                                        <span>{modalMode === "create" ? "Create Company" : "Save Changes"}</span>
-                                    )}
-                                </button>
+                                    <span>{saving ? "Saving..." : (modalMode === "create" ? "Create Company" : "Save Changes")}</span>
+                                </ThemedButton>
                             </div>
                         </form>
                     </div>

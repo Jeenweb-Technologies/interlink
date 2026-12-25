@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 import { getNoteHistory, restoreNoteVersion } from "../../api/noteApi";
 import { stripHtmlToText } from "./NoteCard";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export default function NoteHistoryDrawer({
     noteId,
@@ -60,7 +61,7 @@ export default function NoteHistoryDrawer({
     const renderActionBadge = (actionType) => {
         const badges = {
             created: { bg: "bg-emerald-50 text-emerald-700 border-emerald-200", label: "Created" },
-            updated: { bg: "bg-blue-50 text-blue-700 border-blue-200", label: "Updated" },
+            updated: { bg: "org-accent-badge", label: "Updated" },
             shared: { bg: "bg-indigo-50 text-indigo-700 border-indigo-200", label: "Shared" },
             permission_changed: { bg: "bg-amber-50 text-amber-700 border-amber-200", label: "Permission Changed" },
             access_revoked: { bg: "bg-red-50 text-red-700 border-red-200", label: "Access Revoked" },
@@ -74,7 +75,7 @@ export default function NoteHistoryDrawer({
     };
 
     return createPortal(
-        <div className="fixed inset-0 z-50 overflow-hidden bg-slate-900/40 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[70] overflow-hidden bg-slate-900/40 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
             <div className="w-full max-w-xl bg-white h-full shadow-2xl flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-200">
                 {/* Header */}
                 <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
@@ -104,11 +105,12 @@ export default function NoteHistoryDrawer({
                     <button
                         type="button"
                         onClick={() => setActiveTab("versions")}
-                        className={`py-3 text-xs font-semibold border-b-2 mr-6 transition-colors flex items-center gap-1.5 ${
+                        className={`py-3 text-xs font-semibold border-b-2 mr-6 transition-colors flex items-center gap-1.5 cursor-pointer ${
                             activeTab === "versions"
-                                ? "border-[#2878C7] text-[#2878C7]"
+                                ? "org-accent-text"
                                 : "border-transparent text-slate-500 hover:text-slate-800"
                         }`}
+                        style={activeTab === "versions" ? { borderBottomColor: "var(--org-rail-accent, #2878C7)" } : undefined}
                     >
                         <span>Version Snapshots</span>
                         <span className="bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded-full text-[10px]">
@@ -118,11 +120,12 @@ export default function NoteHistoryDrawer({
                     <button
                         type="button"
                         onClick={() => setActiveTab("activities")}
-                        className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
+                        className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 cursor-pointer ${
                             activeTab === "activities"
-                                ? "border-[#2878C7] text-[#2878C7]"
+                                ? "org-accent-text"
                                 : "border-transparent text-slate-500 hover:text-slate-800"
                         }`}
+                        style={activeTab === "activities" ? { borderBottomColor: "var(--org-rail-accent, #2878C7)" } : undefined}
                     >
                         <span>Activity Trail</span>
                         <span className="bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded-full text-[10px]">
@@ -154,7 +157,7 @@ export default function NoteHistoryDrawer({
                                             onClick={() => setSelectedVersion(v)}
                                             className={`p-4 rounded-xl border transition-all cursor-pointer ${
                                                 isSelected
-                                                    ? "border-[#2878C7] bg-blue-50/50 shadow-xs ring-1 ring-[#2878C7]/20"
+                                                    ? "org-accent-badge shadow-xs"
                                                     : "border-slate-200 bg-white hover:border-slate-300"
                                             }`}
                                         >
@@ -168,17 +171,19 @@ export default function NoteHistoryDrawer({
                                                     </span>
                                                 </div>
 
-                                                <button
-                                                    type="button"
+                                                <ThemedButton
+                                                    variant="soft"
+                                                    tone="accent"
+                                                    size="xs"
                                                     onClick={(e) => {
                                                         e.stopPropagation();
                                                         handleRestore(v);
                                                     }}
                                                     disabled={restoring}
-                                                    className="text-xs font-semibold text-[#2878C7] hover:text-[#1e63a8] hover:bg-blue-100/60 px-2.5 py-1 rounded transition-colors"
+                                                    className="rounded border-transparent"
                                                 >
                                                     Restore
-                                                </button>
+                                                </ThemedButton>
                                             </div>
 
                                             <p className="text-[11px] text-[#5B6573] line-clamp-2 mb-2">
@@ -205,7 +210,7 @@ export default function NoteHistoryDrawer({
                                 activities.map((act) => (
                                     <div key={act.id} className="relative group">
                                         {/* Dot */}
-                                        <div className="absolute -left-[1.8rem] top-1 w-3 h-3 rounded-full bg-[#2878C7] ring-4 ring-white"></div>
+                                        <div className="absolute -left-[1.8rem] top-1 w-3 h-3 rounded-full org-chat-unread-pill ring-4 ring-white"></div>
 
                                         <div className="flex items-center justify-between gap-2 mb-1">
                                             <div className="flex items-center gap-2">
@@ -233,13 +238,14 @@ export default function NoteHistoryDrawer({
 
                 {/* Footer */}
                 <div className="px-6 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={onClose}
-                        className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#17365D] hover:bg-[#102642] text-white transition-colors"
+                        className="rounded-lg"
                     >
                         Close
-                    </button>
+                    </ThemedButton>
                 </div>
             </div>
         </div>,

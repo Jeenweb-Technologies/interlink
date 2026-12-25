@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo, useCallback } from "react";
 import toast from "react-hot-toast";
 import DataTable from "../../components/DataTable";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 import {
     getDepartments,
     createDepartment,
@@ -234,7 +235,7 @@ export default function DepartmentMaster() {
             label: "Department Name",
             render: (row) => (
                 <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#2878C7] border border-blue-100 flex items-center justify-center font-bold text-sm shrink-0">
+                    <div className="w-9 h-9 rounded-xl org-accent-icon-box flex items-center justify-center font-bold text-sm shrink-0">
                         {row.department_name ? row.department_name.charAt(0).toUpperCase() : "D"}
                     </div>
                     <div>
@@ -283,7 +284,7 @@ export default function DepartmentMaster() {
             render: (row) => (
                 <button
                     onClick={() => openMembersModal(row)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-[#2878C7] hover:bg-blue-100 border border-blue-200 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold org-accent-badge hover:opacity-80 transition-opacity cursor-pointer"
                     title="Click to view all assigned members"
                 >
                     <i className="fa-solid fa-users text-[11px]"></i>
@@ -320,7 +321,7 @@ export default function DepartmentMaster() {
                 <div className="flex items-center gap-2">
                     <button
                         onClick={() => openEditModal(row)}
-                        className="p-1.5 text-slate-500 hover:text-[#2878C7] hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                        className="p-1.5 text-slate-500 hover:text-[var(--org-rail-accent)] hover:bg-[var(--org-rail-accent-soft)] rounded-lg transition-colors cursor-pointer"
                         title="Edit Department"
                     >
                         <i className="fa-solid fa-pen-to-square text-sm"></i>
@@ -351,7 +352,7 @@ export default function DepartmentMaster() {
             {/* Page Toolbar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center text-base shadow-2xs shrink-0">
+                    <div className="w-10 h-10 rounded-xl org-accent-icon-box flex items-center justify-center text-base shadow-2xs shrink-0">
                         <i className="fa-solid fa-sitemap"></i>
                     </div>
                     <div>
@@ -359,7 +360,7 @@ export default function DepartmentMaster() {
                             <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
                                 Department Master
                             </h1>
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[#2878C7] text-xs font-semibold">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full org-accent-badge text-xs font-semibold">
                                 <i className="fa-solid fa-building text-[10px]"></i>
                                 {activeCompanyName}
                             </span>
@@ -371,20 +372,22 @@ export default function DepartmentMaster() {
                 </div>
 
                 <div className="flex items-center gap-2.5 self-start sm:self-auto">
-                    <button
+                    <ThemedButton
                         onClick={openCreateModal}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer"
+                        variant="primary"
+                        size="md"
+                        className="rounded-xl"
                     >
                         <i className="fa-solid fa-plus"></i>
                         <span>Add New Department</span>
-                    </button>
+                    </ThemedButton>
                 </div>
             </div>
 
             {/* KPI Metric Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
-                    <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center text-lg">
+                    <div className="w-11 h-11 rounded-xl org-accent-icon-box flex items-center justify-center text-lg">
                         <i className="fa-solid fa-sitemap"></i>
                     </div>
                     <div>
@@ -404,7 +407,7 @@ export default function DepartmentMaster() {
                 </div>
 
                 <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
-                    <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg">
+                    <div className="w-11 h-11 rounded-xl org-accent-icon-box flex items-center justify-center text-lg">
                         <i className="fa-solid fa-users"></i>
                     </div>
                     <div>
@@ -425,7 +428,7 @@ export default function DepartmentMaster() {
             </div>
 
             {/* Department DataTable Card */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs">
                 <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-slate-800">Departments Directory</span>
@@ -464,7 +467,7 @@ export default function DepartmentMaster() {
                         {/* Modal Header */}
                         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                             <div className="flex items-center gap-2.5">
-                                <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center font-bold">
+                                <div className="w-9 h-9 rounded-xl org-accent-icon-box flex items-center justify-center font-bold">
                                     <i className="fa-solid fa-sitemap"></i>
                                 </div>
                                 <div>
@@ -496,7 +499,7 @@ export default function DepartmentMaster() {
                                     value={formData.department_name}
                                     onChange={(e) => setFormData({ ...formData, department_name: e.target.value })}
                                     placeholder="e.g. Engineering, Sales, Human Resources"
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] focus:border-transparent text-sm text-slate-800 placeholder:text-slate-400 font-medium"
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none org-focus-accent text-sm text-slate-800 placeholder:text-slate-400 font-medium"
                                 />
                             </div>
 
@@ -515,7 +518,7 @@ export default function DepartmentMaster() {
                                             head_of_department: matched ? matched.name : prev.head_of_department
                                         }));
                                     }}
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] focus:border-transparent text-sm text-slate-800 font-medium bg-white"
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none org-focus-accent text-sm text-slate-800 font-medium bg-white"
                                 >
                                     <option value="">Select Department Head User</option>
                                     {usersList.map((u) => (
@@ -536,7 +539,7 @@ export default function DepartmentMaster() {
                                         value={formData.head_of_department}
                                         onChange={(e) => setFormData({ ...formData, head_of_department: e.target.value })}
                                         placeholder="e.g. Chief Technology Officer"
-                                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] focus:border-transparent text-sm text-slate-800 placeholder:text-slate-400 font-medium"
+                                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none org-focus-accent text-sm text-slate-800 placeholder:text-slate-400 font-medium"
                                     />
                                 </div>
                                 <div>
@@ -548,7 +551,7 @@ export default function DepartmentMaster() {
                                         value={formData.cost_center_code}
                                         onChange={(e) => setFormData({ ...formData, cost_center_code: e.target.value })}
                                         placeholder="e.g. CC-ENG-01"
-                                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] focus:border-transparent text-sm text-slate-800 placeholder:text-slate-400 font-mono"
+                                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none org-focus-accent text-sm text-slate-800 placeholder:text-slate-400 font-mono"
                                     />
                                 </div>
                             </div>
@@ -562,7 +565,7 @@ export default function DepartmentMaster() {
                                     value={formData.description}
                                     onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                                     placeholder="Brief outline of this department's function, goals, or core operational mandate..."
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] focus:border-transparent text-sm text-slate-800 placeholder:text-slate-400 font-medium resize-none"
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none org-focus-accent text-sm text-slate-800 placeholder:text-slate-400 font-medium resize-none"
                                 />
                             </div>
 
@@ -573,7 +576,7 @@ export default function DepartmentMaster() {
                                 <select
                                     value={formData.status}
                                     onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#2878C7] focus:border-transparent text-sm text-slate-800 font-medium bg-white"
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none org-focus-accent text-sm text-slate-800 font-medium bg-white"
                                 >
                                     <option value="ACTIVE">Active (Available for staff assignment)</option>
                                     <option value="INACTIVE">Inactive (Archived / Suspended)</option>
@@ -588,14 +591,16 @@ export default function DepartmentMaster() {
                                 >
                                     Cancel
                                 </button>
-                                <button
+                                <ThemedButton
                                     type="submit"
                                     disabled={saving}
-                                    className="px-5 py-2.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-500/20 transition-all disabled:opacity-50 cursor-pointer flex items-center gap-2"
+                                    loading={saving}
+                                    variant="primary"
+                                    size="md"
+                                    className="rounded-xl"
                                 >
-                                    {saving && <i className="fa-solid fa-spinner fa-spin"></i>}
                                     <span>{modalMode === "create" ? "Create Department" : "Save Changes"}</span>
-                                </button>
+                                </ThemedButton>
                             </div>
                         </form>
                     </div>
@@ -609,7 +614,7 @@ export default function DepartmentMaster() {
                         {/* Header */}
                         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                             <div className="flex items-center gap-2.5">
-                                <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center font-bold">
+                                <div className="w-9 h-9 rounded-xl org-accent-icon-box flex items-center justify-center font-bold">
                                     <i className="fa-solid fa-users"></i>
                                 </div>
                                 <div>
@@ -633,7 +638,7 @@ export default function DepartmentMaster() {
                         <div className="p-6 overflow-y-auto flex-1 space-y-3">
                             {loadingMembers ? (
                                 <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
-                                    <i className="fa-solid fa-spinner fa-spin text-2xl text-[#2878C7]"></i>
+                                    <i className="fa-solid fa-spinner fa-spin text-2xl org-accent-text"></i>
                                     <span className="text-xs font-semibold">Loading department roster...</span>
                                 </div>
                             ) : departmentMembers.length === 0 ? (

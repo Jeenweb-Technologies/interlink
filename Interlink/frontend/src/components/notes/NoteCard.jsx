@@ -37,7 +37,7 @@ export default function NoteCard({
     const priorityConfig = {
         urgent: { bg: "bg-red-50 text-red-700 border-red-200", label: "Urgent" },
         high: { bg: "bg-amber-50 text-amber-700 border-amber-200", label: "High" },
-        medium: { bg: "bg-blue-50 text-blue-700 border-blue-200", label: "Medium" },
+        medium: { bg: "org-accent-badge", label: "Medium" },
         low: { bg: "bg-slate-50 text-slate-600 border-slate-200", label: "Low" }
     };
     const pCfg = priorityConfig[note.priority] || priorityConfig.medium;
@@ -48,10 +48,16 @@ export default function NoteCard({
     return (
         <div
             onClick={() => onOpen(note)}
-            style={{ backgroundColor: cardBgColor }}
-            className={`group relative flex flex-col justify-between rounded-xl border border-slate-200/90 shadow-sm hover:shadow-md transition-all duration-200 cursor-pointer overflow-hidden p-5 min-h-[220px] ${
-                note.is_pinned ? "ring-2 ring-[#2878C7]/30 border-[#2878C7]/40" : ""
-            }`}
+            style={{
+                backgroundColor: cardBgColor,
+                ...(note.is_pinned
+                    ? {
+                          borderColor: "var(--org-rail-accent-border, rgba(40,120,199,0.4))",
+                          boxShadow: "0 0 0 2px var(--org-rail-accent-soft-badge, rgba(40,120,199,0.2))",
+                      }
+                    : undefined)
+            }}
+            className="group relative flex flex-col justify-between rounded-xl border border-slate-200/90 shadow-sm hover:shadow-md transition-all duration-200 cursor-pointer overflow-hidden p-5 min-h-[220px]"
         >
             {/* Top Bar: Badges & Pin */}
             <div>
@@ -96,9 +102,9 @@ export default function NoteCard({
                             onTogglePin(note.id);
                         }}
                         title={note.is_pinned ? "Unpin note" : "Pin note to top"}
-                        className={`p-1.5 rounded-lg transition-colors ${
+                        className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                             note.is_pinned
-                                ? "text-[#2878C7] bg-blue-50 hover:bg-blue-100"
+                                ? "org-accent-icon-box hover:brightness-95"
                                 : "text-slate-400 opacity-0 group-hover:opacity-100 hover:text-slate-700 hover:bg-slate-100"
                         }`}
                     >
@@ -109,7 +115,7 @@ export default function NoteCard({
                 </div>
 
                 {/* Title */}
-                <h3 className="text-base font-semibold text-[#17212F] line-clamp-1 mb-1.5 group-hover:text-[#2878C7] transition-colors">
+                <h3 className="text-base font-semibold text-[#17212F] line-clamp-1 mb-1.5 group-hover:text-[var(--org-rail-accent,#2878C7)] transition-colors">
                     {note.title}
                 </h3>
 

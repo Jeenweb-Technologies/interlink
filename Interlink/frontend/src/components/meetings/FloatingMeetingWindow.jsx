@@ -137,7 +137,7 @@ export default function FloatingMeetingWindow({
                         type="button"
                         onPointerDown={stopDragPropagation}
                         onClick={() => onMaximize()}
-                        className="text-xs font-bold text-white hover:text-blue-300 truncate max-w-[130px] text-left cursor-pointer"
+                        className="text-xs font-bold text-white hover:text-[var(--org-rail-accent)] truncate max-w-[130px] text-left cursor-pointer"
                         title="Return to meeting room"
                     >
                         {meetingTitle}
@@ -175,7 +175,8 @@ export default function FloatingMeetingWindow({
                         <button
                             type="button"
                             onClick={() => onMaximize()}
-                            className="w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center text-xs transition-colors cursor-pointer"
+                            className="w-7 h-7 rounded-full hover:opacity-90 text-white flex items-center justify-center text-xs transition-opacity cursor-pointer"
+                            style={{ backgroundColor: "var(--org-rail-accent)" }}
                             title="Return to full meeting"
                         >
                             <i className="fa-solid fa-expand" />
@@ -235,7 +236,10 @@ export default function FloatingMeetingWindow({
                             className="text-[10px] font-bold text-slate-300 bg-white/5 px-1.5 py-0.5 rounded flex items-center gap-1"
                             title={`${participantCount} in call`}
                         >
-                            <i className="fa-solid fa-users text-[9px] text-blue-400" />
+                            <i
+                                className="fa-solid fa-users text-[9px]"
+                                style={{ color: "color-mix(in srgb, var(--org-rail-accent) 40%, #ffffff)" }}
+                            />
                             {participantCount}
                         </span>
                         <button
@@ -249,7 +253,8 @@ export default function FloatingMeetingWindow({
                         <button
                             type="button"
                             onClick={() => onMaximize()}
-                            className="w-6 h-6 rounded-lg bg-blue-600/80 hover:bg-blue-600 text-white flex items-center justify-center text-[11px] transition-colors cursor-pointer"
+                            className="w-6 h-6 rounded-lg hover:opacity-90 text-white flex items-center justify-center text-[11px] transition-opacity cursor-pointer"
+                            style={{ backgroundColor: "var(--org-rail-accent)" }}
                             title="Expand to full meeting"
                         >
                             <i className="fa-solid fa-expand" />
@@ -267,7 +272,13 @@ export default function FloatingMeetingWindow({
                         />
                     ) : (
                         <div className="flex flex-col items-center justify-center gap-2 p-4 text-center">
-                            <div className="w-14 h-14 rounded-full bg-gradient-to-tr from-blue-600/40 to-indigo-500/40 border border-blue-400/30 flex items-center justify-center text-xl font-black text-blue-200 shadow-inner">
+                            <div
+                                className="w-14 h-14 rounded-full border flex items-center justify-center text-xl font-black text-white shadow-inner"
+                                style={{
+                                    backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 35%, transparent)",
+                                    borderColor: "color-mix(in srgb, var(--org-rail-accent) 45%, transparent)",
+                                }}
+                            >
                                 {previewTile?.displayName ? previewTile.displayName[0].toUpperCase() : "M"}
                             </div>
                             <div className="space-y-0.5">
@@ -334,7 +345,7 @@ export default function FloatingMeetingWindow({
                     <button
                         type="button"
                         onClick={() => onMaximize()}
-                        className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/65 hover:bg-blue-600 border border-white/15 text-[10px] font-bold text-white opacity-0 group-hover:opacity-100 transition-all flex items-center gap-1 cursor-pointer backdrop-blur-md"
+                        className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/65 hover:bg-[var(--org-rail-accent)] border border-white/15 text-[10px] font-bold text-white opacity-0 group-hover:opacity-100 transition-all flex items-center gap-1 cursor-pointer backdrop-blur-md"
                     >
                         <i className="fa-solid fa-up-right-and-down-left-from-center text-[9px]" />
                         <span>Return</span>
@@ -388,7 +399,8 @@ export default function FloatingMeetingWindow({
                         <button
                             type="button"
                             onClick={() => onMaximize()}
-                            className="px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-xl hover:opacity-90 text-white text-[11px] font-bold flex items-center gap-1 transition-opacity cursor-pointer"
+                            style={{ backgroundColor: "var(--org-rail-accent)" }}
                             title="Return to full meeting room"
                         >
                             <i className="fa-solid fa-expand text-[10px]" />

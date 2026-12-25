@@ -80,7 +80,7 @@ function SidebarContent({
                                     else if (headerAction.path) onNavigateItem(headerAction.path);
                                 }}
                                 title={headerAction.title || "Create"}
-                                className="w-7 h-7 rounded-lg text-[#5B6573] hover:text-[#17365D] hover:bg-[#F6F8FB] flex items-center justify-center transition-colors cursor-pointer"
+                                className="w-7 h-7 rounded-lg text-[#5B6573] hover:text-[var(--org-rail-accent)] hover:bg-[#F6F8FB] flex items-center justify-center transition-colors cursor-pointer"
                             >
                                 <i className={`${headerAction.icon || "fa-solid fa-plus"} text-xs`}></i>
                             </button>
@@ -97,8 +97,8 @@ function SidebarContent({
                                 title="Filter navigation"
                                 className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                                     searchOpen
-                                        ? "bg-blue-50 text-[#2878C7]"
-                                        : "text-[#5B6573] hover:text-[#17365D] hover:bg-[#F6F8FB]"
+                                        ? "org-accent-icon-box"
+                                        : "text-[#5B6573] hover:text-[var(--org-rail-accent)] hover:bg-[#F6F8FB]"
                                 }`}
                             >
                                 <Search className="w-3.5 h-3.5" />
@@ -108,7 +108,7 @@ function SidebarContent({
                 </div>
 
                 {searchOpen && (
-                    <div className="flex items-center gap-1.5 bg-[#F6F8FB] border border-[#E2E8F0] rounded-lg px-2.5 py-1.5 focus-within:border-[#2878C7] focus-within:bg-white">
+                    <div className="flex items-center gap-1.5 bg-[#F6F8FB] border border-[#E2E8F0] rounded-lg px-2.5 py-1.5 focus-within:border-[var(--org-rail-accent)] focus-within:bg-white">
                         <Search className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
                         <input
                             type="text"
@@ -167,7 +167,7 @@ function SidebarContent({
                                         <button
                                             type="button"
                                             onClick={sec.action.onClick}
-                                            className="text-[11px] font-bold text-[#2878C7] hover:underline shrink-0 cursor-pointer"
+                                            className="text-[11px] font-bold org-accent-text hover:underline shrink-0 cursor-pointer"
                                         >
                                             {sec.action.label}
                                         </button>
@@ -192,7 +192,7 @@ function SidebarContent({
                                                         dangerActive
                                                             ? "bg-rose-600 text-white font-semibold shadow-2xs"
                                                             : active
-                                                                ? "bg-blue-50 text-[#17365D] font-semibold border border-blue-100"
+                                                                ? "bg-[var(--org-rail-accent-soft)] org-accent-text font-semibold border border-[var(--org-rail-accent-border)]"
                                                                 : "text-[#17212F] hover:bg-[#F6F8FB] font-medium"
                                                     }`}
                                                 >
@@ -203,7 +203,7 @@ function SidebarContent({
                                                                     dangerActive
                                                                         ? "text-white"
                                                                         : active
-                                                                            ? "text-[#2878C7]"
+                                                                            ? "org-accent-text"
                                                                             : "text-[#5B6573]"
                                                                 }`}
                                                             ></i>
@@ -216,7 +216,7 @@ function SidebarContent({
                                                             <span
                                                                 className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide ${
                                                                     active
-                                                                        ? "bg-blue-100 text-[#17365D]"
+                                                                        ? "org-accent-badge"
                                                                         : "bg-slate-200/75 text-[#5B6573]"
                                                                 }`}
                                                             >
@@ -229,9 +229,10 @@ function SidebarContent({
                                                                     dangerActive
                                                                         ? "bg-white/20 text-white"
                                                                         : active
-                                                                            ? "bg-[#17365D] text-white"
+                                                                            ? "text-white"
                                                                             : "bg-slate-100 text-[#5B6573]"
                                                                 }`}
+                                                                style={!dangerActive && active ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                                                             >
                                                                 {item.count}
                                                             </span>

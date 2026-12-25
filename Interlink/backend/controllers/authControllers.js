@@ -803,44 +803,25 @@ const getProfileController = async (req, res) => {
 const updateProfileController = async (req, res) => {
     try {
         const name = String(req.body?.name || "").trim();
-        const email = String(req.body?.email || "").trim();
-        const mob_no = String(req.body?.mob_no || "").trim();
+        const email = req.body?.email ? String(req.body.email).trim() || null : null;
+        const mob_no = req.body?.mob_no ? String(req.body.mob_no).trim() || null : null;
         const userId = req.user.id;
 
-        if (!name || !email) {
+        if (!name) {
             return res.status(400).json({
                 success: false,
-                message: "Full name and email address are required"
+                message: "Full name is required"
             });
         }
 
-        if (!/^\d{10}$/.test(mob_no)) {
+        if (mob_no && !/^\d{10}$/.test(mob_no)) {
             return res.status(400).json({
                 success: false,
                 message: "Mobile number must be exactly 10 digits"
             });
         }
 
-        const [existingEmailRows] = await db.execute(
-            "SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1",
-            [email, userId]
-        );
-        if (existingEmailRows.length > 0) {
-            return res.status(409).json({
-                success: false,
-                message: "Email address is already in use by another account"
-            });
-        }
-
-        const existingMobileUser = await findUserByMobile(mob_no, userId);
-        if (existingMobileUser) {
-            return res.status(409).json({
-                success: false,
-                message: "Mobile number is already registered to another user"
-            });
-        }
-
-        await updateUserProfile(userId, name, email, mob_no || null);
+        await updateUserProfile(userId, name, email, mob_no);
 
         return res.status(200).json({
             success: true,

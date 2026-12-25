@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
+import { ThemedButton } from "../ui/ThemedControls";
 import {
     getProjectMilestones,
     createProjectMilestone,
@@ -253,18 +254,21 @@ export default function ProjectMilestonesAndRisksView({ projectId, project = nul
                     <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                         <div>
                             <h3 className="text-sm font-bold text-[#17212F] flex items-center gap-2">
-                                <i className="fa-solid fa-flag-checkered text-[#2878C7]"></i>
+                                <i className="fa-solid fa-flag-checkered org-accent-text"></i>
                                 <span>Milestones & Gates</span>
                             </h3>
                             <p className="text-[11px] text-[#5B6573]">Key checkpoints for stage releases</p>
                         </div>
                         {canEditProject && (
-                            <button
+                            <ThemedButton
+                                variant="soft"
+                                tone="accent"
+                                size="xs"
                                 onClick={openCreateMilestoneModal}
-                                className="px-2.5 py-1 text-xs font-bold text-[#17365D] bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 cursor-pointer"
+                                className="font-bold"
                             >
                                 + Add Gate
-                            </button>
+                            </ThemedButton>
                         )}
                     </div>
 
@@ -348,14 +352,15 @@ export default function ProjectMilestonesAndRisksView({ projectId, project = nul
                                                 {isOverdue ? "Overdue" : m.status}
                                             </span>
                                             {canEditProject && (
-                                                <button
-                                                    type="button"
+                                                <ThemedButton
+                                                    variant="icon"
+                                                    size="icon-sm"
                                                     onClick={() => openEditMilestoneModal(m)}
-                                                    className="w-6 h-6 rounded-md text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 flex items-center justify-center transition-colors cursor-pointer"
+                                                    className="w-6 h-6 rounded-md hover:text-[var(--org-rail-accent,#2878C7)] hover:bg-[var(--org-rail-accent-soft-badge,rgba(0,86,207,0.12))]"
                                                     title="Edit Milestone"
                                                 >
                                                     <i className="fa-regular fa-pen-to-square text-[11px]"></i>
-                                                </button>
+                                                </ThemedButton>
                                             )}
                                             {canDeleteMilestone && (
                                                 <button
@@ -385,12 +390,14 @@ export default function ProjectMilestonesAndRisksView({ projectId, project = nul
                             </h3>
                             <p className="text-[11px] text-[#5B6573]">Quantitative threat severity assessment</p>
                         </div>
-                        <button
+                        <ThemedButton
+                            variant="primary"
+                            size="xs"
                             onClick={() => setCreateRiskOpen(true)}
-                            className="px-2.5 py-1 text-xs font-bold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm cursor-pointer"
+                            className="font-bold shadow-sm"
                         >
                             + Log Risk
-                        </button>
+                        </ThemedButton>
                     </div>
 
                     {/* 5x5 Matrix Canvas */}
@@ -560,14 +567,17 @@ export default function ProjectMilestonesAndRisksView({ projectId, project = nul
                                 </div>
                             )}
                             <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                                <button type="button" onClick={() => setMilestoneModalOpen(false)} className="px-3 py-1.5 text-xs text-slate-600 bg-slate-100 rounded-lg cursor-pointer">Cancel</button>
-                                <button
+                                <ThemedButton variant="secondary" size="sm" onClick={() => setMilestoneModalOpen(false)} className="rounded-lg text-slate-600 bg-slate-100 border-transparent">Cancel</ThemedButton>
+                                <ThemedButton
                                     type="submit"
-                                    disabled={milestoneSubmitting || Boolean(milestoneDateValidation.error)}
-                                    className="px-4 py-1.5 text-xs font-bold text-white bg-[#17365D] hover:bg-[#102642] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg cursor-pointer"
+                                    variant="primary"
+                                    size="sm"
+                                    disabled={Boolean(milestoneDateValidation.error)}
+                                    loading={milestoneSubmitting}
+                                    className="px-4 rounded-lg font-bold"
                                 >
                                     {milestoneSubmitting ? "Saving..." : editingMilestone ? "Update Milestone" : "Save Milestone"}
-                                </button>
+                                </ThemedButton>
                             </div>
                         </form>
                     </div>
@@ -651,8 +661,8 @@ export default function ProjectMilestonesAndRisksView({ projectId, project = nul
                                 />
                             </div>
                             <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                                <button type="button" onClick={() => setCreateRiskOpen(false)} className="px-3 py-1.5 text-xs text-slate-600 bg-slate-100 rounded-lg">Cancel</button>
-                                <button type="submit" className="px-4 py-1.5 text-xs font-bold text-white bg-[#17365D] rounded-lg">Save Risk</button>
+                                <ThemedButton variant="secondary" size="sm" onClick={() => setCreateRiskOpen(false)} className="rounded-lg text-slate-600 bg-slate-100 border-transparent">Cancel</ThemedButton>
+                                <ThemedButton type="submit" variant="primary" size="sm" className="px-4 rounded-lg font-bold">Save Risk</ThemedButton>
                             </div>
                         </form>
                     </div>

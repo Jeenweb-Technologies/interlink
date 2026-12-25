@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import DashboardWidgetShell from "../DashboardWidgetShell";
+import { ThemedButton } from "../../ui/ThemedControls";
 import { getNotes, createNote } from "../../../api/noteApi";
 import { formatRelativeTime } from "../dashboardHelpers";
 
@@ -95,13 +96,13 @@ export default function QuickNotesWidget({
             footer={
                 <>
                     <span>{notes.filter((n) => n.is_pinned).length} pinned</span>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="link"
                         onClick={() => navigate("/notes")}
-                        className="text-[#0056cf] font-semibold hover:underline cursor-pointer"
+                        className="text-[11px]"
                     >
                         Open Scratchpad →
-                    </button>
+                    </ThemedButton>
                 </>
             }
             {...shellProps}

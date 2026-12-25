@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { getAvailableUsersForChat } from "../../api/chatApi";
 import { getProjects } from "../../api/projectApi";
 import { createTask } from "../../api/taskApi";
+import { ThemedButton } from "../ui/ThemedControls";
 
 /**
  * Shared modal to convert any chat message into a tracked Task.
@@ -178,7 +179,7 @@ export default function ConvertToTaskModal({
                                 required
                                 value={title}
                                 onChange={(e) => setTitle(e.target.value)}
-                                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs org-focus-accent"
                             />
                         </div>
 
@@ -190,7 +191,7 @@ export default function ConvertToTaskModal({
                                 rows="3"
                                 value={description}
                                 onChange={(e) => setDescription(e.target.value)}
-                                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#2878C7] focus:outline-none resize-none"
+                                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs org-focus-accent resize-none"
                             />
                         </div>
 
@@ -204,7 +205,7 @@ export default function ConvertToTaskModal({
                                     onChange={(e) =>
                                         setPriority(e.target.value)
                                     }
-                                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white org-focus-accent"
                                 >
                                     <option value="low">Low</option>
                                     <option value="medium">Medium</option>
@@ -221,7 +222,7 @@ export default function ConvertToTaskModal({
                                     onChange={(e) =>
                                         setProjectId(e.target.value)
                                     }
-                                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#2878C7] focus:outline-none"
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white org-focus-accent"
                                 >
                                     <option value="">Standalone Task</option>
                                     {projects.map((p) => (
@@ -262,20 +263,23 @@ export default function ConvertToTaskModal({
                     </div>
 
                     <div className="px-6 py-3.5 flex justify-end gap-2 border-t border-slate-100 bg-white shrink-0">
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="secondary"
+                            size="md"
                             onClick={onClose}
-                            className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
+                            className="font-bold text-slate-600"
                         >
                             Cancel
-                        </button>
-                        <button
+                        </ThemedButton>
+                        <ThemedButton
                             type="submit"
-                            disabled={submitting}
-                            className="px-5 py-2 rounded-xl bg-[#0056cf] text-white text-xs font-bold shadow-md hover:bg-blue-700 cursor-pointer disabled:opacity-50"
+                            variant="primary"
+                            size="md"
+                            loading={submitting}
+                            className="px-5 font-bold shadow-md"
                         >
                             {submitting ? "Creating..." : "Create Task"}
-                        </button>
+                        </ThemedButton>
                     </div>
                 </form>
             </div>

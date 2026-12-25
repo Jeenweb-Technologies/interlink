@@ -2,7 +2,7 @@ import React from "react";
 
 export const TASK_STATUS_META = {
     backlog: { label: "Backlog", bg: "bg-slate-100", text: "text-slate-700", border: "border-slate-200", icon: "fa-regular fa-circle" },
-    todo: { label: "To Do", bg: "bg-blue-50", text: "text-blue-700", border: "border-blue-200", icon: "fa-solid fa-circle-dot" },
+    todo: { label: "To Do", bg: "org-accent-badge", text: "", border: "", icon: "fa-solid fa-circle-dot" },
     in_progress: { label: "In Progress", bg: "bg-sky-50", text: "text-[#2878C7]", border: "border-sky-200", icon: "fa-solid fa-circle-half-stroke" },
     in_review: { label: "In Review", bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-200", icon: "fa-solid fa-magnifying-glass" },
     blocked: { label: "Blocked", bg: "bg-red-50", text: "text-[#EF4444]", border: "border-red-200", icon: "fa-solid fa-hand" },
@@ -35,7 +35,7 @@ export function TaskStatusBadge({ status, className = "" }) {
 export function TaskPriorityBadge({ priority, className = "" }) {
     const config = {
         low: { label: "Low", bg: "bg-slate-50", text: "text-slate-600", border: "border-slate-200", icon: "fa-solid fa-arrow-down" },
-        medium: { label: "Medium", bg: "bg-blue-50", text: "text-blue-600", border: "border-blue-200", icon: "fa-solid fa-minus" },
+        medium: { label: "Medium", bg: "org-accent-badge", text: "", border: "", icon: "fa-solid fa-minus" },
         high: { label: "High", bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-300", icon: "fa-solid fa-arrow-up" },
         urgent: { label: "Urgent", bg: "bg-red-50", text: "text-[#EF4444]", border: "border-red-300", icon: "fa-solid fa-angles-up" }
     };
@@ -117,7 +117,7 @@ export function AssigneeAvatarGroup({ assignees = [], max = 3 }) {
             {visible.map((a, i) => (
                 <div
                     key={i}
-                    className="w-6 h-6 rounded-full bg-[#17365D] text-white flex items-center justify-center text-[10px] font-bold border-2 border-white shadow-xs"
+                    className="w-6 h-6 rounded-full org-chat-unread-pill flex items-center justify-center text-[10px] font-bold border-2 border-white shadow-xs"
                     title={a.name || a.username || "Assignee"}
                 >
                     {(a.name || a.username || "U")[0].toUpperCase()}

@@ -4,6 +4,7 @@ import { scheduleMeeting } from "../../api/meetingApi";
 import { getProjects } from "../../api/projectApi";
 import { getTasks, getTaskMetadata } from "../../api/taskApi";
 import ParticipantMultiSelect from "../calendar/ParticipantMultiSelect";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingScheduled }) {
     const user = useMemo(() => {
@@ -153,14 +154,26 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
             <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl my-8 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
                 {/* Modal Header */}
-                <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-slate-900 to-blue-950 text-white">
+                <div
+                    className="px-6 py-5 border-b border-slate-100 flex items-center justify-between text-white"
+                    style={{
+                        background: "linear-gradient(to right, #0f172a, color-mix(in srgb, var(--org-rail-accent) 45%, #0f172a))",
+                    }}
+                >
                     <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-blue-600/30 border border-blue-400/30 flex items-center justify-center text-blue-400">
+                        <div
+                            className="w-10 h-10 rounded-xl flex items-center justify-center border"
+                            style={{
+                                backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 30%, transparent)",
+                                borderColor: "color-mix(in srgb, var(--org-rail-accent) 40%, transparent)",
+                                color: "color-mix(in srgb, var(--org-rail-accent) 30%, #ffffff)",
+                            }}
+                        >
                             <i className="fa-solid fa-calendar-plus text-lg"></i>
                         </div>
                         <div>
                             <h2 className="font-bold text-lg text-white">Schedule Enterprise Meeting</h2>
-                            <p className="text-xs text-blue-200/80">Configure room security, project linkage &amp; schedule</p>
+                            <p className="text-xs text-slate-200/80">Configure room security, project linkage &amp; schedule</p>
                         </div>
                     </div>
                     <button
@@ -185,7 +198,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                             placeholder="e.g. Q4 Sprint Planning & Architecture Review"
                             value={title}
                             onChange={(e) => setTitle(e.target.value)}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-sm font-medium"
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 org-focus-accent text-sm font-medium"
                         />
                     </div>
 
@@ -199,7 +212,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                             placeholder="Briefly state key topics and desired meeting outcomes..."
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
-                            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-sm"
+                            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 org-focus-accent text-sm"
                         />
                     </div>
 
@@ -214,7 +227,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                                 required
                                 value={date}
                                 onChange={(e) => setDate(e.target.value)}
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-sm"
+                                className="w-full px-3 py-2 rounded-xl border border-slate-200 org-focus-accent text-sm"
                             />
                         </div>
                         <div>
@@ -226,7 +239,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                                 required
                                 value={time}
                                 onChange={(e) => setTime(e.target.value)}
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-sm"
+                                className="w-full px-3 py-2 rounded-xl border border-slate-200 org-focus-accent text-sm"
                             />
                         </div>
                         <div>
@@ -236,7 +249,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                             <select
                                 value={durationMinutes}
                                 onChange={(e) => setDurationMinutes(parseInt(e.target.value, 10))}
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-sm bg-white"
+                                className="w-full px-3 py-2 rounded-xl border border-slate-200 org-focus-accent text-sm bg-white"
                             >
                                 <option value={15}>15 minutes</option>
                                 <option value={30}>30 minutes</option>
@@ -275,7 +288,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                             <select
                                 value={projectId}
                                 onChange={(e) => setProjectId(e.target.value)}
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-sm bg-white"
+                                className="w-full px-3 py-2 rounded-xl border border-slate-200 org-focus-accent text-sm bg-white"
                             >
                                 <option value="">-- No linked project --</option>
                                 {projects.map((p) => (
@@ -292,7 +305,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                             <select
                                 value={taskId}
                                 onChange={(e) => setTaskId(e.target.value)}
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-sm bg-white"
+                                className="w-full px-3 py-2 rounded-xl border border-slate-200 org-focus-accent text-sm bg-white"
                             >
                                 <option value="">-- No linked task --</option>
                                 {tasks.map((t) => (
@@ -307,7 +320,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                     {/* Security & Access Controls */}
                     <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
                         <div className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                            <i className="fa-solid fa-shield-halved text-blue-600"></i>
+                            <i className="fa-solid fa-shield-halved org-accent-text"></i>
                             Security &amp; Room Governance
                         </div>
 
@@ -341,7 +354,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                                     type="checkbox"
                                     checked={isLobbyEnabled}
                                     onChange={(e) => setIsLobbyEnabled(e.target.checked)}
-                                    className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                                    className="rounded w-4 h-4" style={{ accentColor: "var(--org-rail-accent)" }}
                                 />
                                 <span>Enable Waiting Room (Lobby)</span>
                             </label>
@@ -352,7 +365,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                                     checked={isPrivate ? false : isGuestAllowed}
                                     disabled={isPrivate}
                                     onChange={(e) => setIsGuestAllowed(e.target.checked)}
-                                    className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                                    className="rounded w-4 h-4" style={{ accentColor: "var(--org-rail-accent)" }}
                                 />
                                 <span>Allow External Guests</span>
                             </label>
@@ -362,7 +375,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                                     type="checkbox"
                                     checked={isRecordingAllowed}
                                     onChange={(e) => setIsRecordingAllowed(e.target.checked)}
-                                    className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                                    className="rounded w-4 h-4" style={{ accentColor: "var(--org-rail-accent)" }}
                                 />
                                 <span>Allow In-Room Recording</span>
                             </label>
@@ -372,7 +385,7 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
                                     type="checkbox"
                                     checked={requiresPasscode}
                                     onChange={(e) => setRequiresPasscode(e.target.checked)}
-                                    className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                                    className="rounded w-4 h-4" style={{ accentColor: "var(--org-rail-accent)" }}
                                 />
                                 <span>Require Passcode</span>
                             </label>
@@ -399,30 +412,25 @@ export default function MeetingSchedulerModal({ isOpen, onClose, onMeetingSchedu
 
                     {/* Submit Actions */}
                     <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
-                        <button
+                        <ThemedButton
                             type="button"
                             onClick={onClose}
-                            className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-semibold hover:bg-slate-50 transition-colors"
+                            variant="secondary"
+                            size="md"
+                            className="rounded-xl"
                         >
                             Cancel
-                        </button>
-                        <button
+                        </ThemedButton>
+                        <ThemedButton
                             type="submit"
                             disabled={submitting}
-                            className="px-6 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-bold shadow-lg shadow-blue-600/30 hover:bg-blue-700 transition-all flex items-center gap-2 disabled:opacity-50"
+                            loading={submitting}
+                            variant="primary"
+                            size="md"
+                            className="rounded-xl"
                         >
-                            {submitting ? (
-                                <>
-                                    <i className="fa-solid fa-circle-notch fa-spin"></i>
-                                    <span>Scheduling...</span>
-                                </>
-                            ) : (
-                                <>
-                                    <i className="fa-solid fa-check"></i>
-                                    <span>Schedule Meeting</span>
-                                </>
-                            )}
-                        </button>
+                            {submitting ? "Scheduling..." : "Schedule Meeting"}
+                        </ThemedButton>
                     </div>
                 </form>
             </div>

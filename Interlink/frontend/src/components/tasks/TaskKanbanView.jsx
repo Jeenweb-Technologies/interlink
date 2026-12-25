@@ -111,7 +111,7 @@ export default function TaskKanbanView({
                                             draggable={canUpdate}
                                             onDragStart={(e) => handleDragStart(e, t.id)}
                                             onClick={() => onOpenDetail(t.id)}
-                                            className={`p-3.5 rounded-xl bg-white border border-slate-200 hover:border-[#2878C7] hover:shadow-md transition-all ${canUpdate ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} space-y-2.5 ${
+                                            className={`p-3.5 rounded-xl bg-white border border-slate-200 hover:border-[var(--org-rail-accent-border,rgba(0,86,207,0.45))] hover:shadow-md transition-all ${canUpdate ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} space-y-2.5 ${
                                                 t.is_blocked ? "border-l-4 border-l-[#EF4444]" : ""
                                             }`}
                                         >

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardWidgetShell from "../DashboardWidgetShell";
+import { ThemedButton } from "../../ui/ThemedControls";
 import { getWorkflowInbox } from "../../../api/workflowApi";
 import { formatDueBadge, TONE_BADGE_MAP } from "../dashboardHelpers";
 
@@ -59,13 +60,13 @@ export default function ApprovalsWidget({
             footer={
                 <>
                     <span>{totalCount > 6 ? `+${totalCount - 6} more in inbox` : "Synced with Approval Inbox"}</span>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="link"
                         onClick={() => navigate("/workflows/inbox")}
-                        className="text-[#0056cf] font-semibold hover:underline cursor-pointer"
+                        className="text-[11px]"
                     >
                         Open Inbox →
-                    </button>
+                    </ThemedButton>
                 </>
             }
             {...shellProps}

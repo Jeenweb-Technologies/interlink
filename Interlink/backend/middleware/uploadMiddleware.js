@@ -4,7 +4,7 @@ const fs = require("fs");
 const fsp = fs.promises;
 const { uploadTempDir, getTenantUploadDir } = require("../config/uploadConfig");
 const { isMultiTenantDbEnabled } = require("../config/masterDb");
-const { getCurrentTenant } = require("../config/tenantContext");
+const { getCurrentTenant, getTenantContext, runWithTenantContext } = require("../config/tenantContext");
 const storageService = require("../services/storageService");
 
 const BLOCKED_PUBLIC_UPLOAD_EXTS = new Set([
@@ -95,24 +95,31 @@ function createScopedMulter({
         return (...args) => {
             const mw = orig(...args);
             return (req, res, next) => {
+                const activeTenantCtx = getTenantContext();
                 mw(req, res, (err) => {
-                    if (err) return next(err);
-                    const normalize = (f) => {
-                        if (!f) return;
-                        f.tempPath = f.path;
-                        if (f.storageKey) {
-                            f.filename = f.storageKey;
+                    const proceed = () => {
+                        if (err) return next(err);
+                        const normalize = (f) => {
+                            if (!f) return;
+                            f.tempPath = f.path;
+                            if (f.storageKey) {
+                                f.filename = f.storageKey;
+                            }
+                        };
+                        if (req.file) normalize(req.file);
+                        if (Array.isArray(req.files)) {
+                            req.files.forEach(normalize);
+                        } else if (req.files && typeof req.files === "object") {
+                            Object.values(req.files).forEach((arr) => {
+                                if (Array.isArray(arr)) arr.forEach(normalize);
+                            });
                         }
+                        return next();
                     };
-                    if (req.file) normalize(req.file);
-                    if (Array.isArray(req.files)) {
-                        req.files.forEach(normalize);
-                    } else if (req.files && typeof req.files === "object") {
-                        Object.values(req.files).forEach((arr) => {
-                            if (Array.isArray(arr)) arr.forEach(normalize);
-                        });
+                    if (activeTenantCtx) {
+                        return runWithTenantContext(activeTenantCtx, proceed);
                     }
-                    next();
+                    return proceed();
                 });
             };
         };

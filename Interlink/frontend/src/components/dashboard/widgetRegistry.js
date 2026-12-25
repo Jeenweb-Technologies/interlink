@@ -1,7 +1,7 @@
 export const WIDGET_ACCENT_STYLES = {
     blue: {
-        iconBox: "bg-blue-100 text-blue-700",
-        badge: "bg-blue-50 text-blue-700 border-blue-200",
+        iconBox: "org-accent-icon-box",
+        badge: "org-accent-badge",
         strip: "from-blue-500 to-sky-500"
     },
     indigo: {
@@ -233,6 +233,7 @@ export function buildDefaultLayout(permCtx) {
     const permitted = getPermittedWidgets(permCtx);
     return {
         density: "comfortable",
+        backgroundImage: null,
         widgets: permitted.map((w, idx) => ({
             key: w.key,
             visible: w.defaultVisible,
@@ -285,6 +286,10 @@ export function mergeUserLayout(savedLayout, permCtx) {
 
     return {
         density: savedLayout.density === "compact" ? "compact" : "comfortable",
+        backgroundImage:
+            typeof savedLayout.backgroundImage === "string" && savedLayout.backgroundImage.trim()
+                ? savedLayout.backgroundImage.trim()
+                : null,
         widgets: normalizedWidgets,
         bookmarks
     };

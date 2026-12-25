@@ -1,5 +1,6 @@
 const db = require("../config/db.js");
 const { isModuleEnabledForOrg } = require("../services/moduleService.js");
+const { ensureTaskFeatureColumns } = require("../models/taskModel.js");
 
 // Helper: Check effective access scope
 const verifyTaskAccess = async (taskId, user, requiredAction = 'read') => {
@@ -30,8 +31,14 @@ const verifyTaskAccess = async (taskId, user, requiredAction = 'read') => {
         FROM tasks t
         LEFT JOIN task_assignees ta ON t.id = ta.task_id AND ta.user_id = ?
         LEFT JOIN task_watchers tw ON t.id = tw.task_id AND tw.user_id = ?
-        WHERE t.id = ? AND (t.owner_id = ? OR ta.user_id = ? OR tw.user_id = ?)
-    `, [user.id, user.id, taskId, user.id, user.id, user.id]);
+        LEFT JOIN tasks pt ON t.parent_task_id = pt.id AND pt.deleted_at IS NULL
+        LEFT JOIN task_assignees pta ON pt.id = pta.task_id AND pta.user_id = ?
+        LEFT JOIN task_watchers ptw ON pt.id = ptw.task_id AND ptw.user_id = ?
+        WHERE t.id = ? AND (
+            t.owner_id = ? OR ta.user_id = ? OR tw.user_id = ?
+            OR pt.owner_id = ? OR pta.user_id = ? OR ptw.user_id = ?
+        )
+    `, [user.id, user.id, user.id, user.id, taskId, user.id, user.id, user.id, user.id, user.id, user.id]);
 
     return rows.length > 0;
 };
@@ -177,6 +184,7 @@ const buildTaskScopeFilter = (user, alias = "t", projectAlias = "p") => {
 // GET /api/tasks - List tasks with filtering, search, sorting & dependency blockers
 exports.getTasks = async (req, res) => {
     try {
+        await ensureTaskFeatureColumns();
         const tenantId = req.user?.organization_id || 1;
         const companyId = req.user?.company_id || 1;
         const {
@@ -184,6 +192,8 @@ exports.getTasks = async (req, res) => {
             priority,
             project_id,
             assignee_id,
+            parent_task_id,
+            top_level_only,
             search,
             label_id,
             due_filter, // 'today', 'overdue', 'this_week'
@@ -196,14 +206,19 @@ exports.getTasks = async (req, res) => {
                 t.*,
                 p.name AS project_name,
                 p.code AS project_code,
+                parent.task_code AS parent_task_code,
+                parent.title AS parent_task_title,
                 u.name AS owner_name,
                 u.email AS owner_email,
                 (SELECT COUNT(*) FROM task_checklists WHERE task_id = t.id) AS checklist_total,
                 (SELECT COUNT(*) FROM task_checklists WHERE task_id = t.id AND is_completed = 1) AS checklist_completed,
+                (SELECT COUNT(*) FROM tasks sub WHERE sub.parent_task_id = t.id AND sub.deleted_at IS NULL) AS subtasks_count,
+                (SELECT COUNT(*) FROM tasks sub WHERE sub.parent_task_id = t.id AND sub.status = 'done' AND sub.deleted_at IS NULL) AS completed_subtasks_count,
                 (SELECT COUNT(*) FROM task_comments WHERE task_id = t.id) AS comment_count,
                 (SELECT COUNT(*) FROM task_attachments WHERE task_id = t.id) AS attachment_count
             FROM tasks t
             LEFT JOIN projects p ON t.project_id = p.id
+            LEFT JOIN tasks parent ON t.parent_task_id = parent.id
             LEFT JOIN users u ON t.owner_id = u.id
             WHERE t.deleted_at IS NULL AND t.tenant_id = ? AND t.company_id = ?
         `;
@@ -213,6 +228,13 @@ exports.getTasks = async (req, res) => {
         const scope = buildTaskScopeFilter(req.user, "t", "p");
         query += scope.clause;
         params.push(...scope.params);
+
+        if (parent_task_id) {
+            query += ` AND t.parent_task_id = ?`;
+            params.push(parent_task_id);
+        } else if (top_level_only === 'true' || top_level_only === '1') {
+            query += ` AND t.parent_task_id IS NULL`;
+        }
 
         if (status) {
             query += ` AND t.status = ?`;
@@ -337,6 +359,7 @@ exports.getTasks = async (req, res) => {
 // GET /api/tasks/:id - Task details with full relations
 exports.getTaskById = async (req, res) => {
     try {
+        await ensureTaskFeatureColumns();
         const { id } = req.params;
 
         const hasAccess = await verifyTaskAccess(id, req.user, 'read');
@@ -351,10 +374,13 @@ exports.getTaskById = async (req, res) => {
                 p.code AS project_code,
                 p.status AS project_status,
                 p.total_logged_hours AS project_total_logged_hours,
+                parent.task_code AS parent_task_code,
+                parent.title AS parent_task_title,
                 u.name AS owner_name,
                 u.email AS owner_email
             FROM tasks t
             LEFT JOIN projects p ON t.project_id = p.id
+            LEFT JOIN tasks parent ON t.parent_task_id = parent.id
             LEFT JOIN users u ON t.owner_id = u.id
             WHERE t.id = ? AND t.deleted_at IS NULL
         `, [id]);
@@ -401,12 +427,46 @@ exports.getTaskById = async (req, res) => {
 
         // Checklists
         const [checklists] = await db.execute(`
-            SELECT c.*, u.name AS completed_by_name
+            SELECT c.*, u.name AS completed_by_name, au.name AS assigned_to_name, au.email AS assigned_to_email
             FROM task_checklists c
             LEFT JOIN users u ON c.completed_by = u.id
+            LEFT JOIN users au ON c.assigned_to = au.id
             WHERE c.task_id = ?
             ORDER BY c.sort_order ASC, c.id ASC
         `, [id]);
+
+        // Subtasks
+        const [subtasks] = await db.execute(`
+            SELECT 
+                sub.*,
+                u.name AS owner_name,
+                (SELECT COUNT(*) FROM task_checklists WHERE task_id = sub.id) AS checklist_total,
+                (SELECT COUNT(*) FROM task_checklists WHERE task_id = sub.id AND is_completed = 1) AS checklist_completed
+            FROM tasks sub
+            LEFT JOIN users u ON sub.owner_id = u.id
+            WHERE sub.parent_task_id = ? AND sub.deleted_at IS NULL
+            ORDER BY sub.sort_order ASC, sub.created_at ASC
+        `, [id]);
+
+        let enrichedSubtasks = [];
+        if (subtasks.length > 0) {
+            const subIds = subtasks.map(s => s.id);
+            const [subAssignees] = await db.query(`
+                SELECT ta.task_id, u.id AS user_id, u.id, u.name, u.email, u.username
+                FROM task_assignees ta
+                JOIN users u ON ta.user_id = u.id
+                WHERE ta.task_id IN (?)
+            `, [subIds]);
+            const subAssigneeMap = {};
+            for (const a of subAssignees) {
+                if (!subAssigneeMap[a.task_id]) subAssigneeMap[a.task_id] = [];
+                subAssigneeMap[a.task_id].push(a);
+            }
+            enrichedSubtasks = subtasks.map(s => ({
+                ...s,
+                assignees: subAssigneeMap[s.id] || []
+            }));
+        }
 
         // Dependencies: Blocked by (predecessors)
         const [predecessors] = await db.execute(`
@@ -473,6 +533,7 @@ exports.getTaskById = async (req, res) => {
                 watchers,
                 labels,
                 checklists,
+                subtasks: enrichedSubtasks,
                 predecessors,
                 successors,
                 active_blockers: activeBlockers,
@@ -507,12 +568,14 @@ const isDueBeforeStart = (startVal, dueVal) => {
 // POST /api/tasks - Create task with full metadata & dependencies
 exports.createTask = async (req, res) => {
     try {
+        await ensureTaskFeatureColumns();
         const {
             title,
             description = '',
             status = 'todo',
             priority = 'medium',
             project_id = null,
+            parent_task_id = null,
             ticket_id = null,
             meeting_id = null,
             document_id = null,
@@ -538,22 +601,53 @@ exports.createTask = async (req, res) => {
         const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
         const companyId = req.user?.company_id || 1;
         const projectsEnabled = await isModuleEnabledForOrg(tenantId, "projects");
-        const effectiveProjectId = projectsEnabled ? (project_id || null) : null;
 
-        // Generate atomic per-tenant task code
-        const [maxRow] = await db.execute(
-            "SELECT COALESCE(MAX(CAST(SUBSTRING(task_code, 5) AS UNSIGNED)), 1000) AS max_num FROM tasks WHERE tenant_id = ? AND task_code REGEXP '^TSK-[0-9]+$'",
-            [tenantId]
-        );
-        const nextNum = (Number(maxRow[0]?.max_num) || 1000) + 1;
-        const taskCode = `TSK-${nextNum}`;
+        let resolvedParentTaskId = null;
+        let parentProjectId = null;
+        let parentTaskCode = null;
+        if (parent_task_id) {
+            const [parentRows] = await db.execute(
+                "SELECT id, project_id, task_code FROM tasks WHERE id = ? AND tenant_id = ? AND company_id = ? AND deleted_at IS NULL LIMIT 1",
+                [parent_task_id, tenantId, companyId]
+            );
+            if (parentRows.length === 0) {
+                return res.status(404).json({ success: false, message: "Parent task not found." });
+            }
+            const parentAccess = await verifyTaskAccess(parent_task_id, req.user, 'write');
+            if (!parentAccess) {
+                return res.status(403).json({ success: false, message: "Access Denied: You do not have permission to add a sub-task to this task." });
+            }
+            resolvedParentTaskId = parentRows[0].id;
+            parentProjectId = parentRows[0].project_id;
+            parentTaskCode = parentRows[0].task_code;
+        }
+
+        const effectiveProjectId = projectsEnabled ? (project_id || parentProjectId || null) : null;
+
+        // Generate atomic per-tenant task code (or parent-prefixed autoincrement code for sub-tasks)
+        let taskCode;
+        if (resolvedParentTaskId && parentTaskCode) {
+            const [maxSubRow] = await db.execute(
+                "SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(task_code, '-', -1) AS UNSIGNED)), 0) AS max_sub FROM tasks WHERE tenant_id = ? AND parent_task_id = ? AND task_code LIKE CONCAT(?, '-%')",
+                [tenantId, resolvedParentTaskId, parentTaskCode]
+            );
+            const nextSub = (Number(maxSubRow[0]?.max_sub) || 0) + 1;
+            taskCode = `${parentTaskCode}-${String(nextSub).padStart(3, "0")}`;
+        } else {
+            const [maxRow] = await db.execute(
+                "SELECT COALESCE(MAX(CAST(SUBSTRING(task_code, 5) AS UNSIGNED)), 1000) AS max_num FROM tasks WHERE tenant_id = ? AND task_code REGEXP '^TSK-[0-9]+$'",
+                [tenantId]
+            );
+            const nextNum = (Number(maxRow[0]?.max_num) || 1000) + 1;
+            taskCode = `TSK-${nextNum}`;
+        }
 
         const [result] = await db.execute(`
             INSERT INTO tasks (
                 tenant_id, company_id, task_code, title, description, status, priority, owner_id,
-                project_id, ticket_id, meeting_id, document_id,
+                project_id, parent_task_id, ticket_id, meeting_id, document_id,
                 start_date, due_date, estimated_hours, is_recurring, recurrence_rule
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
             tenantId,
             companyId,
@@ -564,6 +658,7 @@ exports.createTask = async (req, res) => {
             priority,
             ownerId,
             effectiveProjectId,
+            resolvedParentTaskId,
             ticket_id || null,
             meeting_id || null,
             document_id || null,
@@ -599,15 +694,33 @@ exports.createTask = async (req, res) => {
                     AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id))
                     AND u.active = 1
                 `, [effectiveProjectId, tenantId]);
-                const validSet = new Set(validRows.map(r => Number(r.id)));
-                validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
+                if (validRows.length > 0) {
+                    const validSet = new Set(validRows.map(r => Number(r.id)));
+                    validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
+                } else {
+                    const [companyUserRows] = await db.execute(`
+                        SELECT id FROM users 
+                        WHERE organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+                    `, [tenantId, companyId, companyId]);
+                    const validSet = new Set(companyUserRows.map(r => Number(r.id)));
+                    validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
+                }
             } else {
                 const [validRows] = await db.execute(`
                     SELECT id FROM users 
                     WHERE organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
                 `, [tenantId, companyId, companyId]);
-                const validSet = new Set(validRows.map(r => Number(r.id)));
-                validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
+                if (validRows.length > 0) {
+                    const validSet = new Set(validRows.map(r => Number(r.id)));
+                    validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
+                } else {
+                    const [companyUserRows] = await db.execute(`
+                        SELECT id FROM users 
+                        WHERE organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+                    `, [tenantId, companyId, companyId]);
+                    const validSet = new Set(companyUserRows.map(r => Number(r.id)));
+                    validAssignees = assignees.filter(uid => validSet.has(Number(uid)));
+                }
             }
 
             for (const uid of validAssignees) {
@@ -631,10 +744,22 @@ exports.createTask = async (req, res) => {
 
         // Checklists
         if (Array.isArray(checklists) && checklists.length > 0) {
+            const [validUserRows] = await db.execute(`
+                SELECT id FROM users 
+                WHERE organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+            `, [tenantId, companyId, companyId]);
+            const validUserSet = new Set(validUserRows.map(r => Number(r.id)));
+
             for (let i = 0; i < checklists.length; i++) {
-                const itemTitle = typeof checklists[i] === 'string' ? checklists[i] : checklists[i].title;
+                const rawItem = checklists[i];
+                const itemTitle = typeof rawItem === 'string' ? rawItem : rawItem?.title;
+                const rawAssignedTo = typeof rawItem === 'object' && rawItem !== null ? rawItem.assigned_to : null;
+                const assignedTo = rawAssignedTo && validUserSet.has(Number(rawAssignedTo)) ? Number(rawAssignedTo) : null;
                 if (itemTitle && itemTitle.trim()) {
-                    await db.execute("INSERT INTO task_checklists (task_id, title, sort_order) VALUES (?, ?, ?)", [taskId, itemTitle.trim(), i + 1]);
+                    await db.execute(
+                        "INSERT INTO task_checklists (task_id, title, assigned_to, sort_order) VALUES (?, ?, ?, ?)",
+                        [taskId, itemTitle.trim(), assignedTo, i + 1]
+                    );
                 }
             }
         }
@@ -655,7 +780,14 @@ exports.createTask = async (req, res) => {
         await db.execute(`
             INSERT INTO task_activities (task_id, user_id, action, description)
             VALUES (?, ?, 'created', ?)
-        `, [taskId, ownerId, `Task ${taskCode} created.`]);
+        `, [taskId, ownerId, resolvedParentTaskId ? `Sub-task ${taskCode} created.` : `Task ${taskCode} created.`]);
+
+        if (resolvedParentTaskId) {
+            await db.execute(`
+                INSERT INTO task_activities (task_id, user_id, action, description)
+                VALUES (?, ?, 'subtask_created', ?)
+            `, [resolvedParentTaskId, ownerId, `Sub-task ${taskCode} ("${title.trim()}") added.`]);
+        }
 
         res.status(201).json({
             success: true,
@@ -810,15 +942,33 @@ exports.updateTask = async (req, res) => {
                     AND (u.company_id = p.company_id OR u.id IN (SELECT user_id FROM user_companies WHERE company_id = p.company_id))
                     AND u.active = 1
                 `, [effectiveProjId, tenantId]);
-                const validSet = new Set(validRows.map(r => Number(r.id)));
-                validAssignees = assignees.filter(uid => validSet.has(Number(uid)) || existingAssigneeSet.has(Number(uid)));
+                if (validRows.length > 0) {
+                    const validSet = new Set(validRows.map(r => Number(r.id)));
+                    validAssignees = assignees.filter(uid => validSet.has(Number(uid)) || existingAssigneeSet.has(Number(uid)));
+                } else {
+                    const [companyUserRows] = await db.execute(`
+                        SELECT id FROM users 
+                        WHERE organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+                    `, [tenantId, companyId, companyId]);
+                    const validSet = new Set(companyUserRows.map(r => Number(r.id)));
+                    validAssignees = assignees.filter(uid => validSet.has(Number(uid)) || existingAssigneeSet.has(Number(uid)));
+                }
             } else {
                 const [validRows] = await db.execute(`
                     SELECT id FROM users 
                     WHERE organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
                 `, [tenantId, companyId, companyId]);
-                const validSet = new Set(validRows.map(r => Number(r.id)));
-                validAssignees = assignees.filter(uid => validSet.has(Number(uid)) || existingAssigneeSet.has(Number(uid)));
+                if (validRows.length > 0) {
+                    const validSet = new Set(validRows.map(r => Number(r.id)));
+                    validAssignees = assignees.filter(uid => validSet.has(Number(uid)) || existingAssigneeSet.has(Number(uid)));
+                } else {
+                    const [companyUserRows] = await db.execute(`
+                        SELECT id FROM users 
+                        WHERE organization_id = ? AND (company_id = ? OR id IN (SELECT user_id FROM user_companies WHERE company_id = ?)) AND active = 1
+                    `, [tenantId, companyId, companyId]);
+                    const validSet = new Set(companyUserRows.map(r => Number(r.id)));
+                    validAssignees = assignees.filter(uid => validSet.has(Number(uid)) || existingAssigneeSet.has(Number(uid)));
+                }
             }
 
             for (const uid of validAssignees) {
@@ -880,7 +1030,7 @@ exports.deleteTask = async (req, res) => {
             return res.status(403).json({ success: false, message: "Access Denied: You do not have permission to delete this task." });
         }
 
-        await db.execute("UPDATE tasks SET deleted_at = NOW() WHERE id = ?", [id]);
+        await db.execute("UPDATE tasks SET deleted_at = NOW() WHERE id = ? OR parent_task_id = ?", [id, id]);
         res.status(200).json({ success: true, message: "Task deleted successfully." });
     } catch (error) {
         console.error("deleteTask error:", error);
@@ -973,8 +1123,8 @@ exports.bulkUpdateTasks = async (req, res) => {
             );
         } else if (action === "delete") {
             await db.query(
-                "UPDATE tasks SET deleted_at = NOW() WHERE id IN (?) AND tenant_id = ? AND company_id = ? AND deleted_at IS NULL",
-                [authorizedIds, tenantId, companyId]
+                "UPDATE tasks SET deleted_at = NOW() WHERE (id IN (?) OR parent_task_id IN (?)) AND tenant_id = ? AND company_id = ? AND deleted_at IS NULL",
+                [authorizedIds, authorizedIds, tenantId, companyId]
             );
         } else if (action === "assign") {
             const assigneeId = Number(value);
@@ -1234,11 +1384,64 @@ exports.deleteDependency = async (req, res) => {
     }
 };
 
+// GET /api/tasks/:id/subtasks - List child sub-tasks for a parent task
+exports.getSubtasks = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const hasAccess = await verifyTaskAccess(id, req.user, 'read');
+        if (!hasAccess) {
+            return res.status(403).json({ success: false, message: "Access Denied." });
+        }
+
+        const [subtasks] = await db.execute(`
+            SELECT 
+                sub.*,
+                u.name AS owner_name,
+                u.email AS owner_email,
+                (SELECT COUNT(*) FROM task_checklists WHERE task_id = sub.id) AS checklist_total,
+                (SELECT COUNT(*) FROM task_checklists WHERE task_id = sub.id AND is_completed = 1) AS checklist_completed
+            FROM tasks sub
+            LEFT JOIN users u ON sub.owner_id = u.id
+            WHERE sub.parent_task_id = ? AND sub.deleted_at IS NULL
+            ORDER BY sub.sort_order ASC, sub.created_at ASC
+        `, [id]);
+
+        if (subtasks.length === 0) {
+            return res.status(200).json({ success: true, data: [] });
+        }
+
+        const subIds = subtasks.map(s => s.id);
+        const [assignees] = await db.query(`
+            SELECT ta.task_id, u.id AS user_id, u.id, u.name, u.email, u.username
+            FROM task_assignees ta
+            JOIN users u ON ta.user_id = u.id
+            WHERE ta.task_id IN (?)
+        `, [subIds]);
+
+        const assigneeMap = {};
+        for (const a of assignees) {
+            if (!assigneeMap[a.task_id]) assigneeMap[a.task_id] = [];
+            assigneeMap[a.task_id].push(a);
+        }
+
+        const enriched = subtasks.map(s => ({
+            ...s,
+            assignees: assigneeMap[s.id] || []
+        }));
+
+        res.status(200).json({ success: true, data: enriched });
+    } catch (error) {
+        console.error("getSubtasks error:", error);
+        res.status(500).json({ success: false, message: "Error loading sub-tasks", error: error.message });
+    }
+};
+
 // Checklists: POST /api/tasks/:id/checklists
 exports.addChecklistItem = async (req, res) => {
     try {
+        await ensureTaskFeatureColumns();
         const { id } = req.params;
-        const { title } = req.body;
+        const { title, assigned_to = null } = req.body;
         if (!title || !title.trim()) return res.status(400).json({ success: false, message: "Title is required" });
 
         const hasAccess = await verifyTaskAccess(id, req.user, 'write');
@@ -1246,12 +1449,108 @@ exports.addChecklistItem = async (req, res) => {
             return res.status(403).json({ success: false, message: "Access Denied." });
         }
 
-        const [result] = await db.execute(`
-            INSERT INTO task_checklists (task_id, title)
-            VALUES (?, ?)
-        `, [id, title.trim()]);
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+        let validAssignedTo = null;
+        let assignedToName = null;
+        if (assigned_to) {
+            const [userRows] = await db.execute(
+                "SELECT id, name FROM users WHERE id = ? AND organization_id = ? AND active = 1 LIMIT 1",
+                [assigned_to, tenantId]
+            );
+            if (userRows.length > 0) {
+                validAssignedTo = userRows[0].id;
+                assignedToName = userRows[0].name;
+            }
+        }
 
-        res.status(201).json({ success: true, data: { id: result.insertId, task_id: id, title, is_completed: false } });
+        const [result] = await db.execute(`
+            INSERT INTO task_checklists (task_id, title, assigned_to)
+            VALUES (?, ?, ?)
+        `, [id, title.trim(), validAssignedTo]);
+
+        res.status(201).json({
+            success: true,
+            data: {
+                id: result.insertId,
+                task_id: id,
+                title: title.trim(),
+                is_completed: false,
+                assigned_to: validAssignedTo,
+                assigned_to_name: assignedToName
+            }
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+// PUT /api/tasks/checklists/:id
+exports.updateChecklistItem = async (req, res) => {
+    try {
+        await ensureTaskFeatureColumns();
+        const { id } = req.params;
+        const { title, assigned_to, is_completed } = req.body;
+        const userId = req.user ? req.user.id : null;
+        const tenantId = req.user?.organization_id || req.user?.tenant_id || 1;
+
+        const [clRows] = await db.execute("SELECT * FROM task_checklists WHERE id = ?", [id]);
+        if (clRows.length === 0) {
+            return res.status(404).json({ success: false, message: "Checklist item not found." });
+        }
+        const prev = clRows[0];
+        const hasAccess = await verifyTaskAccess(prev.task_id, req.user, 'write');
+        if (!hasAccess) {
+            return res.status(403).json({ success: false, message: "Access Denied." });
+        }
+
+        let nextAssignedTo = prev.assigned_to;
+        if (assigned_to !== undefined) {
+            if (assigned_to === null || assigned_to === "") {
+                nextAssignedTo = null;
+            } else {
+                const [userRows] = await db.execute(
+                    "SELECT id FROM users WHERE id = ? AND organization_id = ? AND active = 1 LIMIT 1",
+                    [assigned_to, tenantId]
+                );
+                if (userRows.length === 0) {
+                    return res.status(400).json({ success: false, message: "Invalid assignee user." });
+                }
+                nextAssignedTo = userRows[0].id;
+            }
+        }
+
+        const nextTitle = title !== undefined && title.trim() ? title.trim() : prev.title;
+        const hasCompletedUpdate = is_completed !== undefined;
+        const nextCompleted = hasCompletedUpdate ? (is_completed ? 1 : 0) : prev.is_completed;
+        const nextCompletedBy = hasCompletedUpdate ? (is_completed ? userId : null) : prev.completed_by;
+        const nextCompletedAt = hasCompletedUpdate ? (is_completed ? new Date() : null) : prev.completed_at;
+
+        await db.execute(`
+            UPDATE task_checklists
+            SET title = ?, assigned_to = ?, is_completed = ?, completed_by = ?, completed_at = ?
+            WHERE id = ?
+        `, [nextTitle, nextAssignedTo, nextCompleted, nextCompletedBy, nextCompletedAt, id]);
+
+        res.status(200).json({ success: true, message: "Checklist item updated." });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+// DELETE /api/tasks/checklists/:id
+exports.deleteChecklistItem = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const [clRows] = await db.execute("SELECT task_id FROM task_checklists WHERE id = ?", [id]);
+        if (clRows.length === 0) {
+            return res.status(404).json({ success: false, message: "Checklist item not found." });
+        }
+        const hasAccess = await verifyTaskAccess(clRows[0].task_id, req.user, 'write');
+        if (!hasAccess) {
+            return res.status(403).json({ success: false, message: "Access Denied." });
+        }
+        await db.execute("DELETE FROM task_checklists WHERE id = ?", [id]);
+        res.status(200).json({ success: true, message: "Checklist item deleted." });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
