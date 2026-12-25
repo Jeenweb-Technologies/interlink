@@ -11,9 +11,9 @@ This report audits the attached client `Users` sheet (Rows 4–71, **67 employee
 - [x] **Red-Highlighted Rows (Rows 17 & 56)**: Confirmed to **include** both (`MADHUR JAYESH DALAL` and `AMAN VIJAYBHAI MAKWANA`).
 - [x] **Username (`username`)**: Generate as `firstname.lastname` (lowercase, trimmed, ≤ 50 chars; add suffix if any collision).
 - [x] **Password (`password`)**: Use common temporary password **`welcome@123`** for all SQL-inserted users (generate **one** `bcryptjs` 10-round hash and reuse it across all rows).
-- [x] **Missing Managers (`manager_id`)** *(28 rows: `Kirit Patel`, `Amit patel`, `Arvind Patel`, `Anuj Patel`)*: Leave blank (`manager_id = NULL`).
-- [x] **Existing Managers Workflow**: Create the sheet's managers (`jagat.mazmudar@epoxyhouse.com`, `mkt1@epoxyhouse.com`, `logistics@epoxyhouse.com`, `ecs2.hrd1@epoxyhouse.com`) **first via the software UI**, then exclude them from the bulk SQL `INSERT` and use their generated `users.id` as `manager_id` in SQL.
-- [x] **Departments & Companies Setup**: User will create departments and companies in the DB first, then provide their exact `department_id` and `company_id` values to map `users`, `user_companies`, and `user_departments` in the SQL script.
+- [x] **Reporting Managers (`manager_id`)**: Leave `manager_id = NULL` for **all** SQL-inserted users (no reporting manager will be assigned during import; users/admins will assign them later on their own).
+- [x] **Existing Managers Workflow**: The 4 managers (`jagat.mazmudar@epoxyhouse.com`, `mkt1@epoxyhouse.com`, `logistics@epoxyhouse.com`, `ecs2.hrd1@epoxyhouse.com`) are already created via the UI, so exclude them from the bulk SQL `INSERT` (remaining 63 users). No `manager_id` mapping is needed in SQL.
+- [x] **Departments & Companies Setup**: Departments and companies are already created in the DB; provide their exact `department_id` and `company_id` values to map `users`, `user_companies`, and `user_departments` in the SQL script.
 - [x] **Date Format (`date_of_join`)**: Convert `M/D/YYYY` to `YYYY-MM-DD` before SQL insertion.
 - [x] **Blank Default Columns (`role`, `user_type`, `active`)**: Default `role = 'user'`, `active = 1`, `device_verification_required = 1` in SQL.
 
@@ -28,8 +28,10 @@ This report audits the attached client `Users` sheet (Rows 4–71, **67 employee
 - [x] **Trim Spaces in SQL Generation**: Extra spaces in `name`, `email`, and `mob_no` (including Row 42 `" 95612 93963"` → `9561293963`) will be trimmed automatically when generating the SQL `INSERT` script.
 
 ### Still To Do Before Running Live SQL
-- [ ] **Provide DB IDs**: Supply the created `company_id`s, `department_id`s, `organization_id`, and the 4 manager `users.id`s (from creating them via UI first).
-- [ ] **Confirm 2 Small Data Choices**: Row 27 (`ecs2.mkt@epoxyhouse.com, ksp@epoxyhouse.com` → keep first email?), Row 11 (`Bbi account1@epoxyhouse.com` → `bbi.account1@epoxyhouse.com`?), and whether `user_type_id` should stay `NULL` or use a default ID.
+- [x] **Provide DB IDs**: Supplied `organization_id = 6`, `company_id`s (`9`–`14`), `department_id`s (`15`–`41`), and the 4 already-created manager records (`id` `21`–`24`, excluded from bulk SQL `INSERT`). See **Section 3** below.
+- [x] **Resolved Email Choices (Rows 11 & 27)**: Row 11 uses `bbi.account1@epoxyhouse.com`; Row 27 uses `mkt@epoxyhouse.com`.
+- [x] **Default `user_type_id`**: Use `user_type_id = 2` for all 63 bulk-inserted users (matching managers `21` and `22`; note that managers `23` and `24` currently have `NULL`).
+- [x] **Provide Client `Users` Sheet (Rows 4–71)**: Processed all **68** rows (4 excluded UI managers + **64** bulk-inserted users) into `docs/bulk_insert_users.sql`.
 
 ---
 
@@ -50,7 +52,7 @@ Both `email` and `mob_no` are now **nullable (`DEFAULT NULL`)** and **non-unique
 2. **Malformed / Multi-Email / Whitespace (6 rows)**:
    - **Row 11 (`NILESHKUMAR S PATEL`)**: `Bbi account1@epoxyhouse.com` → change to `bbi.account1@epoxyhouse.com`.
    - **Row 21 (`SURESH R. PATEL`)**: `" sureshpatel@epoxyhouse.com"` → trim leading space.
-   - **Row 27 (`MITA BISWANATH PAL`)**: `ecs2.mkt@epoxyhouse.com, ksp@epoxyhouse.com` → keep only one email.
+   - **Row 27 (`MITA BISWANATH PAL`)**: `ecs2.mkt@epoxyhouse.com, ksp@epoxyhouse.com` → use `mkt@epoxyhouse.com`.
    - **Rows 10, 13, 15**: Trim trailing spaces on `mkt1@epoxyhouse.com `, `mkt@epoxyhouse.com `, `mktecs6@epoxyhouse.com `.
 3. **Duplicate Emails (5 groups — 12 rows)**:
    - `ecsaccount4@epoxyhouse.com`: **Row 5** (`DAXESH P SHAH`) & **Row 32** (`ZEEL RAMGOPAL SHAH`)
@@ -73,5 +75,39 @@ Both `email` and `mob_no` are now **nullable (`DEFAULT NULL`)** and **non-unique
 
 ### C. Direct SQL Insertion Notes
 - **Password**: Single `bcryptjs` (10 rounds) hash of `welcome@123` reused across all SQL `INSERT` rows.
-- **Managers First**: Create Rows **4** (`ecs2.hrd1@epoxyhouse.com`), **10** (`mkt1@epoxyhouse.com`), **26** (`logistics@epoxyhouse.com`), and **35** (`jagat.mazmudar@epoxyhouse.com`) via the UI first, exclude them from the SQL `INSERT`, and use their `users.id` as `manager_id` in the SQL `INSERT` for the remaining 63 users.
-- **IDs & Junction Tables**: After creating departments and companies, use their exact IDs in `users.company_id`, `users.department_id`, `user_companies (user_id, company_id)`, and `user_departments`.
+- **Managers & Reporting Manager (`manager_id`)**: Rows **4** (`ecs2.hrd1@epoxyhouse.com`), **10** (`mkt1@epoxyhouse.com`), **26** (`logistics@epoxyhouse.com`), and **35** (`jagat.mazmudar@epoxyhouse.com`) are already created via the UI, so exclude them from the SQL `INSERT`. For the remaining 63 users, set `manager_id = NULL` (no reporting manager assigned during import).
+- **IDs & Junction Tables**: Use the mapped `organization_id` (`6`), `company_id`s (`9`–`14`), and `department_id`s (`15`–`41`) from **Section 3** in `users.company_id`, `users.department_id`, `user_companies (user_id, company_id)`, and `user_departments`.
+
+---
+
+## 3. Provided DB IDs & Mapping
+
+- **`organization_id`**: `6`
+
+### Already-Created Users (Exclude from Bulk SQL `INSERT`)
+| `users.id` | Name | Email | `company_id` | `department_id` | `user_type_id` |
+| --- | --- | --- | --- | --- | --- |
+| `21` | `JAGAT GIRISHBHAI MAZMUDAR` | `jagat.mazmudar@epoxyhouse.com` | `9` (`ECSIPL-1`) | `15` (`Account`) | `2` |
+| `22` | `ANJALI ASHISH PARMAR` | `ecs2.hrd1@epoxyhouse.com` | `10` (`ECSIPL-2`) | `21` (`H. R. D.`) | `2` |
+| `23` | `RAHUL SURESHBHAI SAHLOT` | `mkt1@epoxyhouse.com` | `12` (`KSPPL`) | `35` (`Marketing`) | `NULL` |
+| `24` | `BHARGAV SURYAKANT BHATT` | `logistics@epoxyhouse.com` | `12` (`KSPPL`) | `36` (`Logistics`) | `NULL` |
+
+### Companies (`organization_id = 6`)
+| `company_id` | Company Name |
+| --- | --- |
+| `9` | `ECSIPL-1` |
+| `10` | `ECSIPL-2` |
+| `11` | `ECSIPL-4` |
+| `12` | `KSPPL` |
+| `13` | `BMDPL` |
+| `14` | `BBPL` |
+
+*(Other existing companies in org `6`: `6` = `Epoxy House Main`, `7` = `ECS Industries - Unit 2`, `8` = `Epoxyhouse HO`.)*
+
+### Departments by Company
+- **`ECSIPL-1` (`company_id = 9`)**: `15` = `Account`, `16` = `Accounts & Finance`, `17` = `Marketing`, `18` = `Marketing & Sales`, `19` = `Logistics`, `20` = `Legal & Secretarial`
+- **`ECSIPL-2` (`company_id = 10`)**: `21` = `H. R. D.`, `22` = `Marketing`, `23` = `Quality`, `24` = `Planning`, `25` = `Production`, `26` = `Store`, `27` = `Design`, `28` = `Account`, `29` = `Maintenance`, `30` = `Purchase`, `31` = `R & D`
+- **`ECSIPL-4` (`company_id = 11`)**: `32` = `Marketing`, `33` = `Marketing & Sales`
+- **`KSPPL` (`company_id = 12`)**: `34` = `Account`, `35` = `Marketing`, `36` = `Logistics`
+- **`BMDPL` (`company_id = 13`)**: `37` = `Account`, `38` = `Marketing`
+- **`BBPL` (`company_id = 14`)**: `39` = `Account`, `40` = `H. R. D.`, `41` = `Banking`
