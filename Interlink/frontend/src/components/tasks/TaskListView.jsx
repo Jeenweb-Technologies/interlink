@@ -45,9 +45,35 @@ export default function TaskListView({
         return () => document.removeEventListener("mousedown", handleClickOutside);
     }, []);
 
-    // Process tasks based on "View By" option
+    // Process tasks based on "View By" option (in default view, place subtasks right after their parent)
     const processedTasks = useMemo(() => {
-        if (viewBy === "none") return tasks;
+        if (viewBy === "none") {
+            const childrenByParent = new Map();
+            const taskIdSet = new Set(tasks.map((t) => Number(t.id)));
+            for (const t of tasks) {
+                if (t.parent_task_id && taskIdSet.has(Number(t.parent_task_id))) {
+                    const pid = Number(t.parent_task_id);
+                    if (!childrenByParent.has(pid)) childrenByParent.set(pid, []);
+                    childrenByParent.get(pid).push(t);
+                }
+            }
+            const ordered = [];
+            const appendWithChildren = (taskItem) => {
+                ordered.push(taskItem);
+                const kids = childrenByParent.get(Number(taskItem.id));
+                if (kids) {
+                    for (const kid of kids) {
+                        appendWithChildren(kid);
+                    }
+                }
+            };
+            for (const t of tasks) {
+                if (!t.parent_task_id || !taskIdSet.has(Number(t.parent_task_id))) {
+                    appendWithChildren(t);
+                }
+            }
+            return ordered;
+        }
         const copy = [...tasks];
         if (viewBy === "status") {
             const statusOrder = { backlog: 0, todo: 1, in_progress: 2, in_review: 3, done: 4, blocked: 5, cancelled: 6 };
@@ -97,10 +123,10 @@ export default function TaskListView({
         {
             key: "task_code",
             label: "ID",
-            minWidth: "90px",
+            minWidth: "120px",
             render: (row) => (
-                <span className="font-mono text-[#17365D] font-bold text-xs">
-                    #{row.task_code}
+                <span className={`font-mono font-bold text-xs whitespace-nowrap ${row.parent_task_id ? "text-[#2878C7] pl-3" : "text-[#17365D]"}`}>
+                    {row.parent_task_id ? "↳ " : ""}#{row.task_code}
                 </span>
             )
         },
@@ -119,6 +145,12 @@ export default function TaskListView({
                             <span className="font-semibold text-xs text-[#17212F] group-hover:text-[#2878C7] transition-colors line-clamp-1">
                                 {row.title}
                             </span>
+                            {row.parent_task_code && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-[#2878C7] border border-blue-200 text-[10px] font-semibold">
+                                    <i className="fa-solid fa-code-branch text-[9px]"></i>
+                                    Sub of #{row.parent_task_code}
+                                </span>
+                            )}
                             {isOverdue && (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold">
                                     <i className="fa-solid fa-clock text-[9px]"></i>
@@ -130,6 +162,12 @@ export default function TaskListView({
                             )}
                         </div>
                     <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                        {Number(row.subtasks_count) > 0 && (
+                            <span className="inline-flex items-center gap-1 text-indigo-600 font-medium" title="Sub-tasks">
+                                <i className="fa-solid fa-diagram-project text-[10px]"></i>
+                                {row.completed_subtasks_count || 0}/{row.subtasks_count} sub
+                            </span>
+                        )}
                         {row.checklist_total > 0 && (
                             <span className="inline-flex items-center gap-1">
                                 <i className="fa-regular fa-square-check"></i>

@@ -74,6 +74,7 @@ const createTaskTables = async () => {
             FOREIGN KEY (parent_task_id) REFERENCES tasks(id) ON DELETE CASCADE,
             INDEX idx_tenant_status (tenant_id, status),
             INDEX idx_tenant_project (tenant_id, project_id),
+            INDEX idx_tenant_parent (tenant_id, parent_task_id),
             INDEX idx_tenant_due_date (tenant_id, due_date)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
@@ -150,10 +151,12 @@ const createTaskTables = async () => {
             title VARCHAR(255) NOT NULL,
             is_completed BOOLEAN DEFAULT FALSE,
             sort_order INT DEFAULT 0,
+            assigned_to INT NULL,
             completed_by INT NULL,
             completed_at DATETIME NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+            FOREIGN KEY (assigned_to) REFERENCES users(id) ON DELETE SET NULL,
             FOREIGN KEY (completed_by) REFERENCES users(id) ON DELETE SET NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
@@ -271,9 +274,14 @@ const createTaskTables = async () => {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // Ensure project duration and task completion columns exist
+    // Ensure project duration, subtask, checklist assignee, and task completion columns exist
     await ensureColumn("tasks", "company_id", "INT DEFAULT 1");
     await ensureColumn("tasks", "completed_at", "DATETIME NULL");
+    await ensureColumn("tasks", "parent_task_id", "INT NULL");
+    await ensureColumn("task_checklists", "assigned_to", "INT NULL");
+    try {
+        await db.execute("CREATE INDEX idx_tenant_parent ON tasks (tenant_id, parent_task_id)");
+    } catch (_) {}
     await ensureColumn("projects", "completed_at", "DATETIME NULL");
     await ensureColumn("projects", "actual_completion_duration_days", "DECIMAL(6,1) NULL");
     await ensureColumn("projects", "total_logged_hours", "DECIMAL(8,2) DEFAULT 0.00");
@@ -389,7 +397,28 @@ const seedInitialMetadata = async () => {
     }
 };
 
+const checkedTaskFeatureDbs = new Set();
+
+const ensureTaskFeatureColumns = async () => {
+    try {
+        const [dbRows] = await db.execute("SELECT DATABASE() AS db_name");
+        const dbName = dbRows[0]?.db_name || "__default__";
+        if (checkedTaskFeatureDbs.has(dbName)) return;
+
+        await ensureColumn("tasks", "parent_task_id", "INT NULL");
+        await ensureColumn("task_checklists", "assigned_to", "INT NULL");
+        try {
+            await db.execute("CREATE INDEX idx_tenant_parent ON tasks (tenant_id, parent_task_id)");
+        } catch (_) {}
+
+        checkedTaskFeatureDbs.add(dbName);
+    } catch (err) {
+        console.error("ensureTaskFeatureColumns error:", err.message);
+    }
+};
+
 module.exports = {
     createTaskTables,
-    seedInitialMetadata
+    seedInitialMetadata,
+    ensureTaskFeatureColumns
 };

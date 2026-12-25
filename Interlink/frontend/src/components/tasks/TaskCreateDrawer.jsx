@@ -14,7 +14,8 @@ export default function TaskCreateDrawer({
     onCreated,
     metadata = { projects: [], users: [], labels: [], statuses: [], priorities: [] },
     existingTasks = [],
-    defaultProjectId = null
+    defaultProjectId = null,
+    parentTask = null
 }) {
     const { hasModule } = usePermission();
     const projectsEnabled = hasModule("projects");
@@ -30,7 +31,7 @@ export default function TaskCreateDrawer({
     const [startDate, setStartDate] = useState("");
     const [dueDate, setDueDate] = useState("");
     const [estimatedHours, setEstimatedHours] = useState("");
-    const [checklists, setChecklists] = useState([""]);
+    const [checklists, setChecklists] = useState([{ title: "", assigned_to: "" }]);
     const [blockedByIds, setBlockedByIds] = useState([]);
 
     const [submitting, setSubmitting] = useState(false);
@@ -126,7 +127,7 @@ export default function TaskCreateDrawer({
             // Reset form on open only
             setTitle("");
             setDescription("");
-            setProjectId(projectsEnabled ? (defaultProjectId || metadata.projects?.[0]?.id || "") : "");
+            setProjectId(projectsEnabled ? (parentTask ? (parentTask.project_id || "") : (defaultProjectId || metadata.projects?.[0]?.id || "")) : "");
             setPriority("medium");
             setStatus("todo");
             setSelectedAssignees([]);
@@ -135,17 +136,26 @@ export default function TaskCreateDrawer({
             setStartDate("");
             setDueDate("");
             setEstimatedHours("");
-            setChecklists([""]);
+            setChecklists([{ title: "", assigned_to: "" }]);
             setBlockedByIds([]);
             setIsDirty(false);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isOpen, defaultProjectId, projectsEnabled]);
+    }, [isOpen, defaultProjectId, parentTask?.id, parentTask?.project_id, projectsEnabled]);
 
     const dateError = useMemo(() => {
         if (!startDate || !dueDate) return "";
         return dueDate < startDate ? "Due date cannot be earlier than start date." : "";
     }, [startDate, dueDate]);
+
+    const effectiveUsers = useMemo(() => {
+        if (projectsEnabled && projectId) {
+            return projectMembers.length > 0 ? projectMembers : standaloneUsers;
+        }
+        return standaloneUsers;
+    }, [projectsEnabled, projectId, projectMembers, standaloneUsers]);
+
+    const availableChecklistUsers = effectiveUsers;
 
     if (!isOpen) return null;
 
@@ -155,13 +165,20 @@ export default function TaskCreateDrawer({
     };
 
     const handleAddChecklist = () => {
-        setChecklists([...checklists, ""]);
+        setChecklists([...checklists, { title: "", assigned_to: "" }]);
         setIsDirty(true);
     };
 
     const handleChecklistChange = (index, val) => {
         const next = [...checklists];
-        next[index] = val;
+        next[index] = { ...next[index], title: val };
+        setChecklists(next);
+        setIsDirty(true);
+    };
+
+    const handleChecklistAssigneeChange = (index, userId) => {
+        const next = [...checklists];
+        next[index] = { ...next[index], assigned_to: userId };
         setChecklists(next);
         setIsDirty(true);
     };
@@ -230,6 +247,7 @@ export default function TaskCreateDrawer({
                 title: title.trim(),
                 description,
                 project_id: projectsEnabled && projectId ? Number(projectId) : null,
+                parent_task_id: parentTask?.id || null,
                 priority,
                 status,
                 start_date: startDate ? `${startDate} 09:00:00` : null,
@@ -238,7 +256,12 @@ export default function TaskCreateDrawer({
                 assignees: selectedAssignees,
                 watchers: selectedWatchers,
                 labels: selectedLabels,
-                checklists: checklists.filter(c => c.trim().length > 0),
+                checklists: checklists
+                    .filter(c => c.title.trim().length > 0)
+                    .map(c => ({
+                        title: c.title.trim(),
+                        assigned_to: c.assigned_to ? Number(c.assigned_to) : null
+                    })),
                 blocked_by_ids: blockedByIds
             };
 
@@ -275,8 +298,14 @@ export default function TaskCreateDrawer({
                             <i className="fa-solid fa-plus"></i>
                         </span>
                         <div>
-                            <h2 className="text-base font-bold text-white leading-tight">Create Task</h2>
-                            <p className="text-xs text-slate-300">Screen ID: TASK-03 • Enterprise Workspace</p>
+                            <h2 className="text-base font-bold text-white leading-tight">
+                                {parentTask ? "Create Sub-Task" : "Create Task"}
+                            </h2>
+                            <p className="text-xs text-slate-300">
+                                {parentTask
+                                    ? `Under #${parentTask.task_code} • Independent Assignees & Schedule`
+                                    : "Screen ID: TASK-03 • Enterprise Workspace"}
+                            </p>
                         </div>
                     </div>
                     <button
@@ -290,6 +319,16 @@ export default function TaskCreateDrawer({
 
                 {/* Form Content */}
                 <form id="create-task-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5 bg-[#F6F8FB]">
+                    {parentTask && (
+                        <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-xs text-[#17365D]">
+                            <i className="fa-solid fa-code-branch text-[#2878C7]"></i>
+                            <span>
+                                Creating sub-task inside{" "}
+                                <strong className="font-mono">#{parentTask.task_code}</strong>{" "}
+                                <span className="font-semibold">{parentTask.title}</span>. Assignees are independent of the parent task.
+                            </span>
+                        </div>
+                    )}
                     {/* Title */}
                     <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-1.5">
                         <label className="block text-xs font-bold text-[#17212F] uppercase tracking-wider">
@@ -436,7 +475,7 @@ export default function TaskCreateDrawer({
                                     ? (loadingProjectMembers ? "Loading project members..." : "Select members from this project...")
                                     : "Select team members..."
                             }
-                            users={projectsEnabled && projectId ? projectMembers : standaloneUsers}
+                            users={effectiveUsers}
                             selectedUserIds={selectedAssignees}
                             onChange={(ids) => {
                                 setIsDirty(true);
@@ -545,10 +584,23 @@ export default function TaskCreateDrawer({
                                     <input
                                         type="text"
                                         placeholder={`Checklist item ${idx + 1}...`}
-                                        value={c}
+                                        value={c.title}
                                         onChange={(e) => handleChecklistChange(idx, e.target.value)}
                                         className="flex-1 px-3 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-hidden focus:border-[#2878C7]"
                                     />
+                                    <select
+                                        value={c.assigned_to || ""}
+                                        onChange={(e) => handleChecklistAssigneeChange(idx, e.target.value)}
+                                        className="w-36 px-2 py-1.5 text-xs border border-slate-200 rounded-md bg-white text-slate-700 focus:outline-hidden focus:border-[#2878C7]"
+                                        title="Assign checklist item"
+                                    >
+                                        <option value="">Unassigned</option>
+                                        {availableChecklistUsers.map((u) => (
+                                            <option key={u.id} value={u.id}>
+                                                {u.name}
+                                            </option>
+                                        ))}
+                                    </select>
                                     {checklists.length > 1 && (
                                         <button
                                             type="button"
