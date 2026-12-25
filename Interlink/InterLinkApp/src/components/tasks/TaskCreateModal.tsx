@@ -24,7 +24,9 @@ import {
   User,
   Tag,
 } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DateTimePickerField } from '../common/DateTimePickerField';
+import { AssigneeMultiSelectDropdown } from './AssigneeMultiSelectDropdown';
 import {
   createTaskApi,
   fetchTaskMetadataApi,
@@ -32,12 +34,19 @@ import {
   TaskMetadata,
   TaskItem,
 } from '../../api/taskApi';
+import { fetchProjectMembers } from '../../api/projectApi';
 
 export interface TaskCreateModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCreated?: () => void;
   defaultProjectId?: number | null;
+  parentTask?: {
+    id: number;
+    task_code?: string;
+    title: string;
+    project_id?: number | null;
+  } | null;
   existingTasks?: TaskItem[];
   companyId?: number;
 }
@@ -55,13 +64,17 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
   onClose,
   onCreated,
   defaultProjectId = null,
+  parentTask = null,
   existingTasks: passedExistingTasks,
   companyId,
 }) => {
+  const insets = useSafeAreaInsets();
   // Form State
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [projectId, setProjectId] = useState<number | null>(defaultProjectId);
+  const [projectId, setProjectId] = useState<number | null>(
+    parentTask?.project_id ?? defaultProjectId
+  );
   const [priority, setPriority] = useState<'low' | 'medium' | 'high' | 'urgent'>('medium');
   const [status, setStatus] = useState<string>('todo');
   const [startDate, setStartDate] = useState('');
@@ -70,7 +83,12 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
   const [selectedAssignees, setSelectedAssignees] = useState<number[]>([]);
   const [selectedLabels, setSelectedLabels] = useState<number[]>([]);
   const [blockedByIds, setBlockedByIds] = useState<number[]>([]);
-  const [checklists, setChecklists] = useState<string[]>(['']);
+  const [checklists, setChecklists] = useState<
+    Array<{ title: string; assigned_to: number | null }>
+  >([{ title: '', assigned_to: null }]);
+  const [checklistAssigneeIdx, setChecklistAssigneeIdx] = useState<number | null>(
+    null
+  );
 
   // Metadata & Existing Tasks State
   const [metadata, setMetadata] = useState<TaskMetadata>({
@@ -81,6 +99,10 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
     priorities: ['low', 'medium', 'high', 'urgent'],
   });
   const [availableTasks, setAvailableTasks] = useState<TaskItem[]>([]);
+  const [projectMembers, setProjectMembers] = useState<
+    Array<{ id: number; name: string; username?: string; email?: string }>
+  >([]);
+  const [loadingProjectMembers, setLoadingProjectMembers] = useState(false);
   const [loadingMetadata, setLoadingMetadata] = useState(false);
 
   // Submitting & Dirty Tracking
@@ -131,7 +153,7 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
       // Reset form
       setTitle('');
       setDescription('');
-      setProjectId(defaultProjectId ?? null);
+      setProjectId(parentTask?.project_id ?? defaultProjectId ?? null);
       setPriority('medium');
       setStatus('todo');
       setStartDate('');
@@ -140,7 +162,8 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
       setSelectedAssignees([]);
       setSelectedLabels([]);
       setBlockedByIds([]);
-      setChecklists(['']);
+      setChecklists([{ title: '', assigned_to: null }]);
+      setChecklistAssigneeIdx(null);
       setIsDirty(false);
       setProjectPickerOpen(false);
       setPriorityPickerOpen(false);
@@ -148,7 +171,49 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
 
       loadMetadataAndTasks();
     }
-  }, [isOpen, defaultProjectId, loadMetadataAndTasks]);
+  }, [isOpen, defaultProjectId, parentTask?.project_id, loadMetadataAndTasks]);
+
+  // Scope assignable members to the selected project (when a project is chosen)
+  useEffect(() => {
+    if (!isOpen || !projectId) {
+      setProjectMembers([]);
+      return;
+    }
+    let active = true;
+    setLoadingProjectMembers(true);
+    fetchProjectMembers(projectId)
+      .then((res) => {
+        if (active && res.success && Array.isArray(res.data)) {
+          const members = res.data.map((m: any) => ({
+            id: Number(m.user_id || m.id),
+            name: m.name,
+            username: m.username,
+            email: m.email,
+          }));
+          setProjectMembers(members);
+          const validIds = new Set(members.map((m) => m.id));
+          setSelectedAssignees((prev) =>
+            prev.filter((id) => validIds.has(Number(id)))
+          );
+          setChecklists((prev) =>
+            prev.map((c) =>
+              c.assigned_to && !validIds.has(Number(c.assigned_to))
+                ? { ...c, assigned_to: null }
+                : c
+            )
+          );
+        }
+      })
+      .catch(() => {
+        if (active) setProjectMembers([]);
+      })
+      .finally(() => {
+        if (active) setLoadingProjectMembers(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, projectId]);
 
   const handleClose = () => {
     if (isDirty) {
@@ -166,13 +231,23 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
   };
 
   const handleAddChecklist = () => {
-    setChecklists([...checklists, '']);
+    setChecklists([...checklists, { title: '', assigned_to: null }]);
     setIsDirty(true);
   };
 
   const handleChecklistChange = (index: number, val: string) => {
     const next = [...checklists];
-    next[index] = val;
+    next[index] = { ...next[index], title: val };
+    setChecklists(next);
+    setIsDirty(true);
+  };
+
+  const handleChecklistAssigneeChange = (
+    index: number,
+    assignedTo: number | null
+  ) => {
+    const next = [...checklists];
+    next[index] = { ...next[index], assigned_to: assignedTo };
     setChecklists(next);
     setIsDirty(true);
   };
@@ -181,6 +256,14 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
     setChecklists(checklists.filter((_, i) => i !== index));
     setIsDirty(true);
   };
+
+  const effectiveUsers =
+    projectId && projectMembers.length > 0
+      ? projectMembers
+      : (metadata.users || []).map((u) => ({
+          ...u,
+          id: Number(u.id),
+        }));
 
   const handleToggleAssignee = (userId: number) => {
     if (selectedAssignees.includes(userId)) {
@@ -214,6 +297,14 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
       Alert.alert('Required Field', 'Please enter a task title.');
       return;
     }
+    if (startDate.trim() && dueDate.trim() && dueDate.trim() < startDate.trim()) {
+      Alert.alert('Invalid Dates', 'Due date cannot be earlier than start date.');
+      return;
+    }
+    if (estimatedHours && parseFloat(estimatedHours) < 0) {
+      Alert.alert('Invalid Hours', 'Estimated hours cannot be negative.');
+      return;
+    }
 
     try {
       setSubmitting(true);
@@ -221,6 +312,7 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
         title: title.trim(),
         description: description.trim() || undefined,
         project_id: projectId ? Number(projectId) : null,
+        parent_task_id: parentTask?.id || null,
         priority,
         status,
         start_date: startDate.trim() ? `${startDate.trim()} 09:00:00` : null,
@@ -228,7 +320,12 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
         estimated_hours: estimatedHours ? parseFloat(estimatedHours) : 0,
         assignees: selectedAssignees,
         labels: selectedLabels,
-        checklists: checklists.filter((c) => c.trim().length > 0),
+        checklists: checklists
+          .filter((c) => c.title.trim().length > 0)
+          .map((c) => ({
+            title: c.title.trim(),
+            assigned_to: c.assigned_to ? Number(c.assigned_to) : null,
+          })),
         blocked_by_ids: blockedByIds,
       };
 
@@ -311,22 +408,17 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
               <View style={styles.headerIconCircle}>
                 <Plus size={16} color="#93C5FD" strokeWidth={2.5} />
               </View>
-              <View>
-                <Text style={styles.drawerTitle}>Create Task</Text>
-                <Text style={styles.drawerSubtitle}>
-                  Screen ID: TASK-03 • Enterprise Workspace
+              <View style={styles.headerTextWrap}>
+                <Text style={styles.drawerTitle}>
+                  {parentTask ? 'New Sub-Task' : 'Create Task'}
+                </Text>
+                <Text style={styles.drawerSubtitle} numberOfLines={2}>
+                  {parentTask
+                    ? `Sub-task of #${parentTask.task_code || parentTask.id} • ${parentTask.title}`
+                    : 'Screen ID: TASK-03 • Enterprise Workspace'}
                 </Text>
               </View>
             </View>
-
-            <TouchableOpacity
-              onPress={handleClose}
-              style={styles.closeBtn}
-              activeOpacity={0.7}
-              accessibilityLabel="Close Drawer"
-            >
-              <X size={20} color="#CBD5E1" strokeWidth={2.5} />
-            </TouchableOpacity>
           </View>
 
           {loadingMetadata ? (
@@ -341,6 +433,18 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
+              {parentTask && (
+                <View style={styles.parentTaskBanner}>
+                  <Text style={styles.parentTaskBannerText} numberOfLines={2}>
+                    Creating sub-task inside{' '}
+                    <Text style={styles.parentTaskBannerCode}>
+                      #{parentTask.task_code || parentTask.id}
+                    </Text>{' '}
+                    ({parentTask.title})
+                  </Text>
+                </View>
+              )}
+
               {/* 1. Task Title */}
               <View style={styles.cardSection}>
                 <Text style={styles.fieldLabel}>
@@ -492,7 +596,7 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
                 </View>
               </View>
 
-              {/* 4. Assignees Selector */}
+              {/* 4. Assignees Dropdown */}
               <View style={styles.cardSection}>
                 <View style={styles.sectionHeaderRow}>
                   <Text style={styles.fieldLabel}>
@@ -500,54 +604,26 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
                   </Text>
                   <User size={14} color="#64748B" />
                 </View>
-                {metadata.users?.length === 0 ? (
-                  <Text style={styles.emptyNote}>No users found in organization.</Text>
-                ) : (
-                  <View style={styles.chipsContainer}>
-                    {metadata.users?.map((u) => {
-                      const isSelected = selectedAssignees.includes(u.id);
-                      return (
-                        <TouchableOpacity
-                          key={u.id}
-                          style={[
-                            styles.userChip,
-                            isSelected && styles.userChipSelected,
-                          ]}
-                          onPress={() => handleToggleAssignee(u.id)}
-                          activeOpacity={0.7}
-                        >
-                          <View
-                            style={[
-                              styles.userChipAvatar,
-                              isSelected && styles.userChipAvatarSelected,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.userChipAvatarText,
-                                isSelected && styles.userChipAvatarTextSelected,
-                              ]}
-                            >
-                              {(u.name || u.username || 'U')[0].toUpperCase()}
-                            </Text>
-                          </View>
-                          <Text
-                            style={[
-                              styles.userChipName,
-                              isSelected && styles.userChipNameSelected,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {u.name || u.username}
-                          </Text>
-                          {isSelected && (
-                            <Check size={12} color="#FFFFFF" strokeWidth={3} />
-                          )}
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                )}
+                <AssigneeMultiSelectDropdown
+                  users={effectiveUsers}
+                  selectedUserIds={selectedAssignees}
+                  onChange={(nextIds) => {
+                    setSelectedAssignees(nextIds);
+                    setIsDirty(true);
+                  }}
+                  placeholder={
+                    projectId
+                      ? loadingProjectMembers
+                        ? 'Loading project members...'
+                        : 'Select members from this project...'
+                      : 'Select assignees...'
+                  }
+                  hintText={
+                    projectId
+                      ? 'Showing members enrolled in the selected project.'
+                      : 'Standalone task: all active workspace users are available.'
+                  }
+                />
               </View>
 
               {/* 5. Universal Labels */}
@@ -663,34 +739,64 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
                 </View>
 
                 <View style={styles.checklistsList}>
-                  {checklists.map((c, idx) => (
-                    <View key={idx} style={styles.checklistItemRow}>
-                      <Text style={styles.checklistIndex}>{idx + 1}.</Text>
-                      <TextInput
-                        style={styles.checklistInput}
-                        placeholder={`Checklist item ${idx + 1}...`}
-                        placeholderTextColor="#94A3B8"
-                        value={c}
-                        onChangeText={(val) => handleChecklistChange(idx, val)}
-                      />
-                      {checklists.length > 1 && (
+                  {checklists.map((c, idx) => {
+                    const assignedUser = effectiveUsers.find(
+                      (u) => Number(u.id) === Number(c.assigned_to)
+                    );
+                    return (
+                      <View key={idx} style={styles.checklistItemRow}>
+                        <Text style={styles.checklistIndex}>{idx + 1}.</Text>
+                        <TextInput
+                          style={styles.checklistInput}
+                          placeholder={`Checklist item ${idx + 1}...`}
+                          placeholderTextColor="#94A3B8"
+                          value={c.title}
+                          onChangeText={(val) => handleChecklistChange(idx, val)}
+                        />
                         <TouchableOpacity
-                          onPress={() => handleRemoveChecklist(idx)}
-                          style={styles.removeChecklistBtn}
-                          activeOpacity={0.7}
+                          style={styles.checklistAssigneeBtn}
+                          onPress={() => setChecklistAssigneeIdx(idx)}
+                          activeOpacity={0.75}
                         >
-                          <Trash2 size={14} color="#EF4444" />
+                          <User size={12} color={assignedUser ? '#17365D' : '#64748B'} />
+                          <Text
+                            style={[
+                              styles.checklistAssigneeBtnText,
+                              assignedUser && styles.checklistAssigneeBtnTextActive,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {assignedUser ? assignedUser.name : 'Unassigned'}
+                          </Text>
+                          <ChevronDown size={12} color="#64748B" />
                         </TouchableOpacity>
-                      )}
-                    </View>
-                  ))}
+                        {checklists.length > 1 && (
+                          <TouchableOpacity
+                            onPress={() => handleRemoveChecklist(idx)}
+                            style={styles.removeChecklistBtn}
+                            activeOpacity={0.7}
+                          >
+                            <Trash2 size={14} color="#EF4444" />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    );
+                  })}
                 </View>
               </View>
             </ScrollView>
           )}
 
           {/* Sticky Footer */}
-          <View style={styles.drawerFooter}>
+          <View
+            style={[
+              styles.drawerFooter,
+              {
+                paddingBottom:
+                  Math.max(insets.bottom, Platform.OS === 'android' ? 20 : 12) + 8,
+              },
+            ]}
+          >
             <TouchableOpacity
               style={styles.cancelBtn}
               onPress={handleClose}
@@ -714,7 +820,9 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
               ) : (
                 <View style={styles.submittingRow}>
                   <Check size={16} color="#FFFFFF" strokeWidth={2.5} />
-                  <Text style={styles.submitBtnText}>Create Task</Text>
+                  <Text style={styles.submitBtnText}>
+                    {parentTask ? 'Create Sub-Task' : 'Create Task'}
+                  </Text>
                 </View>
               )}
             </TouchableOpacity>
@@ -907,6 +1015,103 @@ export const TaskCreateModal: React.FC<TaskCreateModalProps> = ({
             </View>
           </TouchableOpacity>
         </Modal>
+
+        {/* ── CHECKLIST ITEM ASSIGNEE PICKER MODAL ── */}
+        <Modal
+          visible={checklistAssigneeIdx !== null}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setChecklistAssigneeIdx(null)}
+        >
+          <TouchableOpacity
+            style={styles.pickerOverlay}
+            activeOpacity={1}
+            onPress={() => setChecklistAssigneeIdx(null)}
+          >
+            <View
+              style={styles.pickerModalCard}
+              onStartShouldSetResponder={() => true}
+            >
+              <View style={styles.pickerHeader}>
+                <Text style={styles.pickerTitle}>Assign Checklist Item</Text>
+                <TouchableOpacity onPress={() => setChecklistAssigneeIdx(null)}>
+                  <X size={18} color="#64748B" />
+                </TouchableOpacity>
+              </View>
+              <ScrollView style={styles.pickerList} showsVerticalScrollIndicator={false}>
+                {(() => {
+                  const currentAssigned =
+                    checklistAssigneeIdx !== null
+                      ? checklists[checklistAssigneeIdx]?.assigned_to
+                      : null;
+                  return (
+                    <>
+                      <TouchableOpacity
+                        style={[
+                          styles.pickerItem,
+                          !currentAssigned && styles.pickerItemSelected,
+                        ]}
+                        onPress={() => {
+                          if (checklistAssigneeIdx !== null) {
+                            handleChecklistAssigneeChange(checklistAssigneeIdx, null);
+                          }
+                          setChecklistAssigneeIdx(null);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.pickerItemText,
+                            !currentAssigned && styles.pickerItemTextSelected,
+                          ]}
+                        >
+                          Unassigned
+                        </Text>
+                        {!currentAssigned && <Check size={16} color="#2878C7" />}
+                      </TouchableOpacity>
+
+                      {effectiveUsers.map((u) => {
+                        const isSelected = Number(currentAssigned) === Number(u.id);
+                        return (
+                          <TouchableOpacity
+                            key={u.id}
+                            style={[
+                              styles.pickerItem,
+                              isSelected && styles.pickerItemSelected,
+                            ]}
+                            onPress={() => {
+                              if (checklistAssigneeIdx !== null) {
+                                handleChecklistAssigneeChange(
+                                  checklistAssigneeIdx,
+                                  Number(u.id)
+                                );
+                              }
+                              setChecklistAssigneeIdx(null);
+                            }}
+                          >
+                            <View>
+                              <Text
+                                style={[
+                                  styles.pickerItemText,
+                                  isSelected && styles.pickerItemTextSelected,
+                                ]}
+                              >
+                                {u.name || u.username}
+                              </Text>
+                              {Boolean(u.email) && (
+                                <Text style={styles.pickerItemSubtext}>{u.email}</Text>
+                              )}
+                            </View>
+                            {isSelected && <Check size={16} color="#2878C7" />}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </>
+                  );
+                })()}
+              </ScrollView>
+            </View>
+          </TouchableOpacity>
+        </Modal>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -923,7 +1128,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     maxHeight: '92%',
-    height: '92%',
+    height: '85%',
     overflow: 'hidden',
     ...Platform.select({
       ios: {
@@ -942,11 +1147,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     backgroundColor: '#17365D',
+    gap: 10,
   },
   headerTitleGroup: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+  },
+  headerTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   headerIconCircle: {
     width: 32,
@@ -955,6 +1167,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(59, 130, 246, 0.2)',
     justifyContent: 'center',
     alignItems: 'center',
+    flexShrink: 0,
   },
   drawerTitle: {
     fontSize: 16,
@@ -963,14 +1176,15 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   drawerSubtitle: {
-    fontSize: 10,
+    fontSize: 11,
     color: '#93C5FD',
-    marginTop: 1,
+    marginTop: 2,
   },
   closeBtn: {
     padding: 6,
     borderRadius: 8,
     backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    flexShrink: 0,
   },
   loadingBox: {
     flex: 1,
@@ -1279,11 +1493,33 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 6,
+    borderRadius: 8,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    fontSize: 12,
+    paddingVertical: Platform.OS === 'ios' ? 9 : 6,
+    fontSize: 12.5,
     color: '#0F172A',
+  },
+  checklistAssigneeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: Platform.OS === 'ios' ? 9 : 7,
+    maxWidth: 112,
+  },
+  checklistAssigneeBtnText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748B',
+    maxWidth: 68,
+  },
+  checklistAssigneeBtnTextActive: {
+    color: '#17365D',
+    fontWeight: '700',
   },
   removeChecklistBtn: {
     padding: 6,
@@ -1293,7 +1529,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingTop: 12,
+    paddingBottom: 16,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: '#E2E8F0',
@@ -1409,5 +1646,23 @@ const styles = StyleSheet.create({
   },
   boldText: {
     fontWeight: '700',
+  },
+  parentTaskBanner: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  parentTaskBannerText: {
+    fontSize: 12,
+    color: '#1E3A8A',
+    fontWeight: '600',
+  },
+  parentTaskBannerCode: {
+    fontWeight: '800',
+    color: '#17365D',
   },
 });

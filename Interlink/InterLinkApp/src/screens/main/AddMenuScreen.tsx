@@ -70,8 +70,8 @@ const MODULE_ITEMS: ModuleItem[] = [
     subtitle: 'Video & whiteboard',
     screenName: 'MeetingsScreen',
     icon: Video,
-    iconColor: '#0D9488',
-    iconBg: '#F0FDFA',
+    iconColor: '#7C3AED',
+    iconBg: '#F5F3FF',
   },
   {
     id: 'notes',
@@ -97,8 +97,8 @@ const MODULE_ITEMS: ModuleItem[] = [
     subtitle: 'Schedule & events',
     screenName: 'CalendarScreen',
     icon: CalendarDays,
-    iconColor: '#4F46E5',
-    iconBg: '#EEF2FF',
+    iconColor: '#0D9488',
+    iconBg: '#F0FDFA',
   },
   {
     id: 'reminders',
@@ -115,8 +115,8 @@ const MODULE_ITEMS: ModuleItem[] = [
     subtitle: 'Company updates',
     screenName: 'AnnouncementsScreen',
     icon: Megaphone,
-    iconColor: '#D97706',
-    iconBg: '#FFFBEB',
+    iconColor: '#EA580C',
+    iconBg: '#FFF7ED',
   },
   // {
   //   id: 'tickets',
@@ -133,8 +133,8 @@ const MODULE_ITEMS: ModuleItem[] = [
     subtitle: 'Claims & allowances',
     screenName: 'ExpensesScreen',
     icon: Receipt,
-    iconColor: '#059669',
-    iconBg: '#ECFDF5',
+    iconColor: '#C026D3',
+    iconBg: '#FDF4FF',
   },
   // {
   //   id: 'documents',

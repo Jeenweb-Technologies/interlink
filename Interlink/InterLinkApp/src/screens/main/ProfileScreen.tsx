@@ -723,7 +723,7 @@ export const ProfileScreen: React.FC = () => {
 
             {/* Version Text */}
             <View style={styles.versionContainer}>
-              <Text style={styles.versionText}>Version: 01.22.12</Text>
+              <Text style={styles.versionText}>Version: 01.25.12</Text>
             </View>
           </View>
         </ScrollView>

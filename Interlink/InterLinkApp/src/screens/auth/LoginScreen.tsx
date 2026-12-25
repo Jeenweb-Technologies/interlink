@@ -326,7 +326,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
             <Text style={styles.jeenwebText}>JEENWEB</Text>
           </View>
         </View>
-        <Text style={styles.versionText}>Version: 01.22.12</Text>
+        <Text style={styles.versionText}>Version: 01.25.12</Text>
       </View>
     </ScreenWrapper>
   );

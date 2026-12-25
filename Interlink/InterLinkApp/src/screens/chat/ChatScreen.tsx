@@ -5567,8 +5567,8 @@ const styles = StyleSheet.create({
   /* Conversations Roster Styles */
   searchContainer: {
     paddingHorizontal: 16,
-    marginTop: 14,
-    marginBottom: 10,
+    marginTop: 10,
+    marginBottom: 8,
   },
   searchRow: {
     flexDirection: 'row',
@@ -5615,7 +5615,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     paddingHorizontal: 16,
     gap: 6,
-    marginBottom: 10,
+    marginBottom: 4,
   },
   filterPill: {
     flexDirection: 'row',
@@ -5652,22 +5652,21 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   convListContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 80,
+    paddingHorizontal: 0,
+    paddingBottom: 16,
   },
   convItemCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 12,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    backgroundColor: 'transparent',
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    marginBottom: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E2E8F0',
   },
   convItemUnread: {
-    borderColor: '#BFDBFE',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: 'transparent',
   },
   convAvatarCircle: {
     width: 42,

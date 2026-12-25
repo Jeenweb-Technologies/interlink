@@ -23,7 +23,10 @@ import {
   MessageSquare,
   Building,
   ChevronDown,
+  ChevronRight,
+  ChevronUp,
   Check,
+  GitBranch,
   Tag,
 } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
@@ -37,6 +40,7 @@ import {
   TaskLabel,
 } from '../../api/taskApi';
 import { TaskCreateModal } from '../../components/tasks/TaskCreateModal';
+import { TaskDetailModal } from '../../components/tasks/TaskDetailModal';
 import { TaskLabelChips } from '../../components/tasks/TaskLabelChips';
 import { useAuthStore } from '../../store/authStore';
 import { usePermissionStore } from '../../store/permissionStore';
@@ -100,6 +104,7 @@ export const TaskManagementListScreen: React.FC = () => {
   const { activeCompanyId, activeCompany, user, switchCompany: storeSwitchCompany } = useAuthStore();
   const { hasPermission } = usePermissionStore();
   const canReadTasks = hasPermission('tasks', 'read');
+  const canCreateTask = hasPermission('tasks', 'write');
 
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [availableLabels, setAvailableLabels] = useState<TaskLabel[]>([]);
@@ -108,8 +113,10 @@ export const TaskManagementListScreen: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [subtaskParentTarget, setSubtaskParentTarget] = useState<TaskItem | null>(null);
+  const [collapsedParentIds, setCollapsedParentIds] = useState<Record<number, boolean>>({});
 
   // Active Workspace / Company Selection State
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
@@ -244,6 +251,32 @@ export const TaskManagementListScreen: React.FC = () => {
 
     return list;
   }, [tasks, statusFilter, selectedLabelId, search]);
+
+  const { cardTasks, subtasksByParentId } = useMemo(() => {
+    const visibleIds = new Set(filteredTasks.map((t) => Number(t.id)));
+    const map = new Map<number, TaskItem[]>();
+    const topCards: TaskItem[] = [];
+
+    for (const t of filteredTasks) {
+      const pid = t.parent_task_id ? Number(t.parent_task_id) : null;
+      if (pid && visibleIds.has(pid)) {
+        const arr = map.get(pid) || [];
+        arr.push(t);
+        map.set(pid, arr);
+      } else {
+        topCards.push(t);
+      }
+    }
+
+    return { cardTasks: topCards, subtasksByParentId: map };
+  }, [filteredTasks]);
+
+  const toggleParentSubtasks = (parentId: number) => {
+    setCollapsedParentIds((prev) => ({
+      ...prev,
+      [parentId]: !prev[parentId],
+    }));
+  };
 
   if (!canReadTasks) {
     return (
@@ -427,7 +460,7 @@ export const TaskManagementListScreen: React.FC = () => {
             <ActivityIndicator size="large" color="#17365D" />
             <Text style={styles.sectionLoadingText}>Loading tasks...</Text>
           </View>
-        ) : filteredTasks.length === 0 ? (
+        ) : cardTasks.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle}>No tasks found</Text>
             <Text style={styles.emptySubtitle}>
@@ -438,7 +471,7 @@ export const TaskManagementListScreen: React.FC = () => {
           </View>
         ) : (
           <View style={styles.tasksListContainer}>
-            {filteredTasks.map((task) => {
+            {cardTasks.map((task) => {
               const pCfg = getPriorityStyle(task.priority);
               const sCfg = getStatusStyle(task.status);
               const isBlocked = Boolean(
@@ -446,7 +479,15 @@ export const TaskManagementListScreen: React.FC = () => {
               );
               const chkTotal = Number(task.checklist_total ?? task.total_checklists ?? 0);
               const chkCompleted = Number(task.checklist_completed ?? task.completed_checklists ?? 0);
+              const childSubtasks = subtasksByParentId.get(Number(task.id)) || [];
+              const subTotal = Math.max(Number(task.subtasks_count ?? 0), childSubtasks.length);
+              const subCompleted = Math.max(
+                Number(task.completed_subtasks_count ?? 0),
+                childSubtasks.filter((s) => s.status === 'done' || s.status === 'completed').length
+              );
+              const isSubtasksExpanded = !collapsedParentIds[task.id];
               const commentCount = Number(task.comment_count ?? 0);
+              const isSubtask = Boolean(task.parent_task_id);
               const isOverdue = Boolean(
                 task.due_date &&
                   new Date(task.due_date) < new Date() &&
@@ -455,222 +496,331 @@ export const TaskManagementListScreen: React.FC = () => {
               );
 
               return (
-                <TouchableOpacity
+                <View
                   key={task.id}
-                  style={styles.taskCard}
-                  activeOpacity={0.8}
-                  onPress={() => setSelectedTask(task)}
+                  style={[styles.taskCard, isSubtask && styles.subtaskCardIndent]}
                 >
-                  {/* Top Row: Code Tag, Blocker Alert, Priority & Status Badges */}
-                  <View style={styles.taskTopRow}>
-                    <View style={styles.taskBadgeCluster}>
-                      <View style={styles.codeTag}>
-                        <Text style={styles.codeTagText}>
-                          {task.task_code || `#TSK-${task.id}`}
-                        </Text>
-                      </View>
-
-                      {isBlocked && (
-                        <View style={styles.blockerBadge}>
-                          <AlertTriangle size={11} color="#EF4444" strokeWidth={2.5} />
-                          <Text style={styles.blockerBadgeText}>Blocked</Text>
-                        </View>
-                      )}
-                    </View>
-
-                    <View style={styles.taskBadgesRow}>
-                      <View
-                        style={[
-                          styles.microBadge,
-                          { backgroundColor: pCfg.bg, borderColor: pCfg.border },
-                        ]}
-                      >
-                        <Text style={[styles.microBadgeText, { color: pCfg.text }]}>
-                          {pCfg.label}
-                        </Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.microBadge,
-                          { backgroundColor: sCfg.bg, borderColor: sCfg.border },
-                        ]}
-                      >
-                        <Text style={[styles.microBadgeText, { color: sCfg.text }]}>
-                          {sCfg.label}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  {/* Task Title */}
-                  <Text style={styles.taskTitle} numberOfLines={2}>
-                    {task.title}
-                  </Text>
-
-                  {/* Project Subtitle */}
-                  {Boolean(task.project_name) && (
-                    <Text style={styles.taskProjectSubtitle} numberOfLines={1}>
-                      📁 {task.project_name}
-                    </Text>
-                  )}
-
-                  {/* Universal Labels */}
-                  {task.labels && task.labels.length > 0 && (
-                    <TaskLabelChips labels={task.labels} style={{ marginBottom: 8 }} />
-                  )}
-
-                  {/* Checklists & Comments indicators */}
-                  {(chkTotal > 0 || commentCount > 0) && (
-                    <View style={styles.microIndicatorsRow}>
-                      {chkTotal > 0 && (
-                        <View style={styles.chkIndicator}>
-                          <CheckSquare size={11} color="#15803D" />
-                          <Text style={styles.chkIndicatorText}>
-                            {chkCompleted}/{chkTotal}
+                  <TouchableOpacity
+                    style={styles.taskCardTouchable}
+                    activeOpacity={0.8}
+                    onPress={() => setSelectedTaskId(task.id)}
+                  >
+                    {/* Top Row: Code Tag, Blocker Alert, Priority & Status Badges */}
+                    <View style={styles.taskTopRow}>
+                      <View style={styles.taskBadgeCluster}>
+                        <View style={[styles.codeTag, isSubtask && styles.subtaskCodeTag]}>
+                          <Text style={[styles.codeTagText, isSubtask && styles.subtaskCodeTagText]}>
+                            {isSubtask ? '↳ ' : ''}
+                            {task.task_code || `#TSK-${task.id}`}
                           </Text>
                         </View>
-                      )}
-                      {commentCount > 0 && (
-                        <View style={styles.commentIndicator}>
-                          <MessageSquare size={11} color="#64748B" />
-                          <Text style={styles.commentIndicatorText}>
-                            {commentCount}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-                  )}
 
-                  {/* Footer: Due Date & Assignee */}
-                  <View style={styles.taskFooter}>
-                    <View style={styles.metaRow}>
-                      <Calendar
-                        size={11}
-                        color={isOverdue ? '#DC2626' : '#64748B'}
-                      />
-                      <Text
-                        style={[
-                          styles.metaText,
-                          isOverdue && styles.metaTextOverdue,
-                        ]}
-                      >
-                        Due: {formatDate(task.due_date)}
-                      </Text>
-                    </View>
-
-                    <View style={styles.taskFooterRight}>
-                      {task.estimated_hours ? (
-                        <View style={styles.hoursBox}>
-                          <Clock size={11} color="#2878C7" />
-                          <Text style={styles.hoursBoxText}>
-                            {Number(task.actual_hours || task.logged_hours || 0).toFixed(1)}h / {Number(task.estimated_hours).toFixed(1)}h
-                          </Text>
-                        </View>
-                      ) : null}
-
-                      {task.assignees && task.assignees.length > 0 && (
-                        <View style={styles.assigneePill}>
-                          <View style={styles.assigneeAvatar}>
-                            <Text style={styles.assigneeAvatarText}>
-                              {(task.assignees[0].name || 'U')[0].toUpperCase()}
+                        {Boolean(task.parent_task_code) && (
+                          <View style={styles.parentOfBadge}>
+                            <GitBranch size={10} color="#2878C7" />
+                            <Text style={styles.parentOfBadgeText}>
+                              Sub of #{task.parent_task_code}
                             </Text>
                           </View>
-                          <Text style={styles.assigneeName} numberOfLines={1}>
-                            {task.assignees[0].name}
+                        )}
+
+                        {isBlocked && (
+                          <View style={styles.blockerBadge}>
+                            <AlertTriangle size={11} color="#EF4444" strokeWidth={2.5} />
+                            <Text style={styles.blockerBadgeText}>Blocked</Text>
+                          </View>
+                        )}
+                      </View>
+
+                      <View style={styles.taskBadgesRow}>
+                        <View
+                          style={[
+                            styles.microBadge,
+                            { backgroundColor: pCfg.bg, borderColor: pCfg.border },
+                          ]}
+                        >
+                          <Text style={[styles.microBadgeText, { color: pCfg.text }]}>
+                            {pCfg.label}
                           </Text>
+                        </View>
+                        <View
+                          style={[
+                            styles.microBadge,
+                            { backgroundColor: sCfg.bg, borderColor: sCfg.border },
+                          ]}
+                        >
+                          <Text style={[styles.microBadgeText, { color: sCfg.text }]}>
+                            {sCfg.label}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* Task Title */}
+                    <Text style={styles.taskTitle} numberOfLines={2}>
+                      {task.title}
+                    </Text>
+
+                    {/* Project Subtitle */}
+                    {Boolean(task.project_name) && (
+                      <Text style={styles.taskProjectSubtitle} numberOfLines={1}>
+                        📁 {task.project_name}
+                      </Text>
+                    )}
+
+                    {/* Universal Labels */}
+                    {task.labels && task.labels.length > 0 && (
+                      <TaskLabelChips labels={task.labels} style={{ marginBottom: 8 }} />
+                    )}
+
+                    {/* Subtasks, Checklists & Comments indicators */}
+                    {(subTotal > 0 || chkTotal > 0 || commentCount > 0) && (
+                      <View style={styles.microIndicatorsRow}>
+                        {subTotal > 0 && (
+                          <TouchableOpacity
+                            style={styles.subtaskIndicator}
+                            activeOpacity={0.7}
+                            onPress={() => toggleParentSubtasks(task.id)}
+                          >
+                            <GitBranch size={11} color="#4F46E5" />
+                            <Text style={styles.subtaskIndicatorText}>
+                              {subCompleted}/{subTotal} sub-tasks
+                            </Text>
+                            {childSubtasks.length > 0 &&
+                              (isSubtasksExpanded ? (
+                                <ChevronUp size={11} color="#4F46E5" />
+                              ) : (
+                                <ChevronDown size={11} color="#4F46E5" />
+                              ))}
+                          </TouchableOpacity>
+                        )}
+                        {chkTotal > 0 && (
+                          <View style={styles.chkIndicator}>
+                            <CheckSquare size={11} color="#15803D" />
+                            <Text style={styles.chkIndicatorText}>
+                              {chkCompleted}/{chkTotal}
+                            </Text>
+                          </View>
+                        )}
+                        {commentCount > 0 && (
+                          <View style={styles.commentIndicator}>
+                            <MessageSquare size={11} color="#64748B" />
+                            <Text style={styles.commentIndicatorText}>
+                              {commentCount}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    )}
+
+                    {/* Footer: Due Date & Assignee */}
+                    <View style={styles.taskFooter}>
+                      <View style={styles.metaRow}>
+                        <Calendar
+                          size={11}
+                          color={isOverdue ? '#DC2626' : '#64748B'}
+                        />
+                        <Text
+                          style={[
+                            styles.metaText,
+                            isOverdue && styles.metaTextOverdue,
+                          ]}
+                        >
+                          Due: {formatDate(task.due_date)}
+                        </Text>
+                      </View>
+
+                      <View style={styles.taskFooterRight}>
+                        {task.estimated_hours ? (
+                          <View style={styles.hoursBox}>
+                            <Clock size={11} color="#2878C7" />
+                            <Text style={styles.hoursBoxText}>
+                              {Number(task.actual_hours || task.logged_hours || 0).toFixed(1)}h / {Number(task.estimated_hours).toFixed(1)}h
+                            </Text>
+                          </View>
+                        ) : null}
+
+                        {task.assignees && task.assignees.length > 0 && (
+                          <View style={styles.assigneePill}>
+                            <View style={styles.assigneeAvatar}>
+                              <Text style={styles.assigneeAvatarText}>
+                                {(task.assignees[0].name || 'U')[0].toUpperCase()}
+                              </Text>
+                            </View>
+                            <Text style={styles.assigneeName} numberOfLines={1}>
+                              {task.assignees[0].name}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+
+                  {/* Nested Sub-Tasks INSIDE the parent task card */}
+                  {childSubtasks.length > 0 && (
+                    <View style={styles.nestedSubtasksSection}>
+                      <TouchableOpacity
+                        style={styles.nestedSubtasksHeader}
+                        activeOpacity={0.75}
+                        onPress={() => toggleParentSubtasks(task.id)}
+                      >
+                        <View style={styles.nestedSubtasksTitleRow}>
+                          <GitBranch size={12} color="#4F46E5" />
+                          <Text style={styles.nestedSubtasksHeaderText}>
+                            Sub-Tasks ({subCompleted}/{subTotal})
+                          </Text>
+                        </View>
+                        <View style={styles.nestedSubtasksHeaderRight}>
+                          {canCreateTask && (
+                            <TouchableOpacity
+                              style={styles.nestedAddSubBtn}
+                              activeOpacity={0.8}
+                              onPress={() => {
+                                setSubtaskParentTarget(task);
+                                setCreateModalOpen(true);
+                              }}
+                            >
+                              <Plus size={11} color="#17365D" />
+                              <Text style={styles.nestedAddSubText}>Add</Text>
+                            </TouchableOpacity>
+                          )}
+                          {isSubtasksExpanded ? (
+                            <ChevronUp size={15} color="#64748B" />
+                          ) : (
+                            <ChevronDown size={15} color="#64748B" />
+                          )}
+                        </View>
+                      </TouchableOpacity>
+
+                      {isSubtasksExpanded && (
+                        <View style={styles.nestedSubtasksList}>
+                          {childSubtasks.map((sub) => {
+                            const subS = getStatusStyle(sub.status);
+                            const subP = getPriorityStyle(sub.priority);
+                            const subDone =
+                              sub.status === 'done' || sub.status === 'completed';
+                            return (
+                              <TouchableOpacity
+                                key={sub.id}
+                                style={styles.nestedSubtaskRow}
+                                activeOpacity={0.75}
+                                onPress={() => setSelectedTaskId(sub.id)}
+                              >
+                                <View style={styles.nestedSubtaskBranch} />
+                                <View style={{ flex: 1, minWidth: 0 }}>
+                                  <View style={styles.nestedSubtaskTop}>
+                                    <Text style={styles.nestedSubtaskCode}>
+                                      {sub.task_code || `#${sub.id}`}
+                                    </Text>
+                                    <Text
+                                      style={[
+                                        styles.nestedSubtaskTitle,
+                                        subDone && styles.nestedSubtaskTitleDone,
+                                      ]}
+                                      numberOfLines={1}
+                                    >
+                                      {sub.title}
+                                    </Text>
+                                  </View>
+                                  <View style={styles.nestedSubtaskMeta}>
+                                    <View
+                                      style={[
+                                        styles.nestedTinyBadge,
+                                        {
+                                          backgroundColor: subS.bg,
+                                          borderColor: subS.border,
+                                        },
+                                      ]}
+                                    >
+                                      <Text
+                                        style={[
+                                          styles.nestedTinyBadgeText,
+                                          { color: subS.text },
+                                        ]}
+                                      >
+                                        {subS.label}
+                                      </Text>
+                                    </View>
+                                    <View
+                                      style={[
+                                        styles.nestedTinyBadge,
+                                        {
+                                          backgroundColor: subP.bg,
+                                          borderColor: subP.border,
+                                        },
+                                      ]}
+                                    >
+                                      <Text
+                                        style={[
+                                          styles.nestedTinyBadgeText,
+                                          { color: subP.text },
+                                        ]}
+                                      >
+                                        {subP.label}
+                                      </Text>
+                                    </View>
+                                    {Boolean(sub.due_date) && (
+                                      <Text style={styles.nestedSubtaskDue}>
+                                        {formatDate(sub.due_date)}
+                                      </Text>
+                                    )}
+                                  </View>
+                                </View>
+
+                                <View style={styles.nestedSubtaskRight}>
+                                  {sub.assignees && sub.assignees.length > 0 && (
+                                    <View style={styles.nestedSubtaskAvatar}>
+                                      <Text style={styles.nestedSubtaskAvatarText}>
+                                        {(sub.assignees[0].name || 'U')[0].toUpperCase()}
+                                      </Text>
+                                    </View>
+                                  )}
+                                  <ChevronRight size={14} color="#94A3B8" />
+                                </View>
+                              </TouchableOpacity>
+                            );
+                          })}
                         </View>
                       )}
                     </View>
-                  </View>
-                </TouchableOpacity>
+                  )}
+                </View>
               );
             })}
           </View>
         )}
       </ScrollView>
 
-      {/* Task Detail Modal */}
-      <Modal
-        visible={Boolean(selectedTask)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setSelectedTask(null)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.detailCard}>
-            <View style={styles.detailHeader}>
-              <View style={styles.codeTag}>
-                <Text style={styles.codeTagText}>
-                  {selectedTask?.task_code || `#TSK-${selectedTask?.id}`}
-                </Text>
-              </View>
-              <TouchableOpacity onPress={() => setSelectedTask(null)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView style={styles.detailScroll} showsVerticalScrollIndicator={false}>
-              <Text style={styles.detailTitle}>{selectedTask?.title}</Text>
-              <Text style={styles.detailDesc}>
-                {selectedTask?.description || 'No description provided.'}
-              </Text>
-
-              <View style={styles.infoBox}>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Status:</Text>
-                  <Text style={styles.infoValue}>
-                    {selectedTask?.status?.toUpperCase()}
-                  </Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Priority:</Text>
-                  <Text style={styles.infoValue}>
-                    {selectedTask?.priority?.toUpperCase()}
-                  </Text>
-                </View>
-                {selectedTask?.project_name && (
-                  <View style={styles.infoRow}>
-                    <Text style={styles.infoLabel}>Project:</Text>
-                    <Text style={styles.infoValue}>
-                      {selectedTask.project_name}
-                    </Text>
-                  </View>
-                )}
-                {selectedTask?.due_date && (
-                  <View style={styles.infoRow}>
-                    <Calendar size={13} color="#64748B" />
-                    <Text style={styles.infoLabel}>Due Date:</Text>
-                    <Text style={styles.infoValue}>
-                      {formatDate(selectedTask.due_date)}
-                    </Text>
-                  </View>
-                )}
-                {selectedTask?.labels && selectedTask.labels.length > 0 && (
-                  <View style={[styles.infoRow, { alignItems: 'flex-start', paddingTop: 2 }]}>
-                    <Text style={styles.infoLabel}>Labels:</Text>
-                    <View style={{ flex: 1 }}>
-                      <TaskLabelChips labels={selectedTask.labels} />
-                    </View>
-                  </View>
-                )}
-              </View>
-            </ScrollView>
-
-            <TouchableOpacity
-              style={styles.closeBtn}
-              onPress={() => setSelectedTask(null)}
-            >
-              <Text style={styles.closeBtnText}>Close</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      {/* View Task Detail Modal (matching frontend TaskDetailDrawer with Sub-Tasks) */}
+      <TaskDetailModal
+        taskId={selectedTaskId}
+        isOpen={Boolean(selectedTaskId)}
+        onClose={() => setSelectedTaskId(null)}
+        onSelectTask={(nextId) => setSelectedTaskId(nextId)}
+        onUpdated={() => loadTasksData(currentCompanyId)}
+        allTasks={tasks}
+        companyId={currentCompanyId}
+      />
 
       {/* Create Task Modal */}
       <TaskCreateModal
         isOpen={createModalOpen}
-        onClose={() => setCreateModalOpen(false)}
-        onCreated={loadTasksData}
+        onClose={() => {
+          setCreateModalOpen(false);
+          setSubtaskParentTarget(null);
+        }}
+        onCreated={() => loadTasksData(currentCompanyId)}
+        parentTask={
+          subtaskParentTarget
+            ? {
+                id: subtaskParentTarget.id,
+                task_code: subtaskParentTarget.task_code,
+                title: subtaskParentTarget.title,
+                project_id: subtaskParentTarget.project_id,
+              }
+            : null
+        }
+        defaultProjectId={subtaskParentTarget?.project_id ?? null}
         existingTasks={tasks}
         companyId={currentCompanyId}
       />
@@ -862,7 +1012,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     borderLeftWidth: 4,
     borderLeftColor: '#2878C7',
-    gap: 8,
+    gap: 10,
     ...Platform.select({
       ios: {
         shadowColor: '#0F172A',
@@ -873,6 +1023,138 @@ const styles = StyleSheet.create({
       android: { elevation: 2 },
     }),
   },
+  taskCardTouchable: {
+    gap: 8,
+  },
+  nestedSubtasksSection: {
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    paddingTop: 10,
+    gap: 8,
+  },
+  nestedSubtasksHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  nestedSubtasksTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  nestedSubtasksHeaderText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#312E81',
+  },
+  nestedSubtasksHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  nestedAddSubBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  nestedAddSubText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#17365D',
+  },
+  nestedSubtasksList: {
+    gap: 6,
+  },
+  nestedSubtaskRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingRight: 8,
+    paddingLeft: 6,
+  },
+  nestedSubtaskBranch: {
+    width: 3,
+    alignSelf: 'stretch',
+    borderRadius: 2,
+    backgroundColor: '#6366F1',
+  },
+  nestedSubtaskTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  nestedSubtaskCode: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#4F46E5',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  nestedSubtaskTitle: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  nestedSubtaskTitleDone: {
+    textDecorationLine: 'line-through',
+    color: '#94A3B8',
+  },
+  nestedSubtaskMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 4,
+    flexWrap: 'wrap',
+  },
+  nestedTinyBadge: {
+    borderWidth: 1,
+    borderRadius: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+  },
+  nestedTinyBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+  },
+  nestedSubtaskDue: {
+    fontSize: 10,
+    color: '#64748B',
+    fontWeight: '600',
+  },
+  nestedSubtaskRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  nestedSubtaskAvatar: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#17365D',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nestedSubtaskAvatarText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  subtaskCardIndent: {
+    marginLeft: 14,
+    borderLeftColor: '#4F46E5',
+    backgroundColor: '#FAFBFD',
+  },
   taskTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -881,7 +1163,10 @@ const styles = StyleSheet.create({
   taskBadgeCluster: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    flex: 1,
     gap: 6,
+    marginRight: 6,
   },
   codeTag: {
     backgroundColor: '#F1F5F9',
@@ -891,11 +1176,34 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
+  subtaskCodeTag: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+  },
   codeTagText: {
     fontSize: 11,
     fontWeight: '800',
     color: '#17365D',
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  subtaskCodeTagText: {
+    color: '#2878C7',
+  },
+  parentOfBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    gap: 3,
+  },
+  parentOfBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#2878C7',
   },
   blockerBadge: {
     flexDirection: 'row',
@@ -943,6 +1251,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  subtaskIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EEF2FF',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    gap: 4,
+  },
+  subtaskIndicatorText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#4F46E5',
   },
   chkIndicator: {
     flexDirection: 'row',
