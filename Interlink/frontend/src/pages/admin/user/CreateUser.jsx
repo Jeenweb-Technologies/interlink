@@ -205,12 +205,7 @@ export default function CreateUser() {
             return;
         }
         const cleanMobNo = String(newUserForm.mobNo || "").trim();
-        if (isEditMode) {
-            if (cleanMobNo && !/^\d{10}$/.test(cleanMobNo)) {
-                toast.error("Mobile number must be exactly 10 digits");
-                return;
-            }
-        } else if (!/^\d{10}$/.test(cleanMobNo)) {
+        if (cleanMobNo && !/^\d{10}$/.test(cleanMobNo)) {
             toast.error("Mobile number must be exactly 10 digits");
             return;
         }
@@ -249,7 +244,8 @@ export default function CreateUser() {
             } else {
                 await createUserByAdmin({
                     ...newUserForm,
-                    mobNo: cleanMobNo,
+                    email: newUserForm.email ? newUserForm.email.trim() || null : null,
+                    mobNo: cleanMobNo || null,
                     designation: newUserForm.designation ? newUserForm.designation.trim() : null,
                     employeeCode: newUserForm.employeeCode ? newUserForm.employeeCode.trim() : null,
                     managerId: newUserForm.managerId ? parseInt(newUserForm.managerId, 10) : null,
@@ -336,11 +332,10 @@ export default function CreateUser() {
                                 <label className="block text-sm font-medium text-slate-700 mb-1">Email Address</label>
                                 <input
                                     type="email"
-                                    required
                                     value={newUserForm.email}
                                     onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
                                     className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg org-focus-accent sm:text-sm"
-                                    placeholder="Enter Email Address"
+                                    placeholder="Optional Email Address"
                                 />
                             </div>
                             <div>
@@ -428,7 +423,6 @@ export default function CreateUser() {
                                 <input
                                     type="tel"
                                     inputMode="numeric"
-                                    required={!isEditMode}
                                     maxLength={10}
                                     pattern="[0-9]{10}"
                                     title="Enter a valid 10-digit mobile number"
@@ -440,7 +434,7 @@ export default function CreateUser() {
                                         })
                                     }
                                     className="appearance-none block w-full px-3 py-2 border border-slate-300 rounded-lg org-focus-accent sm:text-sm"
-                                    placeholder={isEditMode ? "Optional (10 digits)" : "Enter 10-digit mobile number"}
+                                    placeholder="Optional (10 digits)"
                                 />
                             </div>
                             <div>

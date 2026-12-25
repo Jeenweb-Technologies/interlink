@@ -186,26 +186,15 @@ const createUserByAdmin = async (req, res) => {
 
         const cleanName = String(name || "").trim();
         const cleanUsername = String(username || "").trim();
-        const cleanEmail = String(email || "").trim();
+        const cleanEmail = email ? String(email).trim() || null : null;
 
-        if (!cleanName || !cleanUsername || !cleanEmail || !password) {
-            return res.status(400).json({ success: false, message: "Name, username, email and password are required" });
-        }
-
-        const existingEmailUser = await findUserByEmail(cleanEmail);
-        if (existingEmailUser) {
-            return res.status(409).json({ success: false, message: "Email is already registered to another user" });
+        if (!cleanName || !cleanUsername || !password) {
+            return res.status(400).json({ success: false, message: "Name, username and password are required" });
         }
 
         const cleanMobNo = mobNo ? String(mobNo).trim() : null;
-        if (cleanMobNo) {
-            if (!/^\d{10}$/.test(cleanMobNo)) {
-                return res.status(400).json({ success: false, message: "Mobile number must be exactly 10 digits" });
-            }
-            const existingMobileUser = await findUserByMobile(cleanMobNo);
-            if (existingMobileUser) {
-                return res.status(409).json({ success: false, message: "Mobile number is already registered to another user" });
-            }
+        if (cleanMobNo && !/^\d{10}$/.test(cleanMobNo)) {
+            return res.status(400).json({ success: false, message: "Mobile number must be exactly 10 digits" });
         }
         
         const hashedPassword = await bcrypt.hash(password, 10);
@@ -514,27 +503,14 @@ const updateUserByAdmin = async (req, res) => {
             params.push(cleanUsername);
         }
         if (email !== undefined) {
-            const cleanEmail = email ? String(email).trim() : "";
-            if (!cleanEmail) {
-                return res.status(400).json({ success: false, message: "Email is required" });
-            }
-            const existingEmailUser = await findUserByEmail(cleanEmail, id);
-            if (existingEmailUser) {
-                return res.status(409).json({ success: false, message: "Email is already registered to another user" });
-            }
+            const cleanEmail = email ? String(email).trim() || null : null;
             updates.push("email = ?");
             params.push(cleanEmail);
         }
         if (mobNo !== undefined) {
             const cleanMobNo = mobNo ? String(mobNo).trim() : null;
-            if (cleanMobNo) {
-                if (!/^\d{10}$/.test(cleanMobNo)) {
-                    return res.status(400).json({ success: false, message: "Mobile number must be exactly 10 digits" });
-                }
-                const existingMobileUser = await findUserByMobile(cleanMobNo, id);
-                if (existingMobileUser) {
-                    return res.status(409).json({ success: false, message: "Mobile number is already registered to another user" });
-                }
+            if (cleanMobNo && !/^\d{10}$/.test(cleanMobNo)) {
+                return res.status(400).json({ success: false, message: "Mobile number must be exactly 10 digits" });
             }
             updates.push("mob_no = ?");
             params.push(cleanMobNo);
