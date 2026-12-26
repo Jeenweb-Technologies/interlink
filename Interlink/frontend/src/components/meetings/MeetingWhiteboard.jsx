@@ -1139,9 +1139,10 @@ export default function MeetingWhiteboard({
                         }}
                         className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs transition-all cursor-pointer ${
                             tool === "select"
-                                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30 font-bold"
+                                ? "text-white shadow-md font-bold"
                                 : "text-slate-400 hover:text-white hover:bg-white/10"
                         }`}
+                        style={tool === "select" ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                         title="Select & Move Tool (V)"
                     >
                         <i className="fa-solid fa-arrow-pointer"></i>
@@ -1156,9 +1157,10 @@ export default function MeetingWhiteboard({
                         }}
                         className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs transition-all cursor-pointer ${
                             tool === "pan"
-                                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30 font-bold"
+                                ? "text-white shadow-md font-bold"
                                 : "text-slate-400 hover:text-white hover:bg-white/10"
                         }`}
+                        style={tool === "pan" ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                         title="Pan Canvas (M)"
                     >
                         <i className="fa-solid fa-hand"></i>
@@ -1173,9 +1175,10 @@ export default function MeetingWhiteboard({
                         }}
                         className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs transition-all cursor-pointer ${
                             tool === "pen"
-                                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30 font-bold"
+                                ? "text-white shadow-md font-bold"
                                 : "text-slate-400 hover:text-white hover:bg-white/10"
                         }`}
+                        style={tool === "pen" ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                         title="Pen Tool (P)"
                     >
                         <i className="fa-solid fa-pen"></i>
@@ -1190,9 +1193,10 @@ export default function MeetingWhiteboard({
                         }}
                         className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs transition-all cursor-pointer ${
                             tool === "highlighter"
-                                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30 font-bold"
+                                ? "text-white shadow-md font-bold"
                                 : "text-slate-400 hover:text-white hover:bg-white/10"
                         }`}
+                        style={tool === "highlighter" ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                         title="Highlighter (H)"
                     >
                         <i className="fa-solid fa-highlighter"></i>
@@ -1207,9 +1211,10 @@ export default function MeetingWhiteboard({
                         }}
                         className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs transition-all cursor-pointer ${
                             tool === "rect"
-                                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30 font-bold"
+                                ? "text-white shadow-md font-bold"
                                 : "text-slate-400 hover:text-white hover:bg-white/10"
                         }`}
+                        style={tool === "rect" ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                         title="Rectangle Shape (R)"
                     >
                         <i className="fa-regular fa-square"></i>
@@ -1224,9 +1229,10 @@ export default function MeetingWhiteboard({
                         }}
                         className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs transition-all cursor-pointer ${
                             tool === "circle"
-                                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30 font-bold"
+                                ? "text-white shadow-md font-bold"
                                 : "text-slate-400 hover:text-white hover:bg-white/10"
                         }`}
+                        style={tool === "circle" ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                         title="Circle Shape (C)"
                     >
                         <i className="fa-regular fa-circle"></i>
@@ -1241,9 +1247,10 @@ export default function MeetingWhiteboard({
                         }}
                         className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs transition-all cursor-pointer ${
                             tool === "arrow"
-                                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30 font-bold"
+                                ? "text-white shadow-md font-bold"
                                 : "text-slate-400 hover:text-white hover:bg-white/10"
                         }`}
+                        style={tool === "arrow" ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                         title="Vector Arrow (A)"
                     >
                         <i className="fa-solid fa-arrow-right"></i>
@@ -1275,9 +1282,10 @@ export default function MeetingWhiteboard({
                         }}
                         className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs transition-all cursor-pointer ${
                             tool === "text"
-                                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30 font-bold"
+                                ? "text-white shadow-md font-bold"
                                 : "text-slate-400 hover:text-white hover:bg-white/10"
                         }`}
+                        style={tool === "text" ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                         title="Text Tool (T) - Click on canvas to type"
                     >
                         <i className="fa-solid fa-font"></i>
@@ -1300,7 +1308,7 @@ export default function MeetingWhiteboard({
                         className="w-8 h-8 rounded-xl flex items-center justify-center text-xs text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-40 transition-all cursor-pointer"
                         title="Upload Image from PC"
                     >
-                        <i className={`fa-solid ${uploadingImage ? "fa-circle-notch fa-spin text-blue-400" : "fa-image"}`}></i>
+                        <i className={`fa-solid ${uploadingImage ? "fa-circle-notch fa-spin text-[var(--org-rail-accent)]" : "fa-image"}`}></i>
                     </button>
 
                     {/* Eraser */}
@@ -1423,7 +1431,8 @@ export default function MeetingWhiteboard({
                     <button
                         onClick={handleSaveToProject}
                         disabled={saving || !canEdit}
-                        className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold shadow-md shadow-blue-600/30 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                        className="px-3 py-1.5 rounded-xl hover:opacity-90 disabled:opacity-50 text-white text-xs font-bold shadow-md flex items-center gap-1.5 transition-opacity cursor-pointer whitespace-nowrap"
+                        style={{ backgroundColor: "var(--org-rail-accent)" }}
                         title="Save Whiteboard to Project"
                     >
                         <i className={`fa-solid ${saving ? "fa-circle-notch fa-spin" : "fa-cloud-arrow-up"} text-xs`}></i>
@@ -1861,7 +1870,7 @@ export default function MeetingWhiteboard({
                             className={`w-full p-3 rounded-lg outline-hidden text-xs font-medium resize-none shadow-2xl transition-all ${
                                 editingText.type === "sticky"
                                     ? "text-slate-900 placeholder:text-slate-500 border-2 border-amber-500"
-                                    : "text-white placeholder:text-slate-400 bg-slate-900/95 border-2 border-blue-500"
+                                    : "text-white placeholder:text-slate-400 bg-slate-900/95 border-2 border-[var(--org-rail-accent)]"
                             }`}
                             style={{
                                 backgroundColor:

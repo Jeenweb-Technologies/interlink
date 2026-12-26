@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useSubSidebarOverride } from "../../context/SubSidebarContext";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 import {
     getTickets,
     getTicketMetadata,
@@ -225,7 +226,7 @@ export default function TicketsInboxPage() {
 
     const kpiCards = [
         { label: "Unassigned", value: Number(s.unassigned || 0), scopeKey: "unassigned", color: "text-amber-600", bg: "bg-amber-50", icon: "fa-inbox" },
-        { label: "Open", value: Number(s.open_count || 0), statusKey: "open", color: "text-[#2878C7]", bg: "bg-blue-50", icon: "fa-envelope-open" },
+        { label: "Open", value: Number(s.open_count || 0), statusKey: "open", color: "org-accent-text", bg: "org-accent-icon-box", icon: "fa-envelope-open" },
         { label: "Pending Requester", value: Number(s.pending_count || 0), statusKey: "pending_requester", color: "text-amber-700", bg: "bg-amber-50", icon: "fa-hourglass-half" },
         { label: "Resolved / Closed", value: Number(s.resolved_count || 0), statusKey: "resolved,closed", color: "text-emerald-600", bg: "bg-emerald-50", icon: "fa-circle-check" },
         { label: "SLA Breached", value: Number(s.sla_breached_count || 0), scopeKey: "sla_breached", color: "text-rose-600", bg: "bg-rose-50", icon: "fa-triangle-exclamation" }
@@ -236,25 +237,24 @@ export default function TicketsInboxPage() {
             {/* Page Toolbar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-[#2878C7] flex items-center justify-center text-base shadow-2xs shrink-0">
+                    <div className="w-10 h-10 rounded-xl org-accent-icon-box border border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))] flex items-center justify-center text-base shadow-2xs shrink-0">
                         <i className="fa-solid fa-ticket"></i>
                     </div>
                     <div>
                         <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">Support Tickets &amp; Queues</h1>
-                        <p className="text-xs sm:text-sm text-[#5B6573] mt-0.5">
-                            Manage incoming requests, SLA targets, and team queues.
-                        </p>
                     </div>
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">
-                    <button
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={() => navigate("/tickets/new")}
-                        className="px-4 py-2 rounded-lg bg-[#17365D] hover:bg-[#102642] text-white text-xs font-semibold shadow-xs cursor-pointer flex items-center gap-1.5"
+                        className="rounded-lg shadow-xs"
                     >
                         <i className="fa-solid fa-plus" />
                         Create Ticket
-                    </button>
+                    </ThemedButton>
                 </div>
             </div>
 
@@ -297,7 +297,7 @@ export default function TicketsInboxPage() {
                             }
                             setPage(1);
                         }}
-                        className="bg-white border border-[#E2E8F0] hover:border-[#2878C7] rounded-xl p-3.5 text-left transition-all cursor-pointer shadow-2xs flex items-center justify-between"
+                        className="bg-white border border-[#E2E8F0] hover:border-[var(--org-rail-accent-border,rgba(0,86,207,0.45))] rounded-xl p-3.5 text-left transition-all cursor-pointer shadow-2xs flex items-center justify-between"
                     >
                         <div>
                             <p className="text-xs font-medium text-[#5B6573]">{k.label}</p>
@@ -325,7 +325,7 @@ export default function TicketsInboxPage() {
                                     setPage(1);
                                 }}
                                 placeholder="Search by code (TKT-1001), subject, or requester..."
-                                className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#F6F8FB] border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#2878C7]"
+                                className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#F6F8FB] border border-[#E2E8F0] rounded-lg org-focus-accent"
                             />
                         </div>
 
@@ -377,12 +377,15 @@ export default function TicketsInboxPage() {
                         </select>
 
                         {hasActiveFilters && (
-                            <button
+                            <ThemedButton
+                                variant="soft"
+                                tone="accent"
+                                size="sm"
                                 onClick={clearFilters}
-                                className="px-2.5 py-1.5 text-xs font-semibold text-[#2878C7] hover:bg-blue-50 rounded-lg cursor-pointer"
+                                className="px-2.5 rounded-lg"
                             >
                                 Reset
-                            </button>
+                            </ThemedButton>
                         )}
                     </div>
 
@@ -398,13 +401,15 @@ export default function TicketsInboxPage() {
                         emptyTitle="No support tickets in this queue"
                         emptyDescription="Submit an internal support ticket for IT, HR, Facilities, or Finance assistance."
                         emptyAction={
-                            <button
+                            <ThemedButton
+                                variant="primary"
+                                size="md"
                                 onClick={() => navigate("/tickets/new")}
-                                className="px-4 py-2 rounded-lg bg-[#17365D] text-white text-xs font-semibold cursor-pointer"
+                                className="rounded-lg"
                             >
-                                <i className="fa-solid fa-plus mr-1.5" />
+                                <i className="fa-solid fa-plus mr-1" />
                                 Raise First Ticket
-                            </button>
+                            </ThemedButton>
                         }
                     >
                         <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-2xs overflow-hidden">
@@ -430,7 +435,7 @@ export default function TicketsInboxPage() {
                                             >
                                                 <td className="py-3 px-4 max-w-[300px]">
                                                     <div className="flex items-center gap-2">
-                                                        <span className="font-mono text-[11px] font-bold text-[#2878C7]">
+                                                        <span className="font-mono text-[11px] font-bold org-accent-text">
                                                             {t.ticket_code}
                                                         </span>
                                                         {t.reopened_count > 0 && (
@@ -439,7 +444,7 @@ export default function TicketsInboxPage() {
                                                             </span>
                                                         )}
                                                     </div>
-                                                    <p className="font-semibold text-[#17212F] group-hover:text-[#2878C7] truncate mt-0.5">
+                                                    <p className="font-semibold text-[#17212F] group-hover:text-[var(--org-rail-accent,#2878C7)] truncate mt-0.5">
                                                         {t.subject}
                                                     </p>
                                                     <div className="flex items-center gap-2 mt-1 text-[11px] text-[#5B6573] flex-wrap">
@@ -490,14 +495,17 @@ export default function TicketsInboxPage() {
 
                                                 <td className="py-3 px-4 text-right whitespace-nowrap">
                                                     {isAgent && !t.assignee_id && !["resolved", "closed", "merged"].includes(t.status) && (
-                                                        <button
+                                                        <ThemedButton
+                                                            variant="soft"
+                                                            tone="accent"
+                                                            size="xs"
                                                             onClick={(e) => handleQuickAssignToMe(e, t)}
-                                                            className="px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-[#2878C7] font-semibold text-[11px] cursor-pointer"
+                                                            className="px-2.5 rounded-md text-[11px]"
                                                         >
                                                             Claim
-                                                        </button>
+                                                        </ThemedButton>
                                                     )}
-                                                    <i className="fa-solid fa-chevron-right text-slate-300 group-hover:text-[#2878C7] ml-2" />
+                                                    <i className="fa-solid fa-chevron-right text-slate-300 group-hover:text-[var(--org-rail-accent,#2878C7)] ml-2" />
                                                 </td>
                                             </tr>
                                         ))}

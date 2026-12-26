@@ -14,6 +14,7 @@ import {
     exportAnalyticsReport
 } from "../../api/analyticsApi";
 import DataTable from "../../components/DataTable";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 import AnalyticsFilterBar from "../../components/analytics/AnalyticsFilterBar";
 import MetricDefinitionsModal from "../../components/analytics/MetricDefinitionsModal";
 
@@ -188,7 +189,7 @@ export default function AnalyticsDashboardPage({ dashboardKey = "work" }) {
                     <div className="flex items-center gap-2 flex-wrap">
                         <h1 className="text-xl font-bold text-[#17212F]">{screenMeta.title}</h1>
                         {data?.effective_scope && (
-                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-50 text-[#2878C7] border border-blue-200">
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full org-accent-badge">
                                 Scope: {data.effective_scope.replace("_", " / ")}
                             </span>
                         )}
@@ -208,7 +209,7 @@ export default function AnalyticsDashboardPage({ dashboardKey = "work" }) {
                         onClick={() => setFormulasOpen(true)}
                         className="px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-semibold text-[#17212F] flex items-center gap-1.5 cursor-pointer"
                     >
-                        <Info className="w-3.5 h-3.5 text-[#2878C7]" />
+                        <Info className="w-3.5 h-3.5 org-accent-text" />
                         Metric Formulas
                     </button>
 
@@ -218,7 +219,7 @@ export default function AnalyticsDashboardPage({ dashboardKey = "work" }) {
                             onClick={() => navigate("/reports/schedules")}
                             className="px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-semibold text-[#17212F] flex items-center gap-1.5 cursor-pointer"
                         >
-                            <CalendarClock className="w-3.5 h-3.5 text-[#2878C7]" />
+                            <CalendarClock className="w-3.5 h-3.5 org-accent-text" />
                             Scheduled Reports &amp; Logs
                         </button>
                     )}
@@ -234,16 +235,18 @@ export default function AnalyticsDashboardPage({ dashboardKey = "work" }) {
                     </button>
 
                     {["CSV", "XLSX", "PDF"].map((fmt) => (
-                        <button
+                        <ThemedButton
                             key={fmt}
                             type="button"
                             disabled={loading || !!exportingFormat}
                             onClick={() => handleExport(fmt)}
-                            className="px-3 py-2 rounded-lg bg-[#17365D] hover:bg-[#102642] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            variant="primary"
+                            size="xs"
+                            className="px-3 py-2 rounded-lg"
                         >
                             <Download className="w-3.5 h-3.5" />
                             {exportingFormat === fmt ? "Exporting..." : fmt}
-                        </button>
+                        </ThemedButton>
                     ))}
                 </div>
             </div>
@@ -656,9 +659,10 @@ function SingleReportDataTable({ dashboard, activeDataset, onDatasetChange, data
                     onClick={() => onDatasetChange(ds.key)}
                     className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
                         current.key === ds.key
-                            ? "bg-[#2878C7] text-white shadow-xs"
+                            ? "text-white shadow-xs"
                             : "text-slate-600 hover:text-slate-900"
                     }`}
+                    style={current.key === ds.key ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                 >
                     {ds.label} ({ds.rows.length})
                 </button>

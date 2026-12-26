@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getSubprojects } from "../../api/projectApi";
 import ProjectCreateModal from "./ProjectCreateModal";
+import { ThemedButton } from "../ui/ThemedControls";
 
 export default function ProjectSubprojectsView({ projectId, projectCode, parentProject, onSubprojectCreated }) {
     const navigate = useNavigate();
@@ -51,31 +52,35 @@ export default function ProjectSubprojectsView({ projectId, projectCode, parentP
                         Independent child workstreams governed under this project initiative
                     </p>
                 </div>
-                <button
+                <ThemedButton
+                    variant="primary"
+                    size="md"
                     onClick={() => setCreateModalOpen(true)}
-                    className="px-3.5 py-2 text-xs font-bold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm transition-all cursor-pointer flex items-center gap-1.5"
+                    className="px-3.5 rounded-lg font-bold shadow-sm"
                 >
                     <i className="fa-solid fa-folder-plus text-xs"></i>
                     <span>+ New Sub-Project</span>
-                </button>
+                </ThemedButton>
             </div>
 
             {/* List */}
             {subprojects.length === 0 ? (
                 <div className="p-8 text-center bg-white rounded-xl border border-dashed border-slate-300">
-                    <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center text-xl mx-auto mb-3">
+                    <div className="w-12 h-12 rounded-xl org-accent-icon-box flex items-center justify-center text-xl mx-auto mb-3">
                         <i className="fa-solid fa-folder-tree"></i>
                     </div>
                     <h4 className="text-sm font-bold text-[#17212F]">No Sub-projects Yet</h4>
                     <p className="text-xs text-[#5B6573] max-w-sm mx-auto mt-1 mb-4">
                         Break this project down into independent initiatives with dedicated budgets and teams.
                     </p>
-                    <button
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={() => setCreateModalOpen(true)}
-                        className="px-3.5 py-2 text-xs font-bold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm cursor-pointer"
+                        className="px-3.5 rounded-lg font-bold shadow-sm"
                     >
                         Create Sub-project
-                    </button>
+                    </ThemedButton>
                 </div>
             ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -109,8 +114,11 @@ export default function ProjectSubprojectsView({ projectId, projectCode, parentP
                                         </div>
                                         <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                                             <div
-                                                className="h-full bg-[#2878C7] rounded-full"
-                                                style={{ width: `${progress}%` }}
+                                                className="h-full rounded-full"
+                                                style={{
+                                                    width: `${progress}%`,
+                                                    backgroundColor: "var(--org-rail-accent, #2878C7)",
+                                                }}
                                             />
                                         </div>
                                     </div>
@@ -119,7 +127,7 @@ export default function ProjectSubprojectsView({ projectId, projectCode, parentP
                                     <span className="font-medium text-[#17212F]">
                                         Lead: {sub.owner_name || "Unassigned"}
                                     </span>
-                                    <span className="font-semibold text-blue-600 flex items-center gap-1 group-hover:underline">
+                                    <span className="font-semibold org-accent-text flex items-center gap-1 group-hover:underline">
                                         <span>Open Workspace</span>
                                         <i className="fa-solid fa-arrow-right text-[10px]"></i>
                                     </span>

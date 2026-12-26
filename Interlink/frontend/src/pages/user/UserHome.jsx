@@ -7,11 +7,14 @@ import { getPollStats } from "../../api/pollApi";
 import {
     getDashboardPreferences,
     saveDashboardPreferences,
-    resetDashboardPreferences
+    resetDashboardPreferences,
+    uploadDashboardBackground,
+    resetDashboardBackground
 } from "../../api/dashboardApi";
 import ViewAnnouncementModal from "../announcements/ViewAnnouncementModal";
 import DashboardSearchBar from "../../components/layout/DashboardSearchBar";
 import CustomizeDashboardModal from "../../components/dashboard/CustomizeDashboardModal";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 import {
     buildDefaultLayout,
     mergeUserLayout
@@ -83,6 +86,12 @@ export default function UserHome() {
     const [quickAddOpen, setQuickAddOpen] = useState(false);
     const quickAddRef = useRef(null);
 
+    // Background image upload state
+    const [bgMenuOpen, setBgMenuOpen] = useState(false);
+    const [uploadingBg, setUploadingBg] = useState(false);
+    const bgMenuRef = useRef(null);
+    const bgInputRef = useRef(null);
+
     // Announcements & Polls state
     const [recentAnnouncements, setRecentAnnouncements] = useState([]);
     const [announcementsLoading, setAnnouncementsLoading] = useState(false);
@@ -102,11 +111,14 @@ export default function UserHome() {
     const handleTimeStatsChange = useCallback((stats) => setTimeStats(stats), []);
     const handleApprovalStatsChange = useCallback((stats) => setApprovalStats(stats), []);
 
-    // Close Quick Add dropdown on outside click
+    // Close Quick Add & Background dropdowns on outside click
     useEffect(() => {
         const handleOutside = (e) => {
             if (quickAddRef.current && !quickAddRef.current.contains(e.target)) {
                 setQuickAddOpen(false);
+            }
+            if (bgMenuRef.current && !bgMenuRef.current.contains(e.target)) {
+                setBgMenuOpen(false);
             }
         };
         document.addEventListener("mousedown", handleOutside);
@@ -209,12 +221,81 @@ export default function UserHome() {
             await resetDashboardPreferences();
             setLayout(defaults);
             localStorage.removeItem(cacheKey);
+            window.dispatchEvent(new CustomEvent("dashboard-background-change", { detail: { backgroundImage: null } }));
             setCustomizeOpen(false);
             toast.success("Dashboard reset to default");
         } catch {
             toast.error("Failed to reset layout");
         } finally {
             setSavingLayout(false);
+        }
+    };
+
+    const handleBgFileChange = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (!file) return;
+
+        const allowedTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+        if (!allowedTypes.includes(file.type)) {
+            toast.error("Please select a PNG, JPG, WEBP, or GIF image.");
+            return;
+        }
+        if (file.size > 8 * 1024 * 1024) {
+            toast.error("Image size must be 8 MB or less.");
+            return;
+        }
+
+        setUploadingBg(true);
+        try {
+            const res = await uploadDashboardBackground(file);
+            if (res.data?.success) {
+                const nextBg = res.data.backgroundImage || null;
+                setLayout((prev) => {
+                    const next = { ...prev, backgroundImage: nextBg };
+                    try {
+                        localStorage.setItem(cacheKey, JSON.stringify(next));
+                    } catch {
+                        // ignore
+                    }
+                    return next;
+                });
+                window.dispatchEvent(
+                    new CustomEvent("dashboard-background-change", { detail: { backgroundImage: nextBg } })
+                );
+                toast.success("Background image updated");
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to upload background image");
+        } finally {
+            setUploadingBg(false);
+        }
+    };
+
+    const handleResetBg = async () => {
+        setBgMenuOpen(false);
+        setUploadingBg(true);
+        try {
+            const res = await resetDashboardBackground();
+            if (res.data?.success) {
+                setLayout((prev) => {
+                    const next = { ...prev, backgroundImage: null };
+                    try {
+                        localStorage.setItem(cacheKey, JSON.stringify(next));
+                    } catch {
+                        // ignore
+                    }
+                    return next;
+                });
+                window.dispatchEvent(
+                    new CustomEvent("dashboard-background-change", { detail: { backgroundImage: null } })
+                );
+                toast.success("Background reset to default");
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to reset background");
+        } finally {
+            setUploadingBg(false);
         }
     };
 
@@ -435,7 +516,58 @@ export default function UserHome() {
     });
 
     return (
-        <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="relative w-full">
+            {/* Top-Right Corner: Change Background Button */}
+            <div className="absolute top-3 right-3 sm:top-4 sm:right-6 z-20" ref={bgMenuRef}>
+                <input
+                    ref={bgInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    className="hidden"
+                    onChange={handleBgFileChange}
+                />
+                <button
+                    type="button"
+                    disabled={uploadingBg}
+                    onClick={() => {
+                        if (layout?.backgroundImage) {
+                            setBgMenuOpen((v) => !v);
+                        } else {
+                            bgInputRef.current?.click();
+                        }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/35 hover:bg-slate-900/50 backdrop-blur-md text-white border border-white/25 text-xs font-medium shadow-sm transition-all cursor-pointer disabled:opacity-60"
+                    title="Change dashboard background image"
+                >
+                    <i className={`fa-solid ${uploadingBg ? "fa-spinner fa-spin" : "fa-image"} text-[11px]`}></i>
+                    <span>{uploadingBg ? "Uploading..." : "Change Background"}</span>
+                </button>
+                {bgMenuOpen && layout?.backgroundImage && (
+                    <div className="absolute right-0 mt-2 w-44 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-30">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setBgMenuOpen(false);
+                                bgInputRef.current?.click();
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                        >
+                            <i className="fa-solid fa-upload text-slate-500 w-3.5 text-center"></i>
+                            <span>Upload New Image</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleResetBg}
+                            className="w-full px-3.5 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 cursor-pointer"
+                        >
+                            <i className="fa-solid fa-rotate-left w-3.5 text-center"></i>
+                            <span>Reset to Default</span>
+                        </button>
+                    </div>
+                )}
+            </div>
+
+            <div className="w-full max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 space-y-6">
             {/* Centered Greeting & Spotlight Search */}
             <section className="pt-1 pb-1 text-center space-y-4">
                 <div className="space-y-1">
@@ -456,45 +588,43 @@ export default function UserHome() {
                 <div className="flex flex-wrap items-center gap-2">
                     {canTasks && (
                         <>
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="soft"
+                                tone="accent"
                                 onClick={() => navigate("/tasks")}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 cursor-pointer transition-colors"
+                                className="hover:brightness-95"
                             >
                                 <i className="fa-solid fa-list-check text-[11px]"></i>
                                 <span>{taskStats.activeCount} Active Tasks</span>
-                            </button>
+                            </ThemedButton>
                             {taskStats.overdueCount > 0 && (
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="soft"
+                                    tone="rose"
                                     onClick={() => navigate("/tasks")}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer transition-colors"
                                 >
                                     <i className="fa-solid fa-triangle-exclamation text-[11px]"></i>
                                     <span>{taskStats.overdueCount} Overdue</span>
-                                </button>
+                                </ThemedButton>
                             )}
                         </>
                     )}
                     {canCalendar && (
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="soft"
+                            tone="sky"
                             onClick={() => navigate("/calendar")}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 cursor-pointer transition-colors"
                         >
                             <i className="fa-solid fa-calendar-day text-[11px]"></i>
                             <span>{agendaStats.todayCount} Today</span>
-                        </button>
+                        </ThemedButton>
                     )}
                     {(canTasks || canTimesheets) && (
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="soft"
+                            tone="emerald"
                             onClick={() => navigate(canTimesheets ? "/timesheets" : "/tasks")}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
-                                timeStats.hasActiveTimer
-                                    ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                                    : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-                            }`}
+                            className={timeStats.hasActiveTimer ? "!bg-emerald-100 !text-emerald-800 !border-emerald-300" : ""}
                         >
                             <i className={`fa-solid fa-stopwatch text-[11px] ${timeStats.hasActiveTimer ? "animate-pulse" : ""}`}></i>
                             <span>
@@ -502,17 +632,17 @@ export default function UserHome() {
                                     ? "Timer Running"
                                     : `${Number(timeStats.weeklyHours || 0).toFixed(1)}h This Week`}
                             </span>
-                        </button>
+                        </ThemedButton>
                     )}
                     {canWorkflows && (
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="soft"
+                            tone="indigo"
                             onClick={() => navigate("/workflows/inbox")}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 cursor-pointer transition-colors"
                         >
                             <i className="fa-solid fa-stamp text-[11px]"></i>
                             <span>{approvalStats.pendingCount} Approvals</span>
-                        </button>
+                        </ThemedButton>
                     )}
                 </div>
 
@@ -520,14 +650,14 @@ export default function UserHome() {
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {quickAddItems.length > 0 && (
                         <div className="relative" ref={quickAddRef}>
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="primary"
                                 onClick={() => setQuickAddOpen((v) => !v)}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#0056cf] hover:bg-blue-700 text-white shadow-xs cursor-pointer transition-colors"
+                                className="px-3.5"
                             >
                                 <i className="fa-solid fa-plus text-[10px]"></i>
                                 <span>Quick Add</span>
-                            </button>
+                            </ThemedButton>
                             {quickAddOpen && (
                                 <div className="absolute right-0 mt-2 w-48 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-30">
                                     {quickAddItems.map((item) => (
@@ -549,38 +679,33 @@ export default function UserHome() {
                         </div>
                     )}
 
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="secondary"
+                        active={customizeMode}
                         onClick={() => setCustomizeMode((v) => !v)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
-                            customizeMode
-                                ? "bg-slate-800 text-white border-slate-800"
-                                : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                        }`}
                         title="Toggle inline resize & hide controls"
                     >
                         <i className="fa-solid fa-pen-to-square text-[11px]"></i>
                         <span>{customizeMode ? "Done Editing" : "Edit Cards"}</span>
-                    </button>
+                    </ThemedButton>
 
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="secondary"
                         onClick={() => setCustomizeOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors"
                     >
-                        <i className="fa-solid fa-sliders text-[11px] text-[#0056cf]"></i>
+                        <i className="fa-solid fa-sliders text-[11px] org-accent-text"></i>
                         <span>Customize</span>
-                    </button>
+                    </ThemedButton>
 
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="secondary"
                         onClick={() => setRefreshSignal((s) => s + 1)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors"
+                        className="text-slate-600"
                         title="Refresh all widgets"
                     >
                         <i className="fa-solid fa-rotate-right text-[11px]"></i>
                         <span className="hidden sm:inline">Refresh</span>
-                    </button>
+                    </ThemedButton>
                 </div>
             </section>
 
@@ -600,14 +725,16 @@ export default function UserHome() {
                             </div>
                         </div>
                     </div>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="semantic"
+                        tone="amber"
+                        size="md"
                         onClick={() => navigate("/announcements")}
-                        className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors shrink-0 cursor-pointer flex items-center gap-2"
+                        className="shrink-0"
                     >
                         <span>Review &amp; Confirm</span>
                         <i className="fa-solid fa-arrow-right text-[10px]"></i>
-                    </button>
+                    </ThemedButton>
                 </div>
             )}
 
@@ -627,34 +754,36 @@ export default function UserHome() {
                             </div>
                         </div>
                     </div>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="semantic"
+                        tone="teal"
+                        size="md"
                         onClick={() => navigate("/polls")}
-                        className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors shrink-0 cursor-pointer flex items-center gap-2"
+                        className="shrink-0"
                     >
                         <span>Take Survey</span>
                         <i className="fa-solid fa-arrow-right text-[10px]"></i>
-                    </button>
+                    </ThemedButton>
                 </div>
             )}
 
             {/* Customizable ProofHub-Style Widget Grid */}
             {visibleWidgets.length === 0 ? (
                 <div className="p-10 rounded-lg border border-slate-200 bg-white text-center space-y-3 shadow-sm">
-                    <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#0056cf] flex items-center justify-center mx-auto text-lg">
+                    <div className="w-12 h-12 rounded-2xl org-accent-icon-box flex items-center justify-center mx-auto text-lg">
                         <i className="fa-solid fa-sliders"></i>
                     </div>
                     <h2 className="text-sm font-bold text-slate-800">All dashboard widgets are hidden</h2>
                     <p className="text-xs text-slate-500">
                         Open Customize to enable widgets or restore the default layout.
                     </p>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={() => setCustomizeOpen(true)}
-                        className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#0056cf] text-white hover:bg-blue-700 cursor-pointer"
                     >
                         Customize Widgets
-                    </button>
+                    </ThemedButton>
                 </div>
             ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 grid-flow-dense gap-5 items-stretch">
@@ -699,6 +828,7 @@ export default function UserHome() {
                     }}
                 />
             )}
+        </div>
         </div>
     );
 }

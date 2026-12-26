@@ -33,6 +33,7 @@ import {
 import { getDepartments } from "../../api/departmentApi";
 import { getProjects } from "../../api/projectApi";
 import { getKbArticleCard } from "../../api/knowledgeBaseApi";
+import { ThemedButton, ThemedBadge } from "../../components/ui/ThemedControls";
 import { getDeviceId } from "../../utils/device";
 import { createInterlinkSocket } from "../../utils/socketConfig";
 import { usePermission } from "../../context/PermissionContext";
@@ -2182,26 +2183,30 @@ export default function ChatPage() {
                 <div className="p-3 sm:p-4 border-b border-slate-100 space-y-3 shrink-0">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                            <h2 className="text-lg font-black text-[#17365D] tracking-tight">Messages</h2>
-                            <span
+                            <h2 className="text-lg font-black org-accent-text tracking-tight">Messages</h2>
+                            <ThemedBadge
+                                tone="accent"
+                                size="xs"
                                 title="Unread conversations"
-                                className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-50 text-[#2878C7] border border-blue-200"
+                                className="px-2 font-extrabold"
                             >
                                 {unreadConversationsCount}
-                            </span>
+                            </ThemedBadge>
                         </div>
 
                         <div className="flex items-center gap-1.5">
                             {filterCategory === "GROUP" ? (
                                 canCreateGroup && (
-                                    <button
+                                    <ThemedButton
+                                        variant="primary"
+                                        size="sm"
                                         onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
-                                        className="px-3 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                                        className="font-bold"
                                         title="Create Group Channel"
                                     >
                                         <i className="fa-solid fa-users text-xs"></i>
                                         <span>Create Group</span>
-                                    </button>
+                                    </ThemedButton>
                                 )
                             ) : filterCategory === "BROADCAST" ? (
                                 canCreateBroadcast && (
@@ -2216,36 +2221,43 @@ export default function ChatPage() {
                                 )
                             ) : filterCategory === "DIRECT" ? (
                                 canCreateDirect && (
-                                    <button
+                                    <ThemedButton
+                                        variant="primary"
+                                        size="sm"
                                         onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
-                                        className="px-3 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                                        className="font-bold"
                                         title="Direct Message"
                                     >
                                         <i className="fa-solid fa-user-plus text-xs"></i>
                                         <span>New Direct</span>
-                                    </button>
+                                    </ThemedButton>
                                 )
                             ) : (
                                 <div className="flex items-center gap-1.5">
                                     {canCreateDirect && (
-                                        <button
+                                        <ThemedButton
+                                            variant="soft"
+                                            tone="accent"
+                                            size="sm"
                                             onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
-                                            className="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2878C7] border border-blue-200 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                                            className="px-2.5 font-bold"
                                             title="Direct Message"
                                         >
                                             <i className="fa-solid fa-user-plus text-[10px]"></i>
                                             <span>Direct</span>
-                                        </button>
+                                        </ThemedButton>
                                     )}
                                     {canCreateGroup && (
-                                        <button
+                                        <ThemedButton
+                                            variant="primary"
+                                            size="sm"
                                             onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
-                                            className="px-2.5 py-1.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                                            className="px-2.5 font-bold"
                                             title="Create Group"
                                         >
                                             <i className="fa-solid fa-users text-[10px]"></i>
                                             <span>Create Group</span>
-                                        </button>
+                                        </ThemedButton>
                                     )}
                                 </div>
                             )}
@@ -2260,7 +2272,7 @@ export default function ChatPage() {
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Search chats, colleagues, or messages..."
-                            className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs focus:outline-none focus:ring-2 focus:ring-[#2878C7] focus:bg-white transition-all placeholder:text-slate-400 font-medium"
+                            className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs org-focus-accent focus:bg-white transition-all placeholder:text-slate-400 font-medium"
                         />
                     </div>
 
@@ -2293,17 +2305,27 @@ export default function ChatPage() {
                                 }}
                                 className={`px-2.5 py-1 rounded-lg transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
                                     filterCategory === tab.key
-                                        ? "bg-[#17365D] text-white shadow-xs"
+                                        ? "shadow-xs"
                                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                                 }`}
+                                style={
+                                    filterCategory === tab.key
+                                        ? {
+                                              backgroundColor: "var(--org-rail-accent, #17365D)",
+                                              color: "var(--org-rail-accent-text, #FFFFFF)",
+                                          }
+                                        : undefined
+                                }
                             >
                                 <span>{tab.label}</span>
                                 {tab.count > 0 && (
-                                    <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
-                                        filterCategory === tab.key
-                                            ? "bg-white text-[#17365D]"
-                                            : "bg-blue-600 text-white"
-                                    }`}>
+                                    <span
+                                        className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
+                                            filterCategory === tab.key
+                                                ? "bg-white/90 org-accent-text"
+                                                : "org-chat-unread-pill"
+                                        }`}
+                                    >
                                         {tab.count}
                                     </span>
                                 )}
@@ -2401,7 +2423,7 @@ export default function ChatPage() {
                                         setMobileShowThread(true);
                                     }}
                                     className={`p-3.5 flex items-center gap-3 cursor-pointer transition-all hover:bg-slate-50 relative group/conv ${
-                                        isSelected ? "bg-blue-50/70 border-r-2 border-r-[#2878C7]" : ""
+                                        isSelected ? "org-chat-row-active" : ""
                                     }`}
                                 >
                                     {/* Avatar */}
@@ -2411,7 +2433,7 @@ export default function ChatPage() {
                                                 ? "bg-purple-100 text-purple-700 border border-purple-200"
                                                 : isGroup
                                                 ? "bg-emerald-100 text-emerald-700 border border-emerald-200"
-                                                : "bg-blue-100 text-[#2878C7] border border-blue-200"
+                                                : "org-accent-icon-box border border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))]"
                                         }`}>
                                             {isBroadcast ? (
                                                 <i className="fa-solid fa-bullhorn text-sm"></i>
@@ -2496,7 +2518,7 @@ export default function ChatPage() {
                                         )}
 
                                         {conv.unread_count > 0 && !conv.is_muted && (
-                                            <span className="px-1.5 py-0.5 rounded-full bg-[#2878C7] text-white text-[10px] font-extrabold min-w-4 text-center">
+                                            <span className="px-1.5 py-0.5 rounded-full org-chat-unread-pill text-[10px] font-extrabold min-w-4 text-center">
                                                 {conv.unread_count}
                                             </span>
                                         )}
@@ -2627,26 +2649,26 @@ export default function ChatPage() {
                                         if (showSearchInChat) setChatMessageSearch("");
                                     }}
                                     className={`p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
-                                        showSearchInChat ? "bg-blue-50 text-[#2878C7] border-blue-200" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                        showSearchInChat ? "org-accent-badge" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                                     }`}
                                     title="Search Messages"
                                 >
                                     <i className="fa-solid fa-magnifying-glass text-sm"></i>
                                 </button>
                                 {canUseKnowledgeBase && (
-                                    <button
+                                    <ThemedButton
+                                        variant={showKbPanel ? "primary" : "secondary"}
+                                        size="sm"
                                         onClick={() => {
                                             setShowKbPanel(prev => !prev);
                                             if (!showKbPanel) setShowDetailsPanel(false);
                                         }}
-                                        className={`px-2 py-1.5 sm:px-2.5 sm:py-2 rounded-xl border transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold ${
-                                            showKbPanel ? "bg-[#17365D] text-white border-[#17365D]" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                                        }`}
+                                        className="px-2 sm:px-2.5 sm:py-2 font-bold"
                                         title="Search & Suggest Knowledge Base Articles"
                                     >
                                         <i className="fa-solid fa-book-open text-xs"></i>
                                         <span className="hidden md:inline">Knowledge</span>
-                                    </button>
+                                    </ThemedButton>
                                 )}
                                 <button
                                     onClick={() => {
@@ -2654,7 +2676,7 @@ export default function ChatPage() {
                                         if (!showDetailsPanel) setShowKbPanel(false);
                                     }}
                                     className={`p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
-                                        showDetailsPanel ? "bg-blue-50 text-[#2878C7] border-blue-200" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                        showDetailsPanel ? "org-accent-badge" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                                     }`}
                                     title="Channel Info, Members & Files"
                                 >
@@ -2756,9 +2778,7 @@ export default function ChatPage() {
                                             <i className="fa-regular fa-paper-plane"></i>
                                         </div>
                                         <p className="text-sm font-bold text-slate-700">No messages in this conversation yet</p>
-                                        <p className="text-xs text-slate-400 max-w-xs">
-                                            Type a message below or share a file to start collaborating.
-                                        </p>
+                                        
                                     </div>
                                 ) : (
                                     (() => {
@@ -2809,7 +2829,7 @@ export default function ChatPage() {
                                                     <div
                                                         className={`p-3.5 rounded-2xl shadow-xs relative text-xs sm:text-sm leading-relaxed ${
                                                             isMine
-                                                                ? "bg-[#2878C7] text-white rounded-br-xs"
+                                                                ? "org-chat-bubble-mine rounded-br-xs"
                                                                 : "bg-white/95 text-slate-800 border border-slate-200/90 rounded-bl-xs"
                                                         }`}
                                                     >
@@ -2836,7 +2856,7 @@ export default function ChatPage() {
                                                                 className={`mb-2 p-2 rounded-xl border-l-4 text-xs cursor-pointer transition-colors ${
                                                                     isMine
                                                                         ? "bg-white/15 border-white/70 text-white hover:bg-white/20"
-                                                                        : "bg-slate-50 border-[#2878C7] text-slate-700 hover:bg-slate-100"
+                                                                        : "bg-slate-50 org-chat-quote-border text-slate-700 hover:bg-slate-100"
                                                                 }`}
                                                             >
                                                                 <div className="font-bold text-[10px] opacity-90 flex items-center gap-1">
@@ -3637,16 +3657,18 @@ export default function ChatPage() {
                                                             handleSendMessage();
                                                         }
                                                     }}
-                                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#2878C7] text-xs sm:text-sm text-slate-800 font-medium max-h-40 overflow-y-auto whitespace-pre-wrap break-words transition-all"
+                                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white org-focus-accent text-xs sm:text-sm text-slate-800 font-medium max-h-40 overflow-y-auto whitespace-pre-wrap break-words transition-all"
                                                     style={{ minHeight: "42px" }}
                                                 />
                                             </div>
                                         </div>
 
-                                        <button
+                                        <ThemedButton
                                             type="submit"
-                                            disabled={sending || (!messageText.trim() && !selectedFile)}
-                                            className="p-2.5 w-10 h-10 shrink-0 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white flex items-center justify-center transition-all disabled:opacity-40 cursor-pointer shadow-md shadow-blue-500/20"
+                                            variant="primary"
+                                            disabled={!messageText.trim() && !selectedFile}
+                                            loading={sending}
+                                            className="p-2.5 w-10 h-10 shrink-0 shadow-md"
                                             title="Send message"
                                         >
                                             {sending ? (
@@ -3654,7 +3676,7 @@ export default function ChatPage() {
                                             ) : (
                                                 <i className="fa-solid fa-paper-plane text-xs"></i>
                                             )}
-                                        </button>
+                                        </ThemedButton>
                                     </div>
                                 </form>
                             )}
@@ -3668,7 +3690,7 @@ export default function ChatPage() {
                             ) : filterCategory === "BROADCAST" ? (
                                 <i className="fa-solid fa-bullhorn text-purple-600"></i>
                             ) : (
-                                <i className="fa-solid fa-comments text-[#2878C7]"></i>
+                                <i className="fa-solid fa-comments org-accent-text"></i>
                             )}
                         </div>
                         <div>
@@ -3690,13 +3712,15 @@ export default function ChatPage() {
                         <div className="flex items-center gap-2 pt-1">
                             {filterCategory === "GROUP" ? (
                                 canCreateGroup && (
-                                    <button
+                                    <ThemedButton
+                                        variant="primary"
+                                        size="md"
                                         onClick={() => { loadDirectoryUsers(); setIsGroupModalOpen(true); }}
-                                        className="px-4 py-2.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center gap-2"
+                                        className="py-2.5 font-bold shadow-md"
                                     >
                                         <i className="fa-solid fa-plus text-xs"></i>
                                         <span>Create Group Channel</span>
-                                    </button>
+                                    </ThemedButton>
                                 )
                             ) : filterCategory === "BROADCAST" ? (
                                 canCreateBroadcast && (
@@ -3711,13 +3735,15 @@ export default function ChatPage() {
                             ) : (
                                 <>
                                     {canCreateDirect && (
-                                        <button
+                                        <ThemedButton
+                                            variant="primary"
+                                            size="md"
                                             onClick={() => { loadDirectoryUsers(); setIsDirectModalOpen(true); }}
-                                            className="px-4 py-2.5 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center gap-2"
+                                            className="py-2.5 font-bold shadow-md"
                                         >
                                             <i className="fa-solid fa-user-plus text-xs"></i>
                                             <span>New Direct Chat</span>
-                                        </button>
+                                        </ThemedButton>
                                     )}
                                     {canCreateGroup && (
                                         <button
@@ -3787,7 +3813,7 @@ export default function ChatPage() {
                         {detailsTab === "INFO" && (
                             <>
                                 <div className="text-center space-y-2">
-                                    <div className="w-14 h-14 rounded-2xl bg-blue-50 text-[#2878C7] flex items-center justify-center font-bold text-xl mx-auto border border-blue-100">
+                                    <div className="w-14 h-14 rounded-2xl org-accent-icon-box flex items-center justify-center font-bold text-xl mx-auto border border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))]">
                                         {activeDisplay.initial}
                                     </div>
                                     <h5 className="font-bold text-sm text-slate-900">{activeDisplay.name}</h5>
@@ -3920,14 +3946,16 @@ export default function ChatPage() {
                                         Participants ({channelParticipants.length})
                                     </h6>
                                     {(isAdmin || activeConv.user_role === "ADMIN" || activeConv.created_by === user.id) && (
-                                        <button
-                                            type="button"
+                                        <ThemedButton
+                                            variant="soft"
+                                            tone="accent"
+                                            size="xs"
                                             onClick={() => setIsAddMemberOpen(!isAddMemberOpen)}
-                                            className="px-2 py-0.5 rounded-md bg-blue-50 text-[#2878C7] hover:bg-blue-100 font-bold text-[10px] transition-colors cursor-pointer flex items-center gap-1"
+                                            className="px-2 py-0.5 rounded-md font-bold text-[10px]"
                                         >
                                             <i className="fa-solid fa-user-plus text-[9px]"></i>
                                             <span>Add</span>
-                                        </button>
+                                        </ThemedButton>
                                     )}
                                 </div>
 
@@ -4179,7 +4207,7 @@ export default function ChatPage() {
                                         className="p-3 rounded-xl border border-slate-200/70 hover:border-blue-300 hover:bg-blue-50/50 flex items-center justify-between cursor-pointer transition-all"
                                     >
                                         <div className="flex items-center gap-2.5">
-                                            <div className="w-9 h-9 rounded-xl bg-blue-100 text-[#2878C7] flex items-center justify-center font-bold text-xs relative">
+                                            <div className="w-9 h-9 rounded-xl org-accent-icon-box flex items-center justify-center font-bold text-xs relative">
                                                 {u.name ? u.name.charAt(0).toUpperCase() : "U"}
                                                 {presenceEnabled && onlineUserIds.includes(Number(u.id)) && (
                                                     <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white"></span>
@@ -4193,9 +4221,9 @@ export default function ChatPage() {
                                             </div>
                                         </div>
 
-                                        <button className="px-2.5 py-1 rounded-lg bg-blue-50 text-[#2878C7] text-xs font-bold hover:bg-blue-100">
+                                        <ThemedButton variant="soft" tone="accent" size="xs" className="font-bold">
                                             Message
-                                        </button>
+                                        </ThemedButton>
                                     </div>
                                 ))
                             )}
@@ -4368,21 +4396,25 @@ export default function ChatPage() {
                             </div>
 
                             <div className="px-6 py-3.5 flex justify-end gap-2 border-t border-slate-100 bg-white shrink-0">
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="secondary"
+                                    size="md"
                                     onClick={() => setIsGroupModalOpen(false)}
-                                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                                    className="font-bold text-slate-600"
                                 >
                                     Cancel
-                                </button>
-                                <button
+                                </ThemedButton>
+                                <ThemedButton
                                     type="submit"
-                                    disabled={creatingChannel || !groupForm.title.trim()}
-                                    className="px-5 py-2 rounded-xl bg-[#2878C7] hover:bg-[#1e63a8] text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                                    variant="primary"
+                                    size="md"
+                                    disabled={!groupForm.title.trim()}
+                                    loading={creatingChannel}
+                                    className="px-5 font-bold shadow-md"
                                 >
                                     {creatingChannel ? <i className="fa-solid fa-spinner fa-spin text-xs"></i> : <i className="fa-solid fa-check text-xs"></i>}
                                     <span>Create Group Channel</span>
-                                </button>
+                                </ThemedButton>
                             </div>
                         </form>
                     </div>

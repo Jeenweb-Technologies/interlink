@@ -605,7 +605,7 @@ export default function ArticleViewPage() {
 
             {/* Version History Drawer */}
             {showVersions && createPortal(
-                <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50">
+                <div className="fixed inset-0 z-[70] flex justify-end bg-slate-900/50">
                     <div className="bg-white w-full max-w-xl h-full flex flex-col shadow-2xl">
                         <div className="p-4 border-b border-[#E2E8F0] flex items-center justify-between bg-[#F6F8FB]">
                             <h3 className="text-sm font-bold text-[#17212F]">Version History ({versions.length})</h3>

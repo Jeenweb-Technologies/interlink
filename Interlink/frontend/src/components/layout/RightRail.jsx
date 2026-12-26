@@ -119,9 +119,9 @@ export default function RightRail({
             case "meeting_invite":
                 return { icon: "fa-solid fa-video", cls: "bg-emerald-100 text-emerald-600" };
             case "calendar_invite":
-                return { icon: "fa-solid fa-calendar-plus", cls: "bg-blue-100 text-blue-600" };
+                return { icon: "fa-solid fa-calendar-plus", cls: "org-accent-icon-box" };
             case "calendar_update":
-                return { icon: "fa-solid fa-calendar-day", cls: "bg-indigo-100 text-indigo-600" };
+                return { icon: "fa-solid fa-calendar-day", cls: "org-accent-icon-box" };
             case "calendar_rsvp":
                 return { icon: "fa-solid fa-calendar-check", cls: "bg-emerald-100 text-emerald-600" };
             case "calendar_share":
@@ -155,7 +155,7 @@ export default function RightRail({
 
             <aside
                 style={{ backgroundColor: "var(--org-rail-right-bg, rgba(11, 25, 49, 0.2))" }}
-                className={`fixed lg:static inset-y-0 right-0 z-50 lg:z-20 w-[72px] h-full backdrop-blur-md border-l border-white/15 text-slate-100 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
+                className={`fixed lg:static inset-y-0 right-0 z-50 lg:z-40 w-[72px] h-full backdrop-blur-md border-l border-white/15 text-slate-100 flex flex-col items-center justify-between py-2.5 select-none shrink-0 overflow-visible transition-transform duration-200 ease-out ${
                     isMobileOpen ? "translate-x-0" : "translate-x-full lg:translate-x-0"
                 }`}
             >
@@ -177,7 +177,10 @@ export default function RightRail({
                                 <span
                                     style={
                                         !isDeveloper && orgOpen
-                                            ? { boxShadow: "0 0 0 2px var(--org-rail-accent, #2563EB)" }
+                                            ? {
+                                                  boxShadow: "0 0 0 2px var(--org-rail-accent, #2563EB)",
+                                                  ...(orgLogoSrc ? {} : { backgroundColor: "var(--org-rail-accent, #2563EB)" }),
+                                              }
                                             : undefined
                                     }
                                     className={`w-full h-full rounded-xl flex items-center justify-center border transition-all overflow-hidden ${
@@ -186,8 +189,8 @@ export default function RightRail({
                                             : orgLogoSrc
                                                 ? "bg-white/95 border-white/30 shadow-sm group-hover:scale-105"
                                                 : orgOpen
-                                                    ? "bg-blue-600 text-white border-blue-400 shadow-md"
-                                                    : "bg-slate-800/80 border-slate-700/70 text-sky-300 group-hover:text-white group-hover:border-white/40"
+                                                    ? "text-white border-white/40 shadow-md"
+                                                    : "bg-slate-800/80 border-slate-700/70 text-slate-300 group-hover:text-white group-hover:border-white/40"
                                     }`}
                                 >
                                     {isDeveloper ? (
@@ -224,7 +227,7 @@ export default function RightRail({
                         </button>
 
                         {orgOpen && (
-                            <div className="fixed lg:absolute right-[78px] top-2.5 lg:top-0 w-72 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-[70] animate-in fade-in slide-in-from-right-1 duration-150">
+                            <div className="fixed lg:absolute right-[78px] top-2.5 lg:top-0 w-72 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-[80] animate-in fade-in slide-in-from-right-1 duration-150">
                                 {isDeveloper ? (
                                     <div className="px-4 py-2">
                                         <div className="flex items-center gap-2 text-purple-700">
@@ -266,7 +269,7 @@ export default function RightRail({
                                                             setOrgOpen(false);
                                                             handleNav("/admin/organization");
                                                         }}
-                                                        className="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer mt-0.5 inline-flex items-center gap-1"
+                                                        className="text-[10px] font-bold org-accent-text hover:underline cursor-pointer mt-0.5 inline-flex items-center gap-1"
                                                     >
                                                         <i className="fa-solid fa-palette text-[9px]"></i>
                                                         <span>Customize Logo & Theme</span>
@@ -292,7 +295,7 @@ export default function RightRail({
                                                         setOrgOpen(false);
                                                         handleNav("/admin/companies");
                                                     }}
-                                                    className="text-[11px] font-bold text-blue-600 hover:underline shrink-0 cursor-pointer ml-2"
+                                                    className="text-[11px] font-bold org-accent-text hover:underline shrink-0 cursor-pointer ml-2"
                                                 >
                                                     Manage
                                                 </button>
@@ -318,13 +321,13 @@ export default function RightRail({
                                                             }}
                                                             className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-left transition-colors cursor-pointer ${
                                                                 selected
-                                                                    ? "bg-blue-50 text-blue-700"
+                                                                    ? "bg-[var(--org-rail-accent-soft)] org-accent-text"
                                                                     : "text-slate-700 hover:bg-slate-50"
                                                             }`}
                                                         >
                                                             <span className="truncate">{c.name}</span>
                                                             {selected && (
-                                                                <i className="fa-solid fa-check text-blue-600 text-[11px] shrink-0"></i>
+                                                                <i className="fa-solid fa-check org-accent-text text-[11px] shrink-0"></i>
                                                             )}
                                                         </button>
                                                     );
@@ -378,7 +381,7 @@ export default function RightRail({
                             </button>
 
                             {notifOpen && (
-                                <div className="fixed lg:absolute right-[78px] top-12 lg:top-0 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-[70] animate-in fade-in slide-in-from-right-1 duration-150">
+                                <div className="fixed lg:absolute right-[78px] top-12 lg:top-0 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl py-2.5 z-[80] animate-in fade-in slide-in-from-right-1 duration-150">
                                     <div className="px-4 pb-2.5 border-b border-slate-100 flex items-center justify-between">
                                         <div className="flex items-center gap-2">
                                             <span className="font-bold text-slate-800 text-sm">Notifications</span>
@@ -392,7 +395,7 @@ export default function RightRail({
                                             <button
                                                 type="button"
                                                 onClick={onMarkAllRead}
-                                                className="text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                                                className="text-[11px] font-bold org-accent-text hover:opacity-80 cursor-pointer"
                                             >
                                                 Mark all read
                                             </button>
@@ -402,7 +405,7 @@ export default function RightRail({
                                     <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 thin-scrollbar">
                                         {loadingNotifications && notifications.length === 0 ? (
                                             <div className="py-8 text-center text-xs text-slate-400">
-                                                <i className="fa-solid fa-circle-notch fa-spin text-blue-500 mr-1.5"></i>
+                                                <i className="fa-solid fa-circle-notch fa-spin org-accent-text mr-1.5"></i>
                                                 Loading notifications...
                                             </div>
                                         ) : notifications.length === 0 ? (
@@ -423,7 +426,7 @@ export default function RightRail({
                                                             onNotificationClick(n);
                                                         }}
                                                         className={`p-3 hover:bg-slate-50 transition-colors flex items-start gap-3 cursor-pointer ${
-                                                            !n.is_read ? "bg-blue-50/40" : ""
+                                                            !n.is_read ? "bg-[var(--org-rail-accent-soft)]" : ""
                                                         }`}
                                                     >
                                                         <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-xs mt-0.5 ${iconMeta.cls}`}>
@@ -435,7 +438,10 @@ export default function RightRail({
                                                                     {n.title}
                                                                 </p>
                                                                 {!n.is_read && (
-                                                                    <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
+                                                                    <span
+                                                                        className="w-2 h-2 rounded-full shrink-0"
+                                                                        style={{ backgroundColor: "var(--org-rail-accent)" }}
+                                                                    ></span>
                                                                 )}
                                                             </div>
                                                             {n.message && (
@@ -461,7 +467,7 @@ export default function RightRail({
                                                     setNotifOpen(false);
                                                     handleNav("/calendar");
                                                 }}
-                                                className="font-semibold text-slate-600 hover:text-blue-600 cursor-pointer"
+                                                className="font-semibold text-slate-600 hover:text-[var(--org-rail-accent)] cursor-pointer"
                                             >
                                                 Calendar
                                             </button>
@@ -473,7 +479,7 @@ export default function RightRail({
                                                     setNotifOpen(false);
                                                     handleNav("/reminders");
                                                 }}
-                                                className="font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                                                className="font-bold org-accent-text hover:opacity-80 cursor-pointer"
                                             >
                                                 Reminder Center &rarr;
                                             </button>
@@ -570,7 +576,7 @@ export default function RightRail({
                                 className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
                                     isOnChatRoute || isChatLauncherOpen
                                         ? "text-white shadow-lg"
-                                        : "bg-sky-500/25 text-sky-300 hover:bg-sky-500 hover:text-white"
+                                        : "bg-[var(--org-rail-accent-soft)] org-accent-text hover:bg-[var(--org-rail-accent)] hover:text-white"
                                 }`}
                             >
                                 <i className="fa-solid fa-comment-dots text-sm"></i>

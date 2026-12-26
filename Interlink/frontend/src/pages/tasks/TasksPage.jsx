@@ -19,6 +19,7 @@ import TaskGanttView from "../../components/tasks/TaskGanttView";
 import TaskCreateDrawer from "../../components/tasks/TaskCreateDrawer";
 import TaskDetailDrawer from "../../components/tasks/TaskDetailDrawer";
 import { TASK_STATUS_OPTIONS, getTaskStatusLabel } from "../../components/tasks/TaskBadges";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 
 export default function TasksPage() {
     const { hasModule, hasPermission } = usePermission();
@@ -307,90 +308,49 @@ export default function TasksPage() {
     return (
         <div className="flex flex-col min-h-full bg-[#F6F8FB] font-sans">
             {/* View Tabs + Actions & Consolidated Filters Popover */}
-            <div className="px-4 sm:px-6 py-3.5 bg-[#F6F8FB] border-b border-slate-200/80 shrink-0 select-none relative z-20">
+            <div className="px-4 sm:px-6 py-3.5 bg-[#F6F8FB] border-b border-slate-200/80 shrink-0 select-none relative z-30">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     {/* View Paradigm Switcher */}
                     <div className="w-full md:w-auto md:flex-1 min-w-0 overflow-x-auto thin-scrollbar">
                         <div className="grid grid-cols-5 min-w-[460px] rounded-xl border border-slate-200/90 bg-white p-1 text-xs font-bold gap-1 shadow-2xs">
-                            <button
-                                type="button"
-                                onClick={() => setActiveView("dashboard")}
-                                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                                    activeView === "dashboard"
-                                        ? "bg-[#17365D] text-white shadow-xs"
-                                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/70"
-                                }`}
-                            >
-                                <i className="fa-solid fa-chart-pie text-xs shrink-0"></i>
-                                <span className="truncate">Dashboard</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => setActiveView("list")}
-                                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                                    activeView === "list"
-                                        ? "bg-[#17365D] text-white shadow-xs"
-                                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/70"
-                                }`}
-                            >
-                                <i className="fa-solid fa-table-list text-xs shrink-0"></i>
-                                <span className="truncate">List View</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => setActiveView("kanban")}
-                                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                                    activeView === "kanban"
-                                        ? "bg-[#17365D] text-white shadow-xs"
-                                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/70"
-                                }`}
-                            >
-                                <i className="fa-solid fa-table-columns text-xs shrink-0"></i>
-                                <span className="truncate">Kanban</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => setActiveView("calendar")}
-                                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                                    activeView === "calendar"
-                                        ? "bg-[#17365D] text-white shadow-xs"
-                                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/70"
-                                }`}
-                            >
-                                <i className="fa-regular fa-calendar-days text-xs shrink-0"></i>
-                                <span className="truncate">Calendar</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => setActiveView("gantt")}
-                                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                                    activeView === "gantt"
-                                        ? "bg-[#17365D] text-white shadow-xs"
-                                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/70"
-                                }`}
-                            >
-                                <i className="fa-solid fa-timeline text-xs shrink-0"></i>
-                                <span className="truncate">Gantt</span>
-                            </button>
+                            {[
+                                { key: "dashboard", label: "Dashboard", icon: "fa-solid fa-chart-pie" },
+                                { key: "list", label: "List View", icon: "fa-solid fa-table-list" },
+                                { key: "kanban", label: "Kanban", icon: "fa-solid fa-table-columns" },
+                                { key: "calendar", label: "Calendar", icon: "fa-regular fa-calendar-days" },
+                                { key: "gantt", label: "Gantt", icon: "fa-solid fa-timeline" },
+                            ].map((v) => (
+                                <ThemedButton
+                                    key={v.key}
+                                    variant={activeView === v.key ? "primary" : "ghost"}
+                                    size="sm"
+                                    onClick={() => setActiveView(v.key)}
+                                    className={`py-2 px-2.5 rounded-md whitespace-nowrap ${
+                                        activeView === v.key
+                                            ? "shadow-xs"
+                                            : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/70"
+                                    }`}
+                                >
+                                    <i className={`${v.icon} text-xs shrink-0`}></i>
+                                    <span className="truncate">{v.label}</span>
+                                </ThemedButton>
+                            ))}
                         </div>
                     </div>
 
                     {/* Right Action Controls + Filters Dropdown */}
                     <div className="shrink-0 flex items-center gap-2 ml-auto">
                         {canCreateTask && (
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="primary"
+                                size="sm"
                                 onClick={() => setCreateDrawerOpen(true)}
-                                className="h-9 px-3 bg-[#17365D] hover:bg-[#102642] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer whitespace-nowrap"
+                                className="h-9 rounded-lg font-bold shadow-2xs whitespace-nowrap"
                                 title="Create New Task"
                             >
                                 <i className="fa-solid fa-plus text-xs"></i>
                                 <span>New Task</span>
-                            </button>
+                            </ThemedButton>
                         )}
 
                         {meetingsEnabled && (
@@ -407,25 +367,23 @@ export default function TasksPage() {
                         )}
 
                         <div className="relative flex items-center gap-1.5" ref={filterDropdownRef}>
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant={activeFilterCount > 0 || filterDropdownOpen ? "soft" : "secondary"}
+                                tone="accent"
+                                size="sm"
                                 onClick={() => setFilterDropdownOpen(!filterDropdownOpen)}
-                                className={`h-9 px-3.5 border rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer transition-all shadow-2xs whitespace-nowrap ${
-                                    activeFilterCount > 0 || filterDropdownOpen
-                                        ? "border-[#2878C7] bg-blue-50 text-[#2878C7]"
-                                        : "border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50"
-                                }`}
+                                className="h-9 px-3.5 rounded-lg gap-2 shadow-2xs whitespace-nowrap"
                                 title="Filter Tasks"
                             >
                                 <i className="fa-solid fa-sliders text-xs"></i>
                                 <span>Filters</span>
                                 {activeFilterCount > 0 && (
-                                    <span className="min-w-4 h-4 px-1 rounded-full bg-[#2878C7] text-white flex items-center justify-center text-[10px] font-bold">
+                                    <span className="min-w-4 h-4 px-1 rounded-full org-chat-unread-pill flex items-center justify-center text-[10px] font-bold">
                                         {activeFilterCount}
                                     </span>
                                 )}
                                 <i className="fa-solid fa-chevron-down text-[10px] opacity-70"></i>
-                            </button>
+                            </ThemedButton>
 
                             {activeFilterCount > 0 && (
                                 <button
@@ -440,10 +398,10 @@ export default function TasksPage() {
 
                             {/* Filters Popover Menu (anchored below button via top-full) */}
                             {filterDropdownOpen && (
-                                <div className="absolute right-0 top-full mt-2 w-72 max-h-[calc(100vh-11rem)] overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-2xl z-20 p-4 space-y-3.5 animate-in fade-in duration-150">
+                                <div className="absolute right-0 top-full mt-2 w-72 max-h-[calc(100vh-11rem)] overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-2xl z-30 p-4 space-y-3.5 animate-in fade-in duration-150">
                                     <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                                         <div className="flex items-center gap-1.5 font-bold text-xs text-[#17212F] uppercase tracking-wider">
-                                            <i className="fa-solid fa-sliders text-[#2878C7]"></i>
+                                            <i className="fa-solid fa-sliders org-accent-text"></i>
                                             <span>Task Filters</span>
                                         </div>
                                         {activeFilterCount > 0 && (
@@ -466,7 +424,7 @@ export default function TasksPage() {
                                             <select
                                                 value={selectedProject}
                                                 onChange={(e) => setSelectedProject(e.target.value)}
-                                                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-hidden focus:border-[#2878C7] cursor-pointer"
+                                                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 org-focus-accent cursor-pointer"
                                             >
                                                 <option value="">All Projects</option>
                                                 {metadata.projects?.map((p) => (
@@ -484,7 +442,7 @@ export default function TasksPage() {
                                     <select
                                         value={selectedAssignee}
                                         onChange={(e) => setSelectedAssignee(e.target.value)}
-                                        className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-hidden focus:border-[#2878C7] cursor-pointer"
+                                        className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 org-focus-accent cursor-pointer"
                                     >
                                         <option value="">All Assignees</option>
                                         {filteredAssigneesForFilter.map((u) => (
@@ -503,7 +461,7 @@ export default function TasksPage() {
                                     <select
                                         value={selectedPriority}
                                         onChange={(e) => setSelectedPriority(e.target.value)}
-                                        className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-hidden focus:border-[#2878C7] cursor-pointer"
+                                        className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 org-focus-accent cursor-pointer"
                                     >
                                         <option value="">All Priorities</option>
                                         <option value="urgent">Urgent</option>
@@ -521,7 +479,7 @@ export default function TasksPage() {
                                     <select
                                         value={selectedStatus}
                                         onChange={(e) => setSelectedStatus(e.target.value)}
-                                        className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-hidden focus:border-[#2878C7] cursor-pointer"
+                                        className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 org-focus-accent cursor-pointer"
                                     >
                                         <option value="">All Statuses</option>
                                         {TASK_STATUS_OPTIONS.map((opt) => (
@@ -540,7 +498,7 @@ export default function TasksPage() {
                                         <select
                                             value={dueFilter}
                                             onChange={(e) => setDueFilter(e.target.value)}
-                                            className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-hidden focus:border-[#2878C7] cursor-pointer"
+                                            className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 org-focus-accent cursor-pointer"
                                         >
                                             <option value="">All Deadlines</option>
                                             <option value="overdue">Overdue</option>

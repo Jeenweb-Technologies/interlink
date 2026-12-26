@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardWidgetShell from "../DashboardWidgetShell";
+import { ThemedButton } from "../../ui/ThemedControls";
 import { getTicketQueueSummary } from "../../../api/ticketApi";
 
 export default function TicketsSummaryWidget({
@@ -35,7 +36,7 @@ export default function TicketsSummaryWidget({
     }, [loadSummary, refreshSignal]);
 
     const cards = [
-        { label: "Active", value: Number(summary.active_total || 0), cls: "bg-blue-50 text-blue-700 border-blue-200" },
+        { label: "Active", value: Number(summary.active_total || 0), cls: "org-accent-badge" },
         { label: "Assigned to Me", value: Number(summary.assigned_to_me_count || 0), cls: "bg-indigo-50 text-indigo-700 border-indigo-200" },
         { label: "Escalated", value: Number(summary.escalated_count || 0), cls: "bg-amber-50 text-amber-700 border-amber-200" },
         { label: "SLA Breached", value: Number(summary.sla_breached_count || 0), cls: "bg-rose-50 text-rose-700 border-rose-200" }
@@ -56,13 +57,13 @@ export default function TicketsSummaryWidget({
             footer={
                 <>
                     <span>{Number(summary.my_requests_count || 0)} my requests</span>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="link"
                         onClick={() => navigate("/tickets/new")}
-                        className="text-[#0056cf] font-semibold hover:underline cursor-pointer"
+                        className="text-[11px]"
                     >
                         + New Ticket
-                    </button>
+                    </ThemedButton>
                 </>
             }
             {...shellProps}

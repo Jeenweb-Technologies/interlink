@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import toast from "react-hot-toast";
 import DataTable from "../../components/DataTable";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 import {
     getChatSettings,
     updateChatSettings,
@@ -43,9 +44,10 @@ export default function ChatSettingsMaster() {
             aria-label={ariaLabel}
             disabled={disabled}
             onClick={() => !disabled && onChange(!checked)}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[#0056cf] focus:ring-offset-2 ${
-                checked ? "bg-[#0056cf]" : "bg-slate-200 hover:bg-slate-300"
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[var(--org-rail-accent)] focus:ring-offset-2 ${
+                checked ? "" : "bg-slate-200 hover:bg-slate-300"
             } ${disabled ? "opacity-50 cursor-not-allowed" : ""}`}
+            style={checked ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
         >
             <span
                 aria-hidden="true"
@@ -481,7 +483,7 @@ export default function ChatSettingsMaster() {
                         <div className={`w-8 h-8 rounded-lg border flex items-center justify-center font-bold text-xs shrink-0 ${
                             row.can_send_messages === false || masterBlocked
                                 ? "bg-rose-50 border-rose-200 text-rose-600"
-                                : "bg-[#f0f7ff] border-[#bcdbff] text-[#0056cf]"
+                                : "org-accent-icon-box"
                         }`}>
                             <i className={`fa-solid ${row.can_send_messages === false || masterBlocked ? "fa-comment-slash" : "fa-user-shield"}`}></i>
                         </div>
@@ -617,9 +619,10 @@ export default function ChatSettingsMaster() {
                         disabled={savingPermId === row.user_type_id}
                         className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer ${
                             isDirty
-                                ? "bg-[#0056cf] hover:bg-[#0040a1] text-white shadow-sm"
-                                : "bg-slate-100 hover:bg-[#0056cf] text-slate-700 hover:text-white border border-slate-200 hover:border-[#0056cf]"
+                                ? "text-white shadow-sm hover:opacity-90"
+                                : "bg-slate-100 hover:bg-[var(--org-rail-accent)] text-slate-700 hover:text-white border border-slate-200 hover:border-[var(--org-rail-accent)]"
                         }`}
+                        style={isDirty ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                     >
                         {savingPermId === row.user_type_id ? (
                             <i className="fa-solid fa-spinner fa-spin"></i>
@@ -640,7 +643,7 @@ export default function ChatSettingsMaster() {
             label: "User / Employee",
             render: (row) => (
                 <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-full bg-[#f0f7ff] text-[#0056cf] border border-[#bcdbff] flex items-center justify-center font-bold text-xs shrink-0">
+                    <div className="w-8 h-8 rounded-full org-accent-icon-box flex items-center justify-center font-bold text-xs shrink-0">
                         {row.name ? row.name.charAt(0).toUpperCase() : "U"}
                     </div>
                     <div>
@@ -696,7 +699,7 @@ export default function ChatSettingsMaster() {
                 if (scope === "MULTI_DEPARTMENT") {
                     const count = Array.isArray(row.allowed_department_ids) ? row.allowed_department_ids.length : 0;
                     return (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#f0f7ff] text-[#0056cf] border border-[#bcdbff]">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold org-accent-badge">
                             <i className="fa-solid fa-network-wired text-[10px]"></i>
                             Multi-Department ({count + (row.department_id ? 1 : 0)})
                         </span>
@@ -792,7 +795,7 @@ export default function ChatSettingsMaster() {
                                     className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
                                         allowed
                                             ? isOv
-                                                ? "bg-blue-50 text-[#0056cf] border-blue-200"
+                                                ? "org-accent-badge"
                                                 : "bg-emerald-50/70 text-emerald-700 border-emerald-200"
                                             : "bg-rose-50 text-rose-600 border-rose-200 line-through"
                                     }`}
@@ -802,7 +805,7 @@ export default function ChatSettingsMaster() {
                             );
                         })}
                         {hasCustom && (
-                            <span className="text-[9px] font-bold uppercase tracking-wide text-[#0056cf]">Custom</span>
+                            <span className="text-[9px] font-bold uppercase tracking-wide org-accent-text">Custom</span>
                         )}
                     </div>
                 );
@@ -812,13 +815,15 @@ export default function ChatSettingsMaster() {
             key: "actions",
             label: "Actions",
             render: (row) => (
-                <button
+                <ThemedButton
                     onClick={() => handleOpenEditUserScope(row)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#0056cf] bg-[#f0f7ff] border border-[#bcdbff] hover:bg-blue-100/70 transition-colors cursor-pointer"
+                    variant="soft"
+                    size="xs"
+                    className="rounded-lg"
                 >
                     <i className="fa-solid fa-sliders"></i>
                     <span>Configure</span>
-                </button>
+                </ThemedButton>
             )
         }
     ], [departmentMap]);
@@ -830,7 +835,7 @@ export default function ChatSettingsMaster() {
             label: "Department",
             render: (row) => (
                 <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-[#f0f7ff] border border-[#bcdbff] text-[#0056cf] flex items-center justify-center font-bold text-xs shrink-0">
+                    <div className="w-8 h-8 rounded-lg org-accent-icon-box flex items-center justify-center font-bold text-xs shrink-0">
                         <i className="fa-solid fa-building"></i>
                     </div>
                     <div>
@@ -877,7 +882,7 @@ export default function ChatSettingsMaster() {
                 if (scope === "SELECTED") {
                     return (
                         <div className="space-y-1">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f0f7ff] text-[#0056cf] border border-[#bcdbff]">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold org-accent-badge">
                                 <i className="fa-solid fa-network-wired text-[10px]"></i>
                                 Selected ({targets.length})
                             </span>
@@ -939,13 +944,15 @@ export default function ChatSettingsMaster() {
             key: "actions",
             label: "Actions",
             render: (row) => (
-                <button
+                <ThemedButton
                     onClick={() => handleOpenEditDeptRule(row)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#0056cf] bg-[#f0f7ff] border border-[#bcdbff] hover:bg-blue-100/70 transition-colors cursor-pointer"
+                    variant="soft"
+                    size="xs"
+                    className="rounded-lg"
                 >
                     <i className="fa-solid fa-sliders"></i>
                     <span>Configure Dept</span>
-                </button>
+                </ThemedButton>
             )
         }
     ], [departmentMap]);
@@ -1009,7 +1016,7 @@ export default function ChatSettingsMaster() {
             render: (row) => {
                 const map = {
                     PENDING: "bg-amber-50 text-amber-700 border-amber-200",
-                    REVIEWED: "bg-blue-50 text-[#0056cf] border-blue-200",
+                    REVIEWED: "org-accent-badge",
                     DISMISSED: "bg-slate-100 text-slate-600 border-slate-200",
                     DELETED: "bg-rose-50 text-rose-700 border-rose-200"
                 };
@@ -1058,15 +1065,15 @@ export default function ChatSettingsMaster() {
             {/* Page Toolbar */}
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
                 <div className="flex items-start sm:items-center gap-3.5">
-                    <div className="w-11 h-11 rounded-xl bg-[#f0f7ff] border border-[#bcdbff] text-[#0056cf] flex items-center justify-center text-lg shrink-0">
+                    <div className="w-11 h-11 rounded-xl org-accent-icon-box flex items-center justify-center text-lg shrink-0">
                         <i className="fa-solid fa-sliders"></i>
                     </div>
                     <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                            <h1 className="text-xl sm:text-2xl font-bold text-[#17365D] tracking-tight">
+                            <h1 className="text-xl sm:text-2xl font-bold text-[#17212F] tracking-tight">
                                 Chat Settings Master
                             </h1>
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#f0f7ff] text-[#0056cf] border border-[#bcdbff]">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold org-accent-badge">
                                 <i className="fa-solid fa-building text-[10px]"></i>
                                 {activeCompanyName}
                             </span>
@@ -1079,7 +1086,7 @@ export default function ChatSettingsMaster() {
 
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
                     <span className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 font-semibold">
-                        <i className="fa-solid fa-layer-group text-[#2878C7] mr-1.5"></i>
+                        <i className="fa-solid fa-layer-group org-accent-text mr-1.5"></i>
                         Precedence: Global &rarr; User Type &rarr; Dept &rarr; User
                     </span>
                 </div>
@@ -1093,7 +1100,7 @@ export default function ChatSettingsMaster() {
                         onClick={() => setActiveTab("policies")}
                         className={`whitespace-nowrap pb-3.5 px-1 border-b-2 font-semibold text-sm transition-colors cursor-pointer flex items-center gap-2 ${
                             activeTab === "policies"
-                                ? "border-[#0056cf] text-[#0056cf]"
+                                ? "border-[var(--org-rail-accent)] org-accent-text"
                                 : "border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300"
                         }`}
                     >
@@ -1106,7 +1113,7 @@ export default function ChatSettingsMaster() {
                         onClick={() => setActiveTab("user_types")}
                         className={`whitespace-nowrap pb-3.5 px-1 border-b-2 font-semibold text-sm transition-colors cursor-pointer flex items-center gap-2 ${
                             activeTab === "user_types"
-                                ? "border-[#0056cf] text-[#0056cf]"
+                                ? "border-[var(--org-rail-accent)] org-accent-text"
                                 : "border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300"
                         }`}
                     >
@@ -1124,7 +1131,7 @@ export default function ChatSettingsMaster() {
                         onClick={() => setActiveTab("dept_rules")}
                         className={`whitespace-nowrap pb-3.5 px-1 border-b-2 font-semibold text-sm transition-colors cursor-pointer flex items-center gap-2 ${
                             activeTab === "dept_rules"
-                                ? "border-[#0056cf] text-[#0056cf]"
+                                ? "border-[var(--org-rail-accent)] org-accent-text"
                                 : "border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300"
                         }`}
                     >
@@ -1137,7 +1144,7 @@ export default function ChatSettingsMaster() {
                         onClick={() => setActiveTab("user_scopes")}
                         className={`whitespace-nowrap pb-3.5 px-1 border-b-2 font-semibold text-sm transition-colors cursor-pointer flex items-center gap-2 ${
                             activeTab === "user_scopes"
-                                ? "border-[#0056cf] text-[#0056cf]"
+                                ? "border-[var(--org-rail-accent)] org-accent-text"
                                 : "border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300"
                         }`}
                     >
@@ -1150,7 +1157,7 @@ export default function ChatSettingsMaster() {
                         onClick={() => setActiveTab("moderation")}
                         className={`whitespace-nowrap pb-3.5 px-1 border-b-2 font-semibold text-sm transition-colors cursor-pointer flex items-center gap-2 ${
                             activeTab === "moderation"
-                                ? "border-[#0056cf] text-[#0056cf]"
+                                ? "border-[var(--org-rail-accent)] org-accent-text"
                                 : "border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300"
                         }`}
                     >
@@ -1286,7 +1293,7 @@ export default function ChatSettingsMaster() {
                                     <select
                                         value={settings.allow_group_creation}
                                         onChange={(e) => setSettings({ ...settings, allow_group_creation: e.target.value })}
-                                        className="w-full text-xs rounded-lg border border-slate-300 bg-white py-2 px-3 text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0056cf] focus:border-[#0056cf]"
+                                        className="w-full text-xs rounded-lg border border-slate-300 bg-white py-2 px-3 text-slate-700 org-focus-accent"
                                     >
                                         <option value="ALL">All Active Employees</option>
                                         <option value="ADMIN_ONLY">Administrators Only</option>
@@ -1303,7 +1310,7 @@ export default function ChatSettingsMaster() {
                                     <select
                                         value={settings.allow_broadcast_creation}
                                         onChange={(e) => setSettings({ ...settings, allow_broadcast_creation: e.target.value })}
-                                        className="w-full text-xs rounded-lg border border-slate-300 bg-white py-2 px-3 text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0056cf] focus:border-[#0056cf]"
+                                        className="w-full text-xs rounded-lg border border-slate-300 bg-white py-2 px-3 text-slate-700 org-focus-accent"
                                     >
                                         <option value="ADMIN_ONLY">Administrators Only (Recommended)</option>
                                         <option value="ALL">All Active Employees</option>
@@ -1320,7 +1327,7 @@ export default function ChatSettingsMaster() {
                                     <select
                                         value={settings.default_historic_access || "VISIBLE"}
                                         onChange={(e) => setSettings({ ...settings, default_historic_access: e.target.value })}
-                                        className="w-full text-xs rounded-lg border border-slate-300 bg-white py-2 px-3 text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0056cf] focus:border-[#0056cf]"
+                                        className="w-full text-xs rounded-lg border border-slate-300 bg-white py-2 px-3 text-slate-700 org-focus-accent"
                                     >
                                         <option value="VISIBLE">Keep Pre-Removal Messages Readable (Default)</option>
                                         <option value="HIDDEN">Revoke All Historic Access Immediately</option>
@@ -1339,7 +1346,7 @@ export default function ChatSettingsMaster() {
                                         max="100"
                                         value={settings.max_file_size_mb}
                                         onChange={(e) => setSettings({ ...settings, max_file_size_mb: parseInt(e.target.value, 10) || 10 })}
-                                        className="w-full text-xs rounded-lg border border-slate-300 bg-white py-2 px-3 text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0056cf] focus:border-[#0056cf]"
+                                        className="w-full text-xs rounded-lg border border-slate-300 bg-white py-2 px-3 text-slate-700 org-focus-accent"
                                     />
                                 </div>
                             </div>
@@ -1355,7 +1362,7 @@ export default function ChatSettingsMaster() {
                                         max="3650"
                                         value={settings.message_retention_days}
                                         onChange={(e) => setSettings({ ...settings, message_retention_days: parseInt(e.target.value, 10) || 0 })}
-                                        className="w-full text-xs rounded-lg border border-slate-300 bg-white py-2 px-3 text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0056cf] focus:border-[#0056cf]"
+                                        className="w-full text-xs rounded-lg border border-slate-300 bg-white py-2 px-3 text-slate-700 org-focus-accent"
                                     />
                                 </div>
                             </div>
@@ -1380,7 +1387,7 @@ export default function ChatSettingsMaster() {
                             <div className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between gap-4">
                                 <div className="space-y-0.5">
                                     <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                                        <i className="fa-solid fa-file-export text-[#0056cf]"></i>
+                                        <i className="fa-solid fa-file-export org-accent-text"></i>
                                         <span>Allow Chat History Export (CSV/JSON)</span>
                                     </h3>
                                     <p className="text-xs text-slate-500">Permit authorized participants to export conversation logs for audit &amp; compliance.</p>
@@ -1421,23 +1428,17 @@ export default function ChatSettingsMaster() {
                         </div>
 
                         <div className="flex justify-end pt-4 border-t border-slate-100">
-                            <button
+                            <ThemedButton
                                 type="submit"
                                 disabled={savingSettings}
-                                className={`py-2.5 px-7 rounded-[9px] border-none text-white font-bold text-sm transition-all duration-200 ${savingSettings ? "bg-slate-400 cursor-not-allowed" : "bg-[#0056cf] hover:bg-[#0040a1] cursor-pointer shadow-sm"}`}
+                                loading={savingSettings}
+                                variant="primary"
+                                size="md"
+                                className="rounded-[9px] px-7"
                             >
-                                {savingSettings ? (
-                                    <span className="flex items-center gap-2">
-                                        <i className="fa-solid fa-spinner fa-spin"></i>
-                                        <span>Saving Policies...</span>
-                                    </span>
-                                ) : (
-                                    <span className="flex items-center gap-2">
-                                        <i className="fa-solid fa-check"></i>
-                                        <span>Save Global Policies</span>
-                                    </span>
-                                )}
-                            </button>
+                                {!savingSettings && <i className="fa-solid fa-check"></i>}
+                                <span>{savingSettings ? "Saving Policies..." : "Save Global Policies"}</span>
+                            </ThemedButton>
                         </div>
                     </form>
                 </div>
@@ -1448,7 +1449,7 @@ export default function ChatSettingsMaster() {
                 <div className="flex-1 flex flex-col mb-8 space-y-3">
                     <div className="px-4 py-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
                         <span>
-                            <i className="fa-solid fa-circle-info text-[#0056cf] mr-1.5"></i>
+                            <i className="fa-solid fa-circle-info org-accent-text mr-1.5"></i>
                             Toggle <strong>Send Messages (Write)</strong> off to set a User Type to <strong>Read-Only</strong> (can view chats, blocked from sending). Remember to click <strong>Save</strong> after toggling.
                         </span>
                     </div>
@@ -1461,19 +1462,18 @@ export default function ChatSettingsMaster() {
                         searchPlaceholder="Filter user roles..."
                         actionButton={
                             dirtyUserTypeCount > 0 ? (
-                                <button
+                                <ThemedButton
                                     type="button"
                                     onClick={handleSaveAllUserTypePerms}
                                     disabled={savingAllPerms}
-                                    className="px-4 py-2 rounded-lg text-xs font-bold bg-[#0056cf] hover:bg-[#0040a1] text-white shadow-sm transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                                    loading={savingAllPerms}
+                                    variant="primary"
+                                    size="sm"
+                                    className="rounded-lg"
                                 >
-                                    {savingAllPerms ? (
-                                        <i className="fa-solid fa-spinner fa-spin"></i>
-                                    ) : (
-                                        <i className="fa-solid fa-floppy-disk"></i>
-                                    )}
+                                    {!savingAllPerms && <i className="fa-solid fa-floppy-disk"></i>}
                                     <span>Save All Changes ({dirtyUserTypeCount})</span>
-                                </button>
+                                </ThemedButton>
                             ) : null
                         }
                     />
@@ -1527,9 +1527,10 @@ export default function ChatSettingsMaster() {
                                         onClick={() => setReportStatusFilter(st)}
                                         className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer transition-colors ${
                                             reportStatusFilter === st
-                                                ? "bg-[#0056cf] text-white"
+                                                ? "text-white"
                                                 : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                                         }`}
+                                        style={reportStatusFilter === st ? { backgroundColor: "var(--org-rail-accent)" } : undefined}
                                     >
                                         {st}
                                     </button>
@@ -1568,7 +1569,7 @@ export default function ChatSettingsMaster() {
                                     <label
                                         className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                             scopeFormData.chat_scope === "INHERIT_DEPT"
-                                                ? "border-[#0056cf] bg-[#f0f7ff]"
+                                                ? "border-[var(--org-rail-accent)] bg-[var(--org-rail-accent-soft)]"
                                                 : "border-slate-200 hover:bg-slate-50"
                                         }`}
                                     >
@@ -1578,7 +1579,7 @@ export default function ChatSettingsMaster() {
                                             value="INHERIT_DEPT"
                                             checked={scopeFormData.chat_scope === "INHERIT_DEPT"}
                                             onChange={() => setScopeFormData({ ...scopeFormData, chat_scope: "INHERIT_DEPT" })}
-                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
+                                            className="mt-0.5" style={{ accentColor: "var(--org-rail-accent)" }}
                                         />
                                         <div>
                                             <span className="text-xs font-bold text-slate-800 block">Inherit Department Rule (Recommended)</span>
@@ -1593,7 +1594,7 @@ export default function ChatSettingsMaster() {
                                     <label
                                         className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                             scopeFormData.chat_scope === "DEPARTMENT_ONLY"
-                                                ? "border-[#0056cf] bg-[#f0f7ff]"
+                                                ? "border-[var(--org-rail-accent)] bg-[var(--org-rail-accent-soft)]"
                                                 : "border-slate-200 hover:bg-slate-50"
                                         }`}
                                     >
@@ -1603,7 +1604,7 @@ export default function ChatSettingsMaster() {
                                             value="DEPARTMENT_ONLY"
                                             checked={scopeFormData.chat_scope === "DEPARTMENT_ONLY"}
                                             onChange={() => setScopeFormData({ ...scopeFormData, chat_scope: "DEPARTMENT_ONLY" })}
-                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
+                                            className="mt-0.5" style={{ accentColor: "var(--org-rail-accent)" }}
                                         />
                                         <div>
                                             <span className="text-xs font-bold text-slate-800 block">Department Only (Restrict)</span>
@@ -1618,7 +1619,7 @@ export default function ChatSettingsMaster() {
                                     <label
                                         className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                             scopeFormData.chat_scope === "MULTI_DEPARTMENT"
-                                                ? "border-[#0056cf] bg-[#f0f7ff]"
+                                                ? "border-[var(--org-rail-accent)] bg-[var(--org-rail-accent-soft)]"
                                                 : "border-slate-200 hover:bg-slate-50"
                                         }`}
                                     >
@@ -1628,7 +1629,7 @@ export default function ChatSettingsMaster() {
                                             value="MULTI_DEPARTMENT"
                                             checked={scopeFormData.chat_scope === "MULTI_DEPARTMENT"}
                                             onChange={() => setScopeFormData({ ...scopeFormData, chat_scope: "MULTI_DEPARTMENT" })}
-                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
+                                            className="mt-0.5" style={{ accentColor: "var(--org-rail-accent)" }}
                                         />
                                         <div>
                                             <span className="text-xs font-bold text-slate-800 block">Multi-Department (Designated Cross-Chat)</span>
@@ -1641,7 +1642,7 @@ export default function ChatSettingsMaster() {
                                     <label
                                         className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                             scopeFormData.chat_scope === "COMPANY_WIDE"
-                                                ? "border-[#0056cf] bg-[#f0f7ff]"
+                                                ? "border-[var(--org-rail-accent)] bg-[var(--org-rail-accent-soft)]"
                                                 : "border-slate-200 hover:bg-slate-50"
                                         }`}
                                     >
@@ -1651,7 +1652,7 @@ export default function ChatSettingsMaster() {
                                             value="COMPANY_WIDE"
                                             checked={scopeFormData.chat_scope === "COMPANY_WIDE"}
                                             onChange={() => setScopeFormData({ ...scopeFormData, chat_scope: "COMPANY_WIDE" })}
-                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
+                                            className="mt-0.5" style={{ accentColor: "var(--org-rail-accent)" }}
                                         />
                                         <div>
                                             <span className="text-xs font-bold text-slate-800 block">Company-Wide (All Departments)</span>
@@ -1664,7 +1665,7 @@ export default function ChatSettingsMaster() {
                             </div>
 
                             {scopeFormData.chat_scope === "MULTI_DEPARTMENT" && (
-                                <div className="p-3.5 rounded-lg border border-blue-200 bg-blue-50/20 space-y-2">
+                                <div className="p-3.5 rounded-lg border border-[var(--org-rail-accent-border)] bg-[var(--org-rail-accent-soft)] space-y-2">
                                     <div className="flex items-center justify-between">
                                         <label className="text-xs font-bold text-slate-800">
                                             Authorized Cross-Departments ({scopeFormData.allowed_department_ids.length} selected)
@@ -1695,7 +1696,7 @@ export default function ChatSettingsMaster() {
                                                                 checked={isChecked}
                                                                 disabled={isOwnDept}
                                                                 onChange={() => handleToggleAllowedDepartment(dept.id)}
-                                                                className="w-3.5 h-3.5 rounded text-[#0056cf] border-slate-300 focus:ring-[#0056cf]"
+                                                                className="w-3.5 h-3.5 rounded border-slate-300" style={{ accentColor: "var(--org-rail-accent)" }}
                                                             />
                                                             <span className="font-medium text-slate-800">{dept.department_name}</span>
                                                         </div>
@@ -1732,7 +1733,7 @@ export default function ChatSettingsMaster() {
                                             can_send_files: null,
                                             can_download_files: null
                                         }))}
-                                        className="text-[11px] font-semibold text-[#0056cf] hover:underline shrink-0 cursor-pointer"
+                                        className="text-[11px] font-semibold org-accent-text hover:underline shrink-0 cursor-pointer"
                                     >
                                         Reset to Inherit
                                     </button>
@@ -1806,17 +1807,16 @@ export default function ChatSettingsMaster() {
                                 >
                                     Cancel
                                 </button>
-                                <button
+                                <ThemedButton
                                     type="submit"
                                     disabled={savingScope}
-                                    className={`py-2 px-6 rounded-[9px] border-none text-white font-bold text-xs transition-all duration-200 ${savingScope ? "bg-slate-400 cursor-not-allowed" : "cursor-pointer"}`}
-                                    style={{
-                                        background: savingScope ? undefined : "linear-gradient(135deg,#0056cf,#0040a1)",
-                                        boxShadow: savingScope ? "none" : "0 2px 8px rgba(0, 86, 207,0.35)"
-                                    }}
+                                    loading={savingScope}
+                                    variant="primary"
+                                    size="sm"
+                                    className="rounded-[9px] px-6"
                                 >
                                     {savingScope ? "Saving…" : "Save Permissions"}
-                                </button>
+                                </ThemedButton>
                             </div>
                         </form>
                     </div>
@@ -1865,7 +1865,7 @@ export default function ChatSettingsMaster() {
                                     <label
                                         className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                             deptFormData.cross_dept_scope === "NONE"
-                                                ? "border-[#0056cf] bg-[#f0f7ff]"
+                                                ? "border-[var(--org-rail-accent)] bg-[var(--org-rail-accent-soft)]"
                                                 : "border-slate-200 hover:bg-slate-50"
                                         }`}
                                     >
@@ -1875,7 +1875,7 @@ export default function ChatSettingsMaster() {
                                             value="NONE"
                                             checked={deptFormData.cross_dept_scope === "NONE"}
                                             onChange={() => setDeptFormData({ ...deptFormData, cross_dept_scope: "NONE" })}
-                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
+                                            className="mt-0.5" style={{ accentColor: "var(--org-rail-accent)" }}
                                         />
                                         <div>
                                             <span className="text-xs font-bold text-slate-800 block">No Cross-Department Chat (Own Dept Only)</span>
@@ -1886,7 +1886,7 @@ export default function ChatSettingsMaster() {
                                     <label
                                         className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                             deptFormData.cross_dept_scope === "SELECTED"
-                                                ? "border-[#0056cf] bg-[#f0f7ff]"
+                                                ? "border-[var(--org-rail-accent)] bg-[var(--org-rail-accent-soft)]"
                                                 : "border-slate-200 hover:bg-slate-50"
                                         }`}
                                     >
@@ -1896,7 +1896,7 @@ export default function ChatSettingsMaster() {
                                             value="SELECTED"
                                             checked={deptFormData.cross_dept_scope === "SELECTED"}
                                             onChange={() => setDeptFormData({ ...deptFormData, cross_dept_scope: "SELECTED" })}
-                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
+                                            className="mt-0.5" style={{ accentColor: "var(--org-rail-accent)" }}
                                         />
                                         <div>
                                             <span className="text-xs font-bold text-slate-800 block">Specific Authorized Departments</span>
@@ -1907,7 +1907,7 @@ export default function ChatSettingsMaster() {
                                     <label
                                         className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                             deptFormData.cross_dept_scope === "ALL"
-                                                ? "border-[#0056cf] bg-[#f0f7ff]"
+                                                ? "border-[var(--org-rail-accent)] bg-[var(--org-rail-accent-soft)]"
                                                 : "border-slate-200 hover:bg-slate-50"
                                         }`}
                                     >
@@ -1917,7 +1917,7 @@ export default function ChatSettingsMaster() {
                                             value="ALL"
                                             checked={deptFormData.cross_dept_scope === "ALL"}
                                             onChange={() => setDeptFormData({ ...deptFormData, cross_dept_scope: "ALL" })}
-                                            className="mt-0.5 text-[#0056cf] focus:ring-[#0056cf]"
+                                            className="mt-0.5" style={{ accentColor: "var(--org-rail-accent)" }}
                                         />
                                         <div>
                                             <span className="text-xs font-bold text-slate-800 block">All Departments</span>
@@ -1928,7 +1928,7 @@ export default function ChatSettingsMaster() {
                             </div>
 
                             {deptFormData.cross_dept_scope === "SELECTED" && (
-                                <div className="p-3.5 rounded-lg border border-blue-200 bg-blue-50/20 space-y-2">
+                                <div className="p-3.5 rounded-lg border border-[var(--org-rail-accent-border)] bg-[var(--org-rail-accent-soft)] space-y-2">
                                     <div className="flex items-center justify-between gap-2">
                                         <label className="text-xs font-bold text-slate-800">
                                             Allowed Target Departments ({deptFormData.allowed_department_ids.length} selected)
@@ -1942,7 +1942,7 @@ export default function ChatSettingsMaster() {
                                                         .filter(d => d.department_id !== editDeptModalRow.department_id)
                                                         .map(d => d.department_id)
                                                 }))}
-                                                className="font-semibold text-[#0056cf] hover:underline cursor-pointer"
+                                                className="font-semibold org-accent-text hover:underline cursor-pointer"
                                             >
                                                 Select All
                                             </button>
@@ -1966,7 +1966,7 @@ export default function ChatSettingsMaster() {
                                                             type="checkbox"
                                                             checked={checked}
                                                             onChange={() => handleToggleDeptTarget(d.department_id)}
-                                                            className="w-3.5 h-3.5 rounded text-[#0056cf] border-slate-300 focus:ring-[#0056cf]"
+                                                            className="w-3.5 h-3.5 rounded border-slate-300" style={{ accentColor: "var(--org-rail-accent)" }}
                                                         />
                                                         <span className="font-medium text-slate-800">{d.department_name}</span>
                                                     </div>
@@ -1996,7 +1996,7 @@ export default function ChatSettingsMaster() {
                                             can_send_files: null,
                                             can_download_files: null
                                         }))}
-                                        className="text-[11px] font-semibold text-[#0056cf] hover:underline shrink-0 cursor-pointer"
+                                        className="text-[11px] font-semibold org-accent-text hover:underline shrink-0 cursor-pointer"
                                     >
                                         Reset to Inherit
                                     </button>
@@ -2057,17 +2057,16 @@ export default function ChatSettingsMaster() {
                                 >
                                     Cancel
                                 </button>
-                                <button
+                                <ThemedButton
                                     type="submit"
                                     disabled={savingDeptRule}
-                                    className={`py-2 px-6 rounded-[9px] border-none text-white font-bold text-xs transition-all duration-200 ${savingDeptRule ? "bg-slate-400 cursor-not-allowed" : "cursor-pointer"}`}
-                                    style={{
-                                        background: savingDeptRule ? undefined : "linear-gradient(135deg,#0056cf,#0040a1)",
-                                        boxShadow: savingDeptRule ? "none" : "0 2px 8px rgba(0, 86, 207,0.35)"
-                                    }}
+                                    loading={savingDeptRule}
+                                    variant="primary"
+                                    size="sm"
+                                    className="rounded-[9px] px-6"
                                 >
                                     {savingDeptRule ? "Saving…" : "Save Dept Rules"}
-                                </button>
+                                </ThemedButton>
                             </div>
                         </form>
                     </div>

@@ -4,6 +4,7 @@ import { createEvent, updateEvent, deleteEvent, respondRSVP, checkAvailability, 
 import { scheduleMeeting } from "../../api/meetingApi";
 import { getTaskMetadata } from "../../api/taskApi";
 import ParticipantMultiSelect from "./ParticipantMultiSelect";
+import { ThemedButton } from "../ui/ThemedControls";
 import {
     DEFAULT_CALENDAR_TIMEZONE,
     formatDateStrInTz,
@@ -393,14 +394,14 @@ export default function EventEditorModal({
                 <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-5">
                     {/* External Module Banner */}
                     {isExternalModule && (
-                        <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/70 flex items-center justify-between">
+                        <div className="p-4 rounded-xl border org-accent-badge flex items-center justify-between">
                             <div className="flex items-center gap-3">
-                                <i className="fa-solid fa-arrow-up-right-from-square text-blue-600 text-lg"></i>
+                                <i className="fa-solid fa-arrow-up-right-from-square org-accent-text text-lg"></i>
                                 <div>
-                                    <p className="text-xs font-bold text-blue-900 uppercase tracking-wider">
+                                    <p className="text-xs font-bold uppercase tracking-wider">
                                         Source: {event.sourceType.toUpperCase()}
                                     </p>
-                                    <p className="text-xs text-blue-700">
+                                    <p className="text-xs opacity-90">
                                         This record is managed in its primary module and unified here without duplication.
                                     </p>
                                 </div>
@@ -408,7 +409,7 @@ export default function EventEditorModal({
                             {event.deepLink && (
                                 <a
                                     href={event.deepLink}
-                                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-xs"
+                                    className="px-3 py-1.5 rounded-lg org-chat-unread-pill text-xs font-bold transition-all shadow-xs"
                                 >
                                     Open in {event.sourceType}
                                 </a>
@@ -769,23 +770,26 @@ export default function EventEditorModal({
                     </div>
 
                     <div className="flex items-center gap-2">
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="secondary"
+                            size="md"
                             onClick={onClose}
-                            className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-bold transition-all cursor-pointer"
+                            className="font-bold hover:bg-slate-100"
                         >
                             Close
-                        </button>
+                        </ThemedButton>
 
                         {!isReadOnly && !isExternalModule && (
-                            <button
-                                type="button"
+                            <ThemedButton
+                                variant="primary"
+                                size="md"
                                 onClick={handleSave}
-                                disabled={saving || Boolean(timingError)}
-                                className="px-5 py-2 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white text-xs font-bold transition-all shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                loading={saving}
+                                disabled={Boolean(timingError)}
+                                className="px-5 font-bold shadow-sm"
                             >
                                 {saving ? "Saving..." : event ? "Save Changes" : "Create Event"}
-                            </button>
+                            </ThemedButton>
                         )}
                     </div>
                 </div>

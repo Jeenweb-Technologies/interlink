@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { WIDGET_MAP, WIDGET_ACCENT_STYLES } from "./widgetRegistry";
+import { ThemedButton, ThemedSwitch } from "../ui/ThemedControls";
 
 /**
  * ProofHub-style "Manage Widgets" customization modal.
@@ -61,20 +62,21 @@ function CustomizeDashboardModalInner({
                 <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
                     <div>
                         <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                            <i className="fa-solid fa-sliders text-[#0056cf]"></i>
+                            <i className="fa-solid fa-sliders org-accent-text"></i>
                             <span>Customize Dashboard Widgets</span>
                         </h2>
                         <p className="text-xs text-slate-500 mt-0.5">
                             Toggle widgets on/off, drag to reorder, or adjust column width ({enabledCount} active)
                         </p>
                     </div>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="icon"
+                        size="icon-md"
                         onClick={onClose}
-                        className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 flex items-center justify-center cursor-pointer"
+                        className="hover:bg-slate-200/70"
                     >
                         <i className="fa-solid fa-xmark"></i>
-                    </button>
+                    </ThemedButton>
                 </div>
 
                 {/* Widget List */}
@@ -138,35 +140,23 @@ function CustomizeDashboardModalInner({
                                     </div>
 
                                     {/* Width toggle */}
-                                    <button
-                                        type="button"
+                                    <ThemedButton
+                                        variant={w.span === 2 ? "soft" : "secondary"}
+                                        tone="accent"
+                                        size="xs"
                                         onClick={() => toggleSpan(w.key)}
-                                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
-                                            w.span === 2
-                                                ? "bg-blue-50 text-blue-700 border-blue-200"
-                                                : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
-                                        }`}
+                                        className={w.span === 2 ? "" : "bg-slate-50 text-slate-600 hover:bg-slate-100"}
                                         title="Toggle card width"
                                     >
                                         {w.span === 2 ? "Wide (2 Cols)" : "Standard (1 Col)"}
-                                    </button>
+                                    </ThemedButton>
 
                                     {/* Visibility toggle */}
-                                    <button
-                                        type="button"
-                                        role="switch"
-                                        aria-checked={w.visible}
-                                        onClick={() => toggleVisible(w.key)}
-                                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
-                                            w.visible ? "bg-[#0056cf]" : "bg-slate-300"
-                                        }`}
-                                    >
-                                        <span
-                                            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                                                w.visible ? "translate-x-6" : "translate-x-1"
-                                            }`}
-                                        />
-                                    </button>
+                                    <ThemedSwitch
+                                        checked={w.visible}
+                                        onChange={() => toggleVisible(w.key)}
+                                        ariaLabel={`Toggle ${meta.title}`}
+                                    />
                                 </div>
                             </div>
                         );
@@ -175,30 +165,33 @@ function CustomizeDashboardModalInner({
 
                 {/* Footer */}
                 <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between gap-3">
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="ghost"
+                        size="md"
                         onClick={onReset}
                         disabled={saving}
-                        className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition-colors cursor-pointer disabled:opacity-50"
+                        className="px-3.5"
                     >
                         Reset to Default
-                    </button>
+                    </ThemedButton>
                     <div className="flex items-center gap-2">
-                        <button
-                            type="button"
+                        <ThemedButton
+                            variant="secondary"
+                            size="md"
                             onClick={onClose}
-                            className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                            className="text-slate-600"
                         >
                             Cancel
-                        </button>
-                        <button
-                            type="button"
-                            disabled={saving}
+                        </ThemedButton>
+                        <ThemedButton
+                            variant="primary"
+                            size="md"
+                            loading={saving}
                             onClick={() => onSave({ ...layout, widgets: draftWidgets })}
-                            className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[#0056cf] hover:bg-blue-700 shadow-xs cursor-pointer disabled:opacity-50"
+                            className="px-5"
                         >
                             {saving ? "Saving..." : "Save Layout"}
-                        </button>
+                        </ThemedButton>
                     </div>
                 </div>
             </div>

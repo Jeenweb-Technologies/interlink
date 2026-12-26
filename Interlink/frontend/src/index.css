@@ -50,11 +50,66 @@
 
 /* Organization Master: DataTable & module table theme defaults and overrides */
 :root {
+    --org-rail-accent: #0056cf;
+    --org-rail-accent-text: #FFFFFF;
+    --org-rail-accent-soft: rgba(0, 86, 207, 0.22);
+    --org-rail-accent-soft-badge: rgba(0, 86, 207, 0.12);
+    --org-rail-accent-border: rgba(0, 86, 207, 0.28);
     --org-table-header-bg: #17365D;
     --org-table-header-text: #FFFFFF;
     --org-table-header-border: #102642;
     --org-table-accent: #17365D;
     --org-table-accent-text: #FFFFFF;
+}
+
+.org-accent-badge {
+    background-color: var(--org-rail-accent-soft-badge, rgba(0, 86, 207, 0.12));
+    color: var(--org-rail-accent, #0056cf);
+    border-color: var(--org-rail-accent-border, rgba(0, 86, 207, 0.28));
+}
+
+.org-accent-icon-box {
+    background-color: var(--org-rail-accent-soft-badge, rgba(0, 86, 207, 0.12));
+    color: var(--org-rail-accent, #0056cf);
+}
+
+.org-accent-text {
+    color: var(--org-rail-accent, #0056cf);
+}
+
+.org-accent-hover-card:hover {
+    border-color: var(--org-rail-accent-border, rgba(0, 86, 207, 0.28));
+    background-color: var(--org-rail-accent-soft-badge, rgba(0, 86, 207, 0.08));
+}
+
+.org-chat-bubble-mine {
+    background-color: var(--org-rail-accent, #2878C7);
+    color: var(--org-rail-accent-text, #FFFFFF);
+}
+
+.org-chat-row-active {
+    background-color: var(--org-rail-accent-soft-badge, rgba(0, 86, 207, 0.12));
+    border-right: 2px solid var(--org-rail-accent, #2878C7);
+}
+
+.org-chat-quote-border {
+    border-color: var(--org-rail-accent, #2878C7);
+}
+
+.org-chat-unread-pill {
+    background-color: var(--org-rail-accent, #2878C7);
+    color: var(--org-rail-accent-text, #FFFFFF);
+}
+
+.org-focus-accent:focus {
+    outline: none;
+    border-color: var(--org-rail-accent, #2878C7);
+    box-shadow: 0 0 0 2px var(--org-rail-accent-border, rgba(40, 120, 199, 0.28));
+}
+
+.org-focus-within-accent:focus-within {
+    border-color: var(--org-rail-accent, #2878C7);
+    box-shadow: 0 0 0 2px var(--org-rail-accent-border, rgba(40, 120, 199, 0.28));
 }
 
 html[data-org-table-themed="true"] .org-themed-thead,

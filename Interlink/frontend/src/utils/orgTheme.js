@@ -251,6 +251,8 @@ export function applyOrgThemeToRoot(rawTheme) {
     root.setProperty("--org-rail-accent", theme.sidebar.accent);
     root.setProperty("--org-rail-accent-text", getContrastTextColor(theme.sidebar.accent));
     root.setProperty("--org-rail-accent-soft", hexToRgba(theme.sidebar.accent, 0.22));
+    root.setProperty("--org-rail-accent-soft-badge", hexToRgba(theme.sidebar.accent, 0.12));
+    root.setProperty("--org-rail-accent-border", hexToRgba(theme.sidebar.accent, 0.28));
     root.setProperty("--org-rail-text", theme.sidebar.text);
 
     root.setProperty("--org-table-header-bg", theme.datatable.headerBg);

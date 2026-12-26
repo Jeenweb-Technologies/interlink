@@ -768,7 +768,7 @@ export default function WorkflowInboxPage() {
             {/* Quick Preview Slide-Over Drawer */}
             {previewItem && createPortal(
                 <div
-                    className="fixed inset-0 z-50 bg-slate-900/40 flex justify-end"
+                    className="fixed inset-0 z-[70] bg-slate-900/40 flex justify-end"
                     onClick={() => setPreviewItem(null)}
                 >
                     <div

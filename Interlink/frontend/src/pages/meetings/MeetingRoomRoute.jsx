@@ -19,7 +19,7 @@ export default function MeetingRoomRoute() {
 
     return (
         <div className="min-h-screen w-screen bg-slate-950 flex flex-col items-center justify-center text-white gap-3">
-            <i className="fa-solid fa-circle-notch fa-spin text-4xl text-blue-500"></i>
+            <i className="fa-solid fa-circle-notch fa-spin text-4xl" style={{ color: "var(--org-rail-accent)" }}></i>
             <p className="text-sm font-medium text-slate-300">Connecting to meeting room...</p>
         </div>
     );

@@ -1,5 +1,24 @@
 const db = require("../config/db.js");
 
+const ensureEmailAndMobileNullableNonUnique = async () => {
+    await db.execute(`ALTER TABLE users MODIFY COLUMN email VARCHAR(150) DEFAULT NULL`);
+    await db.execute(`ALTER TABLE users MODIFY COLUMN mob_no VARCHAR(20) DEFAULT NULL`);
+
+    const [emailUniqueIdx] = await db.execute(
+        `SHOW INDEX FROM users WHERE Column_name = 'email' AND Non_unique = 0`
+    );
+    for (const idx of emailUniqueIdx) {
+        await db.execute(`ALTER TABLE users DROP INDEX \`${idx.Key_name}\``);
+    }
+
+    const [mobUniqueIdx] = await db.execute(
+        `SHOW INDEX FROM users WHERE Column_name = 'mob_no' AND Non_unique = 0`
+    );
+    for (const idx of mobUniqueIdx) {
+        await db.execute(`ALTER TABLE users DROP INDEX \`${idx.Key_name}\``);
+    }
+};
+
 const createUsersTable = async () => {
 
     const query = `
@@ -7,7 +26,7 @@ const createUsersTable = async () => {
             id INT AUTO_INCREMENT PRIMARY KEY,
             name VARCHAR(100) NOT NULL,
             username VARCHAR(50) NOT NULL UNIQUE,
-            email VARCHAR(150) NOT NULL UNIQUE,
+            email VARCHAR(150) DEFAULT NULL,
             password VARCHAR(255) NOT NULL,
             role VARCHAR(50) DEFAULT 'user',
             organization_id INT DEFAULT 1,
@@ -111,6 +130,13 @@ const createUsersTable = async () => {
         console.warn("Could not ensure uq_org_username index:", e.message);
     }
 
+    // Ensure email and mob_no are nullable and have no unique indexes
+    try {
+        await ensureEmailAndMobileNullableNonUnique();
+    } catch (e) {
+        console.warn("Could not update email/mob_no nullability or drop unique indexes:", e.message);
+    }
+
     console.log("Users table ready");
 };
 
@@ -143,7 +169,7 @@ const createUser = async (
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
-    const [result] = await db.execute(query, [
+    const params = [
         name,
         username,
         email,
@@ -160,9 +186,24 @@ const createUser = async (
         designation ? designation.trim() : null,
         managerId ? parseInt(managerId, 10) : null,
         employeeCode ? employeeCode.trim() : null
-    ]);
+    ];
 
-    return result;
+    try {
+        const [result] = await db.execute(query, params);
+        return result;
+    } catch (err) {
+        const msg = String(err?.sqlMessage || err?.message || "").toLowerCase();
+        const isEmailOrMobConstraint =
+            (err?.code === "ER_DUP_ENTRY" || err?.errno === 1062 || err?.code === "ER_BAD_NULL_ERROR" || err?.errno === 1048) &&
+            (msg.includes("email") || msg.includes("mob_no"));
+
+        if (isEmailOrMobConstraint) {
+            await ensureEmailAndMobileNullableNonUnique();
+            const [retryResult] = await db.execute(query, params);
+            return retryResult;
+        }
+        throw err;
+    }
 };
 
 const findUserByEmail = async (email, excludeUserId = null) => {

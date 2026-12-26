@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import { ArrowUpDown, ChevronDown, ChevronRight, Search, Star, X } from "lucide-react";
+import { ThemedButton } from "../ui/ThemedControls";
 
 /**
  * Shared hover-intent controller for LeftRail and RightRail flyouts.
@@ -218,7 +219,7 @@ export default function ModuleHoverFlyout({
             onMouseEnter={onMouseEnter}
             onMouseLeave={onMouseLeave}
             style={positionStyle}
-            className="fixed z-[80] w-72 bg-white border border-[#E2E8F0] rounded-2xl shadow-2xl flex flex-col overflow-visible animate-in fade-in duration-150"
+            className="fixed z-[60] w-72 bg-white border border-[#E2E8F0] rounded-2xl shadow-2xl flex flex-col overflow-visible animate-in fade-in duration-150"
         >
             {/* Pointer Caret */}
             <span
@@ -255,10 +256,10 @@ export default function ModuleHoverFlyout({
                                 key={preset.id}
                                 type="button"
                                 onClick={() => handleGo(preset.path)}
-                                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] font-medium text-[#17212F] hover:bg-[#F6F8FB] hover:text-[#17365D] transition-colors cursor-pointer text-left group"
+                                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] font-medium text-[#17212F] hover:bg-[#F6F8FB] hover:text-[var(--org-rail-accent)] transition-colors cursor-pointer text-left group"
                             >
                                 <span className="flex items-center gap-2.5 min-w-0">
-                                    <i className={`${preset.icon} text-xs w-4 text-center text-[#5B6573] group-hover:text-[#2878C7] shrink-0`}></i>
+                                    <i className={`${preset.icon} text-xs w-4 text-center text-[#5B6573] group-hover:text-[var(--org-rail-accent)] shrink-0`}></i>
                                     <span className="truncate">{preset.label}</span>
                                 </span>
                                 {preset.badge > 0 && (
@@ -291,13 +292,13 @@ export default function ModuleHoverFlyout({
                 {/* Search + Sort Bar (ProofHub Projects Flyout style) */}
                 {(config.searchable || config.sortable) && config.loadItems && (
                     <div className="pt-1.5 border-t border-[#EDF2F7]">
-                        <div className="flex items-center bg-[#EDF2F7]/80 border border-[#E2E8F0] rounded-full overflow-hidden focus-within:bg-white focus-within:border-[#2878C7] transition-colors">
+                        <div className="flex items-center bg-[#EDF2F7]/80 border border-[#E2E8F0] rounded-full overflow-hidden focus-within:bg-white focus-within:border-[var(--org-rail-accent)] transition-colors">
                             {config.sortable && (
                                 <button
                                     type="button"
                                     onClick={cycleSort}
                                     title={`Sort: ${activeSortLabel} (click to switch)`}
-                                    className="px-2.5 py-1.5 border-r border-[#E2E8F0] text-[#2878C7] hover:bg-blue-50 flex items-center justify-center cursor-pointer shrink-0"
+                                    className="px-2.5 py-1.5 border-r border-[#E2E8F0] org-accent-text hover:bg-[var(--org-rail-accent-soft)] flex items-center justify-center cursor-pointer shrink-0"
                                 >
                                     <ArrowUpDown className="w-3.5 h-3.5" />
                                 </button>
@@ -369,14 +370,14 @@ export default function ModuleHoverFlyout({
                                             type="button"
                                             title={item.sublabel ? `${item.label} (${item.sublabel})` : item.label}
                                             onClick={() => handleGo(item.path)}
-                                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[13px] font-medium text-[#17212F] hover:bg-blue-50/70 hover:text-[#17365D] transition-colors cursor-pointer text-left group"
+                                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[13px] font-medium text-[#17212F] hover:bg-[var(--org-rail-accent-soft)] hover:text-[var(--org-rail-accent)] transition-colors cursor-pointer text-left group"
                                         >
                                             <span className="flex items-center gap-2 min-w-0">
                                                 <Star
                                                     className={`w-3.5 h-3.5 shrink-0 ${
                                                         item.starred
                                                             ? "text-emerald-500 fill-emerald-500/20"
-                                                            : "text-[#94A3B8] group-hover:text-[#2878C7]"
+                                                            : "text-[#94A3B8] group-hover:text-[var(--org-rail-accent)]"
                                                     }`}
                                                 />
                                                 <span className="truncate">{item.label}</span>
@@ -398,16 +399,18 @@ export default function ModuleHoverFlyout({
             {/* Footer Quick Create Action */}
             {config.footerAction && (
                 <div className="px-2.5 py-2 border-t border-[#EDF2F7] bg-[#F6F8FB]/70 rounded-b-2xl shrink-0">
-                    <button
+                    <ThemedButton
                         type="button"
                         onClick={() => handleGo(config.footerAction.path)}
-                        className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#17365D] hover:bg-[#102642] text-white text-xs font-semibold transition-colors cursor-pointer"
+                        variant="primary"
+                        size="sm"
+                        className="w-full rounded-xl"
                     >
                         {config.footerAction.icon && (
                             <i className={`${config.footerAction.icon} text-[11px]`}></i>
                         )}
                         <span>{config.footerAction.label}</span>
-                    </button>
+                    </ThemedButton>
                 </div>
             )}
         </div>

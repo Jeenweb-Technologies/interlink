@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { getMeetingDetails, getMeetingToken, joinMeetingLobby, cancelMeeting } from "../../api/meetingApi";
 import { getMeetingSocket } from "../../utils/meetingSocket";
 import { useActiveMeeting } from "../../context/ActiveMeetingContext";
+import { ThemedButton } from "../../components/ui/ThemedControls";
 
 export default function PreJoinRoom() {
     const { roomCode } = useParams();
@@ -550,7 +551,7 @@ export default function PreJoinRoom() {
     if (loadingMeeting) {
         return (
             <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center text-white gap-3">
-                <i className="fa-solid fa-circle-notch fa-spin text-4xl text-blue-500"></i>
+                <i className="fa-solid fa-circle-notch fa-spin text-4xl" style={{ color: "var(--org-rail-accent)" }}></i>
                 <p className="text-sm font-medium text-slate-300">Checking room status...</p>
             </div>
         );
@@ -576,13 +577,15 @@ export default function PreJoinRoom() {
                         </p>
                     </div>
 
-                    <button
+                    <ThemedButton
                         onClick={() => navigate("/meetings", { replace: true })}
-                        className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer"
+                        variant="primary"
+                        size="md"
+                        className="w-full py-3 rounded-xl"
                     >
                         <i className="fa-solid fa-arrow-left"></i>
                         <span>Back to Meetings Hub</span>
-                    </button>
+                    </ThemedButton>
                 </div>
             </div>
         );
@@ -592,12 +595,26 @@ export default function PreJoinRoom() {
         return (
             <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 select-none font-sans">
                 <div className="max-w-md w-full bg-slate-900 border border-white/10 rounded-3xl p-8 text-center shadow-2xl space-y-6">
-                    <div className="w-20 h-20 mx-auto rounded-3xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center text-3xl shadow-inner">
+                    <div
+                        className="w-20 h-20 mx-auto rounded-3xl border flex items-center justify-center text-3xl shadow-inner"
+                        style={{
+                            backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 12%, transparent)",
+                            borderColor: "color-mix(in srgb, var(--org-rail-accent) 25%, transparent)",
+                            color: "color-mix(in srgb, var(--org-rail-accent) 35%, #ffffff)",
+                        }}
+                    >
                         <i className="fa-solid fa-circle-check"></i>
                     </div>
 
                     <div className="space-y-2">
-                        <span className="px-3.5 py-1 rounded-full bg-blue-500/10 text-blue-400 text-[11px] font-bold uppercase tracking-wider border border-blue-500/20">
+                        <span
+                            className="px-3.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border inline-block"
+                            style={{
+                                backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 12%, transparent)",
+                                borderColor: "color-mix(in srgb, var(--org-rail-accent) 25%, transparent)",
+                                color: "color-mix(in srgb, var(--org-rail-accent) 35%, #ffffff)",
+                            }}
+                        >
                             Meeting Concluded
                         </span>
                         <h2 className="text-2xl font-black text-white tracking-tight">
@@ -625,13 +642,15 @@ export default function PreJoinRoom() {
 
                     <div className="pt-2 flex flex-col gap-3">
                         {meeting?.id && (
-                            <button
+                            <ThemedButton
                                 onClick={() => navigate(`/meetings/history/${meeting.id}`, { replace: true })}
-                                className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer"
+                                variant="primary"
+                                size="md"
+                                className="w-full py-3 rounded-xl"
                             >
                                 <i className="fa-solid fa-file-lines"></i>
                                 <span>View Meeting Summary &amp; Notes</span>
-                            </button>
+                            </ThemedButton>
                         )}
                         <button
                             onClick={() => navigate("/meetings", { replace: true })}
@@ -647,11 +666,19 @@ export default function PreJoinRoom() {
     }
 
     return (
-        <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 text-white flex flex-col justify-between p-4 sm:p-8">
+        <div
+            className="min-h-screen text-white flex flex-col justify-between p-4 sm:p-8"
+            style={{
+                background: "linear-gradient(to bottom right, #020617, #0f172a, color-mix(in srgb, var(--org-rail-accent) 35%, #020617))",
+            }}
+        >
             {/* Header */}
             <div className="max-w-5xl mx-auto w-full flex items-center justify-between py-2 border-b border-white/10">
                 <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-md shadow-blue-500/30">
+                    <div
+                        className="w-9 h-9 rounded-xl flex items-center justify-center shadow-md"
+                        style={{ backgroundColor: "var(--org-rail-accent)" }}
+                    >
                         <i className="fa-solid fa-video text-white text-base"></i>
                     </div>
                     <div>
@@ -661,7 +688,7 @@ export default function PreJoinRoom() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs px-2.5 py-1 rounded-md bg-white/10 text-blue-300 border border-white/10">
+                    <span className="font-mono text-xs px-2.5 py-1 rounded-md bg-white/10 text-slate-200 border border-white/10">
                         Room: {roomCode}
                     </span>
                     <button
@@ -676,7 +703,14 @@ export default function PreJoinRoom() {
             {/* Waiting Room Modal View */}
             {isWaitingInLobby ? (
                 <div className="max-w-md mx-auto w-full bg-slate-900/90 border border-white/15 p-8 rounded-3xl shadow-2xl text-center space-y-6 my-auto backdrop-blur-md animate-in fade-in zoom-in-95 duration-200">
-                    <div className="w-20 h-20 rounded-full bg-blue-600/20 border-2 border-blue-500/40 text-blue-400 flex items-center justify-center mx-auto text-3xl">
+                    <div
+                        className="w-20 h-20 rounded-full border-2 flex items-center justify-center mx-auto text-3xl"
+                        style={{
+                            backgroundColor: "color-mix(in srgb, var(--org-rail-accent) 20%, transparent)",
+                            borderColor: "color-mix(in srgb, var(--org-rail-accent) 45%, transparent)",
+                            color: "color-mix(in srgb, var(--org-rail-accent) 40%, #ffffff)",
+                        }}
+                    >
                         <i className="fa-solid fa-door-open fa-bounce"></i>
                     </div>
                     <div>
@@ -690,7 +724,10 @@ export default function PreJoinRoom() {
                     </div>
 
                     <div className="flex items-center justify-center gap-2 text-xs text-slate-400">
-                        <i className="fa-solid fa-circle-notch fa-spin text-blue-400"></i>
+                        <i
+                            className="fa-solid fa-circle-notch fa-spin"
+                            style={{ color: "color-mix(in srgb, var(--org-rail-accent) 40%, #ffffff)" }}
+                        ></i>
                         <span>Waiting for admission...</span>
                     </div>
 
@@ -784,7 +821,8 @@ export default function PreJoinRoom() {
                                 <button
                                     type="button"
                                     onClick={handleTestSpeaker}
-                                    className="text-xs font-semibold text-blue-400 hover:text-blue-300 flex items-center gap-1.5 cursor-pointer"
+                                    className="text-xs font-semibold hover:opacity-80 flex items-center gap-1.5 cursor-pointer"
+                                    style={{ color: "color-mix(in srgb, var(--org-rail-accent) 40%, #ffffff)" }}
                                 >
                                     <i className="fa-solid fa-volume-high"></i>
                                     <span>Test Speaker</span>
@@ -797,7 +835,7 @@ export default function PreJoinRoom() {
                                     <select
                                         value={selectedVideoId}
                                         onChange={(e) => setSelectedVideoId(e.target.value)}
-                                        className="w-full bg-slate-800 border border-white/10 rounded-xl px-2.5 py-1.5 text-white focus:outline-hidden focus:border-blue-500"
+                                        className="w-full bg-slate-800 border border-white/10 rounded-xl px-2.5 py-1.5 text-white focus:outline-hidden focus:border-[var(--org-rail-accent)]"
                                     >
                                         {videoDevices.map((d) => (
                                             <option key={d.deviceId} value={d.deviceId}>
@@ -811,7 +849,7 @@ export default function PreJoinRoom() {
                                     <select
                                         value={selectedAudioInputId}
                                         onChange={(e) => setSelectedAudioInputId(e.target.value)}
-                                        className="w-full bg-slate-800 border border-white/10 rounded-xl px-2.5 py-1.5 text-white focus:outline-hidden focus:border-blue-500"
+                                        className="w-full bg-slate-800 border border-white/10 rounded-xl px-2.5 py-1.5 text-white focus:outline-hidden focus:border-[var(--org-rail-accent)]"
                                     >
                                         {audioInputDevices.map((d) => (
                                             <option key={d.deviceId} value={d.deviceId}>
@@ -829,7 +867,10 @@ export default function PreJoinRoom() {
                         {/* Meeting Metadata */}
                         <div className="border-b border-white/10 pb-4 space-y-1">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-400">
+                                <span
+                                    className="text-[11px] font-bold uppercase tracking-wider"
+                                    style={{ color: "color-mix(in srgb, var(--org-rail-accent) 40%, #ffffff)" }}
+                                >
                                     Ready to join
                                 </span>
                                 {isInvited && (
@@ -859,7 +900,7 @@ export default function PreJoinRoom() {
                                         placeholder="e.g. Alex Morgan"
                                         value={guestName}
                                         onChange={(e) => setGuestName(e.target.value)}
-                                        className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-white/10 text-white text-sm focus:outline-hidden focus:border-blue-500"
+                                        className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-white/10 text-white text-sm focus:outline-hidden focus:border-[var(--org-rail-accent)]"
                                     />
                                 </div>
                                 <div>
@@ -871,7 +912,7 @@ export default function PreJoinRoom() {
                                         placeholder="alex@example.com"
                                         value={guestEmail}
                                         onChange={(e) => setGuestEmail(e.target.value)}
-                                        className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-white/10 text-white text-sm focus:outline-hidden focus:border-blue-500"
+                                        className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-white/10 text-white text-sm focus:outline-hidden focus:border-[var(--org-rail-accent)]"
                                     />
                                 </div>
                             </div>
@@ -895,27 +936,24 @@ export default function PreJoinRoom() {
                         )}
 
                         {/* Join Button */}
-                        <button
+                        <ThemedButton
                             onClick={handleJoinMeeting}
                             disabled={joining}
-                            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-sm tracking-wide shadow-xl shadow-blue-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                            loading={joining}
+                            variant="primary"
+                            size="md"
+                            className="w-full py-3.5 rounded-2xl font-black text-sm tracking-wide"
                         >
-                            {joining ? (
-                                <>
-                                    <i className="fa-solid fa-circle-notch fa-spin"></i>
-                                    <span>Entering Meeting...</span>
-                                </>
-                            ) : (
-                                <>
-                                    <i className="fa-solid fa-arrow-right-to-bracket"></i>
-                                    <span>Join Meeting Now</span>
-                                </>
-                            )}
-                        </button>
+                            <i className="fa-solid fa-arrow-right-to-bracket"></i>
+                            <span>{joining ? "Entering Meeting..." : "Join Meeting Now"}</span>
+                        </ThemedButton>
 
                         {/* Legal Governance Disclosure Notice (Section 5.4) */}
                         <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-[11px] text-slate-400 leading-relaxed flex items-start gap-2.5">
-                            <i className="fa-solid fa-shield-halved text-blue-400 shrink-0 mt-0.5"></i>
+                            <i
+                                className="fa-solid fa-shield-halved shrink-0 mt-0.5"
+                                style={{ color: "color-mix(in srgb, var(--org-rail-accent) 40%, #ffffff)" }}
+                            ></i>
                             <div>
                                 <span className="font-semibold text-slate-300">Enterprise Privacy Notice: </span>
                                 In-room recordings are consent-audited. Web browsers cannot prevent external operating system captures (e.g. OBS Studio, Windows Snipping Tool).

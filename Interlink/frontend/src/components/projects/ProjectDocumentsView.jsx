@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import toast from "react-hot-toast";
+import { ThemedButton } from "../ui/ThemedControls";
 import { getProjectDocuments, uploadProjectDocument, deleteProjectDocument } from "../../api/projectApi";
 import FilePreviewModal from "../FilePreviewModal";
 
@@ -124,30 +125,34 @@ export default function ProjectDocumentsView({ projectId }) {
                         Centralized repository for briefs, specifications, contracts, and architecture RFCs
                     </p>
                 </div>
-                <button
+                <ThemedButton
+                    variant="primary"
+                    size="md"
                     onClick={() => setUploadModalOpen(true)}
-                    className="px-3.5 py-2 text-xs font-bold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm cursor-pointer flex items-center gap-1.5"
+                    className="px-3.5 rounded-lg font-bold shadow-sm"
                 >
                     <i className="fa-solid fa-cloud-arrow-up text-xs"></i>
                     <span>Upload Document</span>
-                </button>
+                </ThemedButton>
             </div>
 
             {documents.length === 0 ? (
                 <div className="p-8 text-center bg-white rounded-xl border border-dashed border-slate-300">
-                    <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center text-xl mx-auto mb-3">
+                    <div className="w-12 h-12 rounded-xl org-accent-icon-box flex items-center justify-center text-xl mx-auto mb-3">
                         <i className="fa-solid fa-folder-open"></i>
                     </div>
                     <h4 className="text-sm font-bold text-[#17212F]">No Documents Attached</h4>
                     <p className="text-xs text-[#5B6573] max-w-sm mx-auto mt-1 mb-4">
                         Upload technical specifications, contracts, and designs for this initiative.
                     </p>
-                    <button
+                    <ThemedButton
+                        variant="primary"
+                        size="md"
                         onClick={() => setUploadModalOpen(true)}
-                        className="px-3.5 py-2 text-xs font-bold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm cursor-pointer"
+                        className="px-3.5 rounded-lg font-bold shadow-sm"
                     >
                         Upload First Document
-                    </button>
+                    </ThemedButton>
                 </div>
             ) : (
                 <div className="bg-white rounded-xl border border-[#E2E8F0] shadow-sm overflow-hidden">
@@ -170,10 +175,10 @@ export default function ProjectDocumentsView({ projectId }) {
                                             <button
                                                 type="button"
                                                 onClick={() => handleOpenFile(doc)}
-                                                className="flex items-center gap-2 text-left hover:text-blue-600 transition-colors cursor-pointer group"
+                                                className="flex items-center gap-2 text-left hover:text-[var(--org-rail-accent,#2878C7)] transition-colors cursor-pointer group"
                                                 title="Click to open attachment"
                                             >
-                                                <i className="fa-regular fa-file-lines text-[#2878C7] text-sm group-hover:scale-110 transition-transform"></i>
+                                                <i className="fa-regular fa-file-lines org-accent-text text-sm group-hover:scale-110 transition-transform"></i>
                                                 <span className="truncate max-w-xs group-hover:underline">{doc.file_name}</span>
                                             </button>
                                         </td>
@@ -187,14 +192,15 @@ export default function ProjectDocumentsView({ projectId }) {
                                         <td className="py-3 px-4 text-slate-500">{new Date(doc.created_at).toLocaleDateString()}</td>
                                         <td className="py-3 px-4 text-right">
                                             <div className="flex items-center justify-end gap-1">
-                                                <button
-                                                    type="button"
+                                                <ThemedButton
+                                                    variant="icon"
+                                                    size="icon-sm"
                                                     onClick={() => handleOpenFile(doc)}
-                                                    className="p-1.5 text-slate-500 hover:text-blue-600 rounded hover:bg-blue-50 transition-colors cursor-pointer"
+                                                    className="p-1.5 text-slate-500 hover:text-[var(--org-rail-accent,#2878C7)] rounded hover:bg-[var(--org-rail-accent-soft-badge,rgba(0,86,207,0.12))]"
                                                     title="Open attachment"
                                                 >
                                                     <i className="fa-regular fa-eye"></i>
-                                                </button>
+                                                </ThemedButton>
                                                 <button
                                                     type="button"
                                                     onClick={() => handleDelete(doc.id)}
@@ -249,10 +255,10 @@ export default function ProjectDocumentsView({ projectId }) {
                                 </select>
                             </div>
                             <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                                <button type="button" onClick={() => setUploadModalOpen(false)} className="px-3 py-1.5 text-xs text-slate-600 bg-slate-100 rounded-lg">Cancel</button>
-                                <button type="submit" disabled={uploading} className="px-4 py-1.5 text-xs font-bold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm">
+                                <ThemedButton variant="secondary" size="sm" onClick={() => setUploadModalOpen(false)} className="rounded-lg text-slate-600 bg-slate-100 border-transparent">Cancel</ThemedButton>
+                                <ThemedButton type="submit" variant="primary" size="sm" loading={uploading} className="px-4 rounded-lg font-bold shadow-sm">
                                     {uploading ? "Uploading..." : "Upload File"}
-                                </button>
+                                </ThemedButton>
                             </div>
                         </form>
                     </div>

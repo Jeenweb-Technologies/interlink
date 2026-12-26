@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useTaskTimer } from "../../context/TaskTimerContext";
 import { usePermission } from "../../context/PermissionContext";
+import { ThemedButton } from "../ui/ThemedControls";
 import {
     getTaskById,
     getTaskMetadata,
@@ -12,6 +13,7 @@ import {
     addComment,
     addChecklistItem,
     toggleChecklistItem,
+    updateChecklistItem,
     logManualTime,
     deleteTimeEntry,
     addDependency,
@@ -28,6 +30,7 @@ import {
     getTaskStatusLabel
 } from "./TaskBadges";
 import AssigneeMultiSelect from "./AssigneeMultiSelect";
+import TaskCreateDrawer from "./TaskCreateDrawer";
 
 export default function TaskDetailDrawer({
     taskId,
@@ -41,6 +44,7 @@ export default function TaskDetailDrawer({
     const { hasModule, hasPermission } = usePermission();
     const projectsEnabled = hasModule("projects");
     const ticketsEnabled = hasModule("tickets") && hasPermission("tickets", "read");
+    const canCreateTask = hasPermission("tasks", "write");
     const canUpdateTask = hasPermission("tasks", "update");
     const canDeleteTask = hasPermission("tasks", "delete");
 
@@ -63,6 +67,8 @@ export default function TaskDetailDrawer({
     // Form inputs
     const [commentText, setCommentText] = useState("");
     const [newChecklistText, setNewChecklistText] = useState("");
+    const [newChecklistAssignee, setNewChecklistAssignee] = useState("");
+    const [subtaskCreateOpen, setSubtaskCreateOpen] = useState(false);
 
     // Manual time log inputs (exact work date and time interval)
     const [showManualLogger, setShowManualLogger] = useState(false);
@@ -99,6 +105,8 @@ export default function TaskDetailDrawer({
     const [companies, setCompanies] = useState([]);
     const [departments, setDepartments] = useState([]);
     const [allUsers, setAllUsers] = useState([]);
+    const [allLabels, setAllLabels] = useState([]);
+    const [allProjects, setAllProjects] = useState([]);
     const [projectMembers, setProjectMembers] = useState([]);
     const [loadingProjectMembers, setLoadingProjectMembers] = useState(false);
 
@@ -110,6 +118,8 @@ export default function TaskDetailDrawer({
                 if (isMounted && res.data?.success && res.data.data) {
                     setCompanies(res.data.data.companies || []);
                     setDepartments(res.data.data.departments || []);
+                    setAllLabels(res.data.data.labels || []);
+                    setAllProjects(res.data.data.projects || []);
                     setAllUsers((res.data.data.users || []).map((u) => ({
                         ...u,
                         id: Number(u.id || u.user_id)
@@ -165,7 +175,9 @@ export default function TaskDetailDrawer({
     }, [task?.assignees]);
 
     const availableUsers = useMemo(() => {
-        const baseUsers = (projectsEnabled && task?.project_id) ? projectMembers : allUsers;
+        const baseUsers = (projectsEnabled && task?.project_id)
+            ? (projectMembers.length > 0 ? projectMembers : allUsers)
+            : allUsers;
         const map = new Map();
         for (const u of baseUsers) {
             const uid = Number(u.id || u.user_id);
@@ -335,12 +347,28 @@ export default function TaskDetailDrawer({
         e.preventDefault();
         if (!newChecklistText.trim()) return;
         try {
-            await addChecklistItem(task.id, newChecklistText.trim());
+            await addChecklistItem(task.id, {
+                title: newChecklistText.trim(),
+                assigned_to: newChecklistAssignee ? Number(newChecklistAssignee) : null
+            });
             setNewChecklistText("");
+            setNewChecklistAssignee("");
             fetchDetail(task.id);
             if (onUpdated) onUpdated();
         } catch (err) {
             toast.error("Failed to add checklist item");
+        }
+    };
+
+    const handleAssignChecklistItem = async (itemId, assignedTo) => {
+        try {
+            await updateChecklistItem(itemId, {
+                assigned_to: assignedTo ? Number(assignedTo) : null
+            });
+            fetchDetail(task.id);
+            if (onUpdated) onUpdated();
+        } catch (err) {
+            toast.error("Failed to assign checklist item");
         }
     };
 
@@ -449,10 +477,16 @@ export default function TaskDetailDrawer({
     };
 
     return createPortal(
-        <div className="fixed inset-0 z-50 overflow-hidden flex justify-end bg-slate-900/40 backdrop-blur-xs transition-opacity" data-testid="TASK-04-drawer">
+        <div className="fixed inset-0 z-[70] overflow-hidden flex justify-end bg-slate-900/40 backdrop-blur-xs transition-opacity" data-testid="TASK-04-drawer">
             <div className="w-full max-w-3xl bg-white h-full shadow-2xl flex flex-col transform transition-transform duration-300 border-l border-slate-200">
                 {/* Header */}
-                <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-[#17365D] text-white">
+                <div
+                    className="px-6 py-4 border-b border-slate-200 flex items-center justify-between"
+                    style={{
+                        backgroundColor: "var(--org-rail-accent, #17365D)",
+                        color: "var(--org-rail-accent-text, #FFFFFF)",
+                    }}
+                >
                     <div className="flex items-center gap-3">
                         <span className="px-2.5 py-1 rounded bg-white/10 text-sky-300 font-mono text-xs font-bold border border-white/10">
                             {task?.task_code || "TASK"}
@@ -513,6 +547,25 @@ export default function TaskDetailDrawer({
                     </div>
                 ) : (
                     <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#F6F8FB]">
+                        {/* Parent Task Breadcrumb (when viewing a sub-task) */}
+                        {task.parent_task_id && (
+                            <div className="px-4 py-2.5 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between text-xs text-[#17365D]">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <i className="fa-solid fa-code-branch text-[#2878C7]"></i>
+                                    <span className="text-slate-500">Sub-task of</span>
+                                    <span className="font-mono font-bold">#{task.parent_task_code}</span>
+                                    <span className="font-semibold truncate">{task.parent_task_title}</span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => (onSelectTask ? onSelectTask(task.parent_task_id) : fetchDetail(task.parent_task_id))}
+                                    className="text-xs font-semibold text-[#2878C7] hover:underline shrink-0 ml-2 cursor-pointer"
+                                >
+                                    Open Parent →
+                                </button>
+                            </div>
+                        )}
+
                         {/* ⛔ BLOCKED WORK BANNER (CRITICAL ACCEPTANCE CRITERIA) */}
                         {task.is_blocked && (
                             <div className="p-4 rounded-xl bg-red-50 border-2 border-[#EF4444] text-[#17212F] shadow-xs">
@@ -856,18 +909,16 @@ export default function TaskDetailDrawer({
                                     )}
                                 </div>
 
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant={showManualLogger ? "soft" : "secondary"}
+                                    tone="accent"
+                                    size="sm"
                                     onClick={() => setShowManualLogger(!showManualLogger)}
-                                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer flex items-center gap-1.5 ${
-                                        showManualLogger 
-                                            ? "border-[#2878C7] bg-blue-50 text-[#2878C7]" 
-                                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                                    }`}
+                                    className="rounded-lg"
                                 >
                                     <i className="fa-regular fa-clock"></i>
                                     <span>{showManualLogger ? "Close Form" : "+ Log Exact Time"}</span>
-                                </button>
+                                </ThemedButton>
                             </div>
                             )}
 
@@ -927,20 +978,23 @@ export default function TaskDetailDrawer({
                                     </div>
 
                                     <div className="flex items-center justify-end gap-2 pt-1">
-                                        <button
-                                            type="button"
+                                        <ThemedButton
+                                            variant="ghost"
+                                            size="sm"
                                             onClick={() => setShowManualLogger(false)}
-                                            className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-200 rounded-lg font-medium cursor-pointer"
+                                            className="rounded-lg text-slate-600"
                                         >
                                             Cancel
-                                        </button>
-                                        <button
+                                        </ThemedButton>
+                                        <ThemedButton
                                             type="submit"
+                                            variant="primary"
+                                            size="sm"
                                             disabled={manualCalculatedMinutes <= 0}
-                                            className="px-3.5 py-1.5 text-xs font-bold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-sm cursor-pointer disabled:opacity-50"
+                                            className="px-3.5 rounded-lg font-bold shadow-sm"
                                         >
                                             Save Time Interval
-                                        </button>
+                                        </ThemedButton>
                                     </div>
                                 </form>
                             )}
@@ -1010,6 +1064,75 @@ export default function TaskDetailDrawer({
                             </div>
                         </div>
 
+                        {/* Sub-Tasks (Independent child tasks inside this task) */}
+                        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-2">
+                                    <span className="w-6 h-6 rounded-md bg-indigo-50 text-indigo-600 flex items-center justify-center text-xs">
+                                        <i className="fa-solid fa-diagram-project"></i>
+                                    </span>
+                                    <h3 className="text-xs font-bold text-[#17212F] uppercase tracking-wider">
+                                        Sub-Tasks
+                                    </h3>
+                                    <span className="text-xs text-slate-500 font-semibold">
+                                        ({task.subtasks?.filter((s) => s.status === "done").length || 0} / {task.subtasks?.length || 0} Done)
+                                    </span>
+                                </div>
+                                {canCreateTask && (
+                                    <ThemedButton
+                                        type="button"
+                                        variant="primary"
+                                        size="sm"
+                                        onClick={() => setSubtaskCreateOpen(true)}
+                                        className="rounded-md text-xs"
+                                    >
+                                        <i className="fa-solid fa-plus text-[10px]"></i>
+                                        <span>New Sub-Task</span>
+                                    </ThemedButton>
+                                )}
+                            </div>
+
+                            {!task.subtasks || task.subtasks.length === 0 ? (
+                                <p className="text-xs text-slate-400 italic py-2">
+                                    No sub-tasks yet. Break this task into independent child tasks with their own assignees.
+                                </p>
+                            ) : (
+                                <div className="space-y-2">
+                                    {task.subtasks.map((sub) => (
+                                        <div
+                                            key={sub.id}
+                                            onClick={() => (onSelectTask ? onSelectTask(sub.id) : fetchDetail(sub.id))}
+                                            className="p-2.5 rounded-lg border border-slate-200 hover:border-[#2878C7] hover:bg-slate-50/80 transition-all cursor-pointer flex items-center justify-between gap-3"
+                                        >
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="font-mono text-[11px] font-bold text-[#17365D]">
+                                                        #{sub.task_code}
+                                                    </span>
+                                                    <span className={`text-xs font-semibold truncate ${sub.status === "done" ? "line-through text-slate-400" : "text-[#17212F]"}`}>
+                                                        {sub.title}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center gap-2 mt-1">
+                                                    <TaskStatusBadge status={sub.status} />
+                                                    <TaskPriorityBadge priority={sub.priority} />
+                                                    {sub.due_date && (
+                                                        <span className="text-[11px] text-slate-500">
+                                                            Due {new Date(sub.due_date).toLocaleDateString()}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                <AssigneeAvatarGroup assignees={sub.assignees || []} max={3} />
+                                                <i className="fa-solid fa-chevron-right text-[10px] text-slate-400"></i>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
                         {/* Subtasks / Checklists */}
                         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
                             <div className="flex items-center justify-between">
@@ -1018,7 +1141,7 @@ export default function TaskDetailDrawer({
                                         <i className="fa-solid fa-list-check"></i>
                                     </span>
                                     <h3 className="text-xs font-bold text-[#17212F] uppercase tracking-wider">
-                                        Checklists & Subtasks
+                                        Checklists
                                     </h3>
                                 </div>
                                 <span className="text-xs text-slate-500 font-semibold">
@@ -1028,10 +1151,10 @@ export default function TaskDetailDrawer({
 
                             <div className="space-y-1.5">
                                 {task.checklists?.map((item) => (
-                                    <label
+                                    <div
                                         key={item.id}
-                                        className={`flex items-center gap-2.5 p-2 rounded-lg text-xs cursor-pointer border transition-colors ${
-                                            item.is_completed ? "bg-slate-50/70 border-slate-200 text-slate-400 line-through" : "bg-white border-slate-200 hover:bg-slate-50 text-[#17212F]"
+                                        className={`flex items-center gap-2.5 p-2 rounded-lg text-xs border transition-colors ${
+                                            item.is_completed ? "bg-slate-50/70 border-slate-200 text-slate-400" : "bg-white border-slate-200 hover:bg-slate-50 text-[#17212F]"
                                         }`}
                                     >
                                         <input
@@ -1039,10 +1162,36 @@ export default function TaskDetailDrawer({
                                             disabled={!canUpdateTask}
                                             checked={!!item.is_completed}
                                             onChange={() => handleToggleChecklist(item.id, item.is_completed)}
-                                            className="rounded border-slate-300 text-[#2878C7] focus:ring-[#2878C7] disabled:opacity-50"
+                                            className="rounded border-slate-300 text-[#2878C7] focus:ring-[#2878C7] disabled:opacity-50 cursor-pointer"
                                         />
-                                        <span className="flex-1 select-none">{item.title}</span>
-                                    </label>
+                                        <span
+                                            onClick={() => canUpdateTask && handleToggleChecklist(item.id, item.is_completed)}
+                                            className={`flex-1 select-none ${canUpdateTask ? "cursor-pointer" : ""} ${item.is_completed ? "line-through" : ""}`}
+                                        >
+                                            {item.title}
+                                        </span>
+                                        {canUpdateTask ? (
+                                            <select
+                                                value={item.assigned_to || ""}
+                                                onChange={(e) => handleAssignChecklistItem(item.id, e.target.value)}
+                                                className="max-w-[140px] px-2 py-1 text-[11px] border border-slate-200 rounded-md bg-white text-slate-700 focus:outline-hidden focus:border-[#2878C7]"
+                                                title="Assign checklist item"
+                                            >
+                                                <option value="">Unassigned</option>
+                                                {availableUsers.map((u) => (
+                                                    <option key={u.id} value={u.id}>
+                                                        {u.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        ) : (
+                                            item.assigned_to_name && (
+                                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-medium">
+                                                    {item.assigned_to_name}
+                                                </span>
+                                            )
+                                        )}
+                                    </div>
                                 ))}
                             </div>
 
@@ -1055,12 +1204,27 @@ export default function TaskDetailDrawer({
                                     onChange={(e) => setNewChecklistText(e.target.value)}
                                     className="flex-1 px-3 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-hidden focus:border-[#2878C7]"
                                 />
-                                <button
+                                <select
+                                    value={newChecklistAssignee}
+                                    onChange={(e) => setNewChecklistAssignee(e.target.value)}
+                                    className="w-36 px-2 py-1.5 text-xs border border-slate-200 rounded-md bg-white text-slate-700 focus:outline-hidden focus:border-[#2878C7]"
+                                    title="Assign checklist item"
+                                >
+                                    <option value="">Unassigned</option>
+                                    {availableUsers.map((u) => (
+                                        <option key={u.id} value={u.id}>
+                                            {u.name}
+                                        </option>
+                                    ))}
+                                </select>
+                                <ThemedButton
                                     type="submit"
-                                    className="px-3 py-1.5 text-xs font-semibold text-white bg-[#17365D] hover:bg-[#102642] rounded-md cursor-pointer"
+                                    variant="primary"
+                                    size="sm"
+                                    className="rounded-md"
                                 >
                                     Add
-                                </button>
+                                </ThemedButton>
                             </form>
                             )}
                         </div>
@@ -1077,18 +1241,19 @@ export default function TaskDetailDrawer({
                                     </h3>
                                 </div>
                                 {canUpdateTask && (
-                                <button
+                                <ThemedButton
+                                    variant="link"
                                     onClick={() => setShowDepPicker(!showDepPicker)}
-                                    className="text-xs text-[#2878C7] hover:underline font-semibold cursor-pointer"
+                                    className="text-xs"
                                 >
                                     {showDepPicker ? "Cancel" : "+ Link Blocker"}
-                                </button>
+                                </ThemedButton>
                                 )}
                             </div>
 
                             {/* Dep Picker Dropdown */}
                             {showDepPicker && (
-                                <div className="p-3 bg-blue-50/60 rounded-lg border border-blue-200 space-y-2">
+                                <div className="p-3 org-accent-badge rounded-lg border space-y-2">
                                     <label className="block text-[11px] font-bold text-slate-700">
                                         Select prerequisite task that must finish before this task:
                                     </label>
@@ -1107,13 +1272,15 @@ export default function TaskDetailDrawer({
                                                     </option>
                                                 ))}
                                         </select>
-                                        <button
+                                        <ThemedButton
+                                            variant="primary"
+                                            size="sm"
                                             onClick={handleAddDepLink}
                                             disabled={!selectedPredId}
-                                            className="px-3 py-1.5 text-xs font-semibold text-white bg-[#17365D] hover:bg-[#102642] disabled:opacity-50 rounded-md cursor-pointer"
+                                            className="rounded-md"
                                         >
                                             Link
-                                        </button>
+                                        </ThemedButton>
                                     </div>
                                 </div>
                             )}
@@ -1187,9 +1354,10 @@ export default function TaskDetailDrawer({
                                     onClick={() => setActiveTab("comments")}
                                     className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-all cursor-pointer ${
                                         activeTab === "comments"
-                                            ? "border-[#2878C7] text-[#2878C7] bg-white"
+                                            ? "org-accent-text bg-white"
                                             : "border-transparent text-slate-500 hover:text-slate-800"
                                     }`}
+                                    style={activeTab === "comments" ? { borderBottomColor: "var(--org-rail-accent, #2878C7)" } : undefined}
                                 >
                                     Comments ({task.comments?.length || 0})
                                 </button>
@@ -1197,9 +1365,10 @@ export default function TaskDetailDrawer({
                                     onClick={() => setActiveTab("activity")}
                                     className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-all cursor-pointer ${
                                         activeTab === "activity"
-                                            ? "border-[#2878C7] text-[#2878C7] bg-white"
+                                            ? "org-accent-text bg-white"
                                             : "border-transparent text-slate-500 hover:text-slate-800"
                                     }`}
+                                    style={activeTab === "activity" ? { borderBottomColor: "var(--org-rail-accent, #2878C7)" } : undefined}
                                 >
                                     Activity History ({task.activities?.length || 0})
                                 </button>
@@ -1241,12 +1410,14 @@ export default function TaskDetailDrawer({
                                                 onChange={(e) => setCommentText(e.target.value)}
                                                 className="flex-1 px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-hidden focus:border-[#2878C7]"
                                             />
-                                            <button
+                                            <ThemedButton
                                                 type="submit"
-                                                className="px-4 py-1.5 text-xs font-semibold text-white bg-[#17365D] hover:bg-[#102642] rounded-lg shadow-xs cursor-pointer"
+                                                variant="primary"
+                                                size="sm"
+                                                className="px-4 rounded-lg shadow-xs"
                                             >
                                                 Send
-                                            </button>
+                                            </ThemedButton>
                                         </form>
                                     </div>
                                 ) : (
@@ -1279,6 +1450,21 @@ export default function TaskDetailDrawer({
                     </div>
                 )}
             </div>
+
+            {subtaskCreateOpen && task && (
+                <TaskCreateDrawer
+                    isOpen={subtaskCreateOpen}
+                    onClose={() => setSubtaskCreateOpen(false)}
+                    parentTask={task}
+                    defaultProjectId={task.project_id || null}
+                    metadata={{ projects: allProjects, users: allUsers, labels: allLabels, companies, departments }}
+                    existingTasks={allTasks}
+                    onCreated={() => {
+                        fetchDetail(task.id);
+                        if (onUpdated) onUpdated();
+                    }}
+                />
+            )}
         </div>,
         document.body
     );

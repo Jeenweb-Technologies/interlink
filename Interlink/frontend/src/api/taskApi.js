@@ -56,12 +56,25 @@ export const deleteDependency = async (depId) => {
     return apiClient.delete(`/tasks/dependencies/${depId}`);
 };
 
-export const addChecklistItem = async (taskId, title) => {
-    return apiClient.post(`/tasks/${taskId}/checklists`, { title });
+export const getSubtasks = async (taskId) => {
+    return apiClient.get(`/tasks/${taskId}/subtasks`);
+};
+
+export const addChecklistItem = async (taskId, titleOrData) => {
+    const payload = typeof titleOrData === "string" ? { title: titleOrData } : titleOrData;
+    return apiClient.post(`/tasks/${taskId}/checklists`, payload);
 };
 
 export const toggleChecklistItem = async (itemId, is_completed) => {
     return apiClient.put(`/tasks/checklists/${itemId}/toggle`, { is_completed });
+};
+
+export const updateChecklistItem = async (itemId, data) => {
+    return apiClient.put(`/tasks/checklists/${itemId}`, data);
+};
+
+export const deleteChecklistItem = async (itemId) => {
+    return apiClient.delete(`/tasks/checklists/${itemId}`);
 };
 
 export const addComment = async (taskId, comment_text) => {

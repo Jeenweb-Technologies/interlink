@@ -1,6 +1,7 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { formatCurrency } from "../../utils/currency";
+import { ThemedButton, ThemedBadge } from "../ui/ThemedControls";
 
 export default function ProjectCard({ project, onEdit, onDelete }) {
     const navigate = useNavigate();
@@ -10,7 +11,7 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
             case "active":
                 return "bg-emerald-50 text-emerald-700 border-emerald-200";
             case "completed":
-                return "bg-blue-50 text-blue-700 border-blue-200";
+                return "org-accent-badge";
             case "planning":
                 return "bg-amber-50 text-amber-700 border-amber-200";
             case "on_hold":
@@ -29,7 +30,7 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
             case "high":
                 return "text-amber-700 bg-amber-50 border-amber-200";
             case "medium":
-                return "text-blue-700 bg-blue-50 border-blue-200";
+                return "org-accent-badge";
             default:
                 return "text-slate-600 bg-slate-50 border-slate-200";
         }
@@ -55,10 +56,10 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
                             {project.code}
                         </span>
                         {project.parent_project_id && (
-                            <span className="text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-[#17365D] border border-blue-200 px-1.5 py-0.5 rounded flex items-center gap-1">
-                                <i className="fa-solid fa-diagram-project text-[9px] text-[#2878C7]"></i>
+                            <ThemedBadge tone="accent" pill={false} size="xs" className="uppercase tracking-wider">
+                                <i className="fa-solid fa-diagram-project text-[9px]"></i>
                                 Sub-project
-                            </span>
+                            </ThemedBadge>
                         )}
                         {project.visibility === "private" && (
                             <span title="Private project" className="text-slate-400 text-xs">
@@ -66,9 +67,15 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
                             </span>
                         )}
                         {project.subprojects_count > 0 && (
-                            <span title={`${project.subprojects_count} Sub-project${Number(project.subprojects_count) === 1 ? "" : "s"}`} className="text-xs text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-100 font-semibold">
-                                <i className="fa-solid fa-folder-tree mr-1"></i>{project.subprojects_count}
-                            </span>
+                            <ThemedBadge
+                                tone="accent"
+                                pill={false}
+                                size="xs"
+                                title={`${project.subprojects_count} Sub-project${Number(project.subprojects_count) === 1 ? "" : "s"}`}
+                                className="text-xs"
+                            >
+                                <i className="fa-solid fa-folder-tree mr-0.5"></i>{project.subprojects_count}
+                            </ThemedBadge>
                         )}
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -82,7 +89,7 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
                 </div>
 
                 {/* Title & Description */}
-                <h3 className="text-base font-bold text-[#17212F] group-hover:text-[#2878C7] transition-colors line-clamp-1 mb-1.5">
+                <h3 className="text-base font-bold text-[#17212F] group-hover:text-[var(--org-rail-accent,#2878C7)] transition-colors line-clamp-1 mb-1.5">
                     {project.name}
                 </h3>
                 {project.parent_project_name && (
@@ -120,9 +127,14 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
                     <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                         <div
                             className={`h-full rounded-full transition-all duration-300 ${
-                                progress >= 80 ? "bg-[#10B981]" : progress >= 40 ? "bg-[#2878C7]" : "bg-[#F59E0B]"
+                                progress >= 80 ? "bg-[#10B981]" : progress >= 40 ? "" : "bg-[#F59E0B]"
                             }`}
-                            style={{ width: `${progress}%` }}
+                            style={{
+                                width: `${progress}%`,
+                                ...(progress >= 40 && progress < 80
+                                    ? { backgroundColor: "var(--org-rail-accent, #2878C7)" }
+                                    : undefined)
+                            }}
                         />
                     </div>
                 </div>
@@ -173,13 +185,16 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
                         </span>
                     )}
                     {Number(project.upcoming_milestones_count || 0) > 0 && (
-                        <span
-                            className="flex items-center gap-1 text-[#2878C7] bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200"
+                        <ThemedBadge
+                            tone="accent"
+                            pill={false}
+                            size="xs"
+                            className="text-[11px]"
                             title={`${project.upcoming_milestones_count} Upcoming Milestone${Number(project.upcoming_milestones_count) > 1 ? "s" : ""}`}
                         >
                             <i className="fa-regular fa-flag"></i>
                             <span>{project.upcoming_milestones_count}</span>
-                        </span>
+                        </ThemedBadge>
                     )}
                     {project.open_risks_count > 0 && (
                         <span className="flex items-center gap-1 text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200" title={`${project.open_risks_count} Open Risk${Number(project.open_risks_count) === 1 ? "" : "s"}`}>
@@ -191,24 +206,26 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
                     {(onEdit || onDelete) && (
                         <div className="flex items-center gap-1 border-l border-slate-200 pl-2 ml-1" onClick={(e) => e.stopPropagation()}>
                             {onEdit && (
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="icon"
+                                    size="icon-sm"
                                     onClick={() => onEdit(project)}
-                                    className="w-6 h-6 rounded-md text-slate-400 hover:text-[#2878C7] hover:bg-blue-50 flex items-center justify-center transition-colors cursor-pointer"
+                                    className="w-6 h-6 rounded-md hover:text-[var(--org-rail-accent,#2878C7)] hover:bg-[var(--org-rail-accent-soft-badge,rgba(0,86,207,0.12))]"
                                     title="Edit Project Specifications"
                                 >
                                     <i className="fa-regular fa-pen-to-square text-[11px]"></i>
-                                </button>
+                                </ThemedButton>
                             )}
                             {onDelete && (
-                                <button
-                                    type="button"
+                                <ThemedButton
+                                    variant="icon"
+                                    size="icon-sm"
                                     onClick={() => onDelete(project)}
-                                    className="w-6 h-6 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors cursor-pointer"
+                                    className="w-6 h-6 rounded-md hover:text-red-600 hover:bg-red-50"
                                     title="Delete Project"
                                 >
                                     <i className="fa-regular fa-trash-can text-[11px]"></i>
-                                </button>
+                                </ThemedButton>
                             )}
                         </div>
                     )}

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import DashboardWidgetShell from "../DashboardWidgetShell";
+import { ThemedButton } from "../../ui/ThemedControls";
 import { getTasks, updateTask, createTask } from "../../../api/taskApi";
 import {
     parseDateSafe,
@@ -195,13 +196,13 @@ export default function MyTasksWidget({
                             ? `${categorized.overdue.length} overdue · ${categorized.today.length} due today`
                             : `${categorized.today.length} due today · ${categorized.done.length} completed`}
                     </span>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="link"
                         onClick={() => navigate("/tasks")}
-                        className="text-[#0056cf] font-semibold hover:underline cursor-pointer"
+                        className="text-[11px]"
                     >
                         Go to Task Board →
-                    </button>
+                    </ThemedButton>
                 </>
             }
             {...shellProps}
@@ -226,13 +227,16 @@ export default function MyTasksWidget({
                         aria-label="Due date"
                         className="text-[11px] px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 focus:outline-none focus:border-blue-500"
                     />
-                    <button
+                    <ThemedButton
                         type="submit"
-                        disabled={!quickTitle.trim() || creating}
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#0056cf] text-white hover:bg-blue-700 disabled:opacity-40 cursor-pointer shrink-0"
+                        variant="primary"
+                        size="sm"
+                        disabled={!quickTitle.trim()}
+                        loading={creating}
+                        className="rounded-lg shrink-0"
                     >
                         {creating ? "Adding..." : "Add"}
-                    </button>
+                    </ThemedButton>
                 </form>
             )}
 

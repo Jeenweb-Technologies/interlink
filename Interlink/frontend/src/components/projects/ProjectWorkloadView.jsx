@@ -96,7 +96,7 @@ export default function ProjectWorkloadView({ projectId }) {
                                             <div className="flex items-center gap-1.5 flex-wrap">
                                                 <h4 className="text-sm font-bold text-[#17212F]">{w.name}</h4>
                                                 {w.role === "task_assignee" && (
-                                                    <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-blue-50 text-[#2878C7] border border-blue-200">
+                                                    <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded org-accent-badge border">
                                                         Task Assignee
                                                     </span>
                                                 )}

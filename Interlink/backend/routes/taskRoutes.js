@@ -27,6 +27,8 @@ router.delete("/time/discard", verifyPermission("tasks", "update"), taskControll
 router.post("/time/stop", verifyPermission("tasks", "update"), taskController.stopTimer);
 router.delete("/time-entries/:id", verifyPermission("tasks", "update"), taskController.deleteTimeEntry);
 router.put("/checklists/:id/toggle", verifyPermission("tasks", "update"), taskController.toggleChecklistItem);
+router.put("/checklists/:id", verifyPermission("tasks", "update"), taskController.updateChecklistItem);
+router.delete("/checklists/:id", verifyPermission("tasks", "update"), taskController.deleteChecklistItem);
 
 // Base Task CRUD
 router.get("/", verifyPermission("tasks", "read"), taskController.getTasks);
@@ -36,6 +38,7 @@ router.put("/:id", verifyPermission("tasks", "update"), taskController.updateTas
 router.delete("/:id", verifyPermission("tasks", "delete"), taskController.deleteTask);
 
 // Task sub-resources
+router.get("/:id/subtasks", verifyPermission("tasks", "read"), taskController.getSubtasks);
 router.post("/:id/checklists", verifyPermission("tasks", "update"), taskController.addChecklistItem);
 router.post("/:id/comments", verifyPermission("tasks", "read"), taskController.addComment);
 router.post("/:id/time/start", verifyPermission("tasks", "update"), taskController.startTimer);

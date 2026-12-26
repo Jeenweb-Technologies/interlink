@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardWidgetShell from "../DashboardWidgetShell";
+import { ThemedButton } from "../../ui/ThemedControls";
 import { getProjects, getPortfolioMetrics } from "../../../api/projectApi";
 import { parseDateSafe } from "../dashboardHelpers";
 
@@ -8,7 +9,7 @@ const HEALTH_STYLE = {
     on_track: { label: "On Track", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
     at_risk: { label: "At Risk", cls: "bg-amber-50 text-amber-700 border-amber-200" },
     delayed: { label: "Delayed", cls: "bg-rose-50 text-rose-700 border-rose-200" },
-    completed: { label: "Completed", cls: "bg-blue-50 text-blue-700 border-blue-200" }
+    completed: { label: "Completed", cls: "org-accent-badge" }
 };
 
 function computeProjectHealth(project) {
@@ -135,13 +136,13 @@ export default function ProjectsOverviewWidget({
                             {health.delayed ?? 0} Delayed
                         </span>
                     </div>
-                    <button
-                        type="button"
+                    <ThemedButton
+                        variant="link"
                         onClick={() => navigate("/projects")}
-                        className="text-[#0056cf] font-semibold hover:underline cursor-pointer"
+                        className="text-[11px]"
                     >
                         All Projects →
-                    </button>
+                    </ThemedButton>
                 </>
             }
             {...shellProps}

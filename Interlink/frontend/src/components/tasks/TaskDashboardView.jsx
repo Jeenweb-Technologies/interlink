@@ -53,17 +53,17 @@ export default function TaskDashboardView({
                 </div>
 
                 {/* In Progress */}
-                <div className="bg-white p-5 rounded-xl border border-blue-200/80 shadow-xs flex items-center justify-between">
+                <div className="bg-white p-5 rounded-xl border border-[var(--org-rail-accent-border,rgba(0,86,207,0.28))] shadow-xs flex items-center justify-between">
                     <div>
                         <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1">
                             In Progress
                         </span>
-                        <span className="text-2xl font-extrabold text-[#2878C7]">
+                        <span className="text-2xl font-extrabold org-accent-text">
                             {metrics.in_progress_count || 0}
                         </span>
-                        <span className="text-[11px] text-blue-600 block mt-1">Actively executing</span>
+                        <span className="text-[11px] org-accent-text block mt-1">Actively executing</span>
                     </div>
-                    <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#2878C7] flex items-center justify-center text-xl">
+                    <div className="w-12 h-12 rounded-xl org-accent-icon-box flex items-center justify-center text-xl">
                         <i className="fa-solid fa-circle-half-stroke"></i>
                     </div>
                 </div>
@@ -279,7 +279,7 @@ export default function TaskDashboardView({
                                                 <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border capitalize ${
                                                     isCompleted 
                                                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
-                                                        : 'bg-blue-50 text-blue-700 border-blue-200'
+                                                        : 'org-accent-badge'
                                                 }`}>
                                                     {proj.status}
                                                 </span>
@@ -292,8 +292,11 @@ export default function TaskDashboardView({
                                                     </div>
                                                     <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
                                                         <div
-                                                            className={`h-full ${pct === 100 ? 'bg-[#10B981]' : 'bg-[#2878C7]'}`}
-                                                            style={{ width: `${pct}%` }}
+                                                            className={`h-full ${pct === 100 ? 'bg-[#10B981]' : ''}`}
+                                                            style={{
+                                                                width: `${pct}%`,
+                                                                ...(pct !== 100 ? { backgroundColor: "var(--org-rail-accent, #2878C7)" } : undefined)
+                                                            }}
                                                         />
                                                     </div>
                                                 </div>
@@ -332,7 +335,7 @@ export default function TaskDashboardView({
             <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
                 <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/80">
                     <div className="flex items-center gap-2">
-                        <span className="w-6 h-6 rounded-md bg-blue-50 text-[#2878C7] flex items-center justify-center text-xs">
+                        <span className="w-6 h-6 rounded-md org-accent-icon-box flex items-center justify-center text-xs">
                             <i className="fa-solid fa-users"></i>
                         </span>
                         <h3 className="text-xs font-bold text-[#17212F] uppercase tracking-wider">
@@ -377,7 +380,7 @@ export default function TaskDashboardView({
                                     return (
                                         <tr key={member.user_id} className="hover:bg-slate-50/70 transition-colors">
                                             <td className="py-3 px-4 flex items-center gap-2.5">
-                                                <div className="w-7 h-7 rounded-full bg-[#17365D] text-white flex items-center justify-center font-bold text-xs">
+                                                <div className="w-7 h-7 rounded-full org-chat-unread-pill flex items-center justify-center font-bold text-xs">
                                                     {(member.name || "U")[0].toUpperCase()}
                                                 </div>
                                                 <div>

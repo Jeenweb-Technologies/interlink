@@ -155,13 +155,21 @@ export default function DashboardSearchBar({ user = {}, isAdmin = false, isDevel
             <div
                 className={`flex items-center gap-3 px-4 py-3 bg-white rounded-2xl border transition-all duration-150 ${
                     isOpen
-                        ? "border-[#2878C7] ring-4 ring-blue-500/10 shadow-lg"
+                        ? "shadow-lg"
                         : "border-slate-200/90 shadow-xs hover:border-slate-300 hover:shadow-sm"
                 }`}
+                style={
+                    isOpen
+                        ? {
+                              borderColor: "var(--org-rail-accent, #2878C7)",
+                              boxShadow: "0 0 0 4px var(--org-rail-accent-soft-badge, rgba(0, 86, 207, 0.12))",
+                          }
+                        : undefined
+                }
             >
                 <i
                     className={`fa-solid ${
-                        loading ? "fa-circle-notch fa-spin text-[#2878C7]" : "fa-magnifying-glass text-slate-400"
+                        loading ? "fa-circle-notch fa-spin org-accent-text" : "fa-magnifying-glass text-slate-400"
                     } text-sm shrink-0`}
                 ></i>
                 <input
@@ -312,7 +320,7 @@ export default function DashboardSearchBar({ user = {}, isAdmin = false, isDevel
                                             key={page.id}
                                             type="button"
                                             onClick={() => handleSelect(page.path)}
-                                            className="px-3 py-2 rounded-xl border border-slate-100 hover:border-blue-200 hover:bg-blue-50/50 transition-colors cursor-pointer flex items-center justify-between group text-left"
+                                            className="px-3 py-2 rounded-xl border border-slate-100 org-accent-hover-card transition-colors cursor-pointer flex items-center justify-between group text-left"
                                         >
                                             <div className="flex items-center gap-2.5 min-w-0">
                                                 <i className={`${page.icon} text-xs w-4 text-center shrink-0`}></i>
@@ -340,7 +348,7 @@ export default function DashboardSearchBar({ user = {}, isAdmin = false, isDevel
                                             key={action.id}
                                             type="button"
                                             onClick={() => handleSelect(action.path)}
-                                            className="px-3 py-2 rounded-xl border border-slate-100 hover:border-blue-200 hover:bg-slate-50 transition-colors cursor-pointer flex items-center justify-between group text-left"
+                                            className="px-3 py-2 rounded-xl border border-slate-100 org-accent-hover-card transition-colors cursor-pointer flex items-center justify-between group text-left"
                                         >
                                             <div className="flex items-center gap-2.5 min-w-0">
                                                 <i className={`${action.icon} text-sm shrink-0`}></i>
@@ -383,10 +391,10 @@ function SearchGroup({ title, icon, items = [], onSelect, getSubtitle, getBadge 
                             key={item.id}
                             type="button"
                             onClick={() => onSelect(item)}
-                            className="w-full px-3 py-2 rounded-xl border border-transparent hover:border-blue-200 hover:bg-blue-50/60 transition-colors cursor-pointer flex items-center justify-between group text-left"
+                            className="w-full px-3 py-2 rounded-xl border border-transparent org-accent-hover-card transition-colors cursor-pointer flex items-center justify-between group text-left"
                         >
                             <div className="min-w-0 pr-3">
-                                <span className="text-xs font-semibold text-slate-800 group-hover:text-blue-700 block truncate">
+                                <span className="text-xs font-semibold text-slate-800 block truncate">
                                     {item.title}
                                 </span>
                                 {sub && (
