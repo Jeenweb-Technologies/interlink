@@ -1378,7 +1378,7 @@ CREATE TABLE `user_devices` (
   `id` int NOT NULL AUTO_INCREMENT,
   `user_id` int NOT NULL,
   `device_id` varchar(255) NOT NULL,
-  `status` enum('pending','approved','revoked') DEFAULT 'pending',
+  `status` enum('pending','approved','revoked','rejected') DEFAULT 'pending',
   `submitted_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   `approved_by` int DEFAULT NULL,
   `approved_at` timestamp NULL DEFAULT NULL,

@@ -124,6 +124,10 @@ export const approveDevice = async (deviceRowId) => {
     return apiClient.put(`/admin/approve-device/${deviceRowId}`);
 };
 
+export const rejectDevice = async (deviceRowId) => {
+    return apiClient.put(`/admin/reject-device/${deviceRowId}`);
+};
+
 export const revokeDevice = async (userId) => {
     return apiClient.put(`/admin/revoke-device/${userId}`);
 };

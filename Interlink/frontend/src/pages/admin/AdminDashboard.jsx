@@ -4,6 +4,7 @@ import {
     getAllUsers,
     getPendingDevices,
     approveDevice,
+    rejectDevice,
     revokeDevice,
     fetchAuditLogs,
     toggleUserActive
@@ -119,6 +120,17 @@ export default function AdminDashboard() {
             fetchData();
         } catch (error) {
             toast.error(error.response?.data?.message || "Failed to approve device");
+        }
+    };
+
+    const handleRejectDevice = async (deviceRowId) => {
+        if (!window.confirm("Are you sure you want to reject this device approval request?")) return;
+        try {
+            await rejectDevice(deviceRowId);
+            toast.success("Device request rejected");
+            fetchData();
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Failed to reject device request");
         }
     };
 
@@ -361,10 +373,16 @@ export default function AdminDashboard() {
                 const canApprove = hasPermission("device_approval", "write") || user.role === "admin";
                 if (!canApprove) return <span className="text-xs text-slate-400">—</span>;
                 return (
-                    <div className="flex justify-end">
+                    <div className="flex justify-end gap-2">
+                        <button
+                            onClick={() => handleRejectDevice(row.id)}
+                            className="inline-flex justify-center rounded-md px-4 py-2 text-sm font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 shadow-sm cursor-pointer"
+                        >
+                            Reject
+                        </button>
                         <button
                             onClick={() => handleApproveDevice(row.id)}
-                            className="inline-flex justify-center rounded-md px-4 py-2 text-sm font-semibold text-white bg-[#0056cf] hover:bg-[#0040a1] shadow-sm"
+                            className="inline-flex justify-center rounded-md px-4 py-2 text-sm font-semibold text-white bg-[#0056cf] hover:bg-[#0040a1] shadow-sm cursor-pointer"
                         >
                             Approve
                         </button>

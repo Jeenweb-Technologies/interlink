@@ -13,6 +13,7 @@ const { assignUserCompanies, getUserCompanyIds } = require("../models/companyMod
 
 const {
     approveDevice,
+    rejectDevice,
     revokeAllActiveDevices,
     getAllDeviceHistory,
     getDeviceHistoryForUser,
@@ -318,6 +319,49 @@ const approveDeviceController = async (req, res) => {
         return res.status(200).json({ success: true, message: "Device approved successfully" });
     } catch (error) {
         console.log("Approve Device Error:", error);
+        return res.status(500).json({ success: false, message: "Server Error" });
+    }
+};
+
+const rejectDeviceController = async (req, res) => {
+    try {
+        const { deviceRowId } = req.params;
+        const adminId = req.user.id;
+
+        const [deviceRows] = await db.execute(
+            `SELECT ud.id, ud.device_id, ud.user_id, ud.status, ud.closed_at, u.username, u.name AS user_name
+             FROM user_devices ud
+             JOIN users u ON u.id = ud.user_id
+             WHERE ud.id = ?`,
+            [deviceRowId]
+        );
+        const deviceInfo = deviceRows[0];
+        if (!deviceInfo) {
+            return res.status(404).json({ success: false, message: "Device request not found" });
+        }
+        if (deviceInfo.status !== "pending" || deviceInfo.closed_at !== null) {
+            return res.status(400).json({ success: false, message: "Device request is no longer pending" });
+        }
+
+        const result = await rejectDevice(deviceRowId, adminId);
+        if (!result || result.affectedRows === 0) {
+            return res.status(400).json({ success: false, message: "Device request is no longer pending" });
+        }
+
+        const adminDeviceId = req.headers['x-device-id'] || req.headers['device-id'] || 'Unknown';
+        await createAuditLog(
+            adminId,
+            req.user?.name || req.user?.username || 'Unknown',
+            adminDeviceId,
+            'Device Management',
+            'rejected',
+            { status: 'pending', device_id: deviceInfo.device_id, user: deviceInfo.user_name },
+            { status: 'rejected', device_id: deviceInfo.device_id, user: deviceInfo.user_name, rejected_by: req.user?.name }
+        );
+
+        return res.status(200).json({ success: true, message: "Device request rejected" });
+    } catch (error) {
+        console.log("Reject Device Error:", error);
         return res.status(500).json({ success: false, message: "Server Error" });
     }
 };
@@ -633,6 +677,7 @@ module.exports = {
     createUserByAdmin,
     updateUserByAdmin,
     approveDeviceController,
+    rejectDeviceController,
     revokeDeviceController,
     fetchAuditLogs,
     fetchUserAuditLogs,

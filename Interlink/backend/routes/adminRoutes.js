@@ -5,6 +5,7 @@ const {
     createUserByAdmin,
     updateUserByAdmin,
     approveDeviceController,
+    rejectDeviceController,
     revokeDeviceController,
     fetchAuditLogs,
     fetchUserAuditLogs,
@@ -23,6 +24,7 @@ router.patch("/user/:id/toggle-active", verifyToken, verifyPermission("user_mast
 
 router.get("/pending-devices", verifyToken, verifyPermission("device_approval", "read"), fetchPendingDevices);
 router.put("/approve-device/:deviceRowId", verifyToken, verifyPermission("device_approval", "write"), approveDeviceController);
+router.put("/reject-device/:deviceRowId", verifyToken, verifyPermission("device_approval", "write"), rejectDeviceController);
 router.put("/revoke-device/:userId", verifyToken, verifyPermission("device_approval", "write"), revokeDeviceController);
 
 router.get("/audit-logs", verifyToken, verifyPermission("device_approval", "read"), fetchAuditLogs);

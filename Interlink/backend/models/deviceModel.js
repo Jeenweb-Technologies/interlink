@@ -6,7 +6,7 @@ const createUserDevicesTable = async () => {
           id INT AUTO_INCREMENT PRIMARY KEY,
           user_id INT NOT NULL,
           device_id VARCHAR(255) NOT NULL,
-          status ENUM('pending', 'approved', 'revoked') DEFAULT 'pending',
+          status ENUM('pending', 'approved', 'revoked', 'rejected') DEFAULT 'pending',
           submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           approved_by INT NULL,
           approved_at TIMESTAMP NULL,
@@ -18,6 +18,14 @@ const createUserDevicesTable = async () => {
         )
     `;
     await db.execute(query);
+    try {
+        await db.execute(`
+            ALTER TABLE user_devices
+            MODIFY COLUMN status ENUM('pending', 'approved', 'revoked', 'rejected') DEFAULT 'pending'
+        `);
+    } catch (err) {
+        console.warn("Note: Could not alter user_devices status enum:", err.message);
+    }
     console.log("User devices table ready");
 };
 
@@ -117,6 +125,29 @@ const revokeDevice = async (deviceRowId, adminId) => {
     return result;
 };
 
+// Reject a pending device request
+const rejectDevice = async (deviceRowId, adminId) => {
+    const query = `
+        UPDATE user_devices
+        SET status = 'rejected', closed_at = NOW(), closed_by = ?
+        WHERE id = ? AND status = 'pending' AND closed_at IS NULL
+    `;
+    try {
+        const [result] = await db.execute(query, [adminId, deviceRowId]);
+        return result;
+    } catch (error) {
+        if (error?.code === "WARN_DATA_TRUNCATED" || error?.errno === 1265) {
+            await db.execute(`
+                ALTER TABLE user_devices
+                MODIFY COLUMN status ENUM('pending', 'approved', 'revoked', 'rejected') DEFAULT 'pending'
+            `);
+            const [result] = await db.execute(query, [adminId, deviceRowId]);
+            return result;
+        }
+        throw error;
+    }
+};
+
 // Revoke all active devices for a user
 const revokeAllActiveDevices = async (userId, adminId) => {
     const query = `
@@ -177,10 +208,10 @@ const getUserDeviceSummary = async (userId) => {
         [userId]
     );
     const latest = latestRows[0] || null;
-    if (latest && latest.status === "revoked") {
+    if (latest && (latest.status === "revoked" || latest.status === "rejected")) {
         return {
             device_id: null,
-            device_status: "revoked",
+            device_status: latest.status,
             active_device: null,
             pending_device: null
         };
@@ -251,6 +282,7 @@ module.exports = {
     getPendingDevice,
     createPendingDevice,
     approveDevice,
+    rejectDevice,
     revokeDevice,
     revokeAllActiveDevices,
     getDeviceHistoryForUser,
