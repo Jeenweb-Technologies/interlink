@@ -48,7 +48,10 @@ const addUserType = async (req, res) => {
                 permissions: filteredPermissions,
                 added_by: addedBy,
                 device_id: deviceId
-            }
+            },
+            null,
+            req.user?.company_id || null,
+            req.user?.organization_id || 1
         );
 
         res.status(201).json({
@@ -111,7 +114,10 @@ const updateUserTypeController = async (req, res) => {
                 ...beforeData,
                 type_name: typeName,
                 permissions: filteredPermissions
-            }
+            },
+            null,
+            req.user?.company_id || null,
+            req.user?.organization_id || 1
         );
 
         res.status(200).json({ success: true, message: 'User type updated successfully' });
@@ -138,7 +144,10 @@ const deleteUserTypeController = async (req, res) => {
             'User Type Master',
             'deleted',
             beforeData,
-            null
+            null,
+            null,
+            req.user?.company_id || null,
+            req.user?.organization_id || 1
         );
 
         res.status(200).json({ success: true, message: 'User type deleted' });

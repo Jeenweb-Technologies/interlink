@@ -1,6 +1,7 @@
 const db = require("../config/db.js");
 const { isModuleEnabledForOrg } = require("../services/moduleService.js");
 const { ensureTaskFeatureColumns } = require("../models/taskModel.js");
+const { logRequestAudit } = require("../models/auditLogModel.js");
 
 // Helper: Check effective access scope
 const verifyTaskAccess = async (taskId, user, requiredAction = 'read') => {
@@ -789,6 +790,15 @@ exports.createTask = async (req, res) => {
             `, [resolvedParentTaskId, ownerId, `Sub-task ${taskCode} ("${title.trim()}") added.`]);
         }
 
+        await logRequestAudit(req, "Tasks", "created", null, {
+            id: taskId,
+            task_code: taskCode,
+            title: title.trim(),
+            status,
+            priority,
+            project_id: effectiveProjectId
+        });
+
         res.status(201).json({
             success: true,
             message: "Task created successfully.",
@@ -1014,6 +1024,34 @@ exports.updateTask = async (req, res) => {
             await syncProjectDurationAndCompletion(effectiveProjectId, tenantId);
         }
 
+        const hasMajorChange =
+            (status !== undefined && status !== prev.status) ||
+            (priority !== undefined && priority !== prev.priority) ||
+            (title !== undefined && title !== prev.title) ||
+            (due_date !== undefined && String(due_date || "") !== String(prev.due_date || "")) ||
+            Array.isArray(assignees);
+
+        if (hasMajorChange) {
+            await logRequestAudit(
+                req,
+                "Tasks",
+                status !== undefined && status !== prev.status ? "status_changed" : "updated",
+                {
+                    task_code: prev.task_code,
+                    title: prev.title,
+                    status: prev.status,
+                    priority: prev.priority
+                },
+                {
+                    id: Number(id),
+                    task_code: prev.task_code,
+                    title: title ?? prev.title,
+                    status: status ?? prev.status,
+                    priority: priority ?? prev.priority
+                }
+            );
+        }
+
         res.status(200).json({ success: true, message: "Task updated successfully." });
     } catch (error) {
         console.error("updateTask error:", error);
@@ -1030,7 +1068,9 @@ exports.deleteTask = async (req, res) => {
             return res.status(403).json({ success: false, message: "Access Denied: You do not have permission to delete this task." });
         }
 
+        const [taskRows] = await db.execute("SELECT id, task_code, title FROM tasks WHERE id = ? LIMIT 1", [id]);
         await db.execute("UPDATE tasks SET deleted_at = NOW() WHERE id = ? OR parent_task_id = ?", [id, id]);
+        await logRequestAudit(req, "Tasks", "deleted", taskRows[0] || { id: Number(id) }, null);
         res.status(200).json({ success: true, message: "Task deleted successfully." });
     } catch (error) {
         console.error("deleteTask error:", error);
@@ -1145,6 +1185,13 @@ exports.bulkUpdateTasks = async (req, res) => {
                 await syncProjectDurationAndCompletion(row.project_id, tenantId);
             }
         }
+
+        await logRequestAudit(req, "Tasks", `bulk_${action}`, null, {
+            action,
+            value,
+            count: authorizedIds.length,
+            task_ids: authorizedIds
+        });
 
         res.status(200).json({ success: true, message: `Bulk updated ${authorizedIds.length} task(s).` });
     } catch (error) {

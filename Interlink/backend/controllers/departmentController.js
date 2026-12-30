@@ -81,7 +81,10 @@ const createDepartmentController = async (req, res) => {
                 'Department Master',
                 'created',
                 null,
-                { id: newDept.id, name, description, status, company_id: newDept.company_id }
+                { id: newDept.id, name, description, status, company_id: newDept.company_id },
+                null,
+                newDept.company_id || targetCompanyId,
+                req.user?.organization_id || 1
             );
         } catch (_) {}
 
@@ -140,7 +143,10 @@ const updateDepartmentController = async (req, res) => {
                 'Department Master',
                 'updated',
                 { name: before.department_name, description: before.description },
-                { name: updated.department_name, description: updated.description }
+                { name: updated.department_name, description: updated.description },
+                null,
+                updated.company_id || req.user?.company_id || null,
+                req.user?.organization_id || 1
             );
         } catch (_) {}
 
@@ -176,7 +182,10 @@ const deleteDepartmentController = async (req, res) => {
                 'Department Master',
                 'deleted',
                 { name: before.department_name, description: before.description },
-                null
+                null,
+                null,
+                before.company_id || req.user?.company_id || null,
+                req.user?.organization_id || 1
             );
         } catch (_) {}
 
@@ -212,7 +221,10 @@ const toggleDepartmentStatusController = async (req, res) => {
                 'Department Master',
                 updated.status === 'ACTIVE' ? 'activated' : 'deactivated',
                 null,
-                { id, status: updated.status }
+                { id, status: updated.status },
+                null,
+                before.company_id || req.user?.company_id || null,
+                req.user?.organization_id || 1
             );
         } catch (_) {}
 

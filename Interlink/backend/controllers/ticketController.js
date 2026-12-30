@@ -13,7 +13,7 @@ const {
 } = require("../services/ticketSlaService.js");
 const { getUserAclContext, buildAclSqlFilter } = require("../models/knowledgeBaseModel.js");
 const { isModuleEnabledForOrg } = require("../services/moduleService.js");
-const { createAuditLog } = require("../models/auditLogModel.js");
+const { createAuditLog, logRequestAudit } = require("../models/auditLogModel.js");
 const { getIO } = require("../socket.js");
 const { persistUploadedFiles } = require("../middleware/uploadMiddleware.js");
 const storageService = require("../services/storageService.js");
@@ -884,6 +884,15 @@ exports.createTicket = async (req, res) => {
             description: `Ticket ${ticketCode} created${ruleNote}.`
         });
 
+        await logRequestAudit(req, "Tickets", "created", null, {
+            id: ticketId,
+            ticket_code: ticketCode,
+            subject,
+            priority: routing.priority,
+            queue_id: routing.queueId,
+            assignee_id: routing.assigneeId
+        });
+
         const io = getIO();
         if (io) {
             const payload = {
@@ -1118,6 +1127,21 @@ exports.updateTicket = async (req, res) => {
                 newValue: changedNew,
                 description: `Updated ${changedKeys}.`
             });
+
+            if (changedNew.status !== undefined || changedNew.assignee_id !== undefined || changedNew.priority !== undefined) {
+                const actionLabel = changedNew.status !== undefined
+                    ? "status_changed"
+                    : changedNew.assignee_id !== undefined
+                        ? "assigned"
+                        : "updated";
+                await logRequestAudit(
+                    req,
+                    "Tickets",
+                    actionLabel,
+                    { ticket_code: prev.ticket_code, ...changedOld },
+                    { ticket_code: prev.ticket_code, ...changedNew }
+                );
+            }
         }
 
         for (const ev of extraAuditEvents) {
@@ -1177,6 +1201,8 @@ exports.deleteTicket = async (req, res) => {
             action: "deleted",
             description: `Ticket ${ticket.ticket_code} deleted.`
         });
+
+        await logRequestAudit(req, "Tickets", "deleted", { id: ticketId, ticket_code: ticket.ticket_code, subject: ticket.subject }, null);
 
         return res.status(200).json({ success: true, message: "Ticket deleted." });
     } catch (err) {
@@ -1459,6 +1485,14 @@ exports.escalateTicket = async (req, res) => {
             description: `Escalated to level ${nextLevel}. Reason: ${reason}`
         });
 
+        await logRequestAudit(
+            req,
+            "Tickets",
+            "escalated",
+            { ticket_code: ticket.ticket_code, status: ticket.status, escalation_level: ticket.escalation_level },
+            { ticket_code: ticket.ticket_code, status: "escalated", escalation_level: nextLevel, escalated_to_id: targetId, reason }
+        );
+
         const io = getIO();
         if (io) {
             if (targetId) {
@@ -1570,6 +1604,14 @@ exports.mergeTicket = async (req, res) => {
                 description: `Received merged ticket ${src.ticket_code}.`
             })
         ]);
+
+        await logRequestAudit(
+            req,
+            "Tickets",
+            "merged",
+            { ticket_code: src.ticket_code, status: src.status },
+            { source_ticket_code: src.ticket_code, target_ticket_code: tgt.ticket_code, reason }
+        );
 
         const io = getIO();
         if (io) {
@@ -1702,6 +1744,14 @@ exports.reopenTicket = async (req, res) => {
             newValue: { status: nextStatus, reopened_count: nextReopenCount },
             description: `Ticket reopened (#${nextReopenCount}). Reason: ${reason}`
         });
+
+        await logRequestAudit(
+            req,
+            "Tickets",
+            "reopened",
+            { ticket_code: ticket.ticket_code, status: ticket.status },
+            { ticket_code: ticket.ticket_code, status: nextStatus, reopened_count: nextReopenCount, reason }
+        );
 
         const io = getIO();
         if (io) {
@@ -2206,6 +2256,7 @@ exports.deleteCategory = async (req, res) => {
         const ctx = await requireAdminOrTicketManager(req, res);
         if (!ctx) return;
         await db.execute("DELETE FROM ticket_categories WHERE id = ? AND tenant_id = ? AND company_id = ?", [Number(req.params.id), ctx.tenantId, ctx.companyId]);
+        await logRequestAudit(req, "Ticket Categories", "deleted", { id: Number(req.params.id) }, null, { companyId: ctx.companyId, organizationId: ctx.tenantId });
         return res.status(200).json({ success: true, message: "Category deleted." });
     } catch (err) {
         console.error("[Tickets] deleteCategory error:", err);
@@ -2318,6 +2369,7 @@ exports.deleteQueue = async (req, res) => {
         const ctx = await requireAdminOrTicketManager(req, res);
         if (!ctx) return;
         await db.execute("DELETE FROM ticket_queues WHERE id = ? AND tenant_id = ? AND company_id = ?", [Number(req.params.id), ctx.tenantId, ctx.companyId]);
+        await logRequestAudit(req, "Ticket Queues", "deleted", { id: Number(req.params.id) }, null, { companyId: ctx.companyId, organizationId: ctx.tenantId });
         return res.status(200).json({ success: true, message: "Queue deleted." });
     } catch (err) {
         console.error("[Tickets] deleteQueue error:", err);
@@ -2402,6 +2454,7 @@ exports.deleteSlaPolicy = async (req, res) => {
         const ctx = await requireAdminOrTicketManager(req, res);
         if (!ctx) return;
         await db.execute("DELETE FROM ticket_sla_policies WHERE id = ? AND tenant_id = ? AND company_id = ?", [Number(req.params.id), ctx.tenantId, ctx.companyId]);
+        await logRequestAudit(req, "Ticket SLA Policies", "deleted", { id: Number(req.params.id) }, null, { companyId: ctx.companyId, organizationId: ctx.tenantId });
         return res.status(200).json({ success: true, message: "SLA policy deleted." });
     } catch (err) {
         console.error("[Tickets] deleteSlaPolicy error:", err);
@@ -2455,6 +2508,7 @@ exports.deleteAssignmentRule = async (req, res) => {
         const ctx = await requireAdminOrTicketManager(req, res);
         if (!ctx) return;
         await db.execute("DELETE FROM ticket_assignment_rules WHERE id = ? AND tenant_id = ? AND company_id = ?", [Number(req.params.id), ctx.tenantId, ctx.companyId]);
+        await logRequestAudit(req, "Ticket Assignment Rules", "deleted", { id: Number(req.params.id) }, null, { companyId: ctx.companyId, organizationId: ctx.tenantId });
         return res.status(200).json({ success: true, message: "Assignment rule deleted." });
     } catch (err) {
         console.error("[Tickets] deleteAssignmentRule error:", err);

@@ -17,6 +17,7 @@ const {
 const { isMultiTenantDbEnabled } = require("../config/masterDb.js");
 const { updateMasterTenantBranding } = require("../models/masterModel.js");
 const { invalidateTenantCache } = require("../middleware/tenantMiddleware.js");
+const { logRequestAudit } = require("../models/auditLogModel.js");
 
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 const ALLOWED_LOGO_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
@@ -133,6 +134,14 @@ const createCompany = async (req, res) => {
             phone || null,
             currency
         );
+
+        await logRequestAudit(req, "Company Master", "created", null, {
+            id: newCompany.id,
+            name: newCompany.name,
+            email: newCompany.email,
+            phone: newCompany.phone,
+            default_currency: newCompany.default_currency
+        }, { companyId: newCompany.id, organizationId });
 
         return res.status(201).json({
             success: true,
@@ -261,6 +270,15 @@ const updateCompany = async (req, res) => {
             [name.trim(), email ? email.trim() : null, phone ? phone.trim() : null, currency, id, organizationId]
         );
 
+        await logRequestAudit(
+            req,
+            "Company Master",
+            "updated",
+            { id: company.id, name: company.name, email: company.email, phone: company.phone, default_currency: company.default_currency },
+            { id: parseInt(id, 10), name: name.trim(), email: email ? email.trim() : null, phone: phone ? phone.trim() : null, default_currency: currency },
+            { companyId: parseInt(id, 10), organizationId }
+        );
+
         return res.status(200).json({
             success: true,
             message: "Company updated successfully",
@@ -310,6 +328,15 @@ const deleteCompany = async (req, res) => {
         await db.execute(
             "DELETE FROM companies WHERE id = ? AND organization_id = ?",
             [id, organizationId]
+        );
+
+        await logRequestAudit(
+            req,
+            "Company Master",
+            "deleted",
+            { id: company.id, name: company.name, email: company.email },
+            null,
+            { companyId: parseInt(id, 10), organizationId }
         );
 
         return res.status(200).json({
@@ -498,6 +525,15 @@ const updateOrganizationBrandingHandler = async (req, res) => {
         }
 
         invalidateTenantCache(updatedOrg?.slug || existingOrg?.slug);
+
+        await logRequestAudit(
+            req,
+            "Organization Master",
+            "updated",
+            { name: existingOrg.name, logo_url: existingOrg.logo_url, login_logo_url: existingOrg.login_logo_url, login_image_url: existingOrg.login_image_url },
+            { name: payload.name, logo_url: payload.logo_url, login_logo_url: payload.login_logo_url, login_image_url: payload.login_image_url, theme_updated: theme_config !== undefined || reset_theme === true || reset_theme === "true" },
+            { organizationId }
+        );
 
         return res.status(200).json({
             success: true,

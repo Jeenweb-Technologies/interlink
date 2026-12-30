@@ -79,6 +79,7 @@ export default function DataTable({
   loading = false,
   actionButton = null,
   toggleActions = null,
+  filterControls = null,
   searchPlaceholder = "Search...",
   emptyMessage = "No records found",
   tableId = null,
@@ -309,6 +310,9 @@ export default function DataTable({
                 placeholder={searchPlaceholder}
                 className="h-9 rounded-xl border border-slate-200 bg-[#F6F8FB] px-3 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-[#2878C7] focus:ring-2 focus:ring-blue-500/10 transition-all"
               />
+
+              {/* Optional inline filter dropdowns (e.g. Module / Status filters) */}
+              {filterControls}
 
               {/* Toggle actions (e.g. Show Deactivated toggle) */}
               {toggleActions}

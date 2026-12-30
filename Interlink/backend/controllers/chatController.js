@@ -46,6 +46,7 @@ const { getIO, getOnlineUserIds, emitToConversationParticipants } = require("../
 const { sendChatMessagePush } = require("../services/pushNotificationService.js");
 const { getUserAclContext, canUserAccessArticle, safeJsonParse } = require("../models/knowledgeBaseModel.js");
 const { syncChatAnnouncementsToModule, getAnnouncementById } = require("../models/announcementModel.js");
+const { logRequestAudit } = require("../models/auditLogModel.js");
 
 const isGlobalAdminUser = (user) => {
     const r = (user?.role || "").toLowerCase();
@@ -375,6 +376,23 @@ const createChannel = async (req, res) => {
             creatorId,
             memberIds
         });
+
+        const normalizedType = String(type || 'GROUP').toUpperCase();
+        if (normalizedType === 'GROUP' || normalizedType === 'BROADCAST') {
+            await logRequestAudit(
+                req,
+                "Chat",
+                normalizedType === 'BROADCAST' ? 'broadcast_created' : 'group_created',
+                null,
+                {
+                    conversation_id: convId,
+                    type: normalizedType,
+                    title: title.trim(),
+                    broadcast_priority: normalizedType === 'BROADCAST' ? (broadcastPriority || 'NORMAL') : undefined,
+                    member_count: Array.isArray(memberIds) ? memberIds.length : 0
+                }
+            );
+        }
 
         return res.status(201).json({ success: true, conversationId: convId, message: `${type} created successfully` });
     } catch (err) {
@@ -999,11 +1017,13 @@ const getSettings = async (req, res) => {
 const updateSettings = async (req, res) => {
     try {
         const companyId = req.user.company_id || 1;
+        const beforeSettings = await getChatSettings(companyId);
         const updated = await updateChatSettings(companyId, req.body);
         const io = getIO();
         if (io) {
             io.to(`company_${companyId}`).emit("chat_permissions_updated", { companyId, scope: "settings" });
         }
+        await logRequestAudit(req, "Chat Settings Master", "updated", beforeSettings, updated);
         return res.status(200).json({ success: true, settings: updated, message: "Chat settings updated successfully" });
     } catch (err) {
         console.error("Update Chat Settings Error:", err);

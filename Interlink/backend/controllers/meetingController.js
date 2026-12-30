@@ -21,7 +21,7 @@ const {
     getRecordings
 } = require("../models/meetingModel.js");
 
-const { createAuditLog } = require("../models/auditLogModel.js");
+const { createAuditLog, logRequestAudit } = require("../models/auditLogModel.js");
 const { notifyUser } = require("../models/notificationModel.js");
 const { getIO, clearRoomWhiteboard } = require("../socket.js");
 const { resolveSafeEndDate, reconcileMeetingIfStale, reconcileCompanyMeetings } = require("../services/meetingLifecycleService.js");
@@ -429,6 +429,14 @@ const scheduleMeeting = async (req, res) => {
             participantIds: participant_ids,
             participants,
             isInstant: false
+        });
+
+        await logRequestAudit(req, "Meetings", "created_scheduled", null, {
+            meetingId,
+            roomCode,
+            title,
+            scheduled_start: parsedStart,
+            invitedCount
         });
 
         return res.status(201).json({
@@ -980,6 +988,15 @@ const cancelMeeting = async (req, res) => {
             });
         }
 
+        await logRequestAudit(
+            req,
+            "Meetings",
+            "cancelled",
+            { status: meeting.status },
+            { meetingId: meeting.id, roomCode, title: meeting.title, status: "cancelled" },
+            { companyId: meeting.company_id, organizationId: meeting.organization_id }
+        );
+
         return res.json({ success: true, message: "Meeting cancelled successfully" });
     } catch (error) {
         console.error("cancelMeeting error:", error);
@@ -1020,6 +1037,15 @@ const endMeetingSession = async (req, res) => {
                 }
             });
         }
+
+        await logRequestAudit(
+            req,
+            "Meetings",
+            "ended",
+            { status: meeting.status },
+            { meetingId: meeting.id, roomCode, title: meeting.title, status: "ended" },
+            { companyId: meeting.company_id, organizationId: meeting.organization_id }
+        );
 
         return res.json({ success: true, message: "Meeting ended successfully" });
     } catch (error) {
@@ -1244,6 +1270,15 @@ const recordMeeting = async (req, res) => {
             duration_seconds: safeDuration,
             recorded_by: userId
         });
+
+        await logRequestAudit(
+            req,
+            "Meetings",
+            "recording_saved",
+            null,
+            { meetingId: meeting.id, recordingId: recId, duration_seconds: safeDuration },
+            { companyId: meeting.company_id, organizationId: meeting.organization_id }
+        );
 
         return res.status(201).json({
             success: true,

@@ -5,6 +5,7 @@ const uploadConfig = require("../config/uploadConfig.js");
 const { persistUploadedFile, cleanupTempFile } = require("../middleware/uploadMiddleware.js");
 const storageService = require("../services/storageService.js");
 const { sendProjectEnrollmentEmail, sendProjectBroadcastEmail } = require("../services/emailService.js");
+const { logRequestAudit } = require("../models/auditLogModel.js");
 
 const computeProjectProgress = ({ totalTasks = 0, completedTasks = 0, fallbackProgress = 0 }) => {
     const total = Number(totalTasks) || 0;
@@ -615,6 +616,14 @@ exports.createProject = async (req, res) => {
             console.warn("[ProjectEmail] Non-fatal error dispatching creation enrollment emails:", mailErr.message);
         }
 
+        await logRequestAudit(req, "Projects", "created", null, {
+            id: newProjectId,
+            code: projectCode,
+            name: name.trim(),
+            status: projectStatus,
+            priority
+        });
+
         res.status(201).json({
             success: true,
             message: "Project created successfully",
@@ -688,6 +697,12 @@ exports.updateProject = async (req, res) => {
             params.push(id);
         }
 
+        const [prevProjRows] = await db.execute(
+            `SELECT id, code, name, status, priority, visibility, owner_id, start_date, end_date, approved_budget, progress_percentage FROM projects WHERE id = ? AND tenant_id = ? LIMIT 1`,
+            [id, tenantId]
+        );
+        const prevProj = prevProjRows[0] || null;
+
         if (updates.length > 0) {
             params.push(id, tenantId);
             await db.execute(`
@@ -753,6 +768,14 @@ exports.updateProject = async (req, res) => {
             `, [id, effectiveOwnerId]);
         }
 
+        await logRequestAudit(
+            req,
+            "Projects",
+            status !== undefined && prevProj && status !== prevProj.status ? "status_changed" : "updated",
+            prevProj ? { id: prevProj.id, code: prevProj.code, name: prevProj.name, status: prevProj.status, priority: prevProj.priority } : null,
+            { id: Number(id), name: name ?? prevProj?.name, status: status ?? prevProj?.status, priority: priority ?? prevProj?.priority }
+        );
+
         res.json({
             success: true,
             message: "Project specifications updated successfully"
@@ -797,11 +820,13 @@ exports.deleteProject = async (req, res) => {
 
         if (archive === 'true') {
             await db.execute(`UPDATE projects SET status = 'archived' WHERE id = ? AND tenant_id = ?`, [id, tenantId]);
+            await logRequestAudit(req, "Projects", "archived", { id: project.id, status: "active" }, { id: project.id, status: "archived" });
             return res.json({ success: true, message: "Project archived successfully" });
         }
 
         // Soft delete project
         await db.execute(`UPDATE projects SET deleted_at = NOW() WHERE id = ? AND tenant_id = ?`, [id, tenantId]);
+        await logRequestAudit(req, "Projects", "deleted", { id: project.id }, null);
         res.json({ success: true, message: "Project deleted successfully" });
     } catch (err) {
         console.error("Error deleting project:", err);
@@ -919,6 +944,14 @@ exports.createProjectFromTemplate = async (req, res) => {
                 `, [tCode, t.title, t.priority || 'medium', owner_id || userId, newProjectId, t.estHours || 8.0]);
             }
         }
+
+        await logRequestAudit(req, "Projects", "created", null, {
+            id: newProjectId,
+            code: projectCode,
+            name,
+            template_id,
+            template_name: tpl.name
+        });
 
         res.status(201).json({
             success: true,
@@ -1099,6 +1132,13 @@ exports.addMember = async (req, res) => {
             console.warn("[ProjectEmail] Non-fatal error while preparing enrollment email:", emailErr.message);
         }
 
+        await logRequestAudit(req, "Projects", "member_added", null, {
+            project_id: Number(id),
+            user_id: Number(user_id),
+            role,
+            allocation_percentage
+        });
+
         res.json({ success: true, message: "Team member updated successfully" });
     } catch (err) {
         console.error("Error adding project member:", err);
@@ -1110,6 +1150,7 @@ exports.removeMember = async (req, res) => {
     try {
         const { id, userId } = req.params;
         await db.execute("DELETE FROM project_members WHERE project_id = ? AND user_id = ?", [id, userId]);
+        await logRequestAudit(req, "Projects", "member_removed", { project_id: Number(id), user_id: Number(userId) }, null);
         res.json({ success: true, message: "Member removed from project" });
     } catch (err) {
         console.error("Error removing member:", err);
@@ -1274,6 +1315,13 @@ exports.createMilestone = async (req, res) => {
             VALUES (?, ?, ?, ?, ?, ?)
         `, [id, phase_id || null, title.trim(), description || null, dueYmd, sort_order || 0]);
 
+        await logRequestAudit(req, "Projects", "milestone_created", null, {
+            project_id: Number(id),
+            milestone_id: result.insertId,
+            title: title.trim(),
+            due_date: dueYmd
+        });
+
         res.status(201).json({ success: true, message: "Milestone created", data: { id: result.insertId } });
     } catch (err) {
         res.status(500).json({ success: false, message: "Failed to create milestone" });
@@ -1340,6 +1388,13 @@ exports.updateMilestone = async (req, res) => {
                 `UPDATE project_milestones SET ${updates.join(", ")} WHERE id = ?`,
                 params
             );
+            await logRequestAudit(req, "Projects", "milestone_updated", null, {
+                project_id: existingRows[0].project_id,
+                milestone_id: Number(milestoneId),
+                ...(title !== undefined ? { title: String(title).trim() } : {}),
+                ...(status !== undefined ? { status } : {}),
+                ...(due_date !== undefined ? { due_date: String(due_date).slice(0, 10) } : {})
+            });
         }
 
         res.json({ success: true, message: "Milestone updated" });
@@ -1352,6 +1407,7 @@ exports.deleteMilestone = async (req, res) => {
     try {
         const { milestoneId } = req.params;
         await db.execute("DELETE FROM project_milestones WHERE id = ?", [milestoneId]);
+        await logRequestAudit(req, "Projects", "milestone_deleted", { milestone_id: Number(milestoneId) }, null);
         res.json({ success: true, message: "Milestone deleted" });
     } catch (err) {
         res.status(500).json({ success: false, message: "Failed to delete milestone" });
@@ -1558,6 +1614,12 @@ exports.createBaselineSnapshot = async (req, res) => {
              WHERE project_id = ? AND deleted_at IS NULL`,
             [proj.start_date, proj.end_date, id]
         );
+
+        await logRequestAudit(req, "Projects", "baseline_created", null, {
+            project_id: Number(id),
+            baseline_id: insRes.insertId,
+            name
+        });
 
         res.json({
             success: true,
@@ -2009,6 +2071,14 @@ exports.sendEmailToProjectMembers = async (req, res) => {
 
         const results = await Promise.all(sendPromises);
         const sentCount = results.filter(r => r.status === "sent").length;
+
+        await logRequestAudit(req, "Project Report", "report_emailed", null, {
+            project_id: Number(id),
+            project_code: project.code,
+            project_name: project.name,
+            subject: subject || `Update on Project: ${project.name}`,
+            recipients_count: sentCount
+        });
 
         return res.json({
             success: true,

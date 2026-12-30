@@ -1,5 +1,44 @@
 const db = require('../config/db.js');
 
+const safeParseAuditJson = (raw) => {
+    if (!raw) return null;
+    if (typeof raw === 'object') return raw;
+    try {
+        return JSON.parse(raw);
+    } catch {
+        return { raw: String(raw) };
+    }
+};
+
+/**
+ * Map audit_logs.master_name values to canonical module keys aligned with TENANT_MODULES
+ * (or "core_masters" for always-enabled system/admin masters).
+ */
+const resolveAuditModuleKey = (masterName) => {
+    const m = String(masterName || '').trim().toLowerCase();
+    if (!m) return 'core_masters';
+    if (m === 'projects' || m === 'project report') return 'projects';
+    if (m === 'tasks') return 'tasks';
+    if (m === 'tickets' || m.startsWith('ticket ')) return 'tickets';
+    if (m === 'chat' || m === 'chat settings master') return 'chat';
+    if (m === 'meetings') return 'meetings';
+    if (m === 'expenses' || m === 'allowance settings' || m.startsWith('expense ')) return 'expenses';
+    if (m === 'notes') return 'notes';
+    if (m === 'calendar') return 'calendar';
+    if (m === 'documents' || m === 'document_policies' || m.startsWith('document')) return 'documents';
+    if (m === 'knowledge base' || m === 'knowledge_base') return 'knowledge_base';
+    if (m === 'analytics_export' || m === 'scheduled_reports' || m === 'analytics') return 'analytics';
+    if (m === 'mail' || m.startsWith('mail')) return 'mail';
+    if (m === 'attendance') return 'attendance';
+    if (m === 'timesheets') return 'timesheets';
+    if (m === 'performance' || m.startsWith('performance')) return 'performance';
+    if (m === 'workflows') return 'workflows';
+    if (m === 'reminders') return 'reminders';
+    if (m === 'announcements') return 'announcements';
+    if (m === 'polls') return 'polls';
+    return 'core_masters';
+};
+
 const createAuditLogsTable = async () => {
     const query = `
         CREATE TABLE IF NOT EXISTS audit_logs (
@@ -43,15 +82,17 @@ const createAuditLog = async (
     beforeData = null,
     afterData = null,
     inProcessFranchiseId = null,
-    companyId = null
+    companyId = null,
+    organizationId = 1
 ) => {
     const query = `
         INSERT INTO audit_logs
-            (user_id, username, device_id, master_name, change_type, before_data, after_data, in_process_franchise_id, company_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (organization_id, user_id, username, device_id, master_name, change_type, before_data, after_data, in_process_franchise_id, company_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const [result] = await db.execute(query, [
+        organizationId ?? 1,
         userId ?? null,
         username ?? null,
         deviceId ?? null,
@@ -66,13 +107,59 @@ const createAuditLog = async (
     return result;
 };
 
-const getAllAuditLogs = async (userId = null, companyId = null) => {
+/**
+ * Non-blocking request-scoped audit log helper.
+ * Extracts actor, device, company, and organization directly from req.
+ */
+const logRequestAudit = async (
+    req,
+    masterName,
+    changeType,
+    beforeData = null,
+    afterData = null,
+    overrides = {}
+) => {
+    try {
+        const userId = overrides.userId !== undefined ? overrides.userId : (req?.user?.id ?? null);
+        const username = overrides.username !== undefined
+            ? overrides.username
+            : (req?.user?.name || req?.user?.username || 'System');
+        const deviceId = overrides.deviceId !== undefined
+            ? overrides.deviceId
+            : (req?.headers?.['x-device-id'] || req?.headers?.['device-id'] || 'Unknown');
+        const companyId = overrides.companyId !== undefined ? overrides.companyId : (req?.user?.company_id ?? null);
+        const organizationId = overrides.organizationId !== undefined
+            ? overrides.organizationId
+            : (req?.user?.organization_id ?? req?.user?.tenant_id ?? 1);
+
+        await createAuditLog(
+            userId,
+            username,
+            deviceId,
+            masterName,
+            changeType,
+            beforeData,
+            afterData,
+            overrides.inProcessFranchiseId ?? null,
+            companyId,
+            organizationId
+        );
+    } catch (err) {
+        console.warn(`[AuditLog] Non-fatal write error (${masterName}/${changeType}):`, err.message);
+    }
+};
+
+const getAllAuditLogs = async (userId = null, companyId = null, organizationId = null, limit = 1500) => {
     let query = `
-        SELECT id, user_id, username, device_id, master_name, change_type, before_data, after_data, created_at, in_process_franchise_id, company_id
+        SELECT id, organization_id, user_id, username, device_id, master_name, change_type, before_data, after_data, created_at, in_process_franchise_id, company_id
         FROM audit_logs
     `;
     let conditions = [];
     let params = [];
+    if (organizationId) {
+        conditions.push(`(organization_id = ? OR organization_id IS NULL)`);
+        params.push(organizationId);
+    }
     if (userId) {
         conditions.push(`user_id = ?`);
         params.push(userId);
@@ -84,14 +171,16 @@ const getAllAuditLogs = async (userId = null, companyId = null) => {
     if (conditions.length > 0) {
         query += ` WHERE ${conditions.join(' AND ')}`;
     }
-    query += ` ORDER BY created_at DESC`;
+    const safeLimit = Math.max(100, Math.min(5000, parseInt(limit, 10) || 1500));
+    query += ` ORDER BY created_at DESC, id DESC LIMIT ${safeLimit}`;
 
     const [rows] = await db.execute(query, params);
 
     return rows.map((row) => ({
         ...row,
-        before_data: row.before_data ? JSON.parse(row.before_data) : null,
-        after_data: row.after_data ? JSON.parse(row.after_data) : null,
+        module_key: resolveAuditModuleKey(row.master_name),
+        before_data: safeParseAuditJson(row.before_data),
+        after_data: safeParseAuditJson(row.after_data),
     }));
 };
 
@@ -135,6 +224,8 @@ const getAuditLogsByFranchiseId = async (franchiseId) => {
 module.exports = {
     createAuditLogsTable,
     createAuditLog,
+    logRequestAudit,
+    resolveAuditModuleKey,
     getAllAuditLogs,
     getAuditLogsByFranchiseId,
 };

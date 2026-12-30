@@ -5,8 +5,7 @@ import DashboardWidgetShell from "../DashboardWidgetShell";
 import { ThemedButton } from "../../ui/ThemedControls";
 import { getNotes, createNote } from "../../../api/noteApi";
 import { formatRelativeTime } from "../dashboardHelpers";
-
-const stripHtml = (html) => String(html || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+import { stripHtmlToText } from "../../notes/NoteCard";
 
 export default function QuickNotesWidget({
     canWriteNotes = false,
@@ -147,7 +146,7 @@ export default function QuickNotesWidget({
                     </div>
                 ) : (
                     orderedNotes.map((note) => {
-                        const snippet = stripHtml(note.content);
+                        const snippet = stripHtmlToText(note.content);
                         const hasChecklist = Number(note.total_checklists || 0) > 0;
                         return (
                             <div

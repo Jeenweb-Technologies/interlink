@@ -33,7 +33,7 @@ const {
     convertRowsToCsv,
     recordExportAudit
 } = require("../services/expenseExportService.js");
-const { createAuditLog } = require("../models/auditLogModel.js");
+const { createAuditLog, logRequestAudit } = require("../models/auditLogModel.js");
 
 const ALLOWED_RECEIPT_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf"]);
 
@@ -1745,6 +1745,12 @@ exports.exportForFinance = async (req, res) => {
             filters: { status, reimbursement_status, date_from, date_to }
         });
 
+        await logRequestAudit(req, "Expense Export", "exported", null, {
+            format: upperFormat,
+            record_count: rows.length,
+            filters: { status, reimbursement_status, date_from, date_to, department_id, category_id, project_id }
+        });
+
         if (upperFormat === "JSON" || upperFormat === "XLSX") {
             return res.status(200).json({ success: true, rows, count: rows.length });
         }
@@ -1948,6 +1954,7 @@ exports.saveCategory = async (req, res) => {
             );
         }
 
+        await logRequestAudit(req, "Expense Categories", id ? "updated" : "created", null, { id: id || null, name: name.trim(), code: code.trim().toUpperCase() });
         return res.status(200).json({ success: true, message: "Expense category saved." });
     } catch (err) {
         console.error("saveCategory error:", err);
@@ -1967,6 +1974,7 @@ exports.deleteCategory = async (req, res) => {
             "UPDATE expense_categories SET is_active = 0 WHERE id = ? AND organization_id = ? AND company_id = ?",
             [id, organizationId, companyId]
         );
+        await logRequestAudit(req, "Expense Categories", "deactivated", { id: Number(id), is_active: true }, { id: Number(id), is_active: false });
         return res.status(200).json({ success: true, message: "Category deactivated." });
     } catch (err) {
         console.error("deleteCategory error:", err);
@@ -2109,6 +2117,7 @@ exports.deleteAllowancePolicy = async (req, res) => {
             "DELETE FROM expense_allowance_policies WHERE id = ? AND organization_id = ? AND company_id = ?",
             [id, organizationId, companyId]
         );
+        await logRequestAudit(req, "Allowance Settings", "deleted", { policy_id: Number(id) }, null);
         return res.status(200).json({ success: true, message: "Allowance policy removed." });
     } catch (err) {
         console.error("deleteAllowancePolicy error:", err);
@@ -2164,6 +2173,7 @@ exports.saveApprovalRule = async (req, res) => {
             );
         }
 
+        await logRequestAudit(req, "Expense Approval Rules", id ? "updated" : "created", null, { id: id || null, name: name.trim(), is_active });
         return res.status(200).json({ success: true, message: "Approval rule saved." });
     } catch (err) {
         console.error("saveApprovalRule error:", err);
@@ -2183,6 +2193,7 @@ exports.deleteApprovalRule = async (req, res) => {
             "DELETE FROM expense_approval_rules WHERE id = ? AND organization_id = ? AND company_id = ?",
             [id, organizationId, companyId]
         );
+        await logRequestAudit(req, "Expense Approval Rules", "deleted", { id: Number(id) }, null);
         return res.status(200).json({ success: true, message: "Approval rule removed." });
     } catch (err) {
         console.error("deleteApprovalRule error:", err);
@@ -2218,6 +2229,12 @@ exports.saveFxRate = async (req, res) => {
             );
         }
 
+        await logRequestAudit(req, "Expense FX Rates", id ? "updated" : "created", null, {
+            id: id || null,
+            from_currency: from_currency.toUpperCase(),
+            to_currency: to_currency.toUpperCase(),
+            rate: Number(rate)
+        });
         return res.status(200).json({ success: true, message: "FX rate saved." });
     } catch (err) {
         console.error("saveFxRate error:", err);
@@ -2236,6 +2253,7 @@ exports.deleteFxRate = async (req, res) => {
         }
 
         await db.execute("DELETE FROM expense_fx_rates WHERE id = ? AND organization_id = ? AND company_id = ?", [id, organizationId, companyId]);
+        await logRequestAudit(req, "Expense FX Rates", "deleted", { id: Number(id) }, null);
         return res.status(200).json({ success: true, message: "FX rate deleted." });
     } catch (err) {
         console.error("deleteFxRate error:", err);

@@ -19,7 +19,9 @@ const {
     getDeviceHistoryForUser,
     getPendingDevicesAllUsers
 } = require("../models/deviceModel.js");
-const { getAllAuditLogs, createAuditLog } = require("../models/auditLogModel.js");
+const { getAllAuditLogs, createAuditLog, logRequestAudit } = require("../models/auditLogModel.js");
+const { getEnabledModulesForOrg } = require("../services/moduleService.js");
+const { ALL_MODULE_KEYS } = require("../config/moduleRegistry.js");
 
 const handleUserWriteError = (res, error, context = "User Operation") => {
     console.log(`${context} Error:`, error);
@@ -279,7 +281,8 @@ const createUserByAdmin = async (req, res) => {
                 department_ids: resolvedDeptIds
             },
             null,
-            companyId
+            resolvedCompanyId,
+            organizationId
         );
 
         return res.status(201).json({ success: true, message: "User created successfully", userId: newUser.insertId });
@@ -295,7 +298,7 @@ const approveDeviceController = async (req, res) => {
 
         // Fetch device info before approval for the log
         const [deviceRows] = await db.execute(
-            `SELECT ud.device_id, ud.user_id, u.username, u.name AS user_name
+            `SELECT ud.device_id, ud.user_id, u.username, u.name AS user_name, u.company_id, u.organization_id
              FROM user_devices ud
              JOIN users u ON u.id = ud.user_id
              WHERE ud.id = ?`,
@@ -313,7 +316,10 @@ const approveDeviceController = async (req, res) => {
             'Device Management',
             'approved',
             { status: 'pending', device_id: deviceInfo.device_id, user: deviceInfo.user_name },
-            { status: 'approved', device_id: deviceInfo.device_id, user: deviceInfo.user_name, approved_by: req.user?.name }
+            { status: 'approved', device_id: deviceInfo.device_id, user: deviceInfo.user_name, approved_by: req.user?.name },
+            null,
+            deviceInfo.company_id || req.user?.company_id || null,
+            deviceInfo.organization_id || req.user?.organization_id || 1
         );
 
         return res.status(200).json({ success: true, message: "Device approved successfully" });
@@ -329,7 +335,7 @@ const rejectDeviceController = async (req, res) => {
         const adminId = req.user.id;
 
         const [deviceRows] = await db.execute(
-            `SELECT ud.id, ud.device_id, ud.user_id, ud.status, ud.closed_at, u.username, u.name AS user_name
+            `SELECT ud.id, ud.device_id, ud.user_id, ud.status, ud.closed_at, u.username, u.name AS user_name, u.company_id, u.organization_id
              FROM user_devices ud
              JOIN users u ON u.id = ud.user_id
              WHERE ud.id = ?`,
@@ -356,7 +362,10 @@ const rejectDeviceController = async (req, res) => {
             'Device Management',
             'rejected',
             { status: 'pending', device_id: deviceInfo.device_id, user: deviceInfo.user_name },
-            { status: 'rejected', device_id: deviceInfo.device_id, user: deviceInfo.user_name, rejected_by: req.user?.name }
+            { status: 'rejected', device_id: deviceInfo.device_id, user: deviceInfo.user_name, rejected_by: req.user?.name },
+            null,
+            deviceInfo.company_id || req.user?.company_id || null,
+            deviceInfo.organization_id || req.user?.organization_id || 1
         );
 
         return res.status(200).json({ success: true, message: "Device request rejected" });
@@ -370,8 +379,18 @@ const revokeDeviceController = async (req, res) => {
     try {
         const { userId } = req.params;
         const adminId = req.user.id;
+        const targetUser = await getUserById(userId);
 
         await revokeAllActiveDevices(userId, adminId);
+
+        await logRequestAudit(
+            req,
+            'Device Management',
+            'revoked',
+            { user_id: Number(userId), user: targetUser?.name || targetUser?.username || String(userId), status: 'approved' },
+            { user_id: Number(userId), user: targetUser?.name || targetUser?.username || String(userId), status: 'revoked', revoked_by: req.user?.name || req.user?.username },
+            { companyId: targetUser?.company_id || req.user?.company_id || null, organizationId: targetUser?.organization_id || req.user?.organization_id || 1 }
+        );
 
         return res.status(200).json({ success: true, message: "Device revoked successfully" });
     } catch (error) {
@@ -409,12 +428,16 @@ const fetchUserAuditLogs = async (req, res) => {
 const fetchActivityLogs = async (req, res) => {
     try {
         const roleLower = String(req.user.role || "").toLowerCase();
+        const isSuper = ["super admin", "super_admin", "developer"].includes(roleLower);
         const isAdmin = ["admin", "super admin", "super_admin", "developer"].includes(roleLower);
+        const organizationId = req.user?.organization_id || 1;
         const companyId = req.user?.company_id || 1;
+        const enabledModules = isSuper ? ALL_MODULE_KEYS : await getEnabledModulesForOrg(organizationId);
+        const enabledSet = new Set(enabledModules);
         let logs = [];
 
         if (isAdmin) {
-            logs = await getAllAuditLogs(null, companyId);
+            logs = await getAllAuditLogs(null, companyId, organizationId);
         } else {
             const userId = req.user.id;
             const [userRows] = await db.execute(
@@ -432,7 +455,7 @@ const fetchActivityLogs = async (req, res) => {
                 const hasClosed = permRows.some(r => r.master_name === 'closed_inquiry_report' && r.permitted === 1);
 
                 if (hasActivity || hasClosed) {
-                    const rawLogs = await getAllAuditLogs(userId, companyId);
+                    const rawLogs = await getAllAuditLogs(userId, companyId, organizationId);
                     logs = rawLogs.filter(row => {
                         const isClosedInquiry = row.master_name === 'Inquiry' && 
                                                 row.change_type === 'status_updated' && 
@@ -452,7 +475,17 @@ const fetchActivityLogs = async (req, res) => {
                 }
             }
         }
-        return res.status(200).json({ success: true, logs });
+
+        // Align visible logs with tenant's enabled modules (always keep core_masters)
+        const alignedLogs = isSuper
+            ? logs
+            : logs.filter((row) => row.module_key === "core_masters" || enabledSet.has(row.module_key));
+
+        return res.status(200).json({
+            success: true,
+            logs: alignedLogs,
+            enabledModules
+        });
     } catch (error) {
         console.log("Fetch Activity Logs Error:", error);
         return res.status(500).json({ success: false, message: "Server Error" });
@@ -492,7 +525,10 @@ const toggleUserActiveController = async (req, res) => {
             'User Master',
             active ? 'activated' : 'deactivated',
             { name: beforeData.name, username: beforeData.username, active: beforeData.active },
-            { name: beforeData.name, username: beforeData.username, active: active }
+            { name: beforeData.name, username: beforeData.username, active: active },
+            null,
+            beforeData.company_id || req.user?.company_id || null,
+            beforeData.organization_id || req.user?.organization_id || 1
         );
 
         return res.status(200).json({ success: true, message: `User ${active ? 'activated' : 'deactivated'}` });
@@ -659,7 +695,8 @@ const updateUserByAdmin = async (req, res) => {
                 user_type_id: afterUser.user_type_id
             },
             null,
-            beforeUser.company_id
+            beforeUser.company_id,
+            beforeUser.organization_id || req.user?.organization_id || 1
         );
 
         return res.status(200).json({
